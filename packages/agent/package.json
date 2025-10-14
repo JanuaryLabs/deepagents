@@ -1,24 +1,16 @@
 {
-  "name": "@deepagents/core",
-  "version": "0.37.1",
+  "name": "@deepagents/agent",
+  "version": "0.0.1",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "publishConfig": {
-    "access": "public"
-  },
   "exports": {
     "./package.json": "./package.json",
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
-    },
-    "./*": {
-      "types": "./dist/lib/*",
-      "import": "./dist/lib/*",
-      "default": "./dist/lib/*"
     }
   },
   "files": [
@@ -26,15 +18,24 @@
     "!**/*.tsbuildinfo",
     "!**/*.test.*"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": {
-    "debug": "^4.4.0",
     "stringcase": "^4.3.1",
     "lodash-es": "^4.17.21",
-    "zod-to-json-schema": "^3.24.6"
+    "zod-to-json-schema": "^3.24.6",
+    "ai": "^5.0.68",
+    "chalk": "^5.6.2",
+    "@ai-sdk/groq": "2.0.24",
+    "listr2": "^9.0.4",
+    "@ai-sdk/openai": "2.0.51",
+    "conf": "^15.0.2",
+    "@ai-sdk/openai-compatible": "^1.0.22",
+    "dedent": "1.7.0",
+    "@deepagents/retrieval": "0.0.1"
   },
   "peerDependencies": {
-    "typescript": "^5.8.3",
-    "openapi3-ts": "^4.4.0",
     "zod": "^3.25.76 || ^4.0.0"
   },
   "devDependencies": {

@@ -1,16 +1,13 @@
 {
-  "name": "@deepagents/core",
+  "name": "@deepagents/agent",
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "sourceRoot": "packages/core/src",
+  "sourceRoot": "packages/agent/src",
   "projectType": "library",
   "tags": [],
   "targets": {
     "build": {
       "executor": "@nx/esbuild:esbuild",
-      "outputs": ["{options.outputPath}"],
-      "options": {
-        "bundle": false
-      }
+      "outputs": ["{options.outputPath}"]
     }
   }
 }

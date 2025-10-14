@@ -4,6 +4,12 @@
   "include": [],
   "references": [
     {
+      "path": "../toolbox"
+    },
+    {
+      "path": "../retrieval"
+    },
+    {
       "path": "./tsconfig.lib.json"
     }
   ]
