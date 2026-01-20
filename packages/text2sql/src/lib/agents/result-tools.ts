@@ -1,6 +1,7 @@
 import { tool } from 'ai';
 import { createBashTool } from 'bash-tool';
 import chalk from 'chalk';
+import z from 'zod';
 import {
   Bash,
   type CommandContext,
@@ -274,5 +275,24 @@ export async function createResultTools(options: ResultToolsOptions) {
     },
   });
 
-  return { bash, sandbox };
+  // Wrap bash tool with reasoning field for LLM observability
+  const bashWithReasoning = tool({
+    description: bash.description,
+    inputSchema: z.object({
+      reasoning: z
+        .string()
+        .describe(
+          "Your reasoning for why this command helps answer the user's question",
+        ),
+      command: z.string().describe('The bash command to execute'),
+    }),
+    execute: async ({ reasoning, command }) => {
+      console.log(chalk.magenta(`[reasoning]: ${reasoning}`));
+      // Match bash.js behavior: prepend cd to cwd (destination is "/")
+      const fullCommand = `cd "/" && ${command}`;
+      return sandbox.executeCommand(fullCommand);
+    },
+  });
+
+  return { bash: bashWithReasoning, sandbox };
 }
