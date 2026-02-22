@@ -6,6 +6,7 @@ export * from './lib/fragments.ts';
 export * from './lib/fragments/domain.ts';
 export * from './lib/fragments/user.ts';
 export * from './lib/guardrail.ts';
+export * from './lib/hooks.ts';
 export * from './lib/guardrails/error-recovery.guardrail.ts';
 export * from './lib/models.generated.ts';
 export * from './lib/render.ts';
