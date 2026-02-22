@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Code Tasks — @deepagents/context Playground</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d1117; --bg2: #161b22; --bg3: #1c2128; --border: #30363d;
+    --text: #e6edf3; --text2: #8b949e; --accent: #58a6ff; --accent2: #3fb950;
+    --red: #f85149; --orange: #d29922; --purple: #bc8cff;
+    --font: system-ui, -apple-system, sans-serif;
+    --mono: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+  }
+
+  body { font-family: var(--font); background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--bg2); }
+  header h1 { font-size: 15px; font-weight: 600; }
+  header .badge { font-size: 11px; padding: 2px 8px; border-radius: 12px; background: rgba(88,166,255,0.15); color: var(--accent); }
+
+  .main { display: flex; flex: 1; overflow: hidden; }
+
+  .controls { width: 320px; min-width: 320px; border-right: 1px solid var(--border); overflow-y: auto; background: var(--bg2); }
+  .controls section { padding: 16px; border-bottom: 1px solid var(--border); }
+  .controls h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--text2); margin-bottom: 12px; }
+  .controls label { display: block; font-size: 13px; margin-bottom: 8px; color: var(--text); cursor: pointer; }
+  .controls label input[type="radio"],
+  .controls label input[type="checkbox"] { margin-right: 8px; accent-color: var(--accent); }
+  .controls select { width: 100%; padding: 6px 8px; background: var(--bg3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; font-size: 13px; font-family: var(--font); }
+  .controls .desc { font-size: 11px; color: var(--text2); margin-top: 4px; margin-bottom: 12px; line-height: 1.5; }
+
+  .preset-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .preset-btn { font-size: 11px; padding: 4px 10px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); cursor: pointer; transition: all .15s; font-family: var(--font); }
+  .preset-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .preset-btn.active { background: rgba(88,166,255,0.15); border-color: var(--accent); color: var(--accent); }
+
+  .task-sim { padding: 16px; border-bottom: 1px solid var(--border); }
+  .task-sim h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--text2); margin-bottom: 10px; }
+  .task-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; margin-bottom: 4px; font-size: 13px; cursor: pointer; transition: background .1s; }
+  .task-item:hover { background: var(--bg3); }
+  .task-item.selected { background: var(--bg3); }
+  .task-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .task-dot.pending { background: var(--text2); }
+  .task-dot.in_progress { background: var(--orange); animation: pulse 1.5s infinite; }
+  .task-dot.completed { background: var(--accent2); }
+  .task-subject { flex: 1; }
+  .task-id { font-size: 11px; color: var(--text2); font-family: var(--mono); }
+  .task-actions { display: flex; gap: 6px; margin-top: 10px; }
+  .task-actions button { font-size: 11px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg3); color: var(--text); cursor: pointer; font-family: var(--font); transition: all .15s; }
+  .task-actions button:hover { border-color: var(--accent); color: var(--accent); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  .preview { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .preview-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--bg2); }
+  .preview-tabs button { padding: 10px 16px; font-size: 12px; color: var(--text2); border: none; background: none; cursor: pointer; border-bottom: 2px solid transparent; font-family: var(--font); transition: all .15s; }
+  .preview-tabs button:hover { color: var(--text); }
+  .preview-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .preview-content { flex: 1; overflow-y: auto; }
+  .preview-content pre { padding: 20px; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; white-space: pre; overflow-x: auto; color: var(--text); tab-size: 2; }
+
+  .kw { color: var(--purple); } .fn { color: #d2a8ff; } .str { color: #a5d6ff; }
+  .cm { color: #484f58; } .ty { color: #79c0ff; } .num { color: #a5d6ff; }
+  .op { color: var(--text2); } .xtag { color: var(--accent2); }
+
+  .prompt-area { border-top: 1px solid var(--border); background: var(--bg2); max-height: 280px; display: flex; flex-direction: column; }
+  .prompt-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+  .prompt-header span { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--text2); }
+  .copy-btn { font-size: 11px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg3); color: var(--text); cursor: pointer; font-family: var(--font); transition: all .15s; }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .prompt-body { flex: 1; overflow-y: auto; padding: 12px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; color: var(--text2); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Claude Code Tasks via @deepagents/context</h1>
+  <span class="badge">playground</span>
+</header>
+
+<div class="main">
+  <div class="controls">
+    <section>
+      <h3>Presets</h3>
+      <div class="preset-bar" id="preset-bar"></div>
+    </section>
+
+    <section>
+      <h3>Architecture</h3>
+      <label><input type="radio" name="arch" value="fragments" checked> Fragment-based</label>
+      <div class="desc">Tasks as ContextFragments, rendered into system prompt. Simplest approach.</div>
+      <label><input type="radio" name="arch" value="engine"> Engine-backed</label>
+      <div class="desc">ContextEngine manages persistence, branching, and history via DAG store.</div>
+      <label><input type="radio" name="arch" value="agent-tools"> Agent + Tools</label>
+      <div class="desc">Full AI SDK tools (create/update/list/get) callable by the agent.</div>
+    </section>
+
+    <section>
+      <h3>Store</h3>
+      <select id="store-select">
+        <option value="memory">InMemoryContextStore</option>
+        <option value="sqlite">SqliteContextStore</option>
+      </select>
+    </section>
+
+    <section>
+      <h3>Features</h3>
+      <label><input type="checkbox" id="feat-deps"> Task dependencies (blocks/blockedBy)</label>
+      <label><input type="checkbox" id="feat-status" checked> Status tracking (pending / in_progress / completed)</label>
+      <label><input type="checkbox" id="feat-active"> Active form (spinner text)</label>
+      <label><input type="checkbox" id="feat-render"> Custom XML rendering</label>
+    </section>
+
+    <section>
+      <h3>Renderer</h3>
+      <label><input type="radio" name="renderer" value="xml" checked> XmlRenderer</label>
+      <label><input type="radio" name="renderer" value="markdown"> MarkdownRenderer</label>
+      <label><input type="radio" name="renderer" value="toon"> ToonRenderer (compact)</label>
+    </section>
+
+    <div class="task-sim">
+      <h3>Live Task Simulator</h3>
+      <div id="task-list"></div>
+      <div class="task-actions">
+        <button id="btn-add">+ Add Task</button>
+        <button id="btn-cycle">Cycle Status</button>
+        <button id="btn-reset">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="preview">
+    <div class="preview-tabs" id="preview-tabs"></div>
+    <div class="preview-content">
+      <pre id="preview-code"></pre>
+    </div>
+  </div>
+</div>
+
+<div class="prompt-area">
+  <div class="prompt-header">
+    <span>Generated Implementation Prompt</span>
+    <button class="copy-btn" id="copy-btn">Copy</button>
+  </div>
+  <div class="prompt-body" id="prompt-output"></div>
+</div>
+
+<script>
+const DEFAULTS = {
+  arch: 'fragments', store: 'memory', renderer: 'xml',
+  deps: false, status: true, active: false, render: false
+};
+
+const state = {
+  arch: 'fragments', store: 'memory', renderer: 'xml',
+  deps: false, status: true, active: false, render: false,
+  tab: 'implementation', selectedTask: 0,
+  tasks: [
+    { id: '1', subject: 'Set up project structure', status: 'completed', description: 'Initialize the monorepo with packages', activeForm: 'Setting up project', blockedBy: [], blocks: ['2','3'] },
+    { id: '2', subject: 'Implement context store', status: 'in_progress', description: 'Create SQLite-backed context store', activeForm: 'Implementing context store', blockedBy: ['1'], blocks: ['4'] },
+    { id: '3', subject: 'Define fragment schema', status: 'pending', description: 'Design the task fragment data shape', activeForm: 'Defining fragment schema', blockedBy: ['1'], blocks: ['4'] },
+    { id: '4', subject: 'Wire up agent tools', status: 'pending', description: 'Create TaskCreate, TaskUpdate, TaskList tools', activeForm: 'Wiring agent tools', blockedBy: ['2','3'], blocks: [] },
+  ]
+};
+
+let taskCounter = 5;
+const taskNames = ['Add error handling', 'Write integration tests', 'Optimize queries', 'Add streaming support', 'Implement guardrails', 'Build CLI interface', 'Add task templates'];
+
+// ── Safe DOM builders ──
+function el(tag, attrs, ...children) {
+  const e = document.createElement(tag);
+  if (attrs) Object.entries(attrs).forEach(([k, v]) => {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  });
+  children.forEach(c => {
+    if (typeof c === 'string') e.appendChild(document.createTextNode(c));
+    else if (c) e.appendChild(c);
+  });
+  return e;
+}
+
+// ── Setup presets ──
+const presetDefs = [
+  { name: 'Minimal', key: 'minimal', conf: { arch: 'fragments', store: 'memory', renderer: 'xml', deps: false, status: true, active: false, render: false } },
+  { name: 'Full System', key: 'full', conf: { arch: 'engine', store: 'sqlite', renderer: 'xml', deps: true, status: true, active: true, render: true } },
+  { name: 'Agent Tools', key: 'agent', conf: { arch: 'agent-tools', store: 'memory', renderer: 'xml', deps: true, status: true, active: true, render: false } },
+  { name: 'Persistent', key: 'persistent', conf: { arch: 'engine', store: 'sqlite', renderer: 'markdown', deps: false, status: true, active: false, render: false } },
+];
+
+const presetBar = document.getElementById('preset-bar');
+presetDefs.forEach((p, i) => {
+  const btn = el('button', { class: 'preset-btn' + (i === 0 ? ' active' : ''), onclick: () => applyPreset(p) }, p.name);
+  btn.dataset.key = p.key;
+  presetBar.appendChild(btn);
+});
+
+function applyPreset(p) {
+  presetBar.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  presetBar.querySelector(`[data-key="${p.key}"]`).classList.add('active');
+  const c = p.conf;
+  document.querySelector(`input[name="arch"][value="${c.arch}"]`).checked = true;
+  document.getElementById('store-select').value = c.store;
+  document.querySelector(`input[name="renderer"][value="${c.renderer}"]`).checked = true;
+  document.getElementById('feat-deps').checked = c.deps;
+  document.getElementById('feat-status').checked = c.status;
+  document.getElementById('feat-active').checked = c.active;
+  document.getElementById('feat-render').checked = c.render;
+  updateAll();
+}
+
+// ── Setup tabs ──
+const tabDefs = [
+  { key: 'implementation', label: 'Implementation' },
+  { key: 'fragment-output', label: 'Fragment Output' },
+  { key: 'architecture', label: 'Architecture Map' },
+  { key: 'tools', label: 'Agent Tools' },
+];
+const tabsEl = document.getElementById('preview-tabs');
+tabDefs.forEach(t => {
+  const btn = el('button', {
+    class: t.key === 'implementation' ? 'active' : '',
+    onclick: () => switchTab(t.key, btn)
+  }, t.label);
+  tabsEl.appendChild(btn);
+});
+
+function switchTab(tab, btn) {
+  state.tab = tab;
+  tabsEl.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderPreview();
+}
+
+// ── Setup control listeners ──
+document.querySelectorAll('input[name="arch"], input[name="renderer"], #store-select, #feat-deps, #feat-status, #feat-active, #feat-render').forEach(
+  el => el.addEventListener('change', updateAll)
+);
+document.getElementById('btn-add').addEventListener('click', simAddTask);
+document.getElementById('btn-cycle').addEventListener('click', simCycleStatus);
+document.getElementById('btn-reset').addEventListener('click', simReset);
+document.getElementById('copy-btn').addEventListener('click', copyPrompt);
+
+function readState() {
+  state.arch = document.querySelector('input[name="arch"]:checked').value;
+  state.store = document.getElementById('store-select').value;
+  state.renderer = document.querySelector('input[name="renderer"]:checked').value;
+  state.deps = document.getElementById('feat-deps').checked;
+  state.status = document.getElementById('feat-status').checked;
+  state.active = document.getElementById('feat-active').checked;
+  state.render = document.getElementById('feat-render').checked;
+}
+
+// ── Task simulator (safe DOM) ──
+function renderTaskList() {
+  const container = document.getElementById('task-list');
+  container.replaceChildren();
+  state.tasks.forEach((t, i) => {
+    const dot = el('span', { class: 'task-dot ' + t.status });
+    const subj = el('span', { class: 'task-subject' }, t.subject);
+    const id = el('span', { class: 'task-id' }, '#' + t.id);
+    const item = el('div', {
+      class: 'task-item' + (i === state.selectedTask ? ' selected' : ''),
+      onclick: () => { state.selectedTask = i; renderTaskList(); renderPreview(); updatePrompt(); }
+    }, dot, subj, id);
+    container.appendChild(item);
+  });
+}
+
+function simAddTask() {
+  const name = taskNames[Math.floor(Math.random() * taskNames.length)];
+  state.tasks.push({
+    id: String(taskCounter++), subject: name, status: 'pending',
+    description: 'Implement: ' + name,
+    activeForm: name.replace(/^Add/, 'Adding').replace(/^Write/, 'Writing').replace(/^Build/, 'Building').replace(/^Implement/, 'Implementing').replace(/^Optimize/, 'Optimizing'),
+    blockedBy: [], blocks: []
+  });
+  renderTaskList(); renderPreview(); updatePrompt();
+}
+
+function simCycleStatus() {
+  const t = state.tasks[state.selectedTask];
+  if (!t) return;
+  const cycle = { pending: 'in_progress', in_progress: 'completed', completed: 'pending' };
+  t.status = cycle[t.status];
+  renderTaskList(); renderPreview(); updatePrompt();
+}
+
+function simReset() {
+  state.tasks = [
+    { id: '1', subject: 'Set up project structure', status: 'completed', description: 'Initialize the monorepo', activeForm: 'Setting up project', blockedBy: [], blocks: ['2','3'] },
+    { id: '2', subject: 'Implement context store', status: 'in_progress', description: 'Create SQLite-backed store', activeForm: 'Implementing store', blockedBy: ['1'], blocks: ['4'] },
+    { id: '3', subject: 'Define fragment schema', status: 'pending', description: 'Design task fragment shape', activeForm: 'Defining schema', blockedBy: ['1'], blocks: ['4'] },
+    { id: '4', subject: 'Wire up agent tools', status: 'pending', description: 'Create CRUD tools', activeForm: 'Wiring tools', blockedBy: ['2','3'], blocks: [] },
+  ];
+  state.selectedTask = 0;
+  taskCounter = 5;
+  renderTaskList(); renderPreview(); updatePrompt();
+}
+
+// ── Syntax helpers (internal data only, never user input) ──
+function S(cls, text) { return '<span class="' + cls + '">' + esc(text) + '</span>'; }
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function kw(s) { return S('kw', s); }
+function fn(s) { return S('fn', s); }
+function str(s) { return S('str', s); }
+function ty(s) { return S('ty', s); }
+function num(s) { return S('num', s); }
+function cm(s) { return S('cm', s); }
+function xtag(s) { return S('xtag', s); }
+
+function storeImport() { return state.store === 'sqlite' ? 'SqliteContextStore' : 'InMemoryContextStore'; }
+function storeConstructor() { return state.store === 'sqlite' ? "SqliteContextStore('./tasks.db')" : 'InMemoryContextStore()'; }
+function rendererClass() { return { xml: 'XmlRenderer', markdown: 'MarkdownRenderer', toon: 'ToonRenderer' }[state.renderer]; }
+
+// ── Code generators ──
+function genImplementation() {
+  const { arch, store, deps, status, active, renderer } = state;
+  let c = '';
+
+  if (arch === 'fragments') {
+    c += cm('// === Task System via ContextFragments ===') + '\n\n';
+    c += kw('import') + ' { fragment, render } ' + kw('from') + ' ' + str("'@deepagents/context'") + ';\n';
+    if (renderer !== 'xml') c += kw('import') + ' { ' + rendererClass() + ' } ' + kw('from') + ' ' + str("'@deepagents/context'") + ';\n';
+    c += '\n';
+
+    c += cm('// -- Task data shape --') + '\n';
+    c += kw('interface') + ' ' + ty('Task') + ' {\n';
+    c += '  id: ' + ty('string') + ';\n';
+    c += '  subject: ' + ty('string') + ';\n';
+    c += '  description: ' + ty('string') + ';\n';
+    if (status) c += '  status: ' + str("'pending'") + ' | ' + str("'in_progress'") + ' | ' + str("'completed'") + ';\n';
+    if (active) c += '  activeForm?: ' + ty('string') + ';\n';
+    if (deps) {
+      c += '  blocks: ' + ty('string[]') + ';\n';
+      c += '  blockedBy: ' + ty('string[]') + ';\n';
+    }
+    c += '}\n\n';
+
+    c += cm('// -- Convert tasks to context fragments --') + '\n';
+    c += kw('function') + ' ' + fn('taskFragment') + '(task: ' + ty('Task') + '): ' + ty('ContextFragment') + ' {\n';
+    c += '  ' + kw('return') + ' ' + fn('fragment') + '(' + str("'task'") + ',\n';
+    c += '    ' + fn('fragment') + '(' + str("'id'") + ', task.id),\n';
+    c += '    ' + fn('fragment') + '(' + str("'subject'") + ', task.subject),\n';
+    c += '    ' + fn('fragment') + '(' + str("'description'") + ', task.description),\n';
+    if (status) c += '    ' + fn('fragment') + '(' + str("'status'") + ', task.status),\n';
+    if (active) c += '    task.activeForm ? ' + fn('fragment') + '(' + str("'activeForm'") + ', task.activeForm) : ' + kw('undefined') + ',\n';
+    if (deps) {
+      c += '    task.blocks.length ? ' + fn('fragment') + '(' + str("'blocks'") + ', ...task.blocks) : ' + kw('undefined') + ',\n';
+      c += '    task.blockedBy.length ? ' + fn('fragment') + '(' + str("'blockedBy'") + ', ...task.blockedBy) : ' + kw('undefined') + ',\n';
+    }
+    c += '  );\n}\n\n';
+
+    c += cm('// -- Render all tasks into system prompt --') + '\n';
+    c += kw('function') + ' ' + fn('renderTasks') + '(tasks: ' + ty('Task[]') + '): ' + ty('string') + ' {\n';
+    c += '  ' + kw('const') + ' fragments = tasks.map(' + fn('taskFragment') + ');\n';
+    c += '  ' + kw('return') + ' ' + fn('render') + '(' + str("'tasks'") + ', ...fragments);\n';
+    c += '}\n\n';
+
+    c += cm('// -- Usage --') + '\n';
+    c += kw('const') + ' tasks: ' + ty('Task[]') + ' = [\n';
+    state.tasks.forEach(t => {
+      c += '  { id: ' + str("'" + t.id + "'") + ', subject: ' + str("'" + t.subject + "'");
+      c += ', description: ' + str("'" + t.description + "'");
+      if (status) c += ', status: ' + str("'" + t.status + "'");
+      if (active) c += ', activeForm: ' + str("'" + t.activeForm + "'");
+      if (deps) c += ', blocks: [' + t.blocks.map(b => str("'" + b + "'")).join(', ') + '], blockedBy: [' + t.blockedBy.map(b => str("'" + b + "'")).join(', ') + ']';
+      c += ' },\n';
+    });
+    c += '];\n\n';
+    c += kw('const') + ' systemPromptSection = ' + fn('renderTasks') + '(tasks);\n';
+
+  } else if (arch === 'engine') {
+    c += cm('// === Task System via ContextEngine ===') + '\n\n';
+    c += kw('import') + ' {\n  fragment,\n  ContextEngine,\n  ' + storeImport() + ',\n  ' + rendererClass() + ',\n} ' + kw('from') + ' ' + str("'@deepagents/context'") + ';\n\n';
+
+    c += cm('// -- Initialize store + engine --') + '\n';
+    c += kw('const') + ' store = ' + kw('new') + ' ' + ty(storeConstructor()) + ';\n';
+    c += kw('const') + ' engine = ' + kw('new') + ' ' + ty('ContextEngine') + '({\n';
+    c += '  store,\n  chatId: ' + str("'task-session-1'") + ',\n  userId: ' + str("'user-1'") + ',\n});\n\n';
+
+    c += cm('// -- Task as fragment builder --') + '\n';
+    c += kw('function') + ' ' + fn('taskFragment') + '(task: ' + ty('Task') + '): ' + ty('ContextFragment') + ' {\n';
+    c += '  ' + kw('return') + ' ' + fn('fragment') + '(' + str("'task'") + ',\n';
+    c += '    ' + fn('fragment') + '(' + str("'id'") + ', task.id),\n';
+    c += '    ' + fn('fragment') + '(' + str("'subject'") + ', task.subject),\n';
+    if (status) c += '    ' + fn('fragment') + '(' + str("'status'") + ', task.status),\n';
+    if (active) c += '    task.activeForm ? ' + fn('fragment') + '(' + str("'activeForm'") + ', task.activeForm) : ' + kw('undefined') + ',\n';
+    c += '  );\n}\n\n';
+
+    c += cm('// -- Set task fragments into engine context --') + '\n';
+    c += kw('const') + ' tasksFragment = ' + fn('fragment') + '(' + str("'tasks'") + ',\n';
+    c += '  ...tasks.map(' + fn('taskFragment') + ')\n);\n';
+    c += 'engine.' + fn('set') + '(tasksFragment);\n\n';
+
+    c += cm('// -- Resolve for LLM consumption --') + '\n';
+    c += kw('const') + ' { systemPrompt, messages } = ' + kw('await') + ' engine.' + fn('resolve') + '({\n';
+    c += '  renderer: ' + kw('new') + ' ' + ty(rendererClass()) + '(),\n});\n\n';
+
+    c += cm('// -- Persist conversation with save() --') + '\n';
+    c += kw('await') + ' engine.' + fn('save') + '();\n';
+
+  } else if (arch === 'agent-tools') {
+    c += cm('// === Task System via Agent + AI SDK Tools ===') + '\n\n';
+    c += kw('import') + ' { fragment, render } ' + kw('from') + ' ' + str("'@deepagents/context'") + ';\n';
+    c += kw('import') + ' { agent, execute } ' + kw('from') + ' ' + str("'@deepagents/agent'") + ';\n';
+    c += kw('import') + ' { tool } ' + kw('from') + ' ' + str("'ai'") + ';\n';
+    c += kw('import') + ' { z } ' + kw('from') + ' ' + str("'zod'") + ';\n\n';
+
+    c += cm('// -- In-memory task store --') + '\n';
+    c += kw('const') + ' tasks = ' + kw('new') + ' ' + ty('Map') + '<' + ty('string') + ', ' + ty('Task') + '>();\n';
+    c += kw('let') + ' nextId = ' + num('1') + ';\n\n';
+
+    c += cm('// -- TaskCreate tool --') + '\n';
+    c += kw('const') + ' taskCreate = ' + fn('tool') + '({\n';
+    c += '  description: ' + str("'Create a new task to track work'") + ',\n';
+    c += '  parameters: z.' + fn('object') + '({\n';
+    c += '    subject: z.' + fn('string') + '().' + fn('describe') + '(' + str("'Brief imperative title'") + '),\n';
+    c += '    description: z.' + fn('string') + '().' + fn('describe') + '(' + str("'Detailed requirements'") + '),\n';
+    if (active) c += '    activeForm: z.' + fn('string') + '().' + fn('optional') + '().' + fn('describe') + '(' + str("'Present-continuous spinner text'") + '),\n';
+    c += '  }),\n';
+    c += '  ' + kw('async') + ' ' + fn('execute') + '(params) {\n';
+    c += '    ' + kw('const') + ' id = ' + ty('String') + '(nextId++);\n';
+    c += '    ' + kw('const') + ' task = { id, ...params, status: ' + str("'pending'") + (deps ? ", blocks: [], blockedBy: []" : '') + ' };\n';
+    c += '    tasks.' + fn('set') + '(id, task);\n';
+    c += '    ' + kw('return') + ' { id, subject: task.subject };\n';
+    c += '  },\n});\n\n';
+
+    c += cm('// -- TaskUpdate tool --') + '\n';
+    c += kw('const') + ' taskUpdate = ' + fn('tool') + '({\n';
+    c += '  description: ' + str("'Update a task status or details'") + ',\n';
+    c += '  parameters: z.' + fn('object') + '({\n';
+    c += '    taskId: z.' + fn('string') + '(),\n';
+    if (status) c += '    status: z.' + fn('enum') + '([' + str("'pending'") + ', ' + str("'in_progress'") + ', ' + str("'completed'") + ']).' + fn('optional') + '(),\n';
+    c += '    subject: z.' + fn('string') + '().' + fn('optional') + '(),\n';
+    if (deps) {
+      c += '    addBlocks: z.' + fn('array') + '(z.' + fn('string') + '()).' + fn('optional') + '(),\n';
+      c += '    addBlockedBy: z.' + fn('array') + '(z.' + fn('string') + '()).' + fn('optional') + '(),\n';
+    }
+    c += '  }),\n';
+    c += '  ' + kw('async') + ' ' + fn('execute') + '({ taskId, ...updates }) {\n';
+    c += '    ' + kw('const') + ' task = tasks.' + fn('get') + '(taskId);\n';
+    c += '    ' + kw('if') + ' (!task) ' + kw('return') + ' { error: ' + str("'Task not found'") + ' };\n';
+    c += '    ' + ty('Object') + '.' + fn('assign') + '(task, updates);\n';
+    if (deps) {
+      c += '    ' + kw('if') + ' (updates.addBlocks) task.blocks.' + fn('push') + '(...updates.addBlocks);\n';
+      c += '    ' + kw('if') + ' (updates.addBlockedBy) task.blockedBy.' + fn('push') + '(...updates.addBlockedBy);\n';
+    }
+    c += '    ' + kw('return') + ' { taskId, updated: ' + kw('true') + ' };\n';
+    c += '  },\n});\n\n';
+
+    c += cm('// -- TaskList tool --') + '\n';
+    c += kw('const') + ' taskList = ' + fn('tool') + '({\n';
+    c += '  description: ' + str("'List all tasks with their status'") + ',\n';
+    c += '  parameters: z.' + fn('object') + '({}),\n';
+    c += '  ' + kw('async') + ' ' + fn('execute') + '() {\n';
+    c += '    ' + kw('return') + ' [...tasks.' + fn('values') + '()];\n';
+    c += '  },\n});\n\n';
+
+    c += cm('// -- Inject tasks into agent system prompt --') + '\n';
+    c += kw('function') + ' ' + fn('taskContextFragment') + '() {\n';
+    c += '  ' + kw('return') + ' ' + fn('fragment') + '(' + str("'active_tasks'") + ',\n';
+    c += '    ...[...tasks.' + fn('values') + '()].map(t =>\n';
+    c += '      ' + fn('fragment') + '(' + str("'task'") + ',\n';
+    c += '        ' + fn('fragment') + '(' + str("'id'") + ', t.id),\n';
+    c += '        ' + fn('fragment') + '(' + str("'subject'") + ', t.subject),\n';
+    c += '        ' + fn('fragment') + '(' + str("'status'") + ', t.status),\n';
+    c += '      )\n    )\n  );\n}\n\n';
+
+    c += cm('// -- Create agent with task tools --') + '\n';
+    c += kw('const') + ' taskAgent = ' + fn('agent') + '({\n';
+    c += '  name: ' + str("'task-manager'") + ',\n';
+    c += '  model: ' + fn('groq') + '(' + str("'gpt-oss-20b'") + '),\n';
+    c += '  prompt: ' + str('`You manage tasks.\\n${render("tasks", taskContextFragment())}`') + ',\n';
+    c += '  tools: { taskCreate, taskUpdate, taskList },\n';
+    c += '});\n\n';
+
+    c += cm('// -- Run --') + '\n';
+    c += kw('const') + ' result = ' + kw('await') + ' ' + fn('execute') + '(\n';
+    c += '  taskAgent, ' + str("'Create a task to implement auth'") + ', {}\n);\n';
+  }
+
+  return c;
+}
+
+function genFragmentOutput() {
+  const { renderer, deps, status, active } = state;
+  let o = '';
+
+  if (renderer === 'xml') {
+    o += xtag('<tasks>') + '\n';
+    state.tasks.forEach(t => {
+      o += '  ' + xtag('<task>') + '\n';
+      o += '    ' + xtag('<id>') + esc(t.id) + xtag('</id>') + '\n';
+      o += '    ' + xtag('<subject>') + esc(t.subject) + xtag('</subject>') + '\n';
+      o += '    ' + xtag('<description>') + esc(t.description) + xtag('</description>') + '\n';
+      if (status) o += '    ' + xtag('<status>') + esc(t.status) + xtag('</status>') + '\n';
+      if (active && t.activeForm) o += '    ' + xtag('<activeForm>') + esc(t.activeForm) + xtag('</activeForm>') + '\n';
+      if (deps && t.blocks.length) o += '    ' + xtag('<blocks>') + esc(t.blocks.join(', ')) + xtag('</blocks>') + '\n';
+      if (deps && t.blockedBy.length) o += '    ' + xtag('<blockedBy>') + esc(t.blockedBy.join(', ')) + xtag('</blockedBy>') + '\n';
+      o += '  ' + xtag('</task>') + '\n';
+    });
+    o += xtag('</tasks>');
+  } else if (renderer === 'markdown') {
+    o += '# Tasks\n\n';
+    state.tasks.forEach(t => {
+      o += '## Task #' + esc(t.id) + '\n';
+      o += '**Subject:** ' + esc(t.subject) + '\n';
+      o += '**Description:** ' + esc(t.description) + '\n';
+      if (status) o += '**Status:** ' + esc(t.status) + '\n';
+      if (active && t.activeForm) o += '**Active Form:** ' + esc(t.activeForm) + '\n';
+      if (deps && t.blocks.length) o += '**Blocks:** ' + esc(t.blocks.join(', ')) + '\n';
+      if (deps && t.blockedBy.length) o += '**Blocked By:** ' + esc(t.blockedBy.join(', ')) + '\n';
+      o += '\n';
+    });
+  } else if (renderer === 'toon') {
+    o += cm('// TOON: Token-Oriented Object Notation (compact tabular)') + '\n';
+    o += 'tasks\n';
+    let headers = 'id,subject' + (status ? ',status' : '') + (active ? ',activeForm' : '') + (deps ? ',blocks,blockedBy' : '');
+    o += headers + '\n';
+    state.tasks.forEach(t => {
+      let row = esc(t.id) + ',' + esc(t.subject);
+      if (status) row += ',' + esc(t.status);
+      if (active) row += ',' + esc(t.activeForm || '');
+      if (deps) row += ',' + esc(t.blocks.join(';') || '-') + ',' + esc(t.blockedBy.join(';') || '-');
+      o += row + '\n';
+    });
+  }
+
+  return o;
+}
+
+function genArchitecture() {
+  const { arch, deps } = state;
+  let d = '';
+
+  d += cm('// === Architecture: Claude Code Tasks -> @deepagents/context ===') + '\n\n';
+
+  d += '\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n';
+  d += '\u2502                     CLAUDE CODE TASKS                       \u2502\n';
+  d += '\u2502                                                            \u2502\n';
+  d += '\u2502  TaskCreate \u2500\u2500\u2192 Creates a Task object                     \u2502\n';
+  d += '\u2502  TaskUpdate \u2500\u2500\u2192 Mutates status, deps, subject             \u2502\n';
+  d += '\u2502  TaskList   \u2500\u2500\u2192 Returns summary of all tasks              \u2502\n';
+  d += '\u2502  TaskGet    \u2500\u2500\u2192 Returns full details of one task          \u2502\n';
+  d += '\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n';
+  d += '                     \u2502 maps to\n';
+  d += '                     \u25BC\n';
+
+  if (arch === 'fragments') {
+    d += '\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n';
+    d += '\u2502              FRAGMENT-BASED (Simplest)                     \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  Task \u2500\u2500\u2500\u2500\u2192 ' + fn('fragment') + '(' + str("'task'") + ', ...)    ContextFragment    \u2502\n';
+    d += '\u2502  TaskList \u2192 Array of fragments, rendered via ' + fn('render()') + ' \u2502\n';
+    d += '\u2502  Storage  \u2192 In-memory array (no persistence)             \u2502\n';
+    d += '\u2502  Render   \u2192 XML/Markdown injected into system prompt     \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  ' + cm('Tradeoff: Simple but ephemeral -- tasks lost on restart') + '\u2502\n';
+    d += '\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n';
+  } else if (arch === 'engine') {
+    d += '\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n';
+    d += '\u2502              ENGINE-BACKED (Persistent)                    \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  ContextEngine                                            \u2502\n';
+    d += '\u2502   \u251C\u2500\u2500 ' + fn('.set()') + '     \u2192 inject task fragments into context  \u2502\n';
+    d += '\u2502   \u251C\u2500\u2500 ' + fn('.resolve()') + ' \u2192 system prompt + message history     \u2502\n';
+    d += '\u2502   \u251C\u2500\u2500 ' + fn('.save()') + '    \u2192 persist to DAG store                \u2502\n';
+    d += '\u2502   \u2514\u2500\u2500 ' + fn('.rewind()') + '  \u2192 branch off to explore alternatives \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  Store: ' + ty(storeConstructor()) + '                      \u2502\n';
+    d += '\u2502   \u2514\u2500\u2500 DAG: messages as immutable nodes, branches as HEAD  \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  ' + cm('Tradeoff: Full persistence + branching, more setup') + '   \u2502\n';
+    d += '\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n';
+  } else {
+    d += '\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n';
+    d += '\u2502              AGENT + TOOLS (Full System)                   \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  Agent (from @deepagents/agent)                           \u2502\n';
+    d += '\u2502   \u251C\u2500\u2500 tools: { taskCreate, taskUpdate, taskList }        \u2502\n';
+    d += '\u2502   \u251C\u2500\u2500 prompt: includes rendered task fragments            \u2502\n';
+    d += '\u2502   \u2514\u2500\u2500 model: ' + fn('groq') + '(' + str("'gpt-oss-20b'") + ')                      \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  Tool calls flow:                                         \u2502\n';
+    d += '\u2502   LLM \u2500\u2500\u2192 taskCreate \u2500\u2500\u2192 Map \u2500\u2500\u2192 ' + fn('fragment()') + '          \u2502\n';
+    d += '\u2502   LLM \u2500\u2500\u2192 taskUpdate \u2500\u2500\u2192 mutate \u2500\u2500\u2192 re-render prompt  \u2502\n';
+    d += '\u2502   LLM \u2500\u2500\u2192 taskList \u2500\u2500\u2500\u2192 return all tasks as JSON        \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  Context: ' + fn('render()') + ' converts tasks to XML in system    \u2502\n';
+    d += '\u2502  prompt so LLM always sees current state                  \u2502\n';
+    d += '\u2502                                                            \u2502\n';
+    d += '\u2502  ' + cm('Tradeoff: Most flexible, LLM drives task management') + '  \u2502\n';
+    d += '\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n';
+  }
+
+  d += '\n\n';
+  d += cm('// === Data Flow ===') + '\n\n';
+  d += '  User request\n';
+  d += '      \u2502\n';
+  d += '      \u25BC\n';
+  d += '  \u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510    \u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510    \u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n';
+  d += '  \u2502 Agent  \u2502\u2500\u2500\u2500\u25B6\u2502 Tool (CRUD)  \u2502\u2500\u2500\u2500\u25B6\u2502 Task Store      \u2502\n';
+  d += '  \u2502        \u2502    \u2502              \u2502    \u2502 (Map/SQLite/DAG)\u2502\n';
+  d += '  \u2514\u2500\u2500\u2500\u2500\u252C\u2500\u2500\u2500\u2518    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n';
+  d += '       \u2502                                      \u2502\n';
+  d += '       \u2502    \u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510      \u2502\n';
+  d += '       \u2514\u2500\u2500\u2500\u25B6\u2502 System Prompt            \u2502\u25C0\u2500\u2500\u2500\u2500\u2500\u2518\n';
+  d += '            \u2502 (rendered task fragments) \u2502  ' + fn('fragment()') + ' + ' + fn('render()') + '\n';
+  d += '            \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n';
+
+  if (deps) {
+    d += '\n\n';
+    d += cm('// === Dependency Graph (from current tasks) ===') + '\n\n';
+    state.tasks.forEach(t => {
+      if (t.blocks.length) {
+        t.blocks.forEach(b => {
+          const blocked = state.tasks.find(x => x.id === b);
+          if (blocked) d += '  #' + esc(t.id) + ' ' + esc(t.subject) + '  \u2500\u2500blocks\u2500\u2500\u25B6  #' + esc(b) + ' ' + esc(blocked.subject) + '\n';
+        });
+      }
+    });
+  }
+
+  return d;
+}
+
+function genTools() {
+  let c = '';
+  c += cm('// === AI SDK Tool Definitions for Task Management ===') + '\n';
+  c += cm("// These tools mirror Claude Code's TaskCreate/Update/List/Get") + '\n';
+  c += cm('// They are callable by the LLM via the agent framework') + '\n\n';
+
+  c += kw('import') + ' { tool } ' + kw('from') + ' ' + str("'ai'") + ';\n';
+  c += kw('import') + ' { z } ' + kw('from') + ' ' + str("'zod'") + ';\n\n';
+
+  c += kw('const') + ' TaskSchema = z.' + fn('object') + '({\n';
+  c += '  id: z.' + fn('string') + '(),\n';
+  c += '  subject: z.' + fn('string') + '(),\n';
+  c += '  description: z.' + fn('string') + '(),\n';
+  c += '  status: z.' + fn('enum') + '([' + str("'pending'") + ', ' + str("'in_progress'") + ', ' + str("'completed'") + ']),\n';
+  c += '  activeForm: z.' + fn('string') + '().' + fn('optional') + '(),\n';
+  c += '  blocks: z.' + fn('array') + '(z.' + fn('string') + '()).' + fn('default') + '([]),\n';
+  c += '  blockedBy: z.' + fn('array') + '(z.' + fn('string') + '()).' + fn('default') + '([]),\n';
+  c += '});\n\n';
+
+  c += cm('// -- Tool: TaskCreate --') + '\n';
+  c += kw('const') + ' taskCreate = ' + fn('tool') + '({\n';
+  c += '  description: ' + str("'Create a structured task to track work progress'") + ',\n';
+  c += '  parameters: TaskSchema.' + fn('pick') + '({ subject: ' + kw('true') + ', description: ' + kw('true') + ', activeForm: ' + kw('true') + ' }),\n';
+  c += '  ' + kw('async') + ' ' + fn('execute') + '(params) { ... },\n';
+  c += '});\n\n';
+
+  c += cm('// -- Tool: TaskUpdate --') + '\n';
+  c += kw('const') + ' taskUpdate = ' + fn('tool') + '({\n';
+  c += '  description: ' + str("'Update task status or details'") + ',\n';
+  c += '  parameters: z.' + fn('object') + '({\n';
+  c += '    taskId: z.' + fn('string') + '(),\n';
+  c += '    status: z.' + fn('enum') + '([' + str("'pending'") + ', ' + str("'in_progress'") + ', ' + str("'completed'") + ']).' + fn('optional') + '(),\n';
+  c += '    subject: z.' + fn('string') + '().' + fn('optional') + '(),\n';
+  c += '    addBlocks: z.' + fn('array') + '(z.' + fn('string') + '()).' + fn('optional') + '(),\n';
+  c += '    addBlockedBy: z.' + fn('array') + '(z.' + fn('string') + '()).' + fn('optional') + '(),\n';
+  c += '  }),\n';
+  c += '  ' + kw('async') + ' ' + fn('execute') + '({ taskId, ...updates }) { ... },\n';
+  c += '});\n\n';
+
+  c += cm('// -- Tool: TaskList --') + '\n';
+  c += kw('const') + ' taskList = ' + fn('tool') + '({\n';
+  c += '  description: ' + str("'List all tasks with id, subject, status, and dependency info'") + ',\n';
+  c += '  parameters: z.' + fn('object') + '({}),\n';
+  c += '  ' + kw('async') + ' ' + fn('execute') + '() {\n';
+  c += '    ' + kw('return') + ' [...tasks.' + fn('values') + '()].map(t => ({\n';
+  c += '      id: t.id, subject: t.subject, status: t.status,\n';
+  c += '      blockedBy: t.blockedBy.' + fn('filter') + '(\n';
+  c += '        id => tasks.' + fn('get') + '(id)?.status !== ' + str("'completed'") + '\n';
+  c += '      ),\n';
+  c += '    }));\n';
+  c += '  },\n});\n\n';
+
+  c += cm('// -- Tool: TaskGet --') + '\n';
+  c += kw('const') + ' taskGet = ' + fn('tool') + '({\n';
+  c += '  description: ' + str("'Get full details of a specific task'") + ',\n';
+  c += '  parameters: z.' + fn('object') + '({ taskId: z.' + fn('string') + '() }),\n';
+  c += '  ' + kw('async') + ' ' + fn('execute') + '({ taskId }) {\n';
+  c += '    ' + kw('return') + ' tasks.' + fn('get') + '(taskId) ?? { error: ' + str("'Not found'") + ' };\n';
+  c += '  },\n});\n\n';
+
+  c += cm('// -- Wire into agent --') + '\n';
+  c += kw('const') + ' taskAgent = ' + fn('agent') + '({\n';
+  c += '  name: ' + str("'task-manager'") + ',\n';
+  c += '  model: ' + fn('groq') + '(' + str("'gpt-oss-20b'") + '),\n';
+  c += '  prompt: ' + fn('instructions') + '({ purpose: ' + str("'Manage development tasks'") + ', routine: [\n';
+  c += '    ' + str("'Create tasks for multi-step work'") + ',\n';
+  c += '    ' + str("'Mark in_progress before starting'") + ',\n';
+  c += '    ' + str("'Mark completed only when fully done'") + ',\n';
+  c += '    ' + str("'Set up blockedBy for dependent tasks'") + ',\n';
+  c += '  ] }),\n';
+  c += '  tools: { taskCreate, taskUpdate, taskList, taskGet },\n';
+  c += '});\n';
+
+  return c;
+}
+
+// ── Render preview (syntax-highlighted code from internal generators only) ──
+function renderPreview() {
+  const codeEl = document.getElementById('preview-code');
+  const generators = {
+    'implementation': genImplementation,
+    'fragment-output': genFragmentOutput,
+    'architecture': genArchitecture,
+    'tools': genTools,
+  };
+  // Safe: all content is generated from internal state, never from user input
+  codeEl.innerHTML = (generators[state.tab] || genImplementation)();
+}
+
+function updatePrompt() {
+  const { arch, store, deps, status, active, renderer } = state;
+  const parts = [];
+
+  parts.push('Implement a Claude Code-like task management system using @deepagents/context.');
+
+  if (arch !== DEFAULTS.arch) {
+    const names = { fragments: 'pure fragment-based', engine: 'ContextEngine-backed with persistence', 'agent-tools': 'full agent with AI SDK tools' };
+    parts.push('Use a ' + names[arch] + ' architecture.');
+  }
+
+  if (store !== DEFAULTS.store) parts.push('Use ' + storeImport() + ' for storage.');
+  if (renderer !== DEFAULTS.renderer) parts.push('Render fragments with ' + rendererClass() + '.');
+
+  const features = [];
+  if (deps) features.push('task dependencies (blocks/blockedBy)');
+  if (active) features.push('active form spinner text');
+  if (!status) features.push('no status tracking');
+  if (features.length) parts.push('Include: ' + features.join(', ') + '.');
+
+  parts.push('\nTasks should be modeled as ContextFragments using the fragment() builder.');
+  parts.push('Each task has: id, subject, description' + (status ? ', status (pending/in_progress/completed)' : '') + (active ? ', activeForm' : '') + (deps ? ', blocks[], blockedBy[]' : '') + '.');
+
+  if (arch === 'agent-tools') {
+    parts.push('\nCreate four tools mirroring Claude Code: TaskCreate, TaskUpdate, TaskList, TaskGet.');
+    parts.push('Wire them into an agent that injects current task state into its system prompt via render().');
+  }
+
+  if (arch === 'engine') {
+    parts.push('\nUse ContextEngine.set() to inject task fragments and .resolve() to build the system prompt.');
+    parts.push('Persist conversation turns via .save() to the DAG store.');
+  }
+
+  document.getElementById('prompt-output').textContent = parts.join('\n');
+}
+
+function copyPrompt() {
+  const text = document.getElementById('prompt-output').textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('copy-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 1500);
+  });
+}
+
+function updateAll() {
+  readState();
+  presetBar.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  renderTaskList();
+  renderPreview();
+  updatePrompt();
+}
+
+// ── Init ──
+updateAll();
+</script>
+</body>
+</html>
