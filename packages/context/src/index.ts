@@ -1,3 +1,4 @@
+export * from './lib/advisor/index.ts';
 export * from './lib/agent.ts';
 export * from './lib/chat.ts';
 export * from './lib/codec/codec.ts';
