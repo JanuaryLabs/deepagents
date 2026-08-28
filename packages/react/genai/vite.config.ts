@@ -8,7 +8,7 @@ import dts from 'vite-plugin-dts';
 import { configDefaults } from 'vitest/config';
 
 export default defineConfig(() => ({
-  root: __dirname,
+  root: import.meta.dirname,
   cacheDir: '../../../node_modules/.vite/packages/react-genai',
   plugins: [
     react(),
@@ -16,9 +16,10 @@ export default defineConfig(() => ({
     tailwindcss(),
     dts({
       entryRoot: 'src',
-      tsconfigPath: path.join(__dirname, 'tsconfig.lib.json'),
+      tsconfigPath: path.join(import.meta.dirname, 'tsconfig.lib.json'),
     }),
   ],
+  oxc: { jsx: { development: false } },
   assetsInclude: ['**/*.css'],
   build: {
     outDir: './dist',
@@ -30,7 +31,7 @@ export default defineConfig(() => ({
     },
     lib: {
       entry: 'src/index.ts',
-      name: 'genai',
+      name: '@deepagents/react-genai',
       fileName: 'index',
       formats: ['es' as const],
     },
@@ -49,7 +50,7 @@ export default defineConfig(() => ({
     },
   },
   test: {
-    name: 'react-genai',
+    name: '@deepagents/react-genai',
     watch: false,
     globals: true,
     environment: 'happy-dom',
@@ -62,6 +63,7 @@ export default defineConfig(() => ({
       'src/**/*.browser.{test,spec}.{ts,tsx}',
     ],
     reporters: ['default', 'junit'],
-    outputFile: { junit: '../../../test-results/react-genai.xml' },
+    outputFile: { junit: './test-results/junit.xml' },
+    coverage: { reportsDirectory: './test-results' },
   },
 }));

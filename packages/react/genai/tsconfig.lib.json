@@ -30,7 +30,7 @@
     { "path": "../elements/tsconfig.lib.json" },
     { "path": "../formatters/tsconfig.lib.json" },
     { "path": "../shadcn/tsconfig.lib.json" },
-    { "path": "../../chat-input/tsconfig.lib.json" },
+    { "path": "../input/tsconfig.lib.json" },
     { "path": "../../context/tsconfig.lib.json" }
   ]
 }
