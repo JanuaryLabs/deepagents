@@ -239,3 +239,65 @@ test('a read of a path no upload holds still draws the call line', () => {
     cleanup();
   }
 });
+
+const resultPath = '/workspace/results/r1.json';
+
+/**
+ * A host that labels only the reads of its own result files, as Meddit
+ * labels readFile, and keeps the package's default for every other read.
+ */
+const resultFileRegistry: ComponentRegistry = {
+  readFile: {
+    static: true,
+    component: () => null,
+    label: (part) =>
+      Object.values(part.input ?? {}).includes(resultPath)
+        ? { kind: 'sentence', text: 'Opened the results' }
+        : undefined,
+  },
+};
+
+test.each(cases.slice(1, 3))(
+  'a host label that returns undefined keeps the upload sentence in $state',
+  ({ state, status, words }) => {
+    try {
+      const trigger = renderRead(readFile(state), {
+        status,
+        registry: resultFileRegistry,
+      });
+
+      expect(trigger).toHaveTextContent(new RegExp(`^${words}$`));
+      expect(screen.getAllByText(words)).toHaveLength(2);
+      expect(document.body).not.toHaveTextContent('/workspace/.uploads');
+    } finally {
+      cleanup();
+    }
+  },
+);
+
+test('the same host label names the calls it labels', () => {
+  try {
+    const trigger = renderRead(readFile('output-available', resultPath), {
+      registry: resultFileRegistry,
+    });
+
+    expect(trigger).toHaveTextContent(/^Opened the results$/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a host label that returns undefined for a read of no attachment keeps the call line', () => {
+  try {
+    const trigger = renderRead(
+      readFile('output-available', '/workspace/notes.txt'),
+      { registry: resultFileRegistry },
+    );
+
+    expect(trigger).toHaveTextContent(
+      /^Called readFile\(path: \/workspace\/notes\.txt/,
+    );
+  } finally {
+    cleanup();
+  }
+});

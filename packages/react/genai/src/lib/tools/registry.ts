@@ -36,9 +36,12 @@ export type StaticTool = {
   /**
    * The step's line. `upload` is the attachment the call reads: the receipt
    * whose path is a top-level value of its input; `undefined` when it reads
-   * none.
+   * none. Return `undefined` to keep the package's line for that call.
    */
-  label?: (part: ToolUIPart, upload: UploadReceipt | undefined) => ToolLabel;
+  label?: (
+    part: ToolUIPart,
+    upload: UploadReceipt | undefined,
+  ) => ToolLabel | undefined;
   tips?: ToolTip[];
   static: true;
 };
@@ -48,9 +51,12 @@ export type ComponentTool<TSchema extends ZodType = ZodType> = {
   /**
    * The step's line. `upload` is the attachment the call reads: the receipt
    * whose path is a top-level value of its input; `undefined` when it reads
-   * none.
+   * none. Return `undefined` to keep the package's line for that call.
    */
-  label?: (part: ToolUIPart, upload: UploadReceipt | undefined) => ToolLabel;
+  label?: (
+    part: ToolUIPart,
+    upload: UploadReceipt | undefined,
+  ) => ToolLabel | undefined;
   inputSchema: TSchema;
   description: string;
   requiresUserInput?: boolean;
