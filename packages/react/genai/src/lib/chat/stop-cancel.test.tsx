@@ -546,3 +546,129 @@ describe('Leaving a streaming chat (#6222)', () => {
     ).toEqual([]);
   });
 });
+
+/** A host's chat whose composer sends its images with the question. */
+function ImageComposerChat() {
+  const { submit } = useAgent();
+  const { status } = useAgentStatus();
+  return (
+    <ChatComposer.Provider
+      onSubmit={({ prompt, persistedPrompt, files }) =>
+        submit({ prompt, persistedPrompt, files })
+      }
+    >
+      <ChatComposer.Root>
+        <ChatComposer.Content>
+          <ChatComposer.Attachments />
+          <ChatComposer.Editor />
+          <ChatComposer.Error />
+        </ChatComposer.Content>
+        <ChatComposer.Toolbar>
+          <ChatComposer.AttachFiles />
+          {status === 'submitted' || status === 'streaming' ? (
+            <ChatComposer.Stop />
+          ) : null}
+        </ChatComposer.Toolbar>
+      </ChatComposer.Root>
+    </ChatComposer.Provider>
+  );
+}
+
+describe('Stop while a follow-up image uploads (#6389)', () => {
+  it('aborts the upload, sends no follow-up and gives its text and image back to the composer with no error', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    using rejections = unhandledRejections();
+    const release = Promise.withResolvers<void>();
+    stack.defer(release.resolve);
+    const uploadSignals: AbortSignal[] = [];
+    await using interception = msw.intercept(
+      acceptTurns(),
+      turnStreams(),
+      http.post(
+        `${zukhrufApi}/:sessionId/cancel`,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.post(`${zukhrufApi}/:sessionId/uploads`, async ({ request }) => {
+        uploadSignals.push(request.signal);
+        await release.promise;
+        return HttpResponse.json(
+          {
+            path: '/workspace/uploads/photo.png',
+            name: 'photo.png',
+            mediaType: 'image/png',
+            size: 4,
+            url: 'https://files.example/photo.png',
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const turnPosts = () =>
+      interception.requests.filter(
+        (request) =>
+          request.method === 'POST' &&
+          !request.url.endsWith('/cancel') &&
+          !request.url.endsWith('/uploads'),
+      ).length;
+    const user = userEvent.setup();
+    render(
+      <ClockProvider clock={createClock()}>
+        <Toaster>
+          <AgentProvider
+            chatId="11111111-1111-4111-8111-111111111111"
+            transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+            onResetChat={() => {}}
+          >
+            <ImageComposerChat />
+          </AgentProvider>
+        </Toaster>
+      </ClockProvider>,
+    );
+    const editor = screen.getByRole('textbox', {
+      name: 'Rich prompt composer',
+    });
+    await user.click(editor);
+    await user.keyboard('first{Enter}');
+    const stop = await screen.findByRole('button', { name: 'Stop streaming' });
+    await user.upload(
+      screen.getByLabelText('Attach media files'),
+      new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'photo.png', {
+        type: 'image/png',
+      }),
+    );
+    await user.click(editor);
+    await user.keyboard('What is in this picture?{Enter}');
+    await vi.waitFor(() => expect(uploadSignals).toHaveLength(1));
+
+    await user.click(stop);
+    await vi.waitFor(() =>
+      expect(
+        interception.requests.some((request) =>
+          request.url.endsWith('/cancel'),
+        ),
+      ).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const uploadAborted = uploadSignals[0]?.aborted;
+    release.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect({
+      uploadAborted,
+      draft: editor.textContent,
+      turnPosts: turnPosts(),
+      image:
+        screen.queryByRole('button', { name: 'Remove [Image #1]' }) !== null,
+      alert: screen.queryByRole('alert'),
+      rejections: rejections.reasons,
+    }).toEqual({
+      uploadAborted: true,
+      draft: '[Image #1] What is in this picture?',
+      turnPosts: 1,
+      image: true,
+      alert: null,
+      rejections: [],
+    });
+  });
+});

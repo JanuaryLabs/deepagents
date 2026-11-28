@@ -5798,6 +5798,44 @@ describe('Composer attachments', () => {
       expect(screen.getAllByText('image:retry.png:5')).toHaveLength(2);
     });
   });
+
+  it('gives an aborted send back to the composer, text and image, with no error', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const { promise, reject } = Promise.withResolvers<never>();
+    const { user, prompt } = renderRichInput({
+      persistDraft: false,
+      send: () => promise,
+    });
+
+    await user.upload(
+      screen.getByLabelText('Attach media files'),
+      new File(['bytes'], 'aborted.png', { type: 'image/png' }),
+    );
+    await user.click(prompt);
+    await user.keyboard(' what is this?');
+    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('region', { name: /rich composer snapshot/i }),
+      ).not.toHaveTextContent('[Image #1]');
+    });
+
+    await act(async () =>
+      reject(new DOMException('The operation was aborted.', 'AbortError')),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('region', { name: /rich composer snapshot/i }),
+      ).toHaveTextContent('Draft: [Image #1] what is this?');
+    });
+    expect({
+      image: screen.getByRole('img', { name: '[Image #1]' }).title,
+      alert: screen.queryByRole('alert'),
+    }).toEqual({ image: 'aborted.png', alert: null });
+  });
 });
 
 function selectText(root: HTMLElement, text: string, occurrence = 0) {
