@@ -2,6 +2,7 @@ import type { ToolUIPart } from 'ai';
 import type { ComponentType } from 'react';
 import type { ZodType } from 'zod';
 
+import type { UploadReceipt } from '../chat/zukhruf-chat-transport.ts';
 import type { ToolTip } from '../elements/interactive-element.ts';
 
 type ToolLabelBase = {
@@ -32,14 +33,24 @@ export type ToolLabel = ToolCallLabel | ToolSentenceLabel;
 
 export type StaticTool = {
   component: ComponentType<{ part: ToolUIPart }>;
-  label?: (part: ToolUIPart) => ToolLabel;
+  /**
+   * The step's line. `upload` is the attachment the call reads: the receipt
+   * whose path is a top-level value of its input; `undefined` when it reads
+   * none.
+   */
+  label?: (part: ToolUIPart, upload: UploadReceipt | undefined) => ToolLabel;
   tips?: ToolTip[];
   static: true;
 };
 
 export type ComponentTool<TSchema extends ZodType = ZodType> = {
   component: ComponentType<{ part: ToolUIPart }>;
-  label?: (part: ToolUIPart) => ToolLabel;
+  /**
+   * The step's line. `upload` is the attachment the call reads: the receipt
+   * whose path is a top-level value of its input; `undefined` when it reads
+   * none.
+   */
+  label?: (part: ToolUIPart, upload: UploadReceipt | undefined) => ToolLabel;
   inputSchema: TSchema;
   description: string;
   requiresUserInput?: boolean;

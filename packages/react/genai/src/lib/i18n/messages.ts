@@ -40,6 +40,11 @@ export type GenaiMessages = {
   'steps.unknownStep': string;
   'steps.thinking': string;
   'steps.cancelledByUser': string;
+  /** A step that reads a file the user attached, named by the attachment. */
+  'steps.readUpload': Message<{
+    name: string;
+    status: 'running' | 'complete' | 'error';
+  }>;
   'chat.greeting': string;
   'chat.retry': string;
   /** Shown above the retry button when a send or stream fails. */
@@ -177,6 +182,12 @@ export const en: GenaiMessages = {
   'steps.unknownStep': 'Step',
   'steps.thinking': 'Thinking...',
   'steps.cancelledByUser': 'Cancelled by user',
+  'steps.readUpload': ({ name, status }) =>
+    ({
+      running: `Reading ${name}`,
+      complete: `Read ${name}`,
+      error: `Could not read ${name}`,
+    })[status],
   'chat.greeting': 'How can I help today?',
   'chat.retry': 'Try Again',
   'chat.error': 'Something went wrong. Try again.',

@@ -12,8 +12,8 @@ import {
 import { PersistedPromptText } from '@deepagents/react-input/browser';
 
 import { pastedTextLabel, useGenaiMessages } from '../../../i18n/provider.tsx';
+import { extractUploads } from '../../upload-receipts.ts';
 import { formatUsageFigures, parseMetadataUsage } from '../../usage.ts';
-import { uploadReceiptSchema } from '../../zukhruf-chat-transport.ts';
 import { useMessageItem } from '../messages-context.ts';
 import { CollapsibleDisclosure } from './collapsible-disclosure.tsx';
 
@@ -52,16 +52,6 @@ function extractReminders(message: UIMessage): UserReminderMetadata[] {
       candidate.text.trim().length > 0
     );
   });
-}
-
-function extractUploads(message: UIMessage) {
-  const raw = metadataField(message, 'uploads');
-  return Array.isArray(raw)
-    ? raw.flatMap((value) => {
-        const receipt = uploadReceiptSchema.safeParse(value);
-        return receipt.success ? [receipt.data] : [];
-      })
-    : [];
 }
 
 /**

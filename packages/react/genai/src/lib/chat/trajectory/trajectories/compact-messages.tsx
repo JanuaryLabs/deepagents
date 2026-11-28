@@ -34,6 +34,8 @@ import type {
 } from '../../../tools/registry.ts';
 import { useAgent } from '../../agent-context.tsx';
 import { isToolStateAborted } from '../../tool-abort.ts';
+import { useUploadReceipts } from '../../upload-receipts.ts';
+import type { UploadReceipt } from '../../zukhruf-chat-transport.ts';
 import {
   CompactDisclosureChevron,
   compactDisclosureTriggerClass,
@@ -43,6 +45,7 @@ import {
   useMessagesContext,
   useMessagesStatus,
 } from '../messages-context.ts';
+import { resolveToolLabel } from '../resolve-tool-label.ts';
 import { Segment } from '../segments/index.tsx';
 import {
   type MessageTrajectorySegment,
@@ -299,6 +302,7 @@ function getReasoningPreview(segment: MessageTrajectorySegment) {
 function getSegmentLabel(
   segment: MessageTrajectorySegment,
   registry: ComponentRegistry | undefined,
+  receipts: ReadonlyMap<string, UploadReceipt>,
   t: GenaiTranslate,
 ): CompactSegmentLabel {
   if (segment.kind === 'reasoning') {
@@ -325,7 +329,7 @@ function getSegmentLabel(
   if (segment.kind === 'tool' && isStaticToolUIPart(segment.part)) {
     const toolPart = segment.part;
     const { toolEntry, toolKey } = resolveToolEntry(toolPart, registry);
-    const label = toolEntry?.label?.(toolPart);
+    const label = resolveToolLabel(toolPart, toolEntry, receipts, t);
 
     if (label?.kind === 'sentence') {
       return {
@@ -633,9 +637,10 @@ function CompactTrajectoryGroup({
   const { message } = useMessageItem();
   const status = useMessagesStatus();
   const t = useGenaiMessages();
+  const receipts = useUploadReceipts();
   const [isOpen, setIsOpen] = useState(!group.hasLaterText);
   const labels = group.items.map(({ segment }) =>
-    getSegmentLabel(segment, registry, t),
+    getSegmentLabel(segment, registry, receipts, t),
   );
   const groupStatus = getGroupStatus({
     items: group.items,

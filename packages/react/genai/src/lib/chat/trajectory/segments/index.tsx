@@ -25,8 +25,10 @@ import {
   useShowDebug,
 } from '../../message-parts.tsx';
 import { isToolAborted } from '../../tool-abort.ts';
+import { useUploadReceipts } from '../../upload-receipts.ts';
 import type { MessagesContextValue } from '../messages-context.ts';
 import { useMessagesStatus } from '../messages-context.ts';
+import { resolveToolLabel } from '../resolve-tool-label.ts';
 import { ToolLabelBlock } from '../tool-label.tsx';
 import type { MessageTrajectorySegment } from '../trajectory-segments.ts';
 
@@ -143,12 +145,13 @@ function SegmentTool({
   const agent = useAgent();
   const status = useMessagesStatus();
   const t = useGenaiMessages();
+  const receipts = useUploadReceipts();
   const { part: toolPart } = segment;
   if (!isStaticToolUIPart(toolPart)) return null;
   const { toolEntry } = resolveToolEntry(toolPart, agent.registry);
   const activeClientInput = isActiveClientInputTool(toolEntry, toolPart.state);
   const aborted = !activeClientInput && isToolAborted(toolPart, status);
-  const baseLabel = toolEntry?.label?.(toolPart);
+  const baseLabel = resolveToolLabel(toolPart, toolEntry, receipts, t);
   const label = aborted
     ? {
         ...(baseLabel ?? { name: getStaticToolName(toolPart) }),
