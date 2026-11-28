@@ -43,8 +43,8 @@ function findReadUpload(
 
 /**
  * A static tool step's label: the host's label, which gets the upload the
- * call reads; else, for a read of an attachment, its name; else none, and the
- * step draws its call line.
+ * call reads; when it gives none, for a read of an attachment, its name; else
+ * none, and the step draws its call line.
  */
 export function resolveToolLabel(
   part: ToolUIPart,
@@ -53,7 +53,8 @@ export function resolveToolLabel(
   t: GenaiTranslate,
 ): ToolLabel | undefined {
   const upload = findReadUpload(part.input, receipts);
-  if (toolEntry?.label) return toolEntry.label(part, upload);
+  const hostLabel = toolEntry?.label?.(part, upload);
+  if (hostLabel) return hostLabel;
   if (!upload) return undefined;
   return {
     kind: 'sentence',
