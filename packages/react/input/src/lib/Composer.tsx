@@ -1317,6 +1317,8 @@ function ComposerRootInner({
           if (mountedRef.current) {
             replaceEditorContent(submittedContent);
             editor?.commands.focus('end');
+            // An aborted send is the user's own choice, such as Stop pressed while its upload runs: nothing failed.
+            if (error instanceof Error && error.name === 'AbortError') return;
             setComposer((state) => ({
               ...state,
               error:

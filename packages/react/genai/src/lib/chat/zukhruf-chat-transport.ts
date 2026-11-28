@@ -113,12 +113,20 @@ export class ZukhrufChatTransport extends DefaultChatTransport<AgentUIMessage> {
   /**
    * Store an image under the session and return its receipt. The session does
    * not need to exist yet. A refused upload throws the AI SDK's `APICallError`
-   * with the response's status and text, as a refused send does.
+   * with the response's status and text, as a refused send does. An aborted
+   * `signal` aborts the request, and the upload rejects with its `AbortError`.
+   * The signal is optional, as `fetch`'s is: a host that uploads a prefill's
+   * files has no Stop to abort them with.
    */
-  async uploadFile(sessionId: string, file: File) {
+  async uploadFile(
+    sessionId: string,
+    file: File,
+    options?: { signal?: AbortSignal },
+  ) {
     const url = `${sessionApi(this.sessionsApi, sessionId)}/uploads`;
     const response = await this.request(url, {
       method: 'POST',
+      signal: options?.signal,
       headers: {
         'content-type': file.type,
         [UPLOAD_FILENAME_HEADER]: encodeURIComponent(file.name),

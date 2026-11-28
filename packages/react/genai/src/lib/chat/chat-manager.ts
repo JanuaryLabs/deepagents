@@ -56,6 +56,8 @@ export class ChatManager {
   private readonly submissions = new SerialJobExecutor();
   /** Only the latest Stop resumes a refused turn, and `settled` waits for it. */
   private stopsPressed = 0;
+  /** One per submission whose files still upload: Stop aborts each, so none of them is sent. */
+  private readonly uploads = new Set<AbortController>();
 
   onResetChat: (chatId: string) => void;
 
@@ -87,26 +89,35 @@ export class ChatManager {
 
   /**
    * Resolves once the message is queued or handed to the chat; rejects,
-   * sending nothing, when a file cannot be prepared or uploaded.
+   * sending nothing, when a file cannot be prepared or uploaded. A Stop
+   * pressed before its files have uploaded aborts the uploads, and it rejects
+   * with their `AbortError`, sending nothing.
    */
   submit(submission: ChatSubmission): Promise<void> {
     this.chat.clearError();
     const { files = [], ...message } = submission;
     const chatId = this.chat.id;
-    return this.submissions.run(async () => {
-      if (files.length === 0) {
+    if (files.length === 0) {
+      return this.submissions.run(async () => {
         this.assertCurrentChat(chatId);
         this.send(message);
-        return;
+      });
+    }
+    const upload = new AbortController();
+    this.uploads.add(upload);
+    return this.submissions.run(async () => {
+      try {
+        const uploads = await Promise.all(
+          files.map((file) =>
+            this.uploadFile(chatId, file, { signal: upload.signal }),
+          ),
+        );
+        this.assertCurrentChat(chatId);
+        this.send({ ...message, metadata: { ...message.metadata, uploads } });
+      } finally {
+        this.uploads.delete(upload);
       }
-      const uploads = await this.uploadFiles(chatId, files);
-      this.assertCurrentChat(chatId);
-      this.send({ ...message, metadata: { ...message.metadata, uploads } });
     });
-  }
-
-  private async uploadFiles(chatId: string, files: readonly File[]) {
-    return Promise.all(files.map((file) => this.uploadFile(chatId, file)));
   }
 
   private assertCurrentChat(chatId: string): void {
@@ -147,8 +158,9 @@ export class ChatManager {
    * once the server answers. Rejects when the cancel fails: the turn may
    * still run. When the server refuses the cancel, the chat resumes the turn's
    * stream, so the answer keeps arriving, and later submissions wait for that
-   * turn to end. A prefill still pending is cleared: the user chose not to
-   * send it.
+   * turn to end. A submission whose files still upload is not sent: its
+   * uploads are aborted. A prefill still pending is cleared: the user chose
+   * not to send it.
    */
   stop(): Promise<void> {
     const prefill = readPrefill();
@@ -158,6 +170,7 @@ export class ChatManager {
     ) {
       clearPrefill();
     }
+    for (const upload of this.uploads) upload.abort();
     const press = ++this.stopsPressed;
     const outcome = Promise.allSettled([
       this.chat.stop(),

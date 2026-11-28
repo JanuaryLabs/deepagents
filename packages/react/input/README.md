@@ -97,6 +97,8 @@ A submission carries its attached files in `files`, in placeholder order (`[Imag
 <Composer.Root onSubmit={(submission) => send(submission.prompt, submission.files)} {...words}>
 ```
 
+When the promise `onSubmit` returns rejects, the composer gets the draft back, its text and its attachments, and shows the error. A rejection named `AbortError`, as an aborted `fetch` gives, gets the draft back with no error: the user stopped the send, nothing failed.
+
 ## Features
 
 [COMPOSER_FEATURE_MATRIX.md](./COMPOSER_FEATURE_MATRIX.md) lists what the composer does and the contract of each feature.
