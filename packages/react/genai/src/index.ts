@@ -11,6 +11,7 @@ export * from './lib/chat/tools-schema.ts';
 export * from './lib/chat/trajectory/index.ts';
 export * from './lib/chat/usage.ts';
 export {
+  type UploadReceipt,
   ZukhrufChatTransport,
   type ZukhrufChatTransportOptions,
 } from './lib/chat/zukhruf-chat-transport.ts';

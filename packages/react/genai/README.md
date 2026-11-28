@@ -114,6 +114,23 @@ Providers nest. An inner provider changes only the keys it gives, the `markdown`
 
 The parts of `@deepagents/react-input` that `ChatComposer` renders, such as the editor and the attachment strip, ship no words of their own: `ChatComposer` fills them from the same catalog. An attachment is named by `composer.attachment({ media, number })` wherever the user sees it: its token in the editor, its preview, `composer.removeAttachment({ label })` and `composer.attachmentMissing({ label })`. The editor draws a pasted block as `composer.pastedText({ chars })`. Only the drawing changes: the prompt the model reads keeps the `[Image #N]` and `[Pasted Content N chars]` tokens, and a paste still expands to its text. When a submission fails, the alert shows `composer.uploadTooLarge` for an upload refused with 413, `composer.uploadUnsupported` for 415, `composer.uploadFailed` for any other refused upload, and `composer.sendFailed` for anything else; the server's own detail never reaches the page.
 
+A step that reads a file the user attached is named by the file, never by its sandbox path. A static tool call reads an attachment when a top-level string value of its input equals the `path` of an upload receipt that any user message of the chat holds in `metadata.uploads`; the tool's name does not matter. With no host label, the step reads `steps.readUpload({ name, status })`: `Reading scan.jpg` while the call runs, `Read scan.jpg` once it answers, and `Could not read scan.jpg` when it fails or is denied. A host label wins, and gets the receipt as its second argument, `undefined` when the call reads no attachment:
+
+```tsx
+import type { ComponentRegistry } from '@deepagents/react-genai';
+
+const registry: ComponentRegistry = {
+  readFile: {
+    static: true,
+    component: () => null,
+    label: (_part, upload) =>
+      upload
+        ? { kind: 'sentence', text: `قرأت ${upload.name}` }
+        : { name: 'readFile' },
+  },
+};
+```
+
 `ChatComposer.Provider` refuses what the server would: `maxExpandedTextChars` refuses a send whose prompt, its pasted content expanded, is longer, with `composer.promptTooLong({ chars, maxChars })`, and `maxUploadBytes` refuses a picked, pasted or dropped file of more bytes, with `composer.fileTooLarge({ name, maxBytes })`, and uploads nothing. Pass the runtime's discovery, `capabilities.uploads.maxBytes`, as `maxUploadBytes`, beside its `mediaTypes` as `acceptedMediaTypes`.
 
 ## Scrolling

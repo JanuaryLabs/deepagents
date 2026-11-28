@@ -31,6 +31,9 @@ export const uploadReceiptSchema = z.strictObject({
   url: z.url(),
 });
 
+/** A file the user attached, as the upload route stored it in the sandbox. */
+export type UploadReceipt = z.infer<typeof uploadReceiptSchema>;
+
 export interface ZukhrufChatTransportOptions {
   /** Session collection URL discovered from Zukhruf. */
   api: string;

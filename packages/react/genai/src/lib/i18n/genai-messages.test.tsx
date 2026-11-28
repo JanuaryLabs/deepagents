@@ -84,6 +84,12 @@ const ar: GenaiMessages = {
   'steps.unknownStep': 'خطوة',
   'steps.thinking': 'يفكّر…',
   'steps.cancelledByUser': 'ألغاه المستخدم',
+  'steps.readUpload': ({ name, status }) =>
+    ({
+      running: `يقرأ ${name}`,
+      complete: `قرأ ${name}`,
+      error: `تعذّرت قراءة ${name}`,
+    })[status],
   'chat.greeting': 'كيف أساعدك اليوم؟',
   'chat.retry': 'حاول مجددًا',
   'chat.error': 'حدث خطأ. حاول مجددًا.',
