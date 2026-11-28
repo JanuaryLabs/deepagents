@@ -1321,6 +1321,14 @@ function insertFileMentionInView(
   view.dispatch(transaction.scrollIntoView());
 }
 
+/** Joins drafts into one, each starting on its own line, and leaves out the empty ones. */
+export function joinDrafts(drafts: JSONContent[]): JSONContent {
+  const blocks = drafts
+    .filter((draft) => draft.content?.some((block) => block.content?.length))
+    .flatMap((draft) => draft.content ?? []);
+  return blocks.length > 0 ? { type: 'doc', content: blocks } : emptyDoc();
+}
+
 export function renumberImageAttachmentAtoms(
   content: JSONContent,
   remoteCount: number,
