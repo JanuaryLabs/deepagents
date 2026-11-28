@@ -1,5 +1,5 @@
 import { Attachment } from '@zukhruf/shadcn';
-import type { Citation, ToolUIPart } from 'ai';
+import type { ToolUIPart } from 'ai';
 import { cn } from 'cn';
 import type { Nodes, PhrasingContent, Root } from 'mdast';
 import { createContext, use, useMemo } from 'react';
@@ -12,21 +12,16 @@ import {
   InteractiveResponse,
 } from '../components/InteractiveResponse.tsx';
 import { ToolDebug } from '../components/tool-debug.tsx';
-import { useIsAssistantSnapshotRender } from '../copy/assistant-snapshot.tsx';
 import { useGenaiMessages } from '../i18n/provider.tsx';
 import { RenderPart } from '../renderers/render-part.tsx';
 import { useAgent, useAgentStatus } from './agent-context.tsx';
-import { citationsInReadingOrder } from './citation-order.ts';
 import {
-  type CitationSource,
-  type UrlCitation,
-  citationIndexOf,
-  extractSourcesFromMessage,
-  urlCitationsOf,
+  type AnswerText,
+  type PlacedCitation,
+  markCitations,
 } from './citations.ts';
 import {
   type MessagesContextValue,
-  useMessageItem,
   useMessagesContext,
 } from './trajectory/messages-context.ts';
 
@@ -119,37 +114,28 @@ export function MessageAttachmentPart({
 // sentence through the same element path as a host's elements.
 const CITATION_TAG = 'genai-citation';
 
-function placeCitations(text: string, citations: UrlCitation[]): string {
-  return citationsInReadingOrder(text, citations)
-    .reverse()
-    .reduce(
-      (marked, { at, order }) =>
-        `${marked.slice(0, at)}<${CITATION_TAG} citation="${order}" />${marked.slice(at)}`,
-      text,
-    );
-}
-
 type TextCitations = {
-  citations: UrlCitation[];
-  sources: CitationSource[];
+  citations: PlacedCitation[];
   HostCitation: MessagesContextValue['citation'];
 };
 
-// The citations of the text part being rendered, for the citation tags inside it.
+// The citations of the text being rendered, for the citation tags inside it.
 const TextCitationsContext = createContext<TextCitations | null>(null);
 
 function CitationAt(props: Record<string, unknown>) {
   const cited = use(TextCitationsContext);
-  const citation = cited?.citations[Number(props.citation)];
-  if (!cited || !citation) return null;
-  const index = citationIndexOf(cited.sources, citation.source.url);
-  if (index === null) return null;
+  if (!cited)
+    throw new Error('A citation tag is drawn only inside AssistantTextPart');
+  // The model's own text may hold a citation tag that places no citation.
+  const placed = cited.citations[Number(props.citation)];
+  if (!placed) return null;
+  const { citation, source } = placed;
   if (cited.HostCitation)
-    return <cited.HostCitation citation={citation} index={index} />;
+    return <cited.HostCitation citation={citation} index={source.number} />;
   return (
     <CitationPill
       source={{ url: citation.source.url, title: citation.source.title }}
-      index={index}
+      index={source.number}
     >
       {citation.citedText ? (
         <blockquote dir="auto">{citation.citedText}</blockquote>
@@ -305,30 +291,21 @@ const CITATION_GROUP_ELEMENT: GenAIInteractiveElement = {
 
 export function AssistantTextPart({
   text,
-  citations,
   elements,
   className,
 }: {
-  text: string;
-  citations?: Citation[];
+  text: AnswerText;
   elements?: GenAIInteractiveElement[];
   className?: string;
 }) {
   const { status } = useAgentStatus();
-  const isSnapshotRender = useIsAssistantSnapshotRender();
   const { citation: HostCitation } = useMessagesContext();
-  const { message } = useMessageItem();
 
-  const urlCitations = useMemo(() => urlCitationsOf(citations), [citations]);
   const cited = useMemo<TextCitations>(
-    () => ({
-      citations: urlCitations,
-      sources: extractSourcesFromMessage(message),
-      HostCitation,
-    }),
-    [urlCitations, message, HostCitation],
+    () => ({ citations: text.citations, HostCitation }),
+    [text.citations, HostCitation],
   );
-  const hasCitations = urlCitations.length > 0;
+  const hasCitations = text.citations.length > 0;
   const { withCitations, remarkPlugins } = useMemo(() => {
     const markers = [
       ...(elements ?? []),
@@ -353,9 +330,13 @@ export function AssistantTextPart({
           elements={withCitations}
           remarkPlugins={remarkPlugins}
           animated={SLIDE_UP_ANIMATED}
-          isAnimating={!isSnapshotRender && status === 'streaming'}
+          isAnimating={status === 'streaming'}
         >
-          {hasCitations ? placeCitations(text, urlCitations) : text}
+          {markCitations(
+            text,
+            (placed) =>
+              `<${CITATION_TAG} citation="${text.citations.indexOf(placed)}" />`,
+          )}
         </InteractiveResponse>
       </div>
     </TextCitationsContext>
@@ -374,6 +355,5 @@ export function ToolPartContent({ part }: { part: ToolUIPart }) {
 
 export function useShowDebug(): boolean {
   const { debugMode } = useAgent();
-  const isSnapshotRender = useIsAssistantSnapshotRender();
-  return !!debugMode && !isSnapshotRender;
+  return !!debugMode;
 }

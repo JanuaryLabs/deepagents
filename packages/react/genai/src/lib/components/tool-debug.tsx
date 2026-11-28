@@ -14,7 +14,7 @@ export function ToolDebug({ part }: { part: ToolUIPart }) {
   const t = useGenaiMessages();
 
   return (
-    <Tool data-copy-exclude="assistant-snapshot">
+    <Tool>
       <ToolHeader
         title={t('tool.executing', { tool: getToolName(part) })}
         part={part}
@@ -38,7 +38,7 @@ export function ToolDebug({ part }: { part: ToolUIPart }) {
 export function DynamicToolDebug({ part }: { part: DynamicToolUIPart }) {
   const t = useGenaiMessages();
   return (
-    <Tool data-copy-exclude="assistant-snapshot">
+    <Tool>
       <ToolHeader
         title={t('tool.executing', { tool: part.toolName })}
         part={part}

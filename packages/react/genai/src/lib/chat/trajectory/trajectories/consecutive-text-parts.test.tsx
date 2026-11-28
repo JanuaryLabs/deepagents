@@ -6,6 +6,7 @@ import type { Citation, UIMessage, UIMessageChunk } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChatDataTypes } from '@deepagents/context';
+import { extractAnswer, markCitations } from '@deepagents/react-genai';
 
 import { citedAnswers } from '../../../../testing/cited-answers.ts';
 import { StoredMessagesTransport } from '../../../../testing/stored-messages-transport.ts';
@@ -20,18 +21,64 @@ const question: ChatMessage = {
   parts: [{ type: 'text', text: 'How long does the paint take to dry?' }],
 };
 
+/** A host's own copy of an answer, built from react-genai's answer model. */
+function HostNote({ message }: { message: ChatMessage }) {
+  const { texts, sources } = extractAnswer(message);
+  return (
+    <>
+      <output data-testid="host-text">
+        {texts
+          .map((text) =>
+            markCitations(text, ({ source }) => `[${source.number}]`),
+          )
+          .join('\n')}
+      </output>
+      <output data-testid="host-pills">
+        {texts
+          .flatMap((text) =>
+            text.citations.map(({ source }) => `Source ${source.number}`),
+          )
+          .join(',')}
+      </output>
+      <output data-testid="host-sources">
+        {sources
+          .map(({ number, title, url }) => `[${number}] ${title} — ${url}`)
+          .join('\n')}
+      </output>
+    </>
+  );
+}
+
+function hostNote() {
+  const text = screen.getByTestId('host-text').textContent;
+  const sources = screen.getByTestId('host-sources').textContent;
+  return {
+    copied: sources ? `${text}\n\n${sources}` : text,
+    pills: screen.getByTestId('host-pills').textContent?.split(','),
+  };
+}
+
+function pillNames() {
+  return screen
+    .queryAllByRole('button', { name: /^Source / })
+    .map((pill) => pill.getAttribute('aria-label'));
+}
+
 function Chat({ messages }: { messages: ChatMessage[] }) {
   return (
     <CompactMessages.Root messages={messages}>
       {messages.map((message, index) => (
         <CompactMessages.Item key={message.id} message={message} index={index}>
           {message.role === 'assistant' ? (
-            <section data-testid="answer">
-              <CompactMessages.AssistantContent />
-              <CompactMessages.Actions>
-                <CompactMessages.CopyAction />
-              </CompactMessages.Actions>
-            </section>
+            <>
+              <section data-testid="answer">
+                <CompactMessages.AssistantContent />
+                <CompactMessages.Actions>
+                  <CompactMessages.CopyAction />
+                </CompactMessages.Actions>
+              </section>
+              <HostNote message={message} />
+            </>
           ) : (
             <CompactMessages.UserBubble />
           )}
@@ -283,6 +330,38 @@ describe.each(citedAnswers)(
       }).toEqual({
         status: 'streaming',
         drawn: { ...expected.drawn, documents: 1 },
+      });
+    });
+
+    it('gives a host, through extractAnswer and markCitations, the copy and the pill numbers in static mode (#6384)', async () => {
+      using stack = new DisposableStack();
+      stack.defer(cleanup);
+      const copied = stubClipboard(stack);
+
+      renderStatic(perParagraph);
+
+      expect(hostNote()).toEqual({
+        copied: await copyAnswer(copied),
+        pills: pillNames(),
+      });
+    });
+
+    it('gives a host, through extractAnswer and markCitations, the copy and the pill numbers in streaming mode (#6384)', async () => {
+      const expected = await oneBlockAnswer(oneBlock);
+      using stack = new DisposableStack();
+      stack.defer(cleanup);
+
+      await renderStreaming(stack, perParagraph);
+
+      await vi.waitFor(() =>
+        expect(pillNames()).toHaveLength(expected.drawn.pills.length),
+      );
+      expect({
+        status: screen.getByTestId('status').textContent,
+        note: hostNote(),
+      }).toEqual({
+        status: 'streaming',
+        note: { copied: expected.copied, pills: pillNames() },
       });
     });
 

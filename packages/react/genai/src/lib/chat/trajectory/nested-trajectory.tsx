@@ -3,9 +3,10 @@ import { isToolUIPart } from 'ai';
 import { cn } from 'cn';
 import { memo, useMemo } from 'react';
 
+import { AssistantTextPart } from '../message-parts.tsx';
 import { Segment } from './segments/index.tsx';
 import {
-  buildMessageTrajectorySegments,
+  buildMessageTrajectory,
   getSegmentKey,
 } from './trajectory-segments.ts';
 import type { MessageTrajectorySegment } from './trajectory-segments.ts';
@@ -13,10 +14,8 @@ import type { MessageTrajectorySegment } from './trajectory-segments.ts';
 function getSegmentCacheKey(segment: MessageTrajectorySegment, index: number) {
   const prefix = `${getSegmentKey(segment, index)}:${segment.kind}`;
 
-  if (segment.kind === 'text') {
-    const text = segment.parts
-      .map(({ part }) => (part.type === 'text' ? part.text : ''))
-      .join('\u001f');
+  if (segment.kind === 'text' || segment.kind === 'commentary') {
+    const text = segment.parts.map(({ part }) => part.text).join('\u001f');
     return `${prefix}:${text}`;
   }
 
@@ -82,6 +81,17 @@ const NestedTrajectorySegment = memo(function NestedTrajectorySegment({
   if (segment.kind === 'text') {
     return <Segment.Text segment={segment} className="text-xs" />;
   }
+  if (segment.kind === 'commentary') {
+    return (
+      <AssistantTextPart
+        text={{
+          text: segment.parts.map(({ part }) => part.text).join(''),
+          citations: [],
+        }}
+        className="text-xs"
+      />
+    );
+  }
   if (segment.kind === 'file') {
     return <Segment.File segment={segment} />;
   }
@@ -115,7 +125,7 @@ export function NestedTrajectory({
   className?: string;
 }) {
   const segments = useMemo(
-    () => buildMessageTrajectorySegments(parts),
+    () => buildMessageTrajectory(parts).segments,
     [parts],
   );
 

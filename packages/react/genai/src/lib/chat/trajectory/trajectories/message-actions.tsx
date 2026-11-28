@@ -3,7 +3,7 @@ import { Braces, Check, Copy, RefreshCw } from 'lucide-react';
 import { Children, type ReactNode } from 'react';
 
 import { ChatActionButton } from '../../../components/ChatAction.tsx';
-import { extractAssistantRawText } from '../../../copy/assistant-snapshot.tsx';
+import { formatAnswerAsText } from '../../../copy/answer-text.ts';
 import { useGenaiMessages } from '../../../i18n/provider.tsx';
 import { useCopyFeedback } from '../../../ui/use-copy-feedback.ts';
 import { useAgentMessages } from '../../agent-context.tsx';
@@ -34,10 +34,7 @@ export function MessagesActions({
   if (!complete || Children.toArray(children).length === 0) return null;
 
   return (
-    <div
-      data-copy-exclude="assistant-snapshot"
-      className={cn('mt-1 flex items-center gap-0.5', className)}
-    >
+    <div className={cn('mt-1 flex items-center gap-0.5', className)}>
       {children}
     </div>
   );
@@ -57,7 +54,7 @@ export function CopyAssistantMessageAction({
     <ChatActionButton
       aria-label={t(copied ? 'message.copied' : 'message.copy')}
       className={cn('p-1.5', className)}
-      onClick={() => void copy(extractAssistantRawText(message, elements))}
+      onClick={() => void copy(formatAnswerAsText(message, elements))}
       icon={
         copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />
       }

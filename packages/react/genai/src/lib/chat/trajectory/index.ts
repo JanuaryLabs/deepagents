@@ -13,11 +13,7 @@ export {
   type MessagesContextValue,
 } from './messages-context.ts';
 export { NestedTrajectory } from './nested-trajectory.tsx';
-export {
-  Segment,
-  isCommentaryTextPart,
-  useToolSegment,
-} from './segments/index.tsx';
+export { Segment, useToolSegment } from './segments/index.tsx';
 export { ToolArg } from './tool-label.tsx';
 export {
   CompactMessages,
@@ -44,4 +40,4 @@ export {
   MessagesUserBubble,
   UserMessageContent,
 } from './trajectories/user-message.tsx';
-export { getSegmentKey } from './trajectory-segments.ts';
+export { getSegmentKey, isCommentaryTextPart } from './trajectory-segments.ts';
