@@ -1,11 +1,12 @@
 import { type MCPClient, createMCPClient } from '@ai-sdk/mcp';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { HttpServer } from '@zukhruf/testing/http';
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 
@@ -61,6 +62,8 @@ interface McpServerOptions {
   handshake?(disconnected: AbortSignal): Promise<void>;
   sessions?: string[];
   closed?: string[];
+  /** Called on each DELETE, the client closing its session. */
+  deleted?(): void;
 }
 
 type ToolAnswer =
@@ -86,6 +89,7 @@ async function startMcpServer(options: McpServerOptions) {
   ) => {
     if (request.method === 'DELETE') {
       options.closed?.push(String(request.headers['mcp-session-id']));
+      options.deleted?.();
       response.writeHead(200).end();
       return;
     }
@@ -163,9 +167,9 @@ async function startMcpServer(options: McpServerOptions) {
       );
     }
   };
-  return new HttpServer().start((request, response) => {
+  return new HttpServer((request, response) => {
     void respond(request, response);
-  });
+  }).serve(new TcpEndpoint());
 }
 
 function connectTo(server: { origin: string }) {
@@ -304,15 +308,6 @@ async function initialize(plugin: ReturnType<typeof mcp>) {
     defineStack(async (resources) => ({
       storage: new ControlledAgentStorage(adapters(resources)),
     })),
-  );
-}
-
-/** Resolves on the server's first DELETE, the client closing its session. */
-function sessionDeleted(server: { server: Server }) {
-  return new Promise<void>((resolve) =>
-    server.server.on('request', (request: IncomingMessage) => {
-      if (request.method === 'DELETE') resolve();
-    }),
   );
 }
 
@@ -729,12 +724,13 @@ test(
   { timeout: 10_000 },
   async () => {
     const release = Promise.withResolvers<void>();
+    const deleted = Promise.withResolvers<void>();
     await using server = await startMcpServer({
       tools: () => ['echo'],
       call: (_name, text) => text,
       handshake: () => release.promise,
+      deleted: deleted.resolve,
     });
-    const deleted = sessionDeleted(server);
 
     await assert.rejects(
       initialize(
@@ -753,7 +749,7 @@ test(
       },
     );
     release.resolve();
-    await deleted;
+    await deleted.promise;
   },
 );
 
@@ -761,11 +757,12 @@ test(
   'a server that never lists its tools fails runtime start at connectTimeoutMs and its client is closed',
   { timeout: 10_000 },
   async () => {
+    const deleted = Promise.withResolvers<void>();
     await using server = await startMcpServer({
       tools: () => new Promise<never>(() => {}),
       call: (_name, text) => text,
+      deleted: deleted.resolve,
     });
-    const deleted = sessionDeleted(server);
 
     await assert.rejects(
       initialize(
@@ -780,7 +777,7 @@ test(
           'required MCP servers failed to initialize: alpha: timed out awaiting tools/list after 2s',
       },
     );
-    await deleted;
+    await deleted.promise;
   },
 );
 

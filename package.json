@@ -61,6 +61,7 @@
     "@zukhruf/eslint": "^0.8.179",
     "@zukhruf/fs": "^0.8.179",
     "@zukhruf/git-hooks": "^0.8.179",
+    "@zukhruf/net": "^0.8.223",
     "@zukhruf/nx": "^0.8.179",
     "@zukhruf/sqlite-open": "^0.8.179",
     "@zukhruf/testing": "^0.8.179",

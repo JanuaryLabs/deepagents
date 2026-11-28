@@ -122,24 +122,27 @@ when a test needs a deadline. AI message chunks, transport behavior, and runtime
 
 ## HTTP servers
 
-Use `HttpServer` for a disposable loopback server with a native request handler:
+Use `HttpServer` of `@zukhruf/net/http` for a disposable loopback server with a native request handler:
 
 ```ts
-import { HttpServer } from '@zukhruf/testing/http';
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 
-await using server = await new HttpServer().start((_request, response) => {
+await using server = await new HttpServer((_request, response) => {
   response.end('hello');
-});
+}).serve(new TcpEndpoint());
 const response = await fetch(server.origin);
 ```
 
-Each `start(handler)` binds `127.0.0.1` on an available port and resolves after
-listening. The handle exposes `origin`, the native HTTP `server`, and bound
-`cleanup()`. Use handle cleanup to stop early; repeated cleanup is safe. Disposal
-stops accepting requests, closes active HTTP connections, and awaits shutdown,
-including after scope failure. Upgraded connections and work started by handlers
-remain caller-owned. Bind and cleanup errors reject. Routes, body parsing, error
-responses, request recording, and protocol assertions stay in the tests.
+`serve(new TcpEndpoint())` binds `127.0.0.1` on an available port and resolves
+after listening. The serving exposes `origin` and `address`; `close()` stops it
+early. Close and disposal stop accepting connections, destroy each connection the
+server accepted, also an upgraded one, and wait until each has closed, including
+after scope failure. Work started by handlers remains caller-owned. A handler that
+reads a value built from its own serving's origin needs the serving typed
+(`await using server: HttpServing<SocketAddress> = ...`), because TypeScript cannot
+infer it from the handler. Routes, body parsing, error responses, request
+recording, and protocol assertions stay in the tests.
 
 ## Databases
 

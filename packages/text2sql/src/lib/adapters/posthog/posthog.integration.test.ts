@@ -1,5 +1,6 @@
 import type { LanguageModelV4GenerateResult } from '@ai-sdk/provider';
-import { HttpServer } from '@zukhruf/testing/http';
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import type {
@@ -58,7 +59,7 @@ it('uses the native HTTP transport with rotating bearer tokens and local paginat
     authorization?: string;
     body: unknown;
   }> = [];
-  await using server = await new HttpServer().start(
+  await using server = await new HttpServer(
     jsonErrors(async (request, response) => {
       const body = await readJsonBody(request);
       requests.push({
@@ -89,7 +90,7 @@ it('uses the native HTTP transport with rotating bearer tokens and local paginat
       }
       response.writeHead(404).end();
     }),
-  );
+  ).serve(new TcpEndpoint());
 
   let tokenCalls = 0;
   const transport = createPostHogTransport({
@@ -142,7 +143,7 @@ it('uses the native HTTP transport with rotating bearer tokens and local paginat
 
 it('sends named HogQL values unchanged in the query request body', async () => {
   const bodies: unknown[] = [];
-  await using server = await new HttpServer().start(
+  await using server = await new HttpServer(
     jsonErrors(async (request, response) => {
       const body = await readJsonBody(request);
       bodies.push(body);
@@ -154,7 +155,7 @@ it('sends named HogQL values unchanged in the query request body', async () => {
           : { results: [[1]], columns: ['value'] },
       );
     }),
-  );
+  ).serve(new TcpEndpoint());
 
   const adapter = new PostHog({
     transport: createPostHogTransport({
@@ -220,7 +221,7 @@ it('decodes shell-escaped dollar property names before validation and execution'
 });
 
 it('reports API failures without leaking the bearer token', async () => {
-  await using server = await new HttpServer().start(
+  await using server = await new HttpServer(
     jsonErrors(async (_request, response) => {
       response.setHeader('retry-after', '2');
       json(
@@ -229,7 +230,7 @@ it('reports API failures without leaking the bearer token', async () => {
         429,
       );
     }),
-  );
+  ).serve(new TcpEndpoint());
 
   const transport = createPostHogTransport({
     host: server.origin,
@@ -322,13 +323,13 @@ it('rejects unsafe hosts, redirects, and timed-out requests', async () => {
   );
 
   {
-    await using redirectServer = await new HttpServer().start(
+    await using redirectServer = await new HttpServer(
       jsonErrors(async (_request, response) => {
         response
           .writeHead(302, { location: 'https://attacker.invalid/' })
           .end();
       }),
-    );
+    ).serve(new TcpEndpoint());
     const transport = createPostHogTransport({
       host: redirectServer.origin,
       projectId: 1,
@@ -341,12 +342,12 @@ it('rejects unsafe hosts, redirects, and timed-out requests', async () => {
   }
 
   {
-    await using slowServer = await new HttpServer().start(
+    await using slowServer = await new HttpServer(
       jsonErrors(async (_request, response) => {
         await sleep(100);
         json(response, { results: [] });
       }),
-    );
+    ).serve(new TcpEndpoint());
     const transport = createPostHogTransport({
       host: slowServer.origin,
       projectId: 1,
@@ -360,14 +361,14 @@ it('rejects unsafe hosts, redirects, and timed-out requests', async () => {
   }
 
   {
-    await using slowBodyServer = await new HttpServer().start(
+    await using slowBodyServer = await new HttpServer(
       jsonErrors(async (_request, response) => {
         response.writeHead(200, { 'content-type': 'application/json' });
         response.write('{"results":');
         await sleep(100);
         response.end('[]}');
       }),
-    );
+    ).serve(new TcpEndpoint());
     const transport = createPostHogTransport({
       host: slowBodyServer.origin,
       projectId: 1,
