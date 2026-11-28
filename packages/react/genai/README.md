@@ -190,6 +190,8 @@ An entry page, such as a home ask box, can start a new chat with a question. It 
 
 A prefill takes both texts of react-input's submission: `prompt` is what the model reads, with an `[Image #N]` marker for each attachment, and `persistedPrompt` is the user's words, which the user bubble draws.
 
+A prefill's optional `metadata` reaches the first message's metadata, as a submit's `metadata` does; it must be JSON, and the package's `uploads` and `persistedPrompt` keys win over the same keys in it.
+
 The prefill is in `sessionStorage`, so a reload keeps it. The provider sends it under one message id on every attempt, and clears it when the transport accepts the turn, when the user stops it, or when a newer question in the chat is accepted.
 
 A `File` cannot go into `sessionStorage`. To attach files, upload them first under the new chat id with the transport's `uploadFile`, and give the receipts as `uploads`. The first message then carries them in `metadata.uploads`, as a submit with files does. A retry sends the same receipts and does not upload the files again.
@@ -203,6 +205,7 @@ writePrefill({
   prompt: submission.prompt,
   persistedPrompt: submission.persistedPrompt,
   targetChatId: chatId,
+  metadata: { source: 'home' },
   uploads,
 });
 navigate(`/chats/${chatId}`);

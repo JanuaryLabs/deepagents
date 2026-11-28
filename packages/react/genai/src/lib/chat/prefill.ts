@@ -18,6 +18,11 @@ const pendingPrefillSchema = z.strictObject({
    * message's `metadata.uploads`, as a submit with files sends them.
    */
   uploads: z.array(uploadReceiptSchema),
+  /**
+   * The host's metadata for the message, as `ChatSubmission.metadata`; the
+   * package's own `uploads` and `persistedPrompt` keys win over it.
+   */
+  metadata: z.record(z.string(), z.json()).optional(),
 });
 
 export type PendingPrefill = z.infer<typeof pendingPrefillSchema>;
