@@ -879,6 +879,122 @@ describe('ChatManager', () => {
       }
     });
 
+    it('consumePrefill sends the host metadata beside the upload receipts', async () => {
+      sessionStorage.clear();
+      const transport = new ControllableTransport();
+      const { manager, result, unmount } = renderChatManager(
+        withStubUploads({ onResetChat: () => {} }),
+        { transport },
+      );
+      const receipt = {
+        path: '/workspace/.uploads/target-meta/scan.png',
+        name: 'scan.png',
+        mediaType: 'image/png' as const,
+        size: 4,
+        url: 'https://uploads.test/target-meta/scan.png',
+      };
+      try {
+        writePrefill({
+          prompt: 'look [Image #1]',
+          persistedPrompt: 'look [Image #1]',
+          targetChatId: 'target-meta',
+          metadata: { a: 1 },
+          uploads: [receipt],
+        });
+
+        await act(async () => {
+          manager.consumePrefill('target-meta');
+        });
+
+        await waitFor(() => {
+          expect(result.current.messages).toHaveLength(1);
+        });
+        expect(result.current.messages[0].metadata).toStrictEqual({
+          a: 1,
+          uploads: [receipt],
+          persistedPrompt: 'look [Image #1]',
+        });
+      } finally {
+        unmount();
+        transport.closeAll();
+        sessionStorage.clear();
+      }
+    });
+
+    it('consumePrefill sends the host metadata alone when there are no uploads', async () => {
+      sessionStorage.clear();
+      const transport = new ControllableTransport();
+      const { manager, result, unmount } = renderChatManager(
+        withStubUploads({ onResetChat: () => {} }),
+        { transport },
+      );
+      try {
+        writePrefill({
+          prompt: 'hello',
+          persistedPrompt: 'hello',
+          targetChatId: 'target-meta',
+          metadata: { a: 1 },
+        });
+
+        await act(async () => {
+          manager.consumePrefill('target-meta');
+        });
+
+        await waitFor(() => {
+          expect(result.current.messages).toHaveLength(1);
+        });
+        expect(result.current.messages[0].metadata).toStrictEqual({
+          a: 1,
+          persistedPrompt: 'hello',
+        });
+      } finally {
+        unmount();
+        transport.closeAll();
+        sessionStorage.clear();
+      }
+    });
+
+    it('consumePrefill sends the upload receipts over a host uploads key', async () => {
+      sessionStorage.clear();
+      const transport = new ControllableTransport();
+      const { manager, result, unmount } = renderChatManager(
+        withStubUploads({ onResetChat: () => {} }),
+        { transport },
+      );
+      const receipt = {
+        path: '/workspace/.uploads/target-meta/scan.png',
+        name: 'scan.png',
+        mediaType: 'image/png' as const,
+        size: 4,
+        url: 'https://uploads.test/target-meta/scan.png',
+      };
+      try {
+        writePrefill({
+          prompt: 'look [Image #1]',
+          persistedPrompt: 'look [Image #1]',
+          targetChatId: 'target-meta',
+          metadata: { uploads: 'host' },
+          uploads: [receipt],
+        });
+
+        await act(async () => {
+          manager.consumePrefill('target-meta');
+        });
+
+        await waitFor(() => {
+          expect(result.current.messages).toHaveLength(1);
+        });
+        expect(result.current.messages[0].metadata).toStrictEqual({
+          uploads: [receipt],
+          persistedPrompt: 'look [Image #1]',
+        });
+      } finally {
+        unmount();
+        transport.closeAll();
+        sessionStorage.clear();
+      }
+    });
+
     it('consumePrefill ignores stored prompt when chatId does not match', async () => {
       sessionStorage.clear();
       const transport = new ControllableTransport();
