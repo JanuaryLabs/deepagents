@@ -25,10 +25,7 @@ deepagents
 ```
 
 Both the eval runner and DevTool import primitives from `@zukhruf/shadcn`.
-The chat snapshot action in
-[`../../../packages/react/genai/src/lib/copy/assistant-snapshot.tsx`](../../../packages/react/genai/src/lib/copy/assistant-snapshot.tsx)
-imports `TheButton` from `@zukhruf/ui`. Neither application imports through
-the other's paths.
+Neither application imports through the other's paths.
 
 ## UI modules
 
