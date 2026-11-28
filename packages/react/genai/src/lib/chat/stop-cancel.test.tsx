@@ -671,4 +671,102 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
       rejections: [],
     });
   });
+
+  it('gives a text follow-up typed while the image uploads back to the composer too, after the image follow-up, and sends neither (#6419)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    using rejections = unhandledRejections();
+    const release = Promise.withResolvers<void>();
+    stack.defer(release.resolve);
+    const uploadSignals: AbortSignal[] = [];
+    await using interception = msw.intercept(
+      acceptTurns(),
+      turnStreams(),
+      http.post(
+        `${zukhrufApi}/:sessionId/cancel`,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.post(`${zukhrufApi}/:sessionId/uploads`, async ({ request }) => {
+        uploadSignals.push(request.signal);
+        await release.promise;
+        return HttpResponse.json(
+          {
+            path: '/workspace/uploads/photo.png',
+            name: 'photo.png',
+            mediaType: 'image/png',
+            size: 4,
+            url: 'https://files.example/photo.png',
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const turnPosts = () =>
+      interception.requests.filter(
+        (request) =>
+          request.method === 'POST' &&
+          !request.url.endsWith('/cancel') &&
+          !request.url.endsWith('/uploads'),
+      ).length;
+    const user = userEvent.setup();
+    render(
+      <ClockProvider clock={createClock()}>
+        <Toaster>
+          <AgentProvider
+            chatId="11111111-1111-4111-8111-111111111111"
+            transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+            onResetChat={() => {}}
+          >
+            <ImageComposerChat />
+          </AgentProvider>
+        </Toaster>
+      </ClockProvider>,
+    );
+    const editor = screen.getByRole('textbox', {
+      name: 'Rich prompt composer',
+    });
+    await user.click(editor);
+    await user.keyboard('first{Enter}');
+    const stop = await screen.findByRole('button', { name: 'Stop streaming' });
+    await user.upload(
+      screen.getByLabelText('Attach media files'),
+      new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'photo.png', {
+        type: 'image/png',
+      }),
+    );
+    await user.click(editor);
+    await user.keyboard('What is in this picture?{Enter}');
+    await vi.waitFor(() => expect(uploadSignals).toHaveLength(1));
+    await user.keyboard('And its colours?{Enter}');
+
+    await user.click(stop);
+    await vi.waitFor(() =>
+      expect(
+        interception.requests.some((request) =>
+          request.url.endsWith('/cancel'),
+        ),
+      ).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect({
+      paragraphs: Array.from(
+        editor.querySelectorAll('p'),
+        (p) => p.textContent,
+      ),
+      turnPosts: turnPosts(),
+      image:
+        screen.queryByRole('button', { name: 'Remove [Image #1]' }) !== null,
+      alert: screen.queryByRole('alert'),
+      rejections: rejections.reasons,
+    }).toEqual({
+      paragraphs: ['[Image #1] What is in this picture?', 'And its colours?'],
+      turnPosts: 1,
+      image: true,
+      alert: null,
+      rejections: [],
+    });
+  });
 });

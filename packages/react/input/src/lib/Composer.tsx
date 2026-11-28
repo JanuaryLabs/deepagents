@@ -96,6 +96,7 @@ import {
   isEditorCursorAtStart,
   isPopupDownKey,
   isPopupUpKey,
+  joinDrafts,
   killToLineEnd,
   killToLineStart,
   mentionNodeContent,
@@ -348,6 +349,12 @@ function ComposerRootInner({
     }),
   );
   const pendingSendsRef = useRef(0);
+  const sendsRef = useRef(0);
+  const restoredRef = useRef<{
+    drafts: { send: number; content: JSONContent }[];
+    typed: JSONContent;
+    doc: Editor['state']['doc'];
+  } | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -660,6 +667,35 @@ function ComposerRootInner({
       refreshFromEditorRef.current(editor);
       syncPopupFromEditorRef.current(editor);
     }
+  }
+
+  /**
+   * Gives a rejected send's draft back as Codex's terminal app restores an
+   * interrupted queue: the drafts in the order they were sent, then what was
+   * typed since. A rejection while the composer still holds the last restore
+   * joins that restore; once the user edits it, the composer counts as typed.
+   */
+  function restoreRejectedDraft(send: number, content: JSONContent) {
+    if (!editor) {
+      return;
+    }
+    const restored = restoredRef.current?.doc.eq(editor.state.doc)
+      ? restoredRef.current
+      : { drafts: [], typed: editor.getJSON() };
+    const drafts = [...restored.drafts, { send, content }].sort(
+      (a, b) => a.send - b.send,
+    );
+    replaceEditorContent(
+      renumberImageAttachmentAtoms(
+        joinDrafts([...drafts.map((draft) => draft.content), restored.typed]),
+        remoteImagesRef.current.length,
+      ),
+    );
+    restoredRef.current = {
+      drafts,
+      typed: restored.typed,
+      doc: editor.state.doc,
+    };
   }
 
   function insertSlashCommand(command: ComposerItemEntry) {
@@ -1294,6 +1330,7 @@ function ComposerRootInner({
       current,
       prepared.persistedPrompt,
     );
+    const send = ++sendsRef.current;
     const submitResult = onSubmitRef.current?.(event, { editableSource });
     if (isThenable(submitResult)) {
       pendingSendsRef.current += 1;
@@ -1315,7 +1352,7 @@ function ComposerRootInner({
           if (draftKey !== undefined)
             writeStoredDraft(draftKey, editableSource);
           if (mountedRef.current) {
-            replaceEditorContent(submittedContent);
+            restoreRejectedDraft(send, submittedContent);
             editor?.commands.focus('end');
             // An aborted send is the user's own choice, such as Stop pressed while its upload runs: nothing failed.
             if (error instanceof Error && error.name === 'AbortError') return;

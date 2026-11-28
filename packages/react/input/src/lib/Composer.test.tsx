@@ -5836,6 +5836,86 @@ describe('Composer attachments', () => {
       alert: screen.queryByRole('alert'),
     }).toEqual({ image: 'aborted.png', alert: null });
   });
+
+  it('gives rejected sends back in the order they were sent, whatever order they reject in, before what was typed since, images renumbered (#6419)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const first = Promise.withResolvers<never>();
+    const second = Promise.withResolvers<never>();
+    const third = Promise.withResolvers<never>();
+    const sends = [first, second, third];
+    const { user, prompt } = renderRichInput({
+      persistDraft: false,
+      send: () => sends.shift()?.promise,
+    });
+    const aborted = () =>
+      new DOMException('The operation was aborted.', 'AbortError');
+
+    await user.upload(
+      screen.getByLabelText('Attach media files'),
+      new File(['a'], 'first.png', { type: 'image/png' }),
+    );
+    await user.click(prompt);
+    await user.keyboard('first?');
+    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
+    await user.keyboard('second?');
+    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
+    await user.upload(
+      screen.getByLabelText('Attach media files'),
+      new File(['c'], 'third.png', { type: 'image/png' }),
+    );
+    await user.click(prompt);
+    await user.keyboard('third?');
+    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
+    await user.keyboard('still typing');
+
+    await act(async () => second.reject(aborted()));
+    await act(async () => third.reject(aborted()));
+    await act(async () => first.reject(aborted()));
+
+    await waitFor(() => {
+      expect(
+        Array.from(prompt.querySelectorAll('p'), (p) => p.textContent),
+      ).toEqual([
+        '[Image #1] first?',
+        'second?',
+        '[Image #2] third?',
+        'still typing',
+      ]);
+    });
+    expect({
+      images: [
+        screen.getByRole('img', { name: '[Image #1]' }).title,
+        screen.getByRole('img', { name: '[Image #2]' }).title,
+      ],
+      alert: screen.queryByRole('alert'),
+    }).toEqual({ images: ['first.png', 'third.png'], alert: null });
+  });
+
+  it('keeps what was typed after a send when that send fails, after the restored draft (#6419)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const { promise, reject } = Promise.withResolvers<never>();
+    const { user, prompt } = renderRichInput({
+      persistDraft: false,
+      send: () => promise,
+    });
+
+    await user.click(prompt);
+    await user.keyboard('first question');
+    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
+    await user.keyboard('typed meanwhile');
+
+    await act(async () => reject(new Error('offline')));
+
+    expect(await screen.findByText('offline')).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: /rich composer snapshot/i })
+        .firstElementChild?.textContent,
+    ).toBe('Draft: first question\ntyped meanwhile');
+  });
 });
 
 function selectText(root: HTMLElement, text: string, occurrence = 0) {
