@@ -350,7 +350,7 @@ function MarkdownTablePanel({
             </TablePanel.Heading>
           )}
           {hasActions && (
-            <TablePanel.Actions data-copy-exclude="assistant-snapshot">
+            <TablePanel.Actions>
               {showCopy && (
                 <TableCopyDropdown className={tableActionClassName} />
               )}

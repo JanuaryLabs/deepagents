@@ -3,13 +3,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@zukhruf/shadcn';
-import type { ToolUIPart, UIMessage } from 'ai';
-import { getStaticToolName, isStaticToolUIPart, isTextUIPart } from 'ai';
-import { type ReactNode, createContext, use, useMemo } from 'react';
+import type { ToolUIPart } from 'ai';
+import { getStaticToolName, isStaticToolUIPart } from 'ai';
+import { type ReactNode, createContext, use } from 'react';
 
 import { CitationPill } from '../../../components/CitationPill.tsx';
 import { DynamicToolDebug } from '../../../components/tool-debug.tsx';
-import { useIsAssistantSnapshotRender } from '../../../copy/assistant-snapshot.tsx';
 import { Response } from '../../../elements/Response.tsx';
 import { useGenaiMessages } from '../../../i18n/provider.tsx';
 import {
@@ -19,11 +18,6 @@ import {
 import type { ToolLabel } from '../../../tools/registry.ts';
 import { useAgent } from '../../agent-context.tsx';
 import {
-  citationIndexOf,
-  extractSourcesFromMessage,
-  joinTextParts,
-} from '../../citations.ts';
-import {
   AssistantTextPart,
   MessageAttachmentPart,
   SLIDE_UP_ANIMATED,
@@ -32,16 +26,9 @@ import {
 } from '../../message-parts.tsx';
 import { isToolAborted } from '../../tool-abort.ts';
 import type { MessagesContextValue } from '../messages-context.ts';
-import { useMessageItem, useMessagesStatus } from '../messages-context.ts';
+import { useMessagesStatus } from '../messages-context.ts';
 import { ToolLabelBlock } from '../tool-label.tsx';
 import type { MessageTrajectorySegment } from '../trajectory-segments.ts';
-
-export function isCommentaryTextPart(part: UIMessage['parts'][number]) {
-  return (
-    part.type === 'text' &&
-    part.providerMetadata?.openai?.phase === 'commentary'
-  );
-}
 
 function SegmentText({
   segment,
@@ -52,13 +39,9 @@ function SegmentText({
   elements?: MessagesContextValue['elements'];
   className?: string;
 }) {
-  const { text, citations } = joinTextParts(
-    segment.parts.flatMap(({ part }) => (isTextUIPart(part) ? [part] : [])),
-  );
   return (
     <AssistantTextPart
-      text={text}
-      citations={citations}
+      text={segment.answer}
       elements={elements}
       className={className}
     />
@@ -86,23 +69,15 @@ function SegmentSource({
 }: {
   segment: Extract<MessageTrajectorySegment, { kind: 'source' }>;
 }) {
-  const { message } = useMessageItem();
-  const sources = useMemo(() => extractSourcesFromMessage(message), [message]);
-
   return (
     <span>
-      {segment.parts.map(({ part, idx }) => {
-        if (part.type !== 'source-url') return null;
-        const index = citationIndexOf(sources, part.url);
-        if (index === null) return null;
-        return (
-          <CitationPill
-            key={`source-${idx}`}
-            source={{ url: part.url, title: part.title }}
-            index={index}
-          />
-        );
-      })}
+      {segment.parts.map(({ part, idx, source }) => (
+        <CitationPill
+          key={`source-${idx}`}
+          source={{ url: part.url, title: part.title }}
+          index={source.number}
+        />
+      ))}
     </span>
   );
 }
@@ -113,8 +88,6 @@ function SegmentReasoning({
   segment: Extract<MessageTrajectorySegment, { kind: 'reasoning' }>;
 }) {
   const status = useMessagesStatus();
-  const isSnapshotRender = useIsAssistantSnapshotRender();
-  if (isSnapshotRender) return null;
   const { part } = segment;
   if (part.type !== 'reasoning') return null;
 

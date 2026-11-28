@@ -43,10 +43,10 @@ import {
   useMessagesContext,
   useMessagesStatus,
 } from '../messages-context.ts';
-import { Segment, isCommentaryTextPart } from '../segments/index.tsx';
+import { Segment } from '../segments/index.tsx';
 import {
   type MessageTrajectorySegment,
-  buildMessageTrajectorySegments,
+  buildMessageTrajectory,
   getSegmentKey,
 } from '../trajectory-segments.ts';
 import {
@@ -99,15 +99,6 @@ function isVisibleCompactNode(
   return false;
 }
 
-function hasVisibleTranscriptText(segment: MessageTrajectorySegment) {
-  return (
-    segment.kind === 'text' &&
-    segment.parts.some(
-      ({ part }) => part.type === 'text' && !isCommentaryTextPart(part),
-    )
-  );
-}
-
 function buildCompactRenderItems(
   segments: MessageTrajectorySegment[],
   debugMode: boolean | undefined,
@@ -140,7 +131,7 @@ function buildCompactRenderItems(
         items: group,
         hasLaterText: segments
           .slice(i + 1)
-          .some((next) => hasVisibleTranscriptText(next)),
+          .some((next) => next.kind === 'text'),
         firstIndex,
       });
     }
@@ -559,7 +550,7 @@ function hasCurrentCompactNodeGroup(
 ) {
   if (!message || message.role !== 'assistant') return false;
 
-  const segments = buildMessageTrajectorySegments(message.parts);
+  const { segments } = buildMessageTrajectory(message.parts);
   return buildCompactRenderItems(segments, debugMode).some(
     (item) => item.kind === 'group' && !item.hasLaterText,
   );
@@ -587,7 +578,7 @@ export function useTrajectoryItems(): CompactTrajectoryItem[] {
   const { message } = useMessageItem();
   const { debugMode } = useAgent();
   const segments = useMemo(
-    () => buildMessageTrajectorySegments(message.parts),
+    () => buildMessageTrajectory(message.parts).segments,
     [message.parts],
   );
   return useMemo(
@@ -836,13 +827,9 @@ function CompactTrajectorySegment({
   const { segment } = item;
 
   if (segment.kind === 'text') {
-    const visibleParts = segment.parts.filter(
-      ({ part }) => !isCommentaryTextPart(part),
-    );
-    if (visibleParts.length === 0) return null;
     return (
       <Segment.Text
-        segment={{ ...segment, parts: visibleParts }}
+        segment={segment}
         elements={elements}
         className={textClassName}
       />

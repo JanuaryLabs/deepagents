@@ -123,13 +123,6 @@ export type GenaiMessages = {
   'approval.request': Message<{ tool: string }>;
   'approval.approve': string;
   'approval.deny': string;
-  'snapshot.copy': string;
-  'snapshot.copying': string;
-  'snapshot.copiedImage': string;
-  'snapshot.copiedText': string;
-  'snapshot.clipboardUnavailable': string;
-  'snapshot.imageUnsupported': string;
-  'snapshot.copyFailed': string;
   'response.renderFailed': Message<{ error: string }>;
   'tool.executing': Message<{ tool: string }>;
   'tool.state': Message<{ state: ToolUIPart['state'] }>;
@@ -260,13 +253,6 @@ export const en: GenaiMessages = {
   'approval.request': ({ tool }) => `${tool} approval`,
   'approval.approve': 'Approve',
   'approval.deny': 'Deny',
-  'snapshot.copy': 'Copy snapshot',
-  'snapshot.copying': 'Copying snapshot',
-  'snapshot.copiedImage': 'Copied snapshot',
-  'snapshot.copiedText': 'Copied text',
-  'snapshot.clipboardUnavailable': 'Clipboard access is not available here.',
-  'snapshot.imageUnsupported': 'Image copy is not supported in this browser.',
-  'snapshot.copyFailed': 'Copy failed. Please try again.',
   'response.renderFailed': ({ error }) => `Failed to render content: ${error}`,
   'tool.executing': ({ tool }) => `Executing ${tool}`,
   'tool.state': ({ state }) =>

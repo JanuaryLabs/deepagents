@@ -2,14 +2,13 @@ import type { ToolUIPart } from 'ai';
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 
-import { useIsAssistantSnapshotRender } from '../../copy/assistant-snapshot.tsx';
 import type { ToolLabel } from '../../tools/registry.ts';
 
 function isToolRunning(state?: ToolUIPart['state']) {
   return !!state && state !== 'output-available';
 }
 
-function useToolActionsVisible({
+function areToolActionsVisible({
   label,
   part,
   state,
@@ -18,10 +17,7 @@ function useToolActionsVisible({
   part?: ToolUIPart;
   state?: ToolUIPart['state'];
 }) {
-  const isSnapshotRender = useIsAssistantSnapshotRender();
-  return (
-    !isSnapshotRender && !!label.actions && !!part && !isToolRunning(state)
-  );
+  return !!label.actions && !!part && !isToolRunning(state);
 }
 
 /**
@@ -57,7 +53,7 @@ export function ToolLabelBlock({
   children?: ReactNode;
 }) {
   const Actions = label.actions;
-  const showActions = useToolActionsVisible({ label, part, state });
+  const showActions = areToolActionsVisible({ label, part, state });
   const isSentence = label.kind === 'sentence';
 
   return (

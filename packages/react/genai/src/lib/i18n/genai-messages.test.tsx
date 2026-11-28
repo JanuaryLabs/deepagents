@@ -34,7 +34,6 @@ import { ChatComposer } from '../components/ChatComposer.tsx';
 import { SubmitButton } from '../components/SubmitButton.tsx';
 import { MessageQueue } from '../components/queue.tsx';
 import { ToolError } from '../components/tool-error.tsx';
-import { AssistantSnapshot } from '../copy/assistant-snapshot.tsx';
 import { Response } from '../elements/Response.tsx';
 import type { ComponentRegistry } from '../tools/registry.ts';
 import {
@@ -175,13 +174,6 @@ const ar: GenaiMessages = {
   'approval.request': ({ tool }) => `موافقة ${tool}`,
   'approval.approve': 'وافق',
   'approval.deny': 'ارفض',
-  'snapshot.copy': 'انسخ لقطة',
-  'snapshot.copying': 'يجري نسخ اللقطة',
-  'snapshot.copiedImage': 'نُسخت اللقطة',
-  'snapshot.copiedText': 'نُسخ النص',
-  'snapshot.clipboardUnavailable': 'الحافظة غير متاحة هنا.',
-  'snapshot.imageUnsupported': 'نسخ الصور غير مدعوم في هذا المتصفح.',
-  'snapshot.copyFailed': 'فشل النسخ. حاول مجددًا.',
   'response.renderFailed': ({ error }) => `تعذّر عرض المحتوى: ${error}`,
   'tool.executing': ({ tool }) => `ينفّذ ${tool}`,
   'tool.state': ({ state }) =>
@@ -1217,36 +1209,6 @@ describe('GenaiMessagesProvider with an Arabic catalog across the chat', () => {
     ]);
   });
 
-  it('translates the snapshot copy button, its copied label and its failure', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-    // userEvent.setup() gives the page a clipboard that takes text.
-    const user = userEvent.setup();
-
-    render(
-      inArabic(
-        <ClockProvider clock={createClock()}>
-          <AssistantSnapshot
-            message={answered}
-            renderContent={() => 'Apixaban'}
-          />
-        </ClockProvider>,
-      ),
-    );
-    await user.click(screen.getByRole('button', { name: 'انسخ لقطة' }));
-    const copied = await screen.findByRole('button', { name: 'نُسخ النص' });
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: undefined,
-    });
-    stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
-    await user.click(copied);
-
-    expect((await screen.findByText('الحافظة غير متاحة هنا.')).tagName).toBe(
-      'SPAN',
-    );
-  });
-
   it('hands the markdown slice to streamdown in static and streaming mode, and a Response prop wins', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
@@ -1393,7 +1355,6 @@ describe('without a GenaiMessagesProvider, beyond the step lines', () => {
         t('approval.request', { tool: 'runQuery' }),
         t('response.renderFailed', { error: 'boom' }),
         t('dictation.transcribing'),
-        t('snapshot.copy'),
         t('composer.uploadTooLarge'),
         t('composer.uploadUnsupported'),
         t('composer.uploadFailed'),
@@ -1425,7 +1386,6 @@ describe('without a GenaiMessagesProvider, beyond the step lines', () => {
       'runQuery approval',
       'Failed to render content: boom',
       'Transcribing…',
-      'Copy snapshot',
       'The file is too large to upload.',
       'This type of file cannot be uploaded.',
       'Could not upload the file. Try again.',

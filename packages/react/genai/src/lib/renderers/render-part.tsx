@@ -18,7 +18,6 @@ function ToolApproval({ part }: { part: ToolUIPart }) {
     <div
       aria-label={t('approval.request', { tool: name })}
       className="border-border bg-muted/30 space-y-3 rounded-lg border p-3"
-      data-copy-exclude="assistant-snapshot"
       role="group"
     >
       <div className="space-y-1">

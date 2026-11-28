@@ -27,7 +27,7 @@ Import `TheButton` directly from `@zukhruf/ui`. This package does not export it.
 
 ## The clock
 
-A component of this package that waits on a timer gets its clock from `useClock` of `@zukhruf/ui`, which throws at its first render when no `ClockProvider` is above it. These components wait: `AssistantSnapshot` (its `TheButton` and its copied label), `CodeBlockCopyButton`, `TipLine`, the copy buttons of a message, the spinner of a running tool, and `ChatComposer` (its `Composer` of `@deepagents/react-input` reads the clock for the time of a submission). They render inside the tree of the host, so this package gives no clock. The tree has one clock, and the host gives it.
+A component of this package that waits on a timer gets its clock from `useClock` of `@zukhruf/ui`, which throws at its first render when no `ClockProvider` is above it. These components wait: `CodeBlockCopyButton`, `TipLine`, the copy buttons of a message, the spinner of a running tool, and `ChatComposer` (its `Composer` of `@deepagents/react-input` reads the clock for the time of a submission). They render inside the tree of the host, so this package gives no clock. The tree has one clock, and the host gives it.
 
 The root of the host gives `globalThis`:
 
@@ -52,7 +52,9 @@ const clock = createClock();
 
 render(
   <ClockProvider clock={clock}>
-    <AssistantSnapshot message={message} renderContent={renderContent} />
+    <CodeBlock code={code} language="ts">
+      <CodeBlockCopyButton />
+    </CodeBlock>
   </ClockProvider>,
 );
 ```
@@ -215,13 +217,25 @@ const pill = useRef<HTMLButtonElement>(null);
 </Sheet>
 ```
 
+An answer's citations come from one walk over its parts, the walk that draws them. `extractAnswer(message)` gives its texts, one per run of consecutive text parts as the screen draws them, each with its citations in reading order, and its sources, numbered from 1 per answer in the order the answer shows them. A source holds the AI SDK `citations` and `source-url` `parts` behind it. A commentary part, which the chat shows only as its thinking line, is in neither. `markCitations(text, mark)` puts what `mark` returns where each citation sits. The copy action writes each citation as `[n]` with the numbered sources after the text; a host builds its own copy, such as a note, the same way:
+
+```tsx
+const { texts, sources } = extractAnswer(message);
+const body = texts
+  .map((text) => markCitations(text, ({ source }) => `[${source.number}]`))
+  .join('\n');
+const references = sources.map(
+  ({ number, title, url }) => `[${number}] ${title ?? url}`,
+);
+```
+
 ## One copy of @zukhruf/ui
 
 The host and this package must use the same copy of `@zukhruf/ui`. Each copy has its own React context. A `ClockProvider` of one copy does not reach a `TheButton` of the other copy, and the button throws `No clock set, use ClockProvider to set one`. For this reason `@zukhruf/ui` is a peer dependency. npm refuses an install when the version of the host is out of the range.
 
 ## Move from 7.5.2
 
-Version 7.5.2 lists `@zukhruf/ui` as a dependency, with the range `^0.8.10`. An install with no lockfile gets a version of `@zukhruf/ui` that has the clock. Then `AssistantSnapshot` throws `No clock set, use ClockProvider to set one` at render.
+Version 7.5.2 lists `@zukhruf/ui` as a dependency, with the range `^0.8.10`. An install with no lockfile gets a version of `@zukhruf/ui` that has the clock. Then a component that waits on a timer throws `No clock set, use ClockProvider to set one` at render.
 
 Do these steps:
 

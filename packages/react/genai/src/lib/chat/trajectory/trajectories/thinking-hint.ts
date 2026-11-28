@@ -3,7 +3,7 @@ import { isReasoningUIPart, isTextUIPart, isToolUIPart } from 'ai';
 
 import { isRecord } from '@deepagents/context/browser';
 
-import { isCommentaryTextPart } from '../segments/index.tsx';
+import { isCommentaryTextPart } from '../trajectory-segments.ts';
 
 /** The line of a turn in flight; `placeholder` when nothing in it says more. */
 export function thinking(
