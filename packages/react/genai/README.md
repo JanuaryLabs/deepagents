@@ -247,6 +247,34 @@ const references = sources.map(
 );
 ```
 
+## Images in answers
+
+An answer's Markdown image whose `src` starts with `http:`, `https:` or `//` loads nothing, as in the Codex desktop app: text the model was told to write could put a patient's data in the image URL, and the browser would send it on page view. The image shows its alt text, or `image.unavailable` when it has none. An inline `data:image/` src in png, jpeg, webp, gif or avif, base64-encoded, renders; any other `data:` src, svg included, shows the alt text. A same-origin path keeps streamdown's image. Links are unchanged.
+
+A host with a URL safety service gives it as `imageUrlCheck`, on `CompactMessages.Root` for the chat or on a `Response`. It runs once the image's `src` is complete and gets an `AbortSignal` that aborts when the image leaves the page:
+
+```tsx
+import type { ImageUrlCheck } from '@deepagents/react-genai';
+
+const imageUrlCheck: ImageUrlCheck = async (url, signal) => {
+  const response = await fetch('/api/url-safety', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+    signal,
+  });
+  const { verdict } = await response.json();
+  return verdict;
+};
+
+<CompactMessages.Root messages={messages} imageUrlCheck={imageUrlCheck}>
+```
+
+- `'safe'` draws the image.
+- `'unsafe'` on `https:` shows `image.unverified` and a `image.load` button. The button opens a confirm, `image.loadFrom({ host })` with the full URL and `image.loadPrivacy`; `image.load` there loads that one image, and `image.cancel` leaves it. The approval is not kept.
+- `'blocked'`, a rejected check and every `http:` image show the alt text, with no way to load it.
+
+A host's own `components.img` wins over all of this.
+
 ## One copy of @zukhruf/ui
 
 The host and this package must use the same copy of `@zukhruf/ui`. Each copy has its own React context. A `ClockProvider` of one copy does not reach a `TheButton` of the other copy, and the button throws `No clock set, use ClockProvider to set one`. For this reason `@zukhruf/ui` is a peer dependency. npm refuses an install when the version of the host is out of the range.

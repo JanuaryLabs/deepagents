@@ -129,6 +129,14 @@ export type GenaiMessages = {
   'approval.approve': string;
   'approval.deny': string;
   'response.renderFailed': Message<{ error: string }>;
+  /** A remote image in an answer that does not load and has no alt text. */
+  'image.unavailable': string;
+  /** A remote image the host's check could not vouch for, before the user loads it. */
+  'image.unverified': string;
+  'image.load': string;
+  'image.loadFrom': Message<{ host: string }>;
+  'image.loadPrivacy': string;
+  'image.cancel': string;
   'tool.executing': Message<{ tool: string }>;
   'tool.state': Message<{ state: ToolUIPart['state'] }>;
   'tool.parameters': string;
@@ -265,6 +273,13 @@ export const en: GenaiMessages = {
   'approval.approve': 'Approve',
   'approval.deny': 'Deny',
   'response.renderFailed': ({ error }) => `Failed to render content: ${error}`,
+  'image.unavailable': 'Image unavailable',
+  'image.unverified': 'Unverified image',
+  'image.load': 'Load image',
+  'image.loadFrom': ({ host }) => `Load image from ${host}?`,
+  'image.loadPrivacy':
+    'Loading contacts this website. It may receive your IP address and information included in the image URL.',
+  'image.cancel': 'Cancel',
   'tool.executing': ({ tool }) => `Executing ${tool}`,
   'tool.state': ({ state }) =>
     ({

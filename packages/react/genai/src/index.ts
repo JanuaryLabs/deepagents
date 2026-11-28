@@ -28,6 +28,7 @@ export * from './lib/components/tool-error.tsx';
 export * from './lib/components/Tip/index.ts';
 export * from './lib/elements/code-block.tsx';
 export * from './lib/elements/Response.tsx';
+export type { ImageUrlCheck } from './lib/elements/markdown-image.tsx';
 export * from './lib/hooks/use-async-generator.ts';
 export * from './lib/hooks/use-auto-resize-textarea.ts';
 export * from './lib/hooks/use-keyboard.ts';
