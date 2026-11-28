@@ -19,9 +19,10 @@ Import the stylesheets in the Tailwind CSS v4 file of the host, after Tailwind. 
 @import '@zukhruf/shadcn/styles.css';
 @import '@zukhruf/ui/styles.css';
 @import '@deepagents/react-genai/styles.css';
+@source '../node_modules/streamdown/dist/*.js';
 ```
 
-`@deepagents/react-genai/styles.css` imports the stylesheet of `@deepagents/react-input` and names the built components of both packages and of Streamdown, which renders their Markdown, with `@source`, so Tailwind generates the classes they use. The host writes no `@source` for either package.
+`@deepagents/react-genai/styles.css` imports the stylesheet of `@deepagents/react-input` and names the built components of both packages with `@source`, so Tailwind generates the classes they use. The host writes no `@source` for either package. Streamdown, which renders their Markdown, is named by the host, as the Installation section of [Streamdown's README](https://github.com/vercel/streamdown/tree/main/packages/streamdown#installation) asks: one `@source` line for its `dist`, with as many `../` as it takes from the host's CSS file to the `node_modules` that holds Streamdown. Without it, a list's bullets hang outside the text column (#6051).
 
 Import `TheButton` directly from `@zukhruf/ui`. This package does not export it.
 

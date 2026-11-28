@@ -64,8 +64,7 @@ async function installedManifest(name: string): Promise<Manifest> {
  * Packs every @zukhruf/* package the install reaches from `roots`, as the
  * root lockfile installed it, so the consumer never asks a registry for one
  * (#6221): a fresh @zukhruf release names sibling ranges the registry may not
- * serve yet. Copied from react-genai's packed-install test (#6163); the
- * ledger is tools/docs/copied-from-react-genai.md.
+ * serve yet (#6163).
  */
 async function packZukhrufClosure(roots: string[]) {
   const closure = new Set<string>();
