@@ -6,6 +6,9 @@ import type { LeafDirective } from 'mdast-util-directive';
 import * as React from 'react';
 import { type ComponentProps, useMemo } from 'react';
 import rehypeRaw from 'rehype-raw';
+import rehypeSanitize, {
+  type Options as SanitizeSchema,
+} from 'rehype-sanitize';
 import remarkDirective from 'remark-directive';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
@@ -18,6 +21,7 @@ import {
   Streamdown,
   TableCopyDropdown,
   TableDownloadDropdown,
+  defaultRehypePlugins,
   defaultRemarkPlugins,
   detectTextDirection,
   parseMarkdownIntoBlocks,
@@ -27,6 +31,11 @@ import { SKIP, visit } from 'unist-util-visit';
 
 import { useGenaiMarkdown } from '../i18n/provider.tsx';
 import { TablePanel } from '../ui/TablePanel.tsx';
+import {
+  type ImageUrlCheck,
+  ImageUrlCheckContext,
+  MarkdownImage,
+} from './markdown-image.tsx';
 import { normalizeStreamdownChildren } from './normalize-streamdown-children.ts';
 
 export type TablePanelStreamdownProps = Omit<
@@ -34,6 +43,8 @@ export type TablePanelStreamdownProps = Omit<
   'parseMarkdownIntoBlocksFn'
 > & {
   tableActions?: React.ReactNode;
+  /** Decides whether a remote image in the markdown loads; without it none loads. */
+  imageUrlCheck?: ImageUrlCheck;
 };
 
 type StreamdownBlockComponent = NonNullable<
@@ -280,6 +291,50 @@ const defaultTablePanelRemarkPlugins: NonNullable<
   tablePanelRemarkPlugin,
 ];
 
+// Streamdown 2.8.1's sanitize schema (its defaultRehypePlugins.sanitize),
+// with data: added to src, so an answer's inline base64 image renders as in
+// the Codex desktop app. Harden still admits only data:image/, and
+// MarkdownImage only the raster types.
+function isSanitizeSchema(value: unknown): value is SanitizeSchema {
+  return typeof value === 'object' && value !== null;
+}
+
+// Streamdown's own schema, read from its default sanitize plugin, so its
+// protocols and attributes stay streamdown's; an image src may also be data:.
+const streamdownSanitize = defaultRehypePlugins.sanitize;
+const streamdownSchema: unknown = Array.isArray(streamdownSanitize)
+  ? streamdownSanitize[1]
+  : undefined;
+if (!isSanitizeSchema(streamdownSchema)) {
+  throw new Error("streamdown's default sanitize plugin carries no schema");
+}
+const answerSanitizeSchema: SanitizeSchema = {
+  ...streamdownSchema,
+  protocols: {
+    ...streamdownSchema.protocols,
+    src: [...(streamdownSchema.protocols?.src ?? []), 'data'],
+  },
+};
+
+// Streamdown adds allowedTags to its schema only while rehypePlugins is its
+// own default, so these plugins add them as streamdown does.
+function sanitizedRehypePlugins(
+  allowedTags: AllowedTags,
+): NonNullable<TablePanelStreamdownProps['rehypePlugins']> {
+  const schema: SanitizeSchema = {
+    ...answerSanitizeSchema,
+    tagNames: [
+      ...(answerSanitizeSchema.tagNames ?? []),
+      ...Object.keys(allowedTags),
+    ],
+    attributes: { ...answerSanitizeSchema.attributes, ...allowedTags },
+  };
+  return Object.values({
+    ...defaultRehypePlugins,
+    sanitize: [rehypeSanitize, schema],
+  });
+}
+
 interface MarkdownTableContextValue {
   actions: React.ReactNode;
   controls: TablePanelStreamdownProps['controls'];
@@ -387,7 +442,9 @@ export function TablePanelStreamdown({
   components,
   controls,
   dir,
+  imageUrlCheck,
   mode,
+  rehypePlugins,
   remarkPlugins,
   tableActions,
   translations,
@@ -409,8 +466,17 @@ export function TablePanelStreamdown({
     [allowedTags],
   );
 
+  const tablePanelRehypePlugins = useMemo(
+    () => rehypePlugins ?? sanitizedRehypePlugins(tablePanelAllowedTags),
+    [rehypePlugins, tablePanelAllowedTags],
+  );
+
   const tablePanelComponents = useMemo(
-    () => ({ ...components, [tablePanelTag]: MarkdownTablePanel }),
+    () => ({
+      img: MarkdownImage,
+      ...components,
+      [tablePanelTag]: MarkdownTablePanel,
+    }),
     [components],
   );
 
@@ -433,24 +499,27 @@ export function TablePanelStreamdown({
   }, [children, dir, mode]);
 
   return (
-    <MarkdownTableContext value={tableContext}>
-      <Streamdown
-        allowedTags={tablePanelAllowedTags}
-        BlockComponent={tablePanelBlockComponent}
-        components={tablePanelComponents}
-        controls={withoutBuiltInTableControls(controls)}
-        dir={streamdownDirection}
-        mode={mode}
-        parseMarkdownIntoBlocksFn={parseMarkdownWithTableDirectives}
-        remarkPlugins={tablePanelPlugins}
-        translations={{ ...markdown, ...translations }}
-        {...props}
-      >
-        {normalizeStreamdownChildren(
-          children,
-          Object.keys(tablePanelAllowedTags),
-        )}
-      </Streamdown>
-    </MarkdownTableContext>
+    <ImageUrlCheckContext value={imageUrlCheck}>
+      <MarkdownTableContext value={tableContext}>
+        <Streamdown
+          allowedTags={tablePanelAllowedTags}
+          BlockComponent={tablePanelBlockComponent}
+          components={tablePanelComponents}
+          controls={withoutBuiltInTableControls(controls)}
+          dir={streamdownDirection}
+          mode={mode}
+          parseMarkdownIntoBlocksFn={parseMarkdownWithTableDirectives}
+          rehypePlugins={tablePanelRehypePlugins}
+          remarkPlugins={tablePanelPlugins}
+          translations={{ ...markdown, ...translations }}
+          {...props}
+        >
+          {normalizeStreamdownChildren(
+            children,
+            Object.keys(tablePanelAllowedTags),
+          )}
+        </Streamdown>
+      </MarkdownTableContext>
+    </ImageUrlCheckContext>
   );
 }

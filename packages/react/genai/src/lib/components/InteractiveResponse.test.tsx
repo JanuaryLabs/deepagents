@@ -556,7 +556,7 @@ test('a paragraph that is only an image keeps no wrapper: the image sits where a
   try {
     const { container } = render(
       <InteractiveResponse elements={[passageCite]}>
-        {'![the trial chart](https://example.org/chart.png)'}
+        {'![the trial chart](/chart.png)'}
       </InteractiveResponse>,
     );
 
@@ -575,7 +575,7 @@ test('an image in a sentence, which streamdown draws in block wrappers, keeps th
   try {
     const { container } = render(
       <InteractiveResponse elements={[passageCite]}>
-        {'See ![the trial chart](https://example.org/chart.png) for the curve.'}
+        {'See ![the trial chart](/chart.png) for the curve.'}
       </InteractiveResponse>,
     );
 
@@ -726,9 +726,7 @@ test('in a right-to-left page an English sentence holding an image keeps its own
     const { container } = render(
       <div dir="rtl">
         <InteractiveResponse elements={[passageCite]} mode="static">
-          {
-            'See ![the trial chart](https://example.org/chart.png) for the curve.'
-          }
+          {'See ![the trial chart](/chart.png) for the curve.'}
         </InteractiveResponse>
       </div>,
     );

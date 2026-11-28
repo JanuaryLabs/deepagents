@@ -181,6 +181,13 @@ const ar: GenaiMessages = {
   'approval.approve': 'وافق',
   'approval.deny': 'ارفض',
   'response.renderFailed': ({ error }) => `تعذّر عرض المحتوى: ${error}`,
+  'image.unavailable': 'الصورة غير متاحة',
+  'image.unverified': 'صورة غير موثّقة',
+  'image.load': 'تحميل الصورة',
+  'image.loadFrom': ({ host }) => `تحميل الصورة من ${host}؟`,
+  'image.loadPrivacy':
+    'يتصل التحميل بهذا الموقع، وقد يتلقى عنوان IP الخاص بك والمعلومات الواردة في رابط الصورة.',
+  'image.cancel': 'إلغاء',
   'tool.executing': ({ tool }) => `ينفّذ ${tool}`,
   'tool.state': ({ state }) =>
     ({

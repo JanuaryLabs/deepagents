@@ -16,6 +16,7 @@ export function MessagesRoot({
   className,
   elements,
   citation,
+  imageUrlCheck,
   status,
   children,
 }: {
@@ -23,12 +24,13 @@ export function MessagesRoot({
   className?: string;
   elements?: GenAIInteractiveElement[];
   citation?: MessagesContextValue['citation'];
+  imageUrlCheck?: MessagesContextValue['imageUrlCheck'];
   status?: ChatStatus;
   children: React.ReactNode;
 }) {
   const value = useMemo<MessagesContextValue>(
-    () => ({ messages, elements, citation, status }),
-    [messages, elements, citation, status],
+    () => ({ messages, elements, citation, imageUrlCheck, status }),
+    [messages, elements, citation, imageUrlCheck, status],
   );
 
   return (

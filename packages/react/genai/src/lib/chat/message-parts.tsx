@@ -299,7 +299,7 @@ export function AssistantTextPart({
   className?: string;
 }) {
   const { status } = useAgentStatus();
-  const { citation: HostCitation } = useMessagesContext();
+  const { citation: HostCitation, imageUrlCheck } = useMessagesContext();
 
   const cited = useMemo<TextCitations>(
     () => ({ citations: text.citations, HostCitation }),
@@ -329,6 +329,7 @@ export function AssistantTextPart({
         <InteractiveResponse
           elements={withCitations}
           remarkPlugins={remarkPlugins}
+          imageUrlCheck={imageUrlCheck}
           animated={SLIDE_UP_ANIMATED}
           isAnimating={status === 'streaming'}
         >

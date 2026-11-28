@@ -2,6 +2,7 @@ import type { ChatStatus, UIMessage } from 'ai';
 import { type ComponentType, createContext, use } from 'react';
 
 import type { GenAIInteractiveElement } from '../../components/InteractiveResponse.tsx';
+import type { ImageUrlCheck } from '../../elements/markdown-image.tsx';
 import { useAgentStatus } from '../agent-context.tsx';
 import type { UrlCitation } from '../citations.ts';
 
@@ -10,6 +11,8 @@ export type MessagesContextValue = {
   elements?: GenAIInteractiveElement[];
   /** Draws a text citation; react-genai's CitationPill when absent. */
   citation?: ComponentType<{ citation: UrlCitation; index: number }>;
+  /** Decides whether a remote image in an answer loads; without it none loads. */
+  imageUrlCheck?: ImageUrlCheck;
   status?: ChatStatus;
 };
 
