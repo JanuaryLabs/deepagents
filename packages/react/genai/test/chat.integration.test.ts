@@ -19,15 +19,18 @@ import {
   ZukhrufChatTransport,
   useAgent,
   useAgentMessages,
+  useMessageQueue,
 } from '@deepagents/react-genai';
 
 type ProviderProps = Omit<ComponentProps<typeof AgentProvider>, 'children'>;
 type Controls = ReturnType<typeof useAgent> &
-  ReturnType<typeof useAgentMessages>;
+  ReturnType<typeof useAgentMessages> & {
+    queue: ReturnType<typeof useMessageQueue>;
+  };
 
 /** The text each queued message will send, in queue order. */
 function queuedTexts(controls: Controls): string[] {
-  return controls.experimental_queuedMessages.map((message) =>
+  return controls.queue.messages.map((message) =>
     message.parts
       .flatMap((part) => (part.type === 'text' ? [part.text] : []))
       .join(''),
@@ -51,13 +54,14 @@ async function mountChat(props: ProviderProps) {
     controls = {
       ...useAgent(),
       ...useAgentMessages(),
+      queue: useMessageQueue(),
     };
     return createElement(
       'output',
       null,
       JSON.stringify({
         messages: controls.messages,
-        queue: controls.experimental_queuedMessages,
+        queue: controls.queue.messages,
       }),
     );
   }
@@ -256,7 +260,7 @@ test('a disconnect holds the queued send through the full replay, until the next
       sent.map((s) => s.message.parts[0].text),
       ['hello', 'next', 'after'],
     );
-    assert.deepEqual(view.controls.experimental_queuedMessages, []);
+    assert.deepEqual(view.controls.queue.messages, []);
     assert.equal(view.controls.status, 'ready');
     assert.deepEqual(requests, [
       { url: 'https://chat.test/session/replay', method: 'POST' },
@@ -438,7 +442,7 @@ test('two same-tick sends queue the second until the first response finishes', a
       sent.map((request) => request.message.parts.map((p) => p.text).join('')),
       ['first', 'second'],
     );
-    assert.deepEqual(view.controls.experimental_queuedMessages, []);
+    assert.deepEqual(view.controls.queue.messages, []);
     assert.equal(view.controls.status, 'ready');
     assert.deepEqual(
       view.controls.messages
@@ -600,7 +604,7 @@ test('a failed upload rejects its submission without blocking a following text s
       sent.map((request) => request.message.parts.map((p) => p.text).join('')),
       ['text survives'],
     );
-    assert.deepEqual(view.controls.experimental_queuedMessages, []);
+    assert.deepEqual(view.controls.queue.messages, []);
     assert.equal(view.controls.status, 'ready');
   } finally {
     await view.close();
@@ -656,7 +660,7 @@ test('rapid sends with immediate responses drain in order without overlapping re
     assert.equal(peak, 1);
     assert.equal(active, 0);
     assert.equal(view.controls.status, 'ready');
-    assert.deepEqual(view.controls.experimental_queuedMessages, []);
+    assert.deepEqual(view.controls.queue.messages, []);
     assert.equal(
       view.controls.messages.filter((m) => m.role === 'user').length,
       prompts.length,
@@ -714,7 +718,7 @@ test('an explicit send after an error retries through the native SDK and drains 
     });
     assert.deepEqual(sent, ['first', 'queued', 'retry']);
     assert.equal(view.controls.status, 'ready');
-    assert.deepEqual(view.controls.experimental_queuedMessages, []);
+    assert.deepEqual(view.controls.queue.messages, []);
   } finally {
     await view.close();
   }
@@ -818,7 +822,7 @@ test('an upload finishing after a chat change rejects without sending to either 
     });
     assert.deepEqual(requests, ['https://chat.test/session/old/uploads']);
     assert.deepEqual(view.controls.messages, []);
-    assert.deepEqual(view.controls.experimental_queuedMessages, []);
+    assert.deepEqual(view.controls.queue.messages, []);
   } finally {
     await view.close();
   }
@@ -921,7 +925,7 @@ test('native client-tool completion uses the latest registry and finishes before
       { type: 'text', text: 'next' },
     ]);
     assert.equal(view.controls.status, 'ready');
-    assert.deepEqual(view.controls.experimental_queuedMessages, []);
+    assert.deepEqual(view.controls.queue.messages, []);
   } finally {
     await view.close();
     writer.releaseLock();

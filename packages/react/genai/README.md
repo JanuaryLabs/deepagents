@@ -184,6 +184,33 @@ createRoot(container).render(
 
 Only Stop cancels the turn. Leaving or unmounting a chat whose answer is streaming stops the stream on the page, and the answer finishes on the server: the history shows it when the user comes back. A transport given to `AgentProvider` therefore has `cancel` beside `uploadFile`.
 
+## Queue
+
+A message sent while an answer runs waits in the queue and is sent once that answer ends. `useMessageQueue()` returns `{ messages, paused, resume, remove, clear }`: the queued messages in the order they will be sent, whether the queue is held, and its controls.
+
+Stop holds the queue, and so does an answer that ends interrupted or aborted: its messages stay and nothing is sent. `MessageQueue.Paused` then shows 'Queue paused because you interrupted' with Resume, and nothing otherwise. Resume sends the first queued message, and the rest follow it. An answer that fails also holds the queue, as the AI SDK does, but shows no header: the next send releases it.
+
+A send while the queue is held and no answer runs asks 'Send message?' in `ChatComposer.Provider`. Clear queue removes the queued messages and sends the new one. Send message sends the queued messages first, oldest first, then the new one. Closing the dialog sends nothing, and the composer gets the draft back. The words are the catalog's `queue.paused`, `queue.resume` and `queue.pausedSubmit.title`, `.body({ count })`, `.clear` and `.send`.
+
+```tsx
+function Queue() {
+  const queue = useMessageQueue();
+  if (queue.messages.length === 0) return null;
+  return (
+    <MessageQueue.Root>
+      <MessageQueue.Paused />
+      {queue.messages.map((message) => (
+        <MessageQueue.Item key={message.id}>
+          <MessageQueue.Icon />
+          <MessageQueue.Text>{persistedPromptOf(message)}</MessageQueue.Text>
+          <MessageQueue.Remove onClick={() => queue.remove(message.id)} />
+        </MessageQueue.Item>
+      ))}
+    </MessageQueue.Root>
+  );
+}
+```
+
 ## Start a chat from another page
 
 An entry page, such as a home ask box, can start a new chat with a question. It makes the chat id, writes a prefill with `writePrefill` and goes to the chat page. The `AgentProvider` of that chat id sends the prefill as its first message.

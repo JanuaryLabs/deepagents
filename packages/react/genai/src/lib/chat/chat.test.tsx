@@ -13,6 +13,7 @@ import {
   useAgent,
   useAgentMessages,
   useAgentMeta,
+  useMessageQueue,
 } from './agent-context.tsx';
 import { persistedPromptOf } from './chat-manager.ts';
 import { clearPrefill, readPrefill, writePrefill } from './prefill.ts';
@@ -197,11 +198,8 @@ function Send({
 
 /** Renders the queue strip a host builds: each queued message and its Remove control. */
 function QueueProbe() {
-  const {
-    experimental_queuedMessages: queue,
-    experimental_removeQueuedMessage,
-    status,
-  } = useAgentMessages();
+  const { status } = useAgentMessages();
+  const { messages: queue, remove } = useMessageQueue();
   const { stop } = useAgent();
   return (
     <>
@@ -213,7 +211,7 @@ function QueueProbe() {
         <button
           key={message.id}
           type="button"
-          onClick={() => experimental_removeQueuedMessage(message.id)}
+          onClick={() => remove(message.id)}
         >
           Remove {persistedPromptOf(message)}
         </button>

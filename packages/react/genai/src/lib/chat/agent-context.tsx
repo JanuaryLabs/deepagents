@@ -5,6 +5,7 @@ import type {
   ChatStatus,
   ChatTransport,
 } from 'ai';
+import { omit } from 'lodash-es';
 import {
   type ReactNode,
   createContext,
@@ -48,7 +49,23 @@ export interface AgentConfigContextValue {
   stop: () => Promise<void>;
 }
 
-type AgentMessagesContextValue = UseChatHelpers<AgentUIMessage>;
+type AgentMessagesContextValue = Omit<
+  UseChatHelpers<AgentUIMessage>,
+  | 'experimental_queuedMessages'
+  | 'experimental_removeQueuedMessage'
+  | 'experimental_sendQueuedMessageNow'
+>;
+
+export interface MessageQueueValue {
+  /** Messages that wait to be sent, in the order they will be sent. */
+  messages: AgentUIMessage[];
+  /** Stop or an interrupted answer holds the queue: it waits for `resume` or the next send. */
+  paused: boolean;
+  /** Sends the first queued message; the rest follow it in order. */
+  resume: () => Promise<void>;
+  remove: (id: string) => void;
+  clear: () => void;
+}
 
 const AgentConfigContext = createContext<AgentConfigContextValue | undefined>(
   undefined,
@@ -58,6 +75,9 @@ const AgentMessagesContext = createContext<
   AgentMessagesContextValue | undefined
 >(undefined);
 const ChatManagerContext = createContext<ChatManager | null>(null);
+const MessageQueueContext = createContext<MessageQueueValue | undefined>(
+  undefined,
+);
 const AgentMetaContext = createContext<{ hasSubmitted: boolean } | undefined>(
   undefined,
 );
@@ -102,7 +122,10 @@ export function AgentProvider({
     initialMessages,
     resume,
     onData,
-    onFinish,
+    onFinish: (event) => {
+      manager.finished(event);
+      onFinish?.(event);
+    },
   });
 
   const [debugMode, setDebugMode] = useState(debugOn);
@@ -116,6 +139,7 @@ export function AgentProvider({
     onResetChatRef.current(id);
   }, []);
 
+  const [queueInterrupted, setQueueInterrupted] = useState(false);
   const [manager] = useState(
     () =>
       new ChatManager({
@@ -123,6 +147,7 @@ export function AgentProvider({
         uploadFile: transport.uploadFile.bind(transport),
         cancel: transport.cancel.bind(transport),
         onResetChat: forwardResetChat,
+        onQueueInterrupted: setQueueInterrupted,
       }),
   );
   manager.bind(agent);
@@ -157,15 +182,26 @@ export function AgentProvider({
   );
 
   // SDK methods change with the chat ID; snapshots stay stable until updated.
-  const messagesValue = useMemo(
-    () => agent,
-    [
-      agent.id,
-      agent.messages,
-      agent.status,
-      agent.error,
-      agent.experimental_queuedMessages,
-    ],
+  const messagesValue = useMemo<AgentMessagesContextValue>(
+    () =>
+      omit(agent, [
+        'experimental_queuedMessages',
+        'experimental_removeQueuedMessage',
+        'experimental_sendQueuedMessageNow',
+      ]),
+    [agent.id, agent.messages, agent.status, agent.error],
+  );
+
+  const queuedMessages = agent.experimental_queuedMessages;
+  const queueValue = useMemo<MessageQueueValue>(
+    () => ({
+      messages: queuedMessages,
+      paused: queueInterrupted && queuedMessages.length > 0,
+      resume: () => manager.resumeQueue(),
+      remove: (id) => manager.removeQueuedMessage(id),
+      clear: () => manager.clearQueue(),
+    }),
+    [manager, queuedMessages, queueInterrupted],
   );
 
   const hasSubmitted = !!skipInitialView || agent.messages.length > 0;
@@ -176,7 +212,9 @@ export function AgentProvider({
       <AgentConfigContext value={configValue}>
         <AgentStatusContext value={agent.status}>
           <AgentMessagesContext value={messagesValue}>
-            <AgentMetaContext value={metaValue}>{children}</AgentMetaContext>
+            <MessageQueueContext value={queueValue}>
+              <AgentMetaContext value={metaValue}>{children}</AgentMetaContext>
+            </MessageQueueContext>
           </AgentMessagesContext>
         </AgentStatusContext>
       </AgentConfigContext>
@@ -211,6 +249,15 @@ export function useAgentMessages() {
     throw new Error('useAgentMessages must be used within an AgentProvider');
   }
   return context;
+}
+
+/** The chat's queue: what waits to be sent, whether an interrupt holds it, and its controls. */
+export function useMessageQueue(): MessageQueueValue {
+  const queue = use(MessageQueueContext);
+  if (queue === undefined) {
+    throw new Error('useMessageQueue must be used within an AgentProvider');
+  }
+  return queue;
 }
 
 export function useChatManager() {

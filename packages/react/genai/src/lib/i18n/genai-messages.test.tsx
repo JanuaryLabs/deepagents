@@ -161,6 +161,13 @@ const ar: GenaiMessages = {
   'dictation.interrupted': 'انقطع التسجيل',
   'dictation.transcriptionFailed': 'تعذّر تفريغ الصوت',
   'queue.remove': 'احذف الرسالة المنتظرة',
+  'queue.paused': 'توقفت قائمة الانتظار لأنك قاطعت',
+  'queue.resume': 'استأنف',
+  'queue.pausedSubmit.title': 'أترسل الرسالة؟',
+  'queue.pausedSubmit.body': ({ count }, { format }) =>
+    `أنت على وشك إرسال رسالة. أتريد مسح ${format(count)} من الرسائل المنتظرة؟`,
+  'queue.pausedSubmit.clear': 'امسح قائمة الانتظار',
+  'queue.pausedSubmit.send': 'أرسل الرسالة',
   'message.attachments': 'الملفات المرفقة',
   'message.reminders': ({ count }, { plural }) =>
     plural(count, {
