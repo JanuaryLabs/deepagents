@@ -1,5 +1,10 @@
 import type { UseChatHelpers } from '@ai-sdk/react';
-import { APICallError, SerialJobExecutor, type UIMessage } from 'ai';
+import {
+  APICallError,
+  type ChatOnFinishCallback,
+  SerialJobExecutor,
+  type UIMessage,
+} from 'ai';
 
 import { isRecord } from '@deepagents/context/browser';
 
@@ -25,6 +30,14 @@ export interface ChatManagerOptions {
   uploadFile: UploadFile;
   cancel: Cancel;
   onResetChat: (chatId: string) => void;
+  /**
+   * Hears whether an interrupt holds the queue, mirroring the AI SDK's private
+   * `isQueuePaused` for that cause: Stop, or a turn that ends interrupted or
+   * aborted, holds it until a send, a resume or a clear. The SDK also holds it
+   * after an error, which this does not mirror. Delete once the AI SDK exposes
+   * the hold (docs/aisdk-parity.md G3).
+   */
+  onQueueInterrupted: (interrupted: boolean) => void;
 }
 
 /**
@@ -58,6 +71,7 @@ export class ChatManager {
   private stopsPressed = 0;
   /** One per submission not yet handed to the chat: Stop aborts each, so none of them is sent. */
   private readonly unsent = new Set<AbortController>();
+  private readonly onQueueInterrupted: (interrupted: boolean) => void;
 
   onResetChat: (chatId: string) => void;
 
@@ -66,10 +80,41 @@ export class ChatManager {
     this.uploadFile = options.uploadFile;
     this.cancel = options.cancel;
     this.onResetChat = options.onResetChat;
+    this.onQueueInterrupted = options.onQueueInterrupted;
   }
 
   bind(chat: BoundChat): void {
     this.chat = chat;
+  }
+
+  /** The chat's `onFinish`: a turn that ends interrupted or aborted holds the queue, as the AI SDK does. */
+  finished: ChatOnFinishCallback<AgentUIMessage> = ({
+    isAbort,
+    finishReason,
+  }) => {
+    if (isAbort || finishReason === 'interrupted') {
+      this.onQueueInterrupted(true);
+    }
+  };
+
+  /** Sends the first queued message, which releases the queue's hold; the rest follow it in order. */
+  resumeQueue(): Promise<void> {
+    return this.submissions.run(async () => {
+      const [first] = this.chat.experimental_queuedMessages;
+      this.onQueueInterrupted(false);
+      if (first) void this.chat.experimental_sendQueuedMessageNow(first.id);
+    });
+  }
+
+  removeQueuedMessage(id: string): void {
+    this.chat.experimental_removeQueuedMessage(id);
+  }
+
+  clearQueue(): void {
+    for (const { id } of this.chat.experimental_queuedMessages) {
+      this.chat.experimental_removeQueuedMessage(id);
+    }
+    this.onQueueInterrupted(false);
   }
 
   /**
@@ -133,6 +178,7 @@ export class ChatManager {
     persistedPrompt,
     metadata,
   }: Omit<ChatSubmission, 'files'> & { id?: string }): void {
+    this.onQueueInterrupted(false);
     void this.chat.sendMessage({
       id,
       role: 'user',
@@ -142,9 +188,7 @@ export class ChatManager {
   }
 
   clearChat(): void {
-    for (const { id } of this.chat.experimental_queuedMessages) {
-      this.chat.experimental_removeQueuedMessage(id);
-    }
+    this.clearQueue();
     this.chat.setMessages([]);
   }
 
@@ -159,7 +203,8 @@ export class ChatManager {
    * still run. When the server refuses the cancel, the chat resumes the turn's
    * stream, so the answer keeps arriving, and later submissions wait for that
    * turn to end. A submission not yet handed to the chat is not sent: it is
-   * aborted, its uploads too. A prefill still pending is cleared: the user
+   * aborted, its uploads too. Messages already queued stay, held until
+   * Resume or the next send. A prefill still pending is cleared: the user
    * chose not to send it.
    */
   stop(): Promise<void> {
@@ -171,6 +216,7 @@ export class ChatManager {
       clearPrefill();
     }
     for (const submitted of this.unsent) submitted.abort();
+    this.onQueueInterrupted(true);
     const press = ++this.stopsPressed;
     const outcome = Promise.allSettled([
       this.chat.stop(),

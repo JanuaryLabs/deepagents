@@ -1,4 +1,13 @@
-import { toast } from '@zukhruf/shadcn';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  toast,
+} from '@zukhruf/shadcn';
 import { APICallError } from 'ai';
 import { cn } from 'cn';
 import {
@@ -9,7 +18,7 @@ import {
   SquareIcon,
   XIcon,
 } from 'lucide-react';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, useState } from 'react';
 
 import {
   Composer,
@@ -31,6 +40,7 @@ import {
   useAgentMeta,
   useAgentStatus,
   useChatManager,
+  useMessageQueue,
 } from '../chat/agent-context.tsx';
 import {
   type GenaiTranslate,
@@ -44,10 +54,19 @@ import { SubmitButton } from './SubmitButton.tsx';
 type InstanceWords<Props, Words extends keyof Props> = Omit<Props, Words> &
   Partial<Pick<Props, Words>>;
 
+type PausedSubmitChoice = 'clear' | 'send';
+
+/**
+ * Wraps `Composer.Root`. A send while an interrupt holds the queue and no
+ * answer runs first asks whether to clear the queued messages; closing that
+ * dialog sends nothing and gives the draft back.
+ */
 function ChatComposerProvider({
   className,
   maxExpandedTextChars,
   maxUploadBytes,
+  onSubmit,
+  children,
   ...props
 }: InstanceWords<
   Omit<
@@ -72,8 +91,29 @@ function ChatComposerProvider({
   const { hasSubmitted } = useAgentMeta();
   const t = useGenaiMessages();
   const submitErrorMessage = useSubmitErrorMessage();
+  const queue = useMessageQueue();
+  const { status } = useAgentStatus();
+  const [pausedSubmit, setPausedSubmit] = useState<{
+    count: number;
+    choice: PromiseWithResolvers<PausedSubmitChoice>;
+    open: boolean;
+  }>();
+  const choose = (choice: PausedSubmitChoice) => {
+    pausedSubmit?.choice.resolve(choice);
+    setPausedSubmit((asked) => asked && { ...asked, open: false });
+  };
   return (
     <Composer.Root
+      onSubmit={(...submission) => {
+        const idle = status !== 'submitted' && status !== 'streaming';
+        if (!queue.paused || !idle) return onSubmit?.(...submission);
+        const choice = Promise.withResolvers<PausedSubmitChoice>();
+        setPausedSubmit({ count: queue.messages.length, choice, open: true });
+        return choice.promise.then((chosen) => {
+          if (chosen === 'clear') queue.clear();
+          return onSubmit?.(...submission);
+        });
+      }}
       hasInteracted={hasSubmitted}
       editorAriaLabel={t('composer.editor')}
       submitFailedMessage={t('composer.sendFailed')}
@@ -106,7 +146,38 @@ function ChatComposerProvider({
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      <AlertDialog
+        open={pausedSubmit?.open ?? false}
+        onOpenChange={(open) => {
+          if (open) return;
+          pausedSubmit?.choice.reject(
+            new DOMException('The user closed the dialog.', 'AbortError'),
+          );
+          setPausedSubmit((asked) => asked && { ...asked, open: false });
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('queue.pausedSubmit.title')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('queue.pausedSubmit.body', {
+                count: pausedSubmit?.count ?? 0,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button variant="outline" onClick={() => choose('clear')}>
+              {t('queue.pausedSubmit.clear')}
+            </Button>
+            <Button onClick={() => choose('send')}>
+              {t('queue.pausedSubmit.send')}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Composer.Root>
   );
 }
 

@@ -1,9 +1,11 @@
+import { Button } from '@zukhruf/shadcn';
 import { cn } from 'cn';
 import { ListPlus, PackageIcon, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { PersistedPromptText } from '@deepagents/react-input/browser';
 
+import { useMessageQueue } from '../chat/agent-context.tsx';
 import { pastedTextLabel, useGenaiMessages } from '../i18n/provider.tsx';
 
 function MessageQueueRoot({
@@ -21,6 +23,31 @@ function MessageQueueRoot({
       )}
     >
       {children}
+    </div>
+  );
+}
+
+/** Says the queue waits after an interrupt, with Resume; renders nothing otherwise. */
+function MessageQueuePaused({ className }: { className?: string }) {
+  const { paused, resume } = useMessageQueue();
+  const t = useGenaiMessages();
+  if (!paused) return null;
+  return (
+    <div
+      className={cn(
+        'text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-sm',
+        className,
+      )}
+    >
+      <span className="min-w-0 flex-1 truncate">{t('queue.paused')}</span>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        onClick={() => void resume()}
+      >
+        {t('queue.resume')}
+      </Button>
     </div>
   );
 }
@@ -97,6 +124,7 @@ function MessageQueueRemove({
 
 export const MessageQueue = {
   Root: MessageQueueRoot,
+  Paused: MessageQueuePaused,
   Item: MessageQueueItem,
   Icon: MessageQueueIcon,
   Text: MessageQueueText,

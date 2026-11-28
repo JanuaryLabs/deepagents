@@ -120,8 +120,11 @@ function uploadReceipt(sessionId: string, file: File) {
 }
 
 function withStubUploads(
-  options: Omit<ChatManagerOptions, 'chat' | 'uploadFile' | 'cancel'>,
-): Omit<ChatManagerOptions, 'chat' | 'cancel'> {
+  options: Omit<
+    ChatManagerOptions,
+    'chat' | 'uploadFile' | 'cancel' | 'onQueueInterrupted'
+  >,
+): Omit<ChatManagerOptions, 'chat' | 'cancel' | 'onQueueInterrupted'> {
   return {
     ...options,
     uploadFile: async (sessionId, file) => uploadReceipt(sessionId, file),
@@ -139,7 +142,10 @@ function imageFile(name = 'shot.png'): File {
  * ChatManager to it on every render.
  */
 function renderChatManager(
-  managerOptions: Omit<ChatManagerOptions, 'chat' | 'cancel'>,
+  managerOptions: Omit<
+    ChatManagerOptions,
+    'chat' | 'cancel' | 'onQueueInterrupted'
+  >,
   options: {
     transport: ChatTransport<TestUIMessage>;
     chatId?: string;
@@ -159,6 +165,7 @@ function renderChatManager(
         new ChatManager({
           ...managerOptions,
           cancel: async () => {},
+          onQueueInterrupted: () => {},
           chat: helpers,
         }),
     );

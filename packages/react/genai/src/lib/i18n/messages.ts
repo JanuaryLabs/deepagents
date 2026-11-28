@@ -111,6 +111,14 @@ export type GenaiMessages = {
   'dictation.interrupted': string;
   'dictation.transcriptionFailed': string;
   'queue.remove': string;
+  /** Above the queue while Stop or an interrupted answer holds it. */
+  'queue.paused': string;
+  'queue.resume': string;
+  /** Asks, before a send while the queue is held, whether to clear the queued messages. */
+  'queue.pausedSubmit.title': string;
+  'queue.pausedSubmit.body': Message<{ count: number }>;
+  'queue.pausedSubmit.clear': string;
+  'queue.pausedSubmit.send': string;
   'message.attachments': string;
   'message.reminders': Message<{ count: number }>;
   /** A message's token usage; the figures come formatted, in compact form. */
@@ -252,6 +260,13 @@ export const en: GenaiMessages = {
   'dictation.interrupted': 'Recording interrupted',
   'dictation.transcriptionFailed': 'Unable to transcribe audio',
   'queue.remove': 'Remove queued message',
+  'queue.paused': 'Queue paused because you interrupted',
+  'queue.resume': 'Resume',
+  'queue.pausedSubmit.title': 'Send message?',
+  'queue.pausedSubmit.body': ({ count }, { format }) =>
+    `You are about to send a message. Do you want to clear the ${format(count)} previously queued?`,
+  'queue.pausedSubmit.clear': 'Clear queue',
+  'queue.pausedSubmit.send': 'Send message',
   'message.attachments': 'Attached files',
   'message.reminders': ({ count }, { plural }) =>
     plural(count, {

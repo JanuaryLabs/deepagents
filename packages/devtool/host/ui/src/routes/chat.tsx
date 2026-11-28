@@ -29,6 +29,7 @@ import {
   useAgentMessages,
   useAgentMeta,
   useAgentStatus,
+  useMessageQueue,
 } from '@deepagents/react-genai';
 import {
   Composer,
@@ -313,21 +314,17 @@ function ChatInput({
 }
 
 function QueuedMessagesStrip() {
-  const {
-    experimental_queuedMessages: queue,
-    experimental_removeQueuedMessage,
-  } = useAgentMessages();
-  if (queue.length === 0) return null;
+  const queue = useMessageQueue();
+  if (queue.messages.length === 0) return null;
 
   return (
     <MessageQueue.Root>
-      {queue.map((message) => (
+      <MessageQueue.Paused />
+      {queue.messages.map((message) => (
         <MessageQueue.Item key={message.id}>
           <MessageQueue.Icon />
           <MessageQueue.Text>{persistedPromptOf(message)}</MessageQueue.Text>
-          <MessageQueue.Remove
-            onClick={() => experimental_removeQueuedMessage(message.id)}
-          />
+          <MessageQueue.Remove onClick={() => queue.remove(message.id)} />
         </MessageQueue.Item>
       ))}
     </MessageQueue.Root>
