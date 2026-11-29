@@ -63,7 +63,7 @@ export interface HostCommand {
    * The sandbox's own variables, `HOME` (the folder) and `TMPDIR` (the
    * temporary folder). A sandboxer's environment policy may override them.
    */
-  baseEnv: Record<string, string>;
+  baseEnv: { HOME: string; TMPDIR: string };
   /** The caller's variables, over the base and over any sandboxer policy. */
   env: Record<string, string>;
   /** Stops the command after this many milliseconds, which then reports `timedOut`. */
@@ -115,12 +115,15 @@ export interface HostSandboxer {
   /**
    * The confinement of the sandbox over `folder`, where commands start and
    * may write, and `temporary`, their `TMPDIR`: both exist and are real
-   * paths. `context` is the chat of an environment's sandbox; a one-off has
-   * none.
+   * paths, inside `root`, the real directory that also holds the other
+   * chats' folders (a one-off's own temporary directory), of which a command
+   * must reach nothing else. `context` is the chat of an environment's
+   * sandbox; a one-off has none.
    */
   prepare(chat: {
     folder: string;
     temporary: string;
+    root: string;
     context?: SandboxContext;
   }): Promise<HostConfinement>;
 }
@@ -141,9 +144,8 @@ export interface HostSandboxEnvironmentOptions extends HostSandboxOptions {
   /**
    * The directory that holds each chat's folder, `<root>/<chat sandbox
    * name>`, created when missing. The folder is the chat's sandbox: its
-   * files are its state. Workers on several hosts need one filesystem shared
-   * by all of them here; a process a command leaves running stays on the
-   * host that started it.
+   * files are its state, and the processes a command starts end with it.
+   * Workers on several hosts need one filesystem shared by all of them here.
    */
   root: string;
 }
@@ -172,7 +174,10 @@ export async function createHostSandbox(
     join(base.path, 'workspace'),
     join(base.path, 'tmp'),
   );
-  const confinement = await options.sandbox.prepare(folders);
+  const confinement = await options.sandbox.prepare({
+    ...folders,
+    root: await realpath(base.path),
+  });
   const guarded = guardSession(
     hostSession(folders, confinement, options.commandTimeout),
     {
@@ -210,7 +215,11 @@ export class HostSandboxEnvironment implements SandboxEnvironment {
     const { namespace, sandbox: sandboxer, commandTimeout } = this.#options;
     const paths = await this.#paths(chat);
     const folders = await realFolders(paths.folder, paths.temporary);
-    const confinement = await sandboxer.prepare({ ...folders, context: chat });
+    const confinement = await sandboxer.prepare({
+      ...folders,
+      root: paths.root,
+      context: chat,
+    });
     const id = await claimIdentity(paths.identity);
     const name = chatSandboxName(namespace, chat);
     const assertCurrent = async () => {
@@ -248,6 +257,7 @@ export class HostSandboxEnvironment implements SandboxEnvironment {
     const root = await realpath(this.#options.root);
     const name = chatSandboxName(this.#options.namespace, chat);
     return {
+      root,
       folder: join(root, name),
       temporary: join(root, `${name}.tmp`),
       identity: join(root, `${name}.id`),
