@@ -40,7 +40,6 @@ export { PersistedPromptText } from './lib/PersistedPromptText.tsx';
 export { reconstructPersistedPromptSelection } from './lib/persisted-prompt-selection.ts';
 export type {
   ComposerRootProps,
-  ComposerAddRemoteImageProps,
   ComposerAttachFilesProps,
   ComposerContentProps,
   ComposerEditorProps,
@@ -49,7 +48,6 @@ export type {
   ComposerInsertPasteProps,
   ComposerInsertRichLinkProps,
   ComposerPopupProps,
-  ComposerRemoteImagesProps,
   ComposerResetProps,
   ComposerShortcutsProps,
   ComposerSubmitProps,
@@ -83,7 +81,6 @@ export type {
   ComposerHistoryEntry,
   ComposerMediaType,
   ComposerPendingPaste,
-  ComposerRemoteImage,
   ComposerRichLinkMetadata,
   ComposerState,
   ComposerSubmission,

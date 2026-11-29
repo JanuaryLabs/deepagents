@@ -23,7 +23,6 @@ export type ComposerActions = {
   attachImageFiles: (files: Iterable<File>) => void;
   removeImageAttachment: (id: string) => void;
   removeUploadedFile: (id: string) => void;
-  addRemoteImage: (url: string) => void;
   /**
    * Gives back a send that failed outside the composer, such as a turn the
    * server refused after its submit settled: it replaces the content only

@@ -66,7 +66,6 @@ export function writeStoredDraft(
 function isEmptyDraftSource(source: ComposerDraftSource) {
   return (
     !source.persistedPrompt.trim() &&
-    source.remoteImages.length === 0 &&
     source.uploadedFiles.length === 0 &&
     source.pendingPastes.length === 0
   );
@@ -76,15 +75,9 @@ function isComposerDraftSource(value: unknown): value is ComposerDraftSource {
   return (
     isRecord(value) &&
     Object.keys(value).every((key) =>
-      [
-        'persistedPrompt',
-        'remoteImages',
-        'uploadedFiles',
-        'pendingPastes',
-      ].includes(key),
+      ['persistedPrompt', 'uploadedFiles', 'pendingPastes'].includes(key),
     ) &&
     typeof value.persistedPrompt === 'string' &&
-    Array.isArray(value.remoteImages) &&
     Array.isArray(value.uploadedFiles) &&
     Array.isArray(value.pendingPastes)
   );

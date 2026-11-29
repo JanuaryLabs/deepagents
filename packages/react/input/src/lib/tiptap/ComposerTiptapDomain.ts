@@ -49,7 +49,6 @@ import type {
   ComposerItemBinding,
   ComposerItemEntry,
   ComposerPastedTextLabel,
-  ComposerRemoteImage,
   ComposerRichLinkMetadata,
   ComposerState,
   ComposerTextElement,
@@ -78,7 +77,7 @@ type SelectedPasteRange = {
 export type ComposerAttachImageFile = (file: File) => string | null;
 
 export type ComposerClipboardOptions = {
-  /** The numbers taken before the text's atoms: remote images, then uploaded files. */
+  /** The numbers taken before the text's atoms: the uploaded files. */
   getAttachmentsBeforeText: () => number;
   getMentionTrigger: () => string;
   getFilePolicy: () => ComposerFilePolicy;
@@ -705,7 +704,6 @@ function inlineContentFromPlainText(
 
 export function serializeTiptapContent(
   content: JSONContent,
-  remoteImages: ComposerRemoteImage[],
   uploadedFiles: ComposerUploadedFile[],
   slashCommands: ComposerItemEntry[],
   isTaskRunning: boolean,
@@ -738,7 +736,6 @@ export function serializeTiptapContent(
     elements: dedupeElements([...base.elements, ...serialized.elements]),
     mentionBindings: serialized.mentionBindings,
     imageAttachments: serialized.imageAttachments,
-    remoteImages,
     uploadedFiles,
     pendingPastes: serialized.pendingPastes,
   };
@@ -1664,10 +1661,6 @@ export function editorCursorOffset(editor: Editor) {
   } catch {
     return 0;
   }
-}
-
-export function isEditorCursorAtStart(editor: Editor) {
-  return editor.state.selection.empty && editorCursorOffset(editor) === 0;
 }
 
 export function queuedAction(
