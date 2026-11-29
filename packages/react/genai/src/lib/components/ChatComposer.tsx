@@ -18,7 +18,7 @@ import {
   SquareIcon,
   XIcon,
 } from 'lucide-react';
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
 
 import {
   Composer,
@@ -42,6 +42,8 @@ import {
   useChatManager,
   useMessageQueue,
 } from '../chat/agent-context.tsx';
+import type { TurnRefusal } from '../chat/chat-manager.ts';
+import { TurnRefusedError } from '../chat/turn-refused-error.ts';
 import {
   type GenaiTranslate,
   pastedTextLabel,
@@ -59,12 +61,16 @@ type PausedSubmitChoice = 'clear' | 'send';
 /**
  * Wraps `Composer.Root`. A send while an interrupt holds the queue and no
  * answer runs first asks whether to clear the queued messages; closing that
- * dialog sends nothing and gives the draft back.
+ * dialog sends nothing and gives the draft back. A turn the server refuses
+ * comes back into the composer while it is untouched, and the composer's
+ * error reports it, in place of the chat's: its own send's, and through
+ * `refusedTurn` a prefill's or a queued follow-up's.
  */
 function ChatComposerProvider({
   className,
   maxExpandedTextChars,
   maxUploadBytes,
+  submitErrorMessage: hostSubmitErrorMessage,
   onSubmit,
   children,
   ...props
@@ -87,10 +93,14 @@ function ChatComposerProvider({
   maxExpandedTextChars?: number;
   /** Refuses a picked, pasted or dropped file of more bytes, such as discovery's `capabilities.uploads.maxBytes`. */
   maxUploadBytes?: number;
+  /** The host's words for a failed send, such as a `TurnRefusedError`; `undefined` keeps `useSubmitErrorMessage`'s. */
+  submitErrorMessage?: (error: Error) => string | undefined;
 }) {
   const { hasSubmitted } = useAgentMeta();
   const t = useGenaiMessages();
-  const submitErrorMessage = useSubmitErrorMessage();
+  const catalogSubmitErrorMessage = useSubmitErrorMessage();
+  const submitErrorMessage = (error: Error) =>
+    hostSubmitErrorMessage?.(error) ?? catalogSubmitErrorMessage(error);
   const queue = useMessageQueue();
   const { status } = useAgentStatus();
   const [pausedSubmit, setPausedSubmit] = useState<{
@@ -98,6 +108,17 @@ function ChatComposerProvider({
     choice: PromiseWithResolvers<PausedSubmitChoice>;
     open: boolean;
   }>();
+  const manager = useChatManager();
+  const send = (...submission: Parameters<NonNullable<typeof onSubmit>>) => {
+    const idle = status !== 'submitted' && status !== 'streaming';
+    if (!queue.paused || !idle) return onSubmit?.(...submission);
+    const choice = Promise.withResolvers<PausedSubmitChoice>();
+    setPausedSubmit({ count: queue.messages.length, choice, open: true });
+    return choice.promise.then((chosen) => {
+      if (chosen === 'clear') queue.clear();
+      return onSubmit?.(...submission);
+    });
+  };
   const choose = (choice: PausedSubmitChoice) => {
     pausedSubmit?.choice.resolve(choice);
     setPausedSubmit((asked) => asked && { ...asked, open: false });
@@ -105,13 +126,12 @@ function ChatComposerProvider({
   return (
     <Composer.Root
       onSubmit={(...submission) => {
-        const idle = status !== 'submitted' && status !== 'streaming';
-        if (!queue.paused || !idle) return onSubmit?.(...submission);
-        const choice = Promise.withResolvers<PausedSubmitChoice>();
-        setPausedSubmit({ count: queue.messages.length, choice, open: true });
-        return choice.promise.then((chosen) => {
-          if (chosen === 'clear') queue.clear();
-          return onSubmit?.(...submission);
+        const sent = send(...submission);
+        if (!(sent instanceof Promise)) return sent;
+        // The composer's alert reports its own refused turn, so the chat's sentence goes.
+        return sent.catch((error: unknown) => {
+          if (TurnRefusedError.isInstance(error)) manager.clearError();
+          throw error;
         });
       }}
       hasInteracted={hasSubmitted}
@@ -148,6 +168,7 @@ function ChatComposerProvider({
       {...props}
     >
       {children}
+      <RefusedTurnRestore />
       <AlertDialog
         open={pausedSubmit?.open ?? false}
         onOpenChange={(open) => {
@@ -215,10 +236,41 @@ function ChatComposerStop(
   );
 }
 
-/** `Composer.Root`'s `submitErrorMessage` in the catalog's words. A refused upload is the AI SDK's `APICallError`; its server detail never reaches the page. */
+/** Gives `AgentProvider`'s refused turn back to the composer once. */
+function RefusedTurnRestore() {
+  const { refusedTurn, takeRefusedTurn } = useAgent();
+  const { actions } = useComposer('ChatComposer.Provider');
+  // StrictMode runs the effect twice for one refusal.
+  const restoredRef = useRef<TurnRefusal | null>(null);
+  useEffect(() => {
+    if (!refusedTurn || restoredRef.current === refusedTurn) return;
+    restoredRef.current = refusedTurn;
+    takeRefusedTurn();
+    actions.restoreSubmittedDraft(
+      {
+        persistedPrompt: refusedTurn.persistedPrompt,
+        remoteImages: [],
+        pendingPastes: [],
+      },
+      { error: refusedTurn.error },
+    );
+  }, [refusedTurn, takeRefusedTurn, actions]);
+  return null;
+}
+
+/**
+ * `Composer.Root`'s `submitErrorMessage` in the catalog's words. A turn the
+ * server refused is a `TurnRefusedError`; a refused upload is the AI SDK's
+ * `APICallError`. Their server detail never reaches the page.
+ */
 export function useSubmitErrorMessage(): (error: Error) => string {
   const t = useGenaiMessages();
   return (error) => {
+    if (TurnRefusedError.isInstance(error)) {
+      return error.cause.statusCode === 429
+        ? t('composer.sendRateLimited')
+        : t('composer.sendRefused');
+    }
     if (!APICallError.isInstance(error)) return t('composer.sendFailed');
     switch (error.statusCode) {
       case 413:

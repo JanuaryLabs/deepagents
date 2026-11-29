@@ -238,6 +238,34 @@ function Queue() {
 }
 ```
 
+## A turn the server refuses
+
+`ZukhrufChatTransport` throws `TurnRefusedError` when the server answers the turn's POST with a 4xx: Zukhruf's `http()` refuses such a turn before it stores anything. Its `cause` is the AI SDK's `APICallError`, with `statusCode` and the server's `responseBody`. A 5xx, a POST lost at the network and any failure of the stream after the POST was accepted keep the AI SDK's own error: the server may hold the turn.
+
+A refused turn's message leaves the chat, and the chat error shows the refusal until a composer takes it back.
+
+- `useAgent().submit` settles once the server accepts the turn, once the message is queued, or when the outcome is unknown. It rejects with `TurnRefusedError` for a refused turn. `ChatComposer` takes its own send's refusal back: react-input's composer gives the draft back, only while the composer is untouched, and shows the error either way, and the chat error is cleared, so the refusal is reported once. A submit from outside a composer, such as a follow-up chip, leaves the chat error showing; catch only `TurnRefusedError` there.
+- A turn refused when no submit waits on it, a prefill's or a queued follow-up's, also leaves the chat. `useAgent().refusedTurn` holds its words and error until a composer takes them with `takeRefusedTurn()`, which clears the chat error; `ChatComposer.Provider` does, with react-input's `actions.restoreSubmittedDraft`.
+- A refused regenerate (Try again) keeps its message: nothing goes to a composer, and the chat error keeps Try again. `TurnRefusedError.withdrawn` tells the two apart.
+- `MessagesError` (`CompactMessages.Error`) shows the error with or without `onRetry`, and shows no Try again for a refused turn whose message left the chat. Its `children` give the host's text; `undefined` keeps the catalog's sentence: `chat.errorRateLimited` for a 429, `chat.errorRefused` for another refusal, `chat.error` otherwise.
+- `ChatComposer.Provider`'s `submitErrorMessage` gives the host's words for a failed send; `undefined` keeps `useSubmitErrorMessage()`'s.
+
+```tsx
+const refused = (error: Error) =>
+  TurnRefusedError.isInstance(error) && error.cause.statusCode === 400;
+
+<ChatComposer.Provider
+  submitErrorMessage={(error) =>
+    refused(error) ? t('questionRefused') : undefined
+  }
+  onSubmit={({ prompt, persistedPrompt }) =>
+    submit({ prompt, persistedPrompt })
+  }
+>
+  {/* ... */}
+</ChatComposer.Provider>;
+```
+
 ## Start a chat from another page
 
 An entry page, such as a home ask box, can start a new chat with a question. It makes the chat id, writes a prefill with `writePrefill` and goes to the chat page. The `AgentProvider` of that chat id sends the prefill as its first message.
@@ -247,6 +275,8 @@ A prefill takes both texts of react-input's submission: `prompt` is what the mod
 A prefill's optional `metadata` reaches the first message's metadata, as a submit's `metadata` does; it must be JSON, and the package's `uploads` and `persistedPrompt` keys win over the same keys in it.
 
 The prefill is in `sessionStorage`, so a reload keeps it. The provider sends it under one message id on every attempt, and clears it when the transport accepts the turn, when the user stops it, or when a newer question in the chat is accepted.
+
+When the server refuses the prefill's turn (a `TurnRefusedError`, see below), the provider clears the prefill, so a reload does not send it again, and takes its message out of the chat. A `ChatComposer` gives its words back into the composer with the error; with no composer, the chat error shows it. Only the text comes back: the prefill's upload receipts are dropped with it.
 
 A `File` cannot go into `sessionStorage`. To attach files, upload them first under the new chat id with the transport's `uploadFile`, and give the receipts as `uploads`. The first message then carries them in `metadata.uploads`, as a submit with files does. A retry sends the same receipts and does not upload the files again.
 
@@ -267,7 +297,7 @@ navigate(`/chats/${chatId}`);
 
 If an upload fails, nothing is written. Show the error on the entry page and keep the user there. A refused upload rejects with the AI SDK's `APICallError`, as a refused send does: `statusCode` is the server's status and `responseBody` its text, so map the status to your words rather than showing `message`.
 
-An entry page that sends from react-input's `Composer.Root` gets the words `ChatComposer` shows from `useSubmitErrorMessage()`, under a `GenaiMessagesProvider` and with no `AgentProvider`: `composer.uploadTooLarge` for a 413, `composer.uploadUnsupported` for a 415, `composer.uploadFailed` for another refused upload and `composer.sendFailed` for any other error.
+An entry page that sends from react-input's `Composer.Root` gets the words `ChatComposer` shows from `useSubmitErrorMessage()`, under a `GenaiMessagesProvider` and with no `AgentProvider`: `composer.sendRateLimited` for a turn refused with 429, `composer.sendRefused` for another refused turn, `composer.uploadTooLarge` for a 413, `composer.uploadUnsupported` for a 415, `composer.uploadFailed` for another refused upload and `composer.sendFailed` for any other error.
 
 ```tsx
 <Composer.Root submitErrorMessage={useSubmitErrorMessage()} onSubmit={ask} {...words}>

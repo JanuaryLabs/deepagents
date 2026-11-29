@@ -19,9 +19,16 @@ import {
 } from 'react';
 
 import type { ComponentRegistry } from '../tools/registry.ts';
-import { ChatManager, type ChatSubmission } from './chat-manager.ts';
+import {
+  type TurnAdmission,
+  admissionTransport,
+} from './admission-transport.ts';
+import {
+  ChatManager,
+  type ChatSubmission,
+  type TurnRefusal,
+} from './chat-manager.ts';
 import { useAgentChatSetup } from './chat.tsx';
-import { prefillTransport } from './prefill-transport.ts';
 import type { ZukhrufChatTransport } from './zukhruf-chat-transport.ts';
 
 export interface AgentConfigContextValue {
@@ -34,8 +41,20 @@ export interface AgentConfigContextValue {
   resetChat: (
     submission?: Pick<ChatSubmission, 'prompt' | 'persistedPrompt'>,
   ) => void;
-  /** Settles once the submission is queued or sent; rejects when a file upload fails. */
+  /**
+   * Settles once the server accepts the turn, the message is queued or the
+   * turn's outcome is unknown; rejects with `TurnRefusedError` when the server
+   * refuses the turn, and when a file upload fails. The chat error shows the
+   * refusal until a composer takes it back, as `ChatComposer` does.
+   */
   submit: (submission: ChatSubmission) => Promise<void>;
+  /**
+   * A refused turn no submit was waiting on, a prefill's or a queued
+   * follow-up's, until a composer takes it back; `ChatComposer` does.
+   */
+  refusedTurn: TurnRefusal | null;
+  /** Takes `refusedTurn` and clears the chat error, so the refusal is reported once. */
+  takeRefusedTurn: () => void;
   setChat: (messages: UIMessage[]) => void;
   getTriggeringUserMessage: (toolCallId: string) => UIMessage | null;
   getLastUserMessageId: () => string | null;
@@ -111,8 +130,10 @@ export function AgentProvider({
   onFinish?: ChatOnFinishCallback<UIMessage>;
   onResetChat: (chatId: string) => void;
 }) {
+  const admitRef = useRef<(admission: TurnAdmission) => void>(() => {});
   const sendingTransport = useMemo(
-    () => prefillTransport(transport),
+    () =>
+      admissionTransport(transport, (admission) => admitRef.current(admission)),
     [transport],
   );
   const agent = useAgentChatSetup({
@@ -140,6 +161,7 @@ export function AgentProvider({
   }, []);
 
   const [queueInterrupted, setQueueInterrupted] = useState(false);
+  const [refusedTurn, setRefusedTurn] = useState<TurnRefusal | null>(null);
   const [manager] = useState(
     () =>
       new ChatManager({
@@ -148,9 +170,13 @@ export function AgentProvider({
         cancel: transport.cancel.bind(transport),
         onResetChat: forwardResetChat,
         onQueueInterrupted: setQueueInterrupted,
+        onTurnRefused: setRefusedTurn,
       }),
   );
   manager.bind(agent);
+  useEffect(() => {
+    admitRef.current = manager.admit;
+  }, [manager]);
 
   useEffect(() => manager.initialize(chatId), [manager, chatId]);
 
@@ -169,6 +195,10 @@ export function AgentProvider({
     }),
     [manager],
   );
+  const takeRefusedTurn = useCallback(() => {
+    setRefusedTurn(null);
+    manager.clearError();
+  }, [manager, setRefusedTurn]);
 
   const configValue = useMemo<AgentConfigContextValue>(
     () => ({
@@ -176,9 +206,19 @@ export function AgentProvider({
       registry,
       debugMode,
       toggleDebugMode,
+      refusedTurn,
+      takeRefusedTurn,
       ...managerMethods,
     }),
-    [chatId, registry, debugMode, toggleDebugMode, managerMethods],
+    [
+      chatId,
+      registry,
+      debugMode,
+      toggleDebugMode,
+      refusedTurn,
+      takeRefusedTurn,
+      managerMethods,
+    ],
   );
 
   // SDK methods change with the chat ID; snapshots stay stable until updated.

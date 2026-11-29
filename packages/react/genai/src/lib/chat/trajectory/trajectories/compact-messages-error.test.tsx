@@ -3,7 +3,6 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { Msw } from '@zukhruf/testing/msw';
 import { ClockProvider } from '@zukhruf/ui';
-import { APICallError } from 'ai';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -12,9 +11,12 @@ import {
   AgentProvider,
   CompactMessages,
   GenaiMessagesProvider,
+  TurnRefusedError,
   ZukhrufChatTransport,
+  clearPrefill,
   useAgent,
   useAgentMessages,
+  writePrefill,
 } from '@deepagents/react-genai';
 
 const msw = new Msw();
@@ -71,7 +73,7 @@ function visibleText() {
 }
 
 describe('CompactMessages.Error', () => {
-  it('shows a readable sentence and the retry button, not the JSON body, when the host answers 404', async () => {
+  it("shows a readable sentence without the retry button, not the JSON body, when the host refuses a prefill's turn with 404 (#6509)", async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     await using _ = msw.intercept(
@@ -79,26 +81,27 @@ describe('CompactMessages.Error', () => {
         HttpResponse.json(sessionNotFound, { status: 404 }),
       ),
     );
-    const user = userEvent.setup();
+    writePrefill({
+      prompt: 'Hi',
+      persistedPrompt: 'Hi',
+      targetChatId: 'chat-1',
+    });
+    stack.defer(clearPrefill);
     renderChat(<Chat />);
 
-    await user.click(screen.getByRole('button', { name: 'Ask' }));
-
-    expect(
-      await screen.findByRole('button', { name: 'Try Again' }),
-    ).toBeInTheDocument();
-    expect(visibleText()).not.toMatch(/\{|zukhruf\/|Session not found/);
-    expect(screen.getByRole('alert').textContent).toBe(
-      'Something went wrong. Try again.',
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The message was not sent.',
     );
+    expect(visibleText()).not.toMatch(/\{|zukhruf\/|Session not found/);
+    expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull();
   });
 
-  it('shows the Arabic sentence and retry from GenaiMessagesProvider when the host answers 404', async () => {
+  it('shows the Arabic sentence and retry from GenaiMessagesProvider when the host answers 500', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     await using _ = msw.intercept(
       http.post(`${sessions}/chat-1`, () =>
-        HttpResponse.json(sessionNotFound, { status: 404 }),
+        HttpResponse.json({ error: 'Internal Server Error' }, { status: 500 }),
       ),
     );
     const user = userEvent.setup();
@@ -119,11 +122,11 @@ describe('CompactMessages.Error', () => {
     expect(
       await screen.findByRole('button', { name: 'حاول مجددًا' }),
     ).toBeInTheDocument();
-    expect(visibleText()).not.toMatch(/\{|zukhruf\/|Session not found/);
+    expect(visibleText()).not.toMatch(/\{|Internal Server Error/);
     expect(screen.getByRole('alert').textContent).toBe('حدث خطأ. حاول مجددًا.');
   });
 
-  it('says the request was rate limited when the host answers 429', async () => {
+  it("says the request was rate limited, without the retry button, when the host refuses a prefill's turn with 429 (#6509)", async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     await using _ = msw.intercept(
@@ -131,18 +134,21 @@ describe('CompactMessages.Error', () => {
         HttpResponse.json({ error: 'Too many requests' }, { status: 429 }),
       ),
     );
-    const user = userEvent.setup();
+    writePrefill({
+      prompt: 'Hi',
+      persistedPrompt: 'Hi',
+      targetChatId: 'chat-1',
+    });
+    stack.defer(clearPrefill);
     renderChat(<Chat />);
 
-    await user.click(screen.getByRole('button', { name: 'Ask' }));
-
-    await screen.findByRole('button', { name: 'Try Again' });
-    expect(screen.getByRole('alert').textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toBe(
       'Too many requests. Wait a moment, then try again.',
     );
+    expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull();
   });
 
-  it('draws what the host renders from the error in place of the sentence, and keeps the retry button', async () => {
+  it("draws what the host renders from a refused prefill's turn in place of the sentence, without the retry button (#6509)", async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     await using _ = msw.intercept(
@@ -150,24 +156,25 @@ describe('CompactMessages.Error', () => {
         HttpResponse.json(sessionNotFound, { status: 404 }),
       ),
     );
-    const user = userEvent.setup();
+    writePrefill({
+      prompt: 'Hi',
+      persistedPrompt: 'Hi',
+      targetChatId: 'chat-1',
+    });
+    stack.defer(clearPrefill);
     renderChat(
       <Chat>
         {(error) =>
-          APICallError.isInstance(error) && error.statusCode === 404
+          TurnRefusedError.isInstance(error) && error.cause.statusCode === 404
             ? 'This conversation has ended.'
             : 'Other failure'
         }
       </Chat>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Ask' }));
-
-    expect(
-      await screen.findByRole('button', { name: 'Try Again' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('alert').textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toBe(
       'This conversation has ended.',
     );
+    expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ export * from './lib/chat/read-only-transport.ts';
 export * from './lib/chat/tool-abort.ts';
 export * from './lib/chat/tools-schema.ts';
 export * from './lib/chat/trajectory/index.ts';
+export * from './lib/chat/turn-refused-error.ts';
 export * from './lib/chat/usage.ts';
 export {
   ZukhrufChatTransport,

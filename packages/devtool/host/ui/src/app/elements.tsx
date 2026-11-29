@@ -1,6 +1,10 @@
 import { CornerDownRight } from 'lucide-react';
 
-import { defineElements, useAgent } from '@deepagents/react-genai';
+import {
+  TurnRefusedError,
+  defineElements,
+  useAgent,
+} from '@deepagents/react-genai';
 
 function FollowUp({ question }: Record<string, unknown>) {
   const { submit } = useAgent();
@@ -10,7 +14,14 @@ function FollowUp({ question }: Record<string, unknown>) {
       type="button"
       className="text-muted-foreground hover:bg-accent hover:text-accent-foreground my-1 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors"
       onClick={() =>
-        void submit({ prompt: question, persistedPrompt: question })
+        // The chat's error already shows a refused turn, and an aborted one is the user's own Stop.
+        void submit({ prompt: question, persistedPrompt: question }).catch(
+          (error: unknown) => {
+            if (TurnRefusedError.isInstance(error)) return;
+            if (error instanceof Error && error.name === 'AbortError') return;
+            throw error;
+          },
+        )
       }
     >
       <CornerDownRight className="size-3.5" />
