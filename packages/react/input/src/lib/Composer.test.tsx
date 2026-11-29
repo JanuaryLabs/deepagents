@@ -18,7 +18,6 @@ import {
   Composer,
   type ComposerDraftSource,
   type ComposerInitialDraft,
-  type ComposerItem,
   type ComposerItemEntry,
   type ComposerPreparedPayload,
   type ComposerRootProps,
@@ -163,8 +162,6 @@ CREATE TABLE invoices (
 SELECT status, sum(total_cents) FROM invoices GROUP BY status;`,
 ).join('\n\n');
 
-const REMOTE_IMAGE_URL = 'https://example.test/chart.png';
-
 function registryTriggers({
   slashCommands = SLASH_COMMANDS,
   mentionCandidates = MENTION_CANDIDATES,
@@ -191,7 +188,6 @@ function draftFromState(state: ComposerState): ComposerInitialDraft {
     text: state.text,
     elements: state.elements,
     mentionBindings: state.mentionBindings,
-    remoteImages: state.remoteImages,
     pendingPastes: state.pendingPastes,
   };
 }
@@ -229,7 +225,6 @@ function renderRichInput(
     disabled?: boolean;
     initialText?: string;
     initialState?: ComposerState;
-    initialRemoteImageUrls?: string[];
     mentionCandidates?: ComposerItemEntry[];
     slashCommands?: ComposerItemEntry[];
     isTaskRunning?: boolean;
@@ -253,7 +248,6 @@ function RichInputScenario({
   disabled = false,
   initialText = '',
   initialState: providedInitialState,
-  initialRemoteImageUrls,
   mentionCandidates = MENTION_CANDIDATES,
   slashCommands = SLASH_COMMANDS,
   isTaskRunning = false,
@@ -264,7 +258,6 @@ function RichInputScenario({
   disabled?: boolean;
   initialText?: string;
   initialState?: ComposerState;
-  initialRemoteImageUrls?: string[];
   mentionCandidates?: ComposerItemEntry[];
   slashCommands?: ComposerItemEntry[];
   isTaskRunning?: boolean;
@@ -280,7 +273,6 @@ function RichInputScenario({
       text: initialText,
       slashCommands,
       mentionCandidates,
-      remoteImageUrls: initialRemoteImageUrls,
     });
   const [draftKey] = useState(() =>
     persistDraft ? seedDraft(initialState) : undefined,
@@ -326,9 +318,6 @@ function RichInputScenario({
             <Composer.AttachFiles {...attachFilesWords}>
               Browse image files
             </Composer.AttachFiles>
-            <Composer.AddRemoteImage url={REMOTE_IMAGE_URL}>
-              Add remote image
-            </Composer.AddRemoteImage>
             <Composer.InsertPaste content={LARGE_PASTE}>
               Insert large paste
             </Composer.InsertPaste>
@@ -347,7 +336,6 @@ function RichInputScenario({
             <Composer.Submit>Submit prompt</Composer.Submit>
             <Composer.Reset>Reset rich prompt</Composer.Reset>
           </Composer.Toolbar>
-          <Composer.RemoteImages />
           <Composer.Attachments {...attachmentsWords} />
           <Composer.Editor {...editorWords} />
           <Composer.Error />
@@ -594,9 +582,6 @@ function formatSubmissionItem(item: ComposerSubmission['items'][number]) {
   }
   if (item.type === 'image' || item.type === 'video' || item.type === 'audio') {
     return `${item.type}:${item.file.name}:${item.file.size}`;
-  }
-  if (item.type === 'remote_image') {
-    return `remote_image:${item.url}`;
   }
   if (item.type === 'uploaded_file') {
     return `uploaded_file:${item.file.name}`;
@@ -897,11 +882,7 @@ describe('Composer words from the host', () => {
             <Composer.AttachFiles inputLabel={words.attachInput}>
               Browse
             </Composer.AttachFiles>
-            <Composer.AddRemoteImage url={REMOTE_IMAGE_URL}>
-              Add remote image
-            </Composer.AddRemoteImage>
           </Composer.Toolbar>
-          <Composer.RemoteImages data-testid="remote-images" />
           <Composer.Attachments
             aria-label={words.attachments}
             removeLabel={words.removeAttachment}
@@ -1015,41 +996,36 @@ describe('Composer words from the host', () => {
     ).toEqual(['host-remove']);
   });
 
-  it('names each attachment in the host words: the remote-image row, each preview and each remove button', async () => {
+  it('names each attachment in the host words: each preview and each remove button', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
 
     const user = userEvent.setup();
     render(<WordsScenario />, { wrapper: FakeClock });
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Add remote image' }),
-    );
     await user.upload(await screen.findByLabelText(words.attachInput), [
       new File(['png'], 'chart.png', { type: 'image/png' }),
       new File(['clip'], 'clip.mp4', { type: 'video/mp4' }),
       new File(['track'], '', { type: 'audio/mpeg' }),
     ]);
     const list = await screen.findByRole('list', { name: words.attachments });
-    await within(list).findByRole('img', { name: 'Image 2' });
+    await within(list).findByRole('img', { name: 'Image 1' });
 
     expect({
-      remoteRow: screen.getByTestId('remote-images').textContent,
       previews: within(list)
         .getAllByRole('img')
         .map(
           (preview) =>
             preview.getAttribute('alt') ?? preview.getAttribute('aria-label'),
         ),
-      unnamedChip: within(list).getByRole('img', { name: 'Son 4' }).textContent,
+      unnamedChip: within(list).getByRole('img', { name: 'Son 3' }).textContent,
       remove: within(list)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
     }).toEqual({
-      remoteRow: `Image 1${REMOTE_IMAGE_URL}`,
-      previews: ['Image 2', 'Vidéo 3', 'Son 4'],
-      unnamedChip: '♪ Son 4audio/mpeg',
-      remove: ['Retirer Image 2', 'Retirer Vidéo 3', 'Retirer Son 4'],
+      previews: ['Image 1', 'Vidéo 2', 'Son 3'],
+      unnamedChip: '♪ Son 3audio/mpeg',
+      remove: ['Retirer Image 1', 'Retirer Vidéo 2', 'Retirer Son 3'],
     });
   });
 
@@ -1209,7 +1185,6 @@ describe('Composer words from the host', () => {
     }).toEqual({
       stored: {
         persistedPrompt: '[Pasted Content 1200 chars]',
-        remoteImages: [],
         uploadedFiles: [],
         pendingPastes: [
           {
@@ -1716,7 +1691,7 @@ describe('Composer empty prompt', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
 
-    const { user, prompt, submissions } = renderRichInput();
+    const { user, prompt } = renderRichInput();
 
     await user.click(prompt);
     await user.keyboard('alpha');
@@ -1792,20 +1767,6 @@ describe('Composer empty prompt', () => {
     expect(
       screen.getByRole('region', { name: /rich composer snapshot/i }),
     ).toHaveTextContent('Draft: do not submit with tab');
-  });
-
-  it('does not submit a remote-image-only prompt on Shift+Enter', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt, submissions } = renderRichInput();
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-    await user.click(prompt);
-    await user.keyboard('{Shift>}{Enter}{/Shift}');
-
-    expect(submissions()).toHaveTextContent('No submissions');
-    expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
   });
 });
 
@@ -2755,13 +2716,29 @@ describe('Composer editing shortcuts', () => {
     expect(prompt).not.toHaveTextContent('replace everything');
   });
 
+  it('closes an open suggestion popup on select-all and selects the whole prompt', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const { user, prompt } = renderRichInput();
+
+    await user.click(prompt);
+    await user.keyboard('hello /rev');
+    await screen.findByRole('listbox', { name: /suggestions/i });
+    await user.keyboard('{Control>}a{/Control}');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+    expect(document.getSelection()?.toString()).toBe('hello /rev');
+  });
+
   it('replaces a structured prompt with atoms after select-all', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
 
     const { user, prompt } = renderRichInput({
       initialText: '/review @frontend Please inspect this patch',
-      initialRemoteImageUrls: [REMOTE_IMAGE_URL],
     });
 
     await user.click(prompt);
@@ -3529,13 +3506,12 @@ describe('Composer history behavior', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
 
-    const { user, prompt, submissions } = renderRichInput();
+    const { user, prompt } = renderRichInput();
     const placeholder = `[Pasted Content ${Array.from(LARGE_PASTE).length} chars]`;
 
     await user.click(prompt);
     await user.keyboard('inspect @fro');
     await user.keyboard('{Tab}');
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
     await user.upload(
       screen.getByLabelText('Attach media files'),
       new File(['local'], 'attached.png', { type: 'image/png' }),
@@ -3556,7 +3532,7 @@ describe('Composer history behavior', () => {
         name: /rich composer snapshot/i,
       });
       expect(snapshot).toHaveTextContent('Draft: inspect @frontend');
-      expect(snapshot).not.toHaveTextContent('[Image #2]');
+      expect(snapshot).not.toHaveTextContent('[Image #1]');
       expect(
         screen.getByRole('region', { name: /rich composer snapshot/i }),
       ).toHaveTextContent(placeholder);
@@ -3564,7 +3540,6 @@ describe('Composer history behavior', () => {
         screen.getByRole('region', { name: /rich composer snapshot/i }),
       ).toHaveTextContent('openai/composer');
     });
-    expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
     expect(
       screen.queryByRole('list', { name: /attached files/i }),
     ).not.toBeInTheDocument();
@@ -3577,9 +3552,6 @@ describe('Composer history behavior', () => {
     expect(latestSubmission).toHaveTextContent('item:@frontend');
     expect(latestSubmission).not.toHaveTextContent('image:attached.png');
     expect(latestSubmission).toHaveTextContent(
-      `remote_image:${REMOTE_IMAGE_URL}`,
-    );
-    expect(latestSubmission).toHaveTextContent(
       'link:openai/composer:https://github.com/openai/composer',
     );
     expect(latestSubmission).toHaveTextContent(
@@ -3588,27 +3560,6 @@ describe('Composer history behavior', () => {
     expect(latestSubmission).toHaveTextContent(
       'Expanded: inspect @frontend -- batch 1',
     );
-  });
-
-  it('recalls a remote-image-only submission from history', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt } = renderRichInput();
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-    await user.click(screen.getByRole('button', { name: /submit prompt/i }));
-
-    await waitFor(() => {
-      expect(screen.queryByText(REMOTE_IMAGE_URL)).not.toBeInTheDocument();
-    });
-
-    await user.click(prompt);
-    fireEditorKeyDown(prompt, { key: 'p', code: 'KeyP', ctrlKey: true });
-
-    await waitFor(() => {
-      expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
-    });
   });
 
   it('does not record a file-only submission that history cannot restore', async () => {
@@ -3633,32 +3584,6 @@ describe('Composer history behavior', () => {
     expect(
       screen.queryByRole('list', { name: /attached files/i }),
     ).not.toBeInTheDocument();
-  });
-
-  it('keeps repeated prompts with different persistable payloads distinct in history', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt } = renderRichInput();
-
-    await user.click(prompt);
-    await user.keyboard('inspect this');
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-    await user.click(screen.getByRole('button', { name: /submit prompt/i }));
-
-    await user.click(prompt);
-    await user.keyboard('inspect this');
-    fireEditorKeyDown(prompt, { key: 'Enter', code: 'Enter' });
-
-    await user.click(prompt);
-    fireEditorKeyDown(prompt, { key: 'p', code: 'KeyP', ctrlKey: true });
-    expect(screen.queryByText(REMOTE_IMAGE_URL)).not.toBeInTheDocument();
-
-    fireEditorKeyDown(prompt, { key: 'p', code: 'KeyP', ctrlKey: true });
-
-    await waitFor(() => {
-      expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
-    });
   });
 });
 
@@ -3798,7 +3723,6 @@ describe('Composer disabled guard', () => {
     await user.click(
       screen.getByRole('button', { name: /browse image files/i }),
     );
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
     await user.click(
       screen.getByRole('button', { name: /insert large paste/i }),
     );
@@ -3814,9 +3738,6 @@ describe('Composer disabled guard', () => {
       screen.getByRole('button', { name: /browse image files/i }),
     ).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: /add remote image/i }),
-    ).toBeDisabled();
-    expect(
       screen.getByRole('button', { name: /insert large paste/i }),
     ).toBeDisabled();
     expect(
@@ -3825,26 +3746,6 @@ describe('Composer disabled guard', () => {
     expect(
       screen.getByRole('button', { name: /submit prompt/i }),
     ).toBeDisabled();
-  });
-
-  it('blocks remote-image-only keyboard and button submit while disabled', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt, submissions } = renderRichInput({
-      disabled: true,
-      initialRemoteImageUrls: [REMOTE_IMAGE_URL],
-    });
-
-    expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
-    await user.click(prompt);
-    await user.keyboard('{Enter}');
-    await user.keyboard('{Tab}');
-    await user.click(screen.getByRole('button', { name: /submit prompt/i }));
-
-    expect(prompt).toHaveAttribute('aria-disabled', 'true');
-    expect(submissions()).toHaveTextContent('No submissions');
-    expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
   });
 });
 
@@ -5274,160 +5175,6 @@ describe('Composer atomic token deletion', () => {
   });
 });
 
-describe('Composer remote image behavior', () => {
-  it('submits a remote-image-only prompt with Enter', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt, submissions } = renderRichInput();
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-    await user.click(prompt);
-    await user.keyboard('{Enter}');
-
-    expect(submissions()).toHaveTextContent(`remote_image:${REMOTE_IMAGE_URL}`);
-  });
-
-  it('keeps a remote-image-only prompt editable when Tab is pressed', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt, submissions } = renderRichInput();
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-    await user.click(prompt);
-    await user.keyboard('{Tab}');
-
-    expect(submissions()).toHaveTextContent('No submissions');
-    expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
-  });
-
-  it('selects and removes a remote image from the keyboard', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt } = renderRichInput();
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-
-    expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
-
-    await user.click(prompt);
-    fireEditorKeyDown(prompt, { key: 'ArrowUp', code: 'ArrowUp' });
-
-    expect(remoteImageRow()).toHaveClass('bg-primary');
-
-    fireEditorKeyDown(prompt, { key: 'Delete', code: 'Delete' });
-
-    await waitFor(() => {
-      expect(screen.queryByText(REMOTE_IMAGE_URL)).not.toBeInTheDocument();
-    });
-  });
-
-  it('clears a selected remote image when editing or clicking inside the editor', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt } = renderRichInput();
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-    await user.click(prompt);
-    fireEditorKeyDown(prompt, { key: 'ArrowUp', code: 'ArrowUp' });
-
-    expect(remoteImageRow()).toHaveClass('bg-primary');
-
-    fireEditorKeyDown(prompt, { key: 'x', code: 'KeyX' });
-
-    await waitFor(() => {
-      expect(remoteImageRow()).not.toHaveClass('bg-primary');
-    });
-
-    placeCursorAtStart(prompt);
-    fireEditorKeyDown(prompt, { key: 'ArrowUp', code: 'ArrowUp' });
-
-    expect(remoteImageRow()).toHaveClass('bg-primary');
-
-    await user.click(prompt);
-
-    await waitFor(() => {
-      expect(remoteImageRow()).not.toHaveClass('bg-primary');
-    });
-  });
-
-  it('clears a selected remote image for navigation, escape, and select-all keys', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt } = renderRichInput();
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-    await user.click(prompt);
-    fireEditorKeyDown(prompt, { key: 'ArrowUp', code: 'ArrowUp' });
-
-    expect(remoteImageRow()).toHaveClass('bg-primary');
-
-    fireEditorKeyDown(prompt, { key: 'ArrowRight', code: 'ArrowRight' });
-
-    await waitFor(() => {
-      expect(remoteImageRow()).not.toHaveClass('bg-primary');
-    });
-
-    placeCursorAtStart(prompt);
-    fireEditorKeyDown(prompt, { key: 'ArrowUp', code: 'ArrowUp' });
-
-    expect(remoteImageRow()).toHaveClass('bg-primary');
-
-    fireEditorKeyDown(prompt, { key: 'Escape', code: 'Escape' });
-
-    await waitFor(() => {
-      expect(remoteImageRow()).not.toHaveClass('bg-primary');
-    });
-
-    placeCursorAtStart(prompt);
-    fireEditorKeyDown(prompt, { key: 'ArrowUp', code: 'ArrowUp' });
-
-    expect(remoteImageRow()).toHaveClass('bg-primary');
-
-    fireEditorKeyDown(prompt, { key: 'a', code: 'KeyA', ctrlKey: true });
-
-    await waitFor(() => {
-      expect(remoteImageRow()).not.toHaveClass('bg-primary');
-    });
-  });
-
-  it('renumbers image attachments when a remote image is added', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { user, prompt, submissions } = renderRichInput();
-
-    await user.upload(
-      screen.getByLabelText('Attach media files'),
-      new File(['bytes'], 'chart.png', { type: 'image/png' }),
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole('region', { name: /rich composer snapshot/i }),
-      ).toHaveTextContent('Draft: [Image #1]');
-    });
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole('region', { name: /rich composer snapshot/i }),
-      ).toHaveTextContent('Draft: [Image #2]');
-    });
-    expect(screen.getByText(REMOTE_IMAGE_URL)).toBeInTheDocument();
-
-    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
-
-    expect(submissions()).toHaveTextContent('image:chart.png:5');
-    expect(submissions()).toHaveTextContent(`remote_image:${REMOTE_IMAGE_URL}`);
-  });
-});
-
 describe('Composer attachments', () => {
   it('owns preview URLs, image fallback, and disabled removal through the composer', async () => {
     using stack = new DisposableStack();
@@ -5893,65 +5640,6 @@ describe('Composer attachments', () => {
       Array.from(prompt.querySelectorAll('p'), (p) => p.textContent),
     ).toEqual(['']);
   });
-
-  it('gives a rejected send its remote image back (#6470)', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { promise, reject } = Promise.withResolvers<never>();
-    const { user, prompt } = renderRichInput({
-      persistDraft: false,
-      send: () => promise,
-    });
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-    await user.click(prompt);
-    await user.keyboard('what is this chart?');
-    const sent = Array.from(prompt.querySelectorAll('p'), (p) => p.textContent);
-    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
-    await waitFor(() => {
-      expect(screen.queryByText(REMOTE_IMAGE_URL)).not.toBeInTheDocument();
-    });
-
-    await act(async () => reject(new Error('offline')));
-
-    expect(await screen.findByText('offline')).toBeInTheDocument();
-    expect({
-      remoteImage: screen.queryByText(REMOTE_IMAGE_URL) !== null,
-      paragraphs: Array.from(
-        prompt.querySelectorAll('p'),
-        (p) => p.textContent,
-      ),
-    }).toEqual({ remoteImage: true, paragraphs: sent });
-    expect(sent).toContain('what is this chart?');
-  });
-
-  it('counts a remote image attached since the send as touched: the failed send does not come back (#6470)', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const { promise, reject } = Promise.withResolvers<never>();
-    const { user, prompt } = renderRichInput({
-      persistDraft: false,
-      send: () => promise,
-    });
-
-    await user.click(prompt);
-    await user.keyboard('first question');
-    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-
-    await act(async () => reject(new Error('offline')));
-
-    expect(await screen.findByText('offline')).toBeInTheDocument();
-    expect({
-      remoteImages: screen.queryAllByText(REMOTE_IMAGE_URL).length,
-      paragraphs: Array.from(
-        prompt.querySelectorAll('p'),
-        (p) => p.textContent,
-      ),
-    }).toEqual({ remoteImages: 1, paragraphs: [''] });
-  });
 });
 
 function selectText(root: HTMLElement, text: string, occurrence = 0) {
@@ -6052,14 +5740,6 @@ async function fireEditorKeyDownSettled(
   await act(async () => {
     fireEvent.keyDown(root, event);
   });
-}
-
-function remoteImageRow() {
-  const row = screen.getByText('[Image #1]').closest('div');
-  if (!row) {
-    throw new Error('Expected the remote image row to be rendered');
-  }
-  return row;
 }
 
 function composerFrame(prompt: HTMLElement) {
@@ -6681,36 +6361,6 @@ describe('Composer host clock', () => {
     const [state] = second.mock.lastCall ?? [];
     expect(state.text).toBe('hi');
   });
-
-  it('names an added remote image from the time of the host clock', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-
-    const user = userEvent.setup();
-    const onStateChange = vi.fn();
-    const clock = createClock(Date.UTC(2020, 0, 1));
-
-    render(
-      <ClockProvider clock={clock}>
-        <Composer.Root {...rootWords} onStateChange={onStateChange}>
-          <Composer.AddRemoteImage url={REMOTE_IMAGE_URL}>
-            Add remote image
-          </Composer.AddRemoteImage>
-          <Composer.Editor {...editorWords} />
-        </Composer.Root>
-      </ClockProvider>,
-    );
-
-    await user.click(screen.getByRole('button', { name: /add remote image/i }));
-
-    const [state] = onStateChange.mock.lastCall ?? [];
-    expect(state.remoteImages).toEqual([
-      {
-        id: `remote-image:${Date.UTC(2020, 0, 1)}:${REMOTE_IMAGE_URL}`,
-        url: REMOTE_IMAGE_URL,
-      },
-    ]);
-  });
 });
 
 describe('Composer accepted media types', () => {
@@ -7011,7 +6661,6 @@ function refusedDraft(
 ): ComposerDraftSource {
   return {
     persistedPrompt,
-    remoteImages: [],
     pendingPastes: [],
     uploadedFiles,
   };
@@ -7170,15 +6819,17 @@ describe('Composer uploaded files (#6509)', () => {
     ]);
     fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
     expect(
-      sent.map(({ uploadedFiles, files, prompt }) => ({
+      sent.map(({ uploadedFiles, files, items, prompt }) => ({
         uploadedFiles,
         files: files.map((file) => file.name),
+        items: items.map((item) => item.type),
         prompt,
       })),
     ).toEqual([
       {
         uploadedFiles: [uploadedAudio],
         files: ['new.png'],
+        items: ['uploaded_file', 'image', 'text'],
         prompt: 'compare[Image #2]',
       },
     ]);

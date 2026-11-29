@@ -34,7 +34,6 @@ export function createComposerState({
   slashCommands = [],
   mentionCandidates = [],
   commandTriggers = [],
-  remoteImageUrls = [],
   isTaskRunning = false,
   queueSubmissions = false,
 }: CreateComposerStateOptions = {}): ComposerState {
@@ -66,12 +65,6 @@ export function createComposerState({
         ]
       : [];
   });
-  const remoteImages =
-    initialDraft?.remoteImages ??
-    (initialDraft?.remoteImageUrls ?? remoteImageUrls).map((url, index) => ({
-      id: stableId('remote-image', url, index),
-      url,
-    }));
   return {
     text: draftText,
     cursor: draftText.length,
@@ -83,10 +76,8 @@ export function createComposerState({
     ),
     mentionBindings: initialDraft?.mentionBindings ?? mentionBindings,
     imageAttachments: [],
-    remoteImages,
     uploadedFiles: initialDraft?.uploadedFiles ?? [],
     pendingPastes: initialDraft?.pendingPastes ?? [],
-    selectedRemoteImageId: null,
     isTaskRunning,
     queueSubmissions,
     error: null,
@@ -102,17 +93,16 @@ export function isComposerDraftEmpty(state: ComposerState) {
   return (
     state.text.length === 0 &&
     state.imageAttachments.length === 0 &&
-    state.remoteImages.length === 0 &&
     state.uploadedFiles.length === 0 &&
     state.pendingPastes.length === 0
   );
 }
 
-/** How many numbers the attachments outside the text take: remote images, then uploaded files, then the text's atoms. */
+/** How many numbers the attachments outside the text take: the uploaded files. */
 export function attachmentsBeforeText(
-  state: Pick<ComposerState, 'remoteImages' | 'uploadedFiles'>,
+  state: Pick<ComposerState, 'uploadedFiles'>,
 ) {
-  return state.remoteImages.length + state.uploadedFiles.length;
+  return state.uploadedFiles.length;
 }
 
 /** Which placeholder family an uploaded file belongs to, from its media type. */
@@ -225,7 +215,6 @@ function preparePayload(
   if (
     !trimmedText &&
     liveImageAttachments.length === 0 &&
-    state.remoteImages.length === 0 &&
     state.uploadedFiles.length === 0
   ) {
     return null;
@@ -268,10 +257,6 @@ function preparePayload(
         ? 'command'
         : 'submitted';
   const items: ComposerSubmissionItem[] = [
-    ...state.remoteImages.map((image) => ({
-      type: 'remote_image' as const,
-      url: image.url,
-    })),
     ...state.uploadedFiles.map((file) => ({
       type: 'uploaded_file' as const,
       file,
@@ -791,26 +776,13 @@ export function attachmentPlaceholder(
 
 function renumberImageAttachments(
   images: ComposerState['imageAttachments'],
-  remoteCount: number,
+  numbersBefore: number,
 ) {
   return images.map((image, index) => ({
     ...image,
-    placeholder: attachmentPlaceholder(image.media, remoteCount + index + 1),
-    number: remoteCount + index + 1,
+    placeholder: attachmentPlaceholder(image.media, numbersBefore + index + 1),
+    number: numbersBefore + index + 1,
   }));
-}
-
-export function selectedRemoteImageIndex(
-  state: ComposerState,
-  selectedRemoteImageId: string | null,
-) {
-  if (!selectedRemoteImageId) {
-    return null;
-  }
-  const index = state.remoteImages.findIndex(
-    (image) => image.id === selectedRemoteImageId,
-  );
-  return index === -1 ? null : index;
 }
 
 export function characterCount(text: string) {
@@ -825,7 +797,6 @@ export function createDraftFromState(
     text: draft.text,
     elements: cloneTextElements(draft.elements),
     mentionBindings: cloneMentionBindings(state.mentionBindings),
-    remoteImages: state.remoteImages.map((image) => ({ ...image })),
     uploadedFiles: state.uploadedFiles.map((file) => ({ ...file })),
     pendingPastes: clonePendingPastes(state.pendingPastes),
   };
@@ -847,7 +818,6 @@ function createHistoryEntry(
 ): ComposerHistoryEntry {
   return {
     persistedPrompt,
-    remoteImages: state.remoteImages.map((image) => ({ ...image })),
     pendingPastes: clonePendingPastes(state.pendingPastes),
   };
 }
@@ -858,11 +828,7 @@ export function pushComposerHistory(
   persistedPrompt: string,
 ) {
   const entry = createHistoryEntry(state, persistedPrompt);
-  if (
-    !entry.persistedPrompt.trim() &&
-    entry.remoteImages.length === 0 &&
-    entry.pendingPastes.length === 0
-  ) {
+  if (!entry.persistedPrompt.trim() && entry.pendingPastes.length === 0) {
     return state.history;
   }
   return [entry, ...state.history].slice(0, 8);
@@ -943,7 +909,6 @@ export function createDraftFromHistoryEntry({
   return {
     ...draft,
     elements: sortElements([...(draft.elements ?? []), ...payloadElements]),
-    remoteImages: source.remoteImages.map((image) => ({ ...image })),
     pendingPastes: clonePendingPastes(source.pendingPastes),
   };
 }

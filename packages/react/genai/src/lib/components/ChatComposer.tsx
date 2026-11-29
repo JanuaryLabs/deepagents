@@ -253,7 +253,6 @@ function RefusedTurnRestore() {
     actions.restoreSubmittedDraft(
       {
         persistedPrompt: refusedTurn.persistedPrompt,
-        remoteImages: [],
         uploadedFiles: refusedTurn.uploadedFiles,
         pendingPastes: [],
       },

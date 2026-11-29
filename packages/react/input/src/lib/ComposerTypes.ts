@@ -45,11 +45,6 @@ export type ComposerPendingPaste = {
   content: string;
 };
 
-export type ComposerRemoteImage = {
-  id: string;
-  url: string;
-};
-
 /**
  * A file the host already stores, such as an upload a refused send gives back:
  * drawn as an attachment, sent again by reference and never uploaded again.
@@ -67,8 +62,6 @@ export type ComposerInitialDraft = {
   text?: string;
   elements?: ComposerTextElement[];
   mentionBindings?: ComposerItemBinding[];
-  remoteImages?: ComposerRemoteImage[];
-  remoteImageUrls?: string[];
   uploadedFiles?: ComposerUploadedFile[];
   pendingPastes?: ComposerPendingPaste[];
 };
@@ -79,7 +72,6 @@ export type ComposerInitialDraft = {
  */
 export type ComposerHistoryEntry = {
   persistedPrompt: string;
-  remoteImages: ComposerRemoteImage[];
   pendingPastes: ComposerPendingPaste[];
 };
 
@@ -96,13 +88,11 @@ export type ComposerState = {
     id: string;
     placeholder: string;
     media: ComposerAttachmentMedia;
-    /** The attachment's place among the prompt's images, videos and audio, remote images and uploaded files first; the `N` of its placeholder. */
+    /** The attachment's place among the prompt's images, videos and audio, uploaded files first; the `N` of its placeholder. */
     number: number;
   }>;
-  remoteImages: ComposerRemoteImage[];
   uploadedFiles: ComposerUploadedFile[];
   pendingPastes: ComposerPendingPaste[];
-  selectedRemoteImageId: string | null;
   isTaskRunning: boolean;
   queueSubmissions: boolean;
   error: string | null;
@@ -193,7 +183,6 @@ export type ComposerSubmissionItem =
       placeholder: string;
       file: File;
     }
-  | { type: 'remote_image'; url: string }
   | { type: 'uploaded_file'; file: ComposerUploadedFile }
   | { type: 'link'; text: string; href: string }
   | {
@@ -232,7 +221,6 @@ export type CreateComposerStateOptions = {
   slashCommands?: ComposerItemEntry[];
   mentionCandidates?: ComposerItemEntry[];
   commandTriggers?: string[];
-  remoteImageUrls?: string[];
   isTaskRunning?: boolean;
   queueSubmissions?: boolean;
 };

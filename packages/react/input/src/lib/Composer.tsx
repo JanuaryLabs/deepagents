@@ -39,9 +39,7 @@ import {
   isComposerDraftEmpty,
   prepareComposerPayload,
   pushComposerHistory,
-  selectedRemoteImageIndex,
   shouldNavigateHistory,
-  stableId,
   unknownSlashCommand,
   wrapIndex,
 } from './ComposerCore.ts';
@@ -72,7 +70,6 @@ import type {
   ComposerMediaType,
   ComposerPastedTextLabel,
   ComposerPopupTrigger,
-  ComposerRemoteImage,
   ComposerRichLinkMetadata,
   ComposerState,
   ComposerSubmission,
@@ -105,7 +102,6 @@ import {
   handleComposerDropInView,
   imageAttachmentNodeContent,
   insertKilledContent,
-  isEditorCursorAtStart,
   isPopupDownKey,
   isPopupUpKey,
   killToLineEnd,
@@ -149,7 +145,7 @@ export type ComposerRootProps = {
   fileSizeLimit?: ComposerFileSizeLimit;
   /** Shown when a sent prompt starts with a slash command that no trigger knows. */
   unknownCommandMessage: (command: { name: string }) => string;
-  /** Names each attachment to the user: its token in the editor, its preview in `Composer.Attachments`, its row in `Composer.RemoteImages` and the alert for its missing file. */
+  /** Names each attachment to the user: its token in the editor, its preview in `Composer.Attachments` and the alert for its missing file. */
   attachmentLabel: ComposerAttachmentLabel;
   /** Names each pasted block in the editor; the send expands it to the pasted text. */
   pastedTextLabel: ComposerPastedTextLabel;
@@ -183,8 +179,6 @@ export type ComposerSubmitContext = {
 export type ComposerContentProps = ComponentPropsWithoutRef<'div'>;
 
 export type ComposerToolbarProps = ComponentPropsWithoutRef<'div'>;
-
-export type ComposerRemoteImagesProps = ComponentPropsWithoutRef<'div'>;
 
 export type ComposerEditorProps = ComponentPropsWithoutRef<'div'> & {
   placeholder: string;
@@ -250,10 +244,6 @@ export type ComposerAttachFilesProps = ComposerActionTriggerProps & {
   multiple?: boolean;
   /** The label of the hidden file input. */
   inputLabel: string;
-};
-
-export type ComposerAddRemoteImageProps = ComposerActionTriggerProps & {
-  url: string;
 };
 
 export type ComposerInsertPasteProps = ComposerActionTriggerProps & {
@@ -357,7 +347,6 @@ function ComposerRootInner({
       ? createDraftFromSource({ source, slashCommands, mentionCandidates })
       : undefined;
   });
-  const initialRemoteImagesRef = useRef(initialDraft?.remoteImages ?? []);
   const initialUploadedFilesRef = useRef(initialDraft?.uploadedFiles ?? []);
   const uploadedFilesRef = useRef(initialUploadedFilesRef.current);
   const initialContentRef = useRef(
@@ -383,14 +372,10 @@ function ComposerRootInner({
       attachedImages.clear();
     };
   }, []);
-  const [remoteImages, setRemoteImages] = useState<ComposerRemoteImage[]>(
-    initialRemoteImagesRef.current,
-  );
   const [activePopup, setActivePopup] = useState<ActivePopup | null>(null);
   const [composer, setComposer] = useState<ComposerState>(() =>
     serializeTiptapContent(
       initialContentRef.current,
-      initialRemoteImagesRef.current,
       initialUploadedFilesRef.current,
       slashCommands,
       isTaskRunning,
@@ -399,10 +384,8 @@ function ComposerRootInner({
     ),
   );
   const composerRef = useRef(composer);
-  const remoteImagesRef = useRef(remoteImages);
   const activePopupRef = useRef(activePopup);
   const richKillBufferRef = useRef<ComposerTiptapKillBuffer | null>(null);
-  const pendingRemoteImageSelectionRef = useRef<string | null>(null);
   const pendingHistoryCursorRef = useRef<number | null | undefined>(undefined);
   const historyCursorRef = useRef<number | null>(null);
   const pendingHistoryDraftRef = useRef<ComposerInitialDraft | null>(null);
@@ -507,10 +490,6 @@ function ComposerRootInner({
   }, [composer]);
 
   useEffect(() => {
-    remoteImagesRef.current = remoteImages;
-  }, [remoteImages]);
-
-  useEffect(() => {
     activePopupRef.current = activePopup;
   }, [activePopup]);
 
@@ -576,12 +555,9 @@ function ComposerRootInner({
     }
     attachedImagesRef.current.clear();
     initialContentRef.current = emptyDoc();
-    initialRemoteImagesRef.current = [];
     initialUploadedFilesRef.current = [];
     historyCursorRef.current = null;
-    remoteImagesRef.current = [];
     uploadedFilesRef.current = [];
-    setRemoteImages([]);
     setActivePopup(null);
     replaceEditorContent(emptyDoc());
     setComposer((state) => ({
@@ -591,10 +567,8 @@ function ComposerRootInner({
       elements: [],
       mentionBindings: [],
       imageAttachments: [],
-      remoteImages: [],
       uploadedFiles: [],
       pendingPastes: [],
-      selectedRemoteImageId: null,
       error: null,
       shortcutsOpen: false,
       historyCursor: null,
@@ -622,16 +596,13 @@ function ComposerRootInner({
     }
     const next = serializeTiptapContent(
       currentEditor.getJSON(),
-      remoteImagesRef.current,
       uploadedFilesRef.current,
       slashCommands,
       isTaskRunning,
       queueSubmissions,
       editorCursorOffset(currentEditor),
     );
-    const pendingSelectedRemoteImageId = pendingRemoteImageSelectionRef.current;
     const pendingHistoryCursor = pendingHistoryCursorRef.current;
-    pendingRemoteImageSelectionRef.current = null;
     pendingHistoryCursorRef.current = undefined;
     setComposer((current) => {
       const nextHistoryCursor =
@@ -648,7 +619,6 @@ function ComposerRootInner({
         killBuffer: current.killBuffer,
         reverseSearch: current.reverseSearch,
         shortcutsOpen,
-        selectedRemoteImageId: pendingSelectedRemoteImageId,
       };
     });
   };
@@ -828,7 +798,6 @@ function ComposerRootInner({
         ? {
             ...state,
             shortcutsOpen: true,
-            selectedRemoteImageId: null,
             error: null,
           }
         : state,
@@ -863,7 +832,6 @@ function ComposerRootInner({
       return {
         ...state,
         shortcutsOpen: true,
-        selectedRemoteImageId: null,
         error: null,
       };
     });
@@ -963,31 +931,7 @@ function ComposerRootInner({
   }
 
   function attachmentsBeforeTextNow() {
-    return attachmentsBeforeText({
-      remoteImages: remoteImagesRef.current,
-      uploadedFiles: uploadedFilesRef.current,
-    });
-  }
-
-  function addRemoteImage(url: string) {
-    if (disabled || !editor) {
-      return;
-    }
-    const nextRemoteImages = [
-      ...remoteImagesRef.current,
-      {
-        id: stableId('remote-image', url, clock.Date.now()),
-        url,
-      },
-    ];
-    remoteImagesRef.current = nextRemoteImages;
-    setRemoteImages(nextRemoteImages);
-    replaceEditorContent(
-      renumberImageAttachmentAtoms(
-        editor.getJSON(),
-        attachmentsBeforeTextNow(),
-      ),
-    );
+    return attachmentsBeforeText({ uploadedFiles: uploadedFilesRef.current });
   }
 
   function handleDrop(transfer: ComposerDropTransfer) {
@@ -1002,174 +946,14 @@ function ComposerRootInner({
     });
   }
 
-  function selectRemoteImageAt(index: number) {
-    if (disabled) {
-      return;
-    }
-    const image =
-      remoteImagesRef.current[index] ?? composerRef.current.remoteImages[index];
-    if (!image) {
-      return;
-    }
-    pendingRemoteImageSelectionRef.current = image.id;
-    setComposer((state) => ({
-      ...state,
-      selectedRemoteImageId: image.id,
-      shortcutsOpen: false,
-    }));
-  }
-
-  function clearRemoteImageSelection() {
-    if (disabled) {
-      return;
-    }
-    pendingRemoteImageSelectionRef.current = null;
-    setComposer((state) =>
-      state.selectedRemoteImageId
-        ? {
-            ...state,
-            selectedRemoteImageId: null,
-            shortcutsOpen: false,
-          }
-        : state,
-    );
-  }
-
-  function clearRemoteImageSelectionForEditorIntent(
-    event: ComposerKeyboardEvent,
-  ) {
-    if (!composerRef.current.selectedRemoteImageId) {
-      return false;
-    }
-    if (
-      event.key === 'ArrowLeft' ||
-      event.key === 'ArrowRight' ||
-      event.key === 'Escape' ||
-      ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a')
-    ) {
-      clearRemoteImageSelection();
-      setActivePopup(null);
-      return true;
-    }
-    if (
-      event.key.length === 1 &&
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.altKey
-    ) {
-      clearRemoteImageSelection();
-      return true;
-    }
-    return false;
-  }
-
-  function handleRemoteImageKeyDown(event: ComposerKeyboardEvent) {
-    if (disabled) {
-      event.preventDefault();
-      return true;
-    }
+  function handleSelectAllKeyDown(event: ComposerKeyboardEvent) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
       event.preventDefault();
-      clearRemoteImageSelection();
       setActivePopup(null);
       editor?.commands.selectAll();
       return true;
     }
-    const current = currentStateFromEditor();
-    const selectedRemoteImageId = composerRef.current.selectedRemoteImageId;
-    if (!activePopupRef.current && event.key === 'ArrowUp') {
-      const selectedIndex = selectedRemoteImageIndex(
-        {
-          ...current,
-          selectedRemoteImageId,
-        },
-        selectedRemoteImageId,
-      );
-      if (selectedIndex !== null) {
-        event.preventDefault();
-        selectRemoteImageAt(Math.max(0, selectedIndex - 1));
-        return true;
-      }
-      if (
-        ((editor && isEditorCursorAtStart(editor)) || current.cursor === 0) &&
-        current.remoteImages.length > 0
-      ) {
-        event.preventDefault();
-        selectRemoteImageAt(current.remoteImages.length - 1);
-        return true;
-      }
-    }
-
-    if (
-      !activePopupRef.current &&
-      selectedRemoteImageId &&
-      event.key === 'ArrowDown'
-    ) {
-      event.preventDefault();
-      const selectedIndex = selectedRemoteImageIndex(
-        {
-          ...current,
-          selectedRemoteImageId,
-        },
-        selectedRemoteImageId,
-      );
-      if (
-        selectedIndex !== null &&
-        selectedIndex + 1 < current.remoteImages.length
-      ) {
-        selectRemoteImageAt(selectedIndex + 1);
-      } else {
-        clearRemoteImageSelection();
-      }
-      return true;
-    }
-
-    if (
-      !activePopupRef.current &&
-      selectedRemoteImageId &&
-      (event.key === 'Backspace' || event.key === 'Delete')
-    ) {
-      event.preventDefault();
-      removeRemoteImage(selectedRemoteImageId);
-      return true;
-    }
-
-    clearRemoteImageSelectionForEditorIntent(event);
     return false;
-  }
-
-  function removeRemoteImage(imageId: string) {
-    if (disabled || !editor) {
-      return;
-    }
-    const current = currentStateFromEditor();
-    const selectedIndex = current.remoteImages.findIndex(
-      (image) => image.id === imageId,
-    );
-    const nextRemoteImages = current.remoteImages.filter(
-      (image) => image.id !== imageId,
-    );
-    const nextSelectedImage =
-      selectedIndex === -1
-        ? null
-        : (nextRemoteImages[selectedIndex] ??
-          nextRemoteImages[selectedIndex - 1] ??
-          null);
-    pendingRemoteImageSelectionRef.current = nextSelectedImage?.id ?? null;
-    remoteImagesRef.current = nextRemoteImages;
-    setRemoteImages(nextRemoteImages);
-    replaceEditorContent(
-      renumberImageAttachmentAtoms(
-        editor.getJSON(),
-        attachmentsBeforeTextNow(),
-      ),
-    );
-    setComposer((state) => ({
-      ...state,
-      remoteImages: nextRemoteImages,
-      selectedRemoteImageId: nextSelectedImage?.id ?? null,
-      shortcutsOpen: false,
-    }));
   }
 
   function insertPaste(content: string) {
@@ -1221,7 +1005,6 @@ function ComposerRootInner({
     }
     const serialized = serializeTiptapContent(
       editor.getJSON(),
-      remoteImagesRef.current,
       uploadedFilesRef.current,
       slashCommands,
       isTaskRunning,
@@ -1237,7 +1020,6 @@ function ComposerRootInner({
       killBuffer: composerRef.current.killBuffer,
       reverseSearch: composerRef.current.reverseSearch,
       shortcutsOpen: composerRef.current.shortcutsOpen,
-      selectedRemoteImageId: composerRef.current.selectedRemoteImageId,
     };
   }
 
@@ -1350,7 +1132,7 @@ function ComposerRootInner({
       });
     }
     const isBeforeText = (item: ComposerSubmission['items'][number]) =>
-      item.type === 'remote_image' || item.type === 'uploaded_file';
+      item.type === 'uploaded_file';
     const items = [
       ...prepared.items.filter(isBeforeText),
       ...imageItems,
@@ -1397,9 +1179,7 @@ function ComposerRootInner({
       ? pushComposerHistory(current, prepared.historyPrompt)
       : current.history;
     historyCursorRef.current = null;
-    remoteImagesRef.current = [];
     uploadedFilesRef.current = [];
-    setRemoteImages([]);
     setActivePopup(null);
     replaceEditorContent(emptyDoc());
     setComposer((state) => ({
@@ -1409,10 +1189,8 @@ function ComposerRootInner({
       elements: [],
       mentionBindings: [],
       imageAttachments: [],
-      remoteImages: [],
       uploadedFiles: [],
       pendingPastes: [],
-      selectedRemoteImageId: null,
       error: null,
       shortcutsOpen: false,
       history: nextHistory,
@@ -1466,9 +1244,7 @@ function ComposerRootInner({
             return;
           }
           if (restore) {
-            remoteImagesRef.current = current.remoteImages;
             uploadedFilesRef.current = uploadedFiles;
-            setRemoteImages(current.remoteImages);
             replaceEditorContent(
               renumberImageAttachmentAtoms(
                 stored.reduce(
@@ -1501,7 +1277,7 @@ function ComposerRootInner({
     }
   }
 
-  /** Holds what submit leaves in it: an empty editor, no remote image and no uploaded file. */
+  /** Holds what submit leaves in it: an empty editor and no uploaded file. */
   function composerUntouched() {
     return (
       editor !== null &&
@@ -1520,9 +1296,7 @@ function ComposerRootInner({
         slashCommands,
         mentionCandidates,
       });
-      remoteImagesRef.current = source.remoteImages;
       uploadedFilesRef.current = source.uploadedFiles;
-      setRemoteImages(source.remoteImages);
       replaceEditorContent(
         contentFromStateOrText({
           state: draft,
@@ -1549,9 +1323,7 @@ function ComposerRootInner({
       releaseAttachedFile(attached);
     }
     attachedImagesRef.current.clear();
-    remoteImagesRef.current = initialRemoteImagesRef.current;
     uploadedFilesRef.current = initialUploadedFilesRef.current;
-    setRemoteImages(initialRemoteImagesRef.current);
     setActivePopup(null);
     replaceEditorContent(initialContentRef.current);
     editor?.commands.focus('end');
@@ -1561,7 +1333,6 @@ function ComposerRootInner({
       historyCursor: null,
       killBuffer,
       reverseSearch: null,
-      selectedRemoteImageId: null,
       error: null,
       shortcutsOpen: false,
     }));
@@ -1616,8 +1387,6 @@ function ComposerRootInner({
     draft: ComposerInitialDraft,
     historyCursor: number | null,
   ) {
-    const remoteImages = draft.remoteImages ?? [];
-    remoteImagesRef.current = remoteImages;
     uploadedFilesRef.current = draft.uploadedFiles ?? [];
     composerRef.current = {
       ...composerRef.current,
@@ -1626,7 +1395,6 @@ function ComposerRootInner({
     };
     historyCursorRef.current = historyCursor;
     pendingHistoryCursorRef.current = historyCursor;
-    setRemoteImages(remoteImages);
     replaceEditorContent(
       contentFromStateOrText({
         state: draft,
@@ -1746,10 +1514,7 @@ function ComposerRootInner({
       slashCommands,
       mentionCandidates,
     });
-    const remoteImages = draft.remoteImages ?? [];
-    remoteImagesRef.current = remoteImages;
     uploadedFilesRef.current = [];
-    setRemoteImages(remoteImages);
     replaceEditorContent(
       contentFromStateOrText({
         state: draft,
@@ -1763,7 +1528,6 @@ function ComposerRootInner({
       ...state,
       historyCursor: index,
       reverseSearch: query,
-      selectedRemoteImageId: null,
       shortcutsOpen: false,
     }));
   }
@@ -1787,13 +1551,10 @@ function ComposerRootInner({
       killBuffer: composerRef.current.killBuffer,
       reverseSearch,
       historyCursor: null,
-      selectedRemoteImageId: null,
       shortcutsOpen: false,
     };
     historyCursorRef.current = null;
-    remoteImagesRef.current = restored.remoteImages;
     uploadedFilesRef.current = restored.uploadedFiles;
-    setRemoteImages(restored.remoteImages);
     replaceEditorContent(
       contentFromStateOrText({
         state: restored,
@@ -1811,7 +1572,7 @@ function ComposerRootInner({
         event.preventDefault();
         return true;
       }
-    : handleRemoteImageKeyDown;
+    : handleSelectAllKeyDown;
   attachImageFileRef.current = attachImageFile;
 
   function onComposerKeyDownCapture(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -1845,7 +1606,7 @@ function ComposerRootInner({
       return;
     }
 
-    if (handleRemoteImageKeyDown(event)) {
+    if (handleSelectAllKeyDown(event)) {
       return;
     }
 
@@ -2022,15 +1783,6 @@ function ComposerRootInner({
     if (historyDirection !== null && !activePopupRef.current) {
       const current = currentStateFromEditor();
       if (
-        event.key === 'ArrowUp' &&
-        (isEditorCursorAtStart(editor) || current.cursor === 0) &&
-        current.remoteImages.length > 0
-      ) {
-        event.preventDefault();
-        selectRemoteImageAt(current.remoteImages.length - 1);
-        return;
-      }
-      if (
         shouldNavigateHistory(current.text, current.cursor, historyDirection)
       ) {
         event.preventDefault();
@@ -2042,13 +1794,6 @@ function ComposerRootInner({
   function onComposerMouseDown(event: MouseEvent<HTMLDivElement>) {
     if (disabled) {
       event.preventDefault();
-      return;
-    }
-    if (!(event.target instanceof Element)) {
-      return;
-    }
-    if (event.target.closest('[data-slot="composer-editor"]')) {
-      clearRemoteImageSelection();
     }
   }
 
@@ -2100,7 +1845,6 @@ function ComposerRootInner({
       attachImageFiles,
       removeImageAttachment,
       removeUploadedFile,
-      addRemoteImage,
       restoreSubmittedDraft,
       handleDrop,
       insertPaste,
@@ -2149,42 +1893,6 @@ function ComposerToolbar({ className, ...props }: ComposerToolbarProps) {
       className={cn('flex flex-wrap items-center gap-1.5', className)}
       {...props}
     />
-  );
-}
-
-function ComposerRemoteImages({
-  className,
-  ...props
-}: ComposerRemoteImagesProps) {
-  const { state, attachmentLabel } = useComposerContext(
-    'Composer.RemoteImages',
-  );
-  if (state.remoteImages.length === 0) {
-    return null;
-  }
-  return (
-    <div
-      className={cn('border-border space-y-1 border-b pb-2 text-sm', className)}
-      {...props}
-    >
-      {state.remoteImages.map((image, index) => {
-        const selected = state.selectedRemoteImageId === image.id;
-        return (
-          <div
-            key={image.id}
-            className={cn(
-              'flex h-6 items-center gap-2 rounded-sm px-2',
-              selected ? 'bg-primary text-primary-foreground' : 'text-sky-500',
-            )}
-          >
-            <span className="shrink-0">
-              {attachmentLabel({ media: 'image', number: index + 1 })}
-            </span>
-            <span className="truncate text-xs opacity-70">{image.url}</span>
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -2577,19 +2285,6 @@ function ComposerAttachFiles({
   );
 }
 
-function ComposerAddRemoteImage({
-  url,
-  ...props
-}: ComposerAddRemoteImageProps) {
-  const { actions } = useComposerContext('Composer.AddRemoteImage');
-  return (
-    <ComposerTiptapActionTrigger
-      action={() => actions.addRemoteImage(url)}
-      {...props}
-    />
-  );
-}
-
 function ComposerInsertPaste({ content, ...props }: ComposerInsertPasteProps) {
   const { actions } = useComposerContext('Composer.InsertPaste');
   return (
@@ -2758,7 +2453,6 @@ export const Composer = {
   Mention: ComposerMention,
   Content: ComposerContent,
   Toolbar: ComposerToolbar,
-  RemoteImages: ComposerRemoteImages,
   Attachments: ComposerAttachments,
   Editor: ComposerEditor,
   Error: ComposerError,
@@ -2766,7 +2460,6 @@ export const Composer = {
   Shortcuts: ComposerShortcuts,
   Footer: ComposerFooter,
   AttachFiles: ComposerAttachFiles,
-  AddRemoteImage: ComposerAddRemoteImage,
   InsertPaste: ComposerInsertPaste,
   InsertRichLink: ComposerInsertRichLink,
   Dictate: ComposerDictate,

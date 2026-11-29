@@ -52,7 +52,7 @@ export function ComposerAttachments({
         <ComposerUploadedFileTile
           key={file.id}
           file={file}
-          number={state.remoteImages.length + index + 1}
+          number={index + 1}
           removeLabel={removeLabel}
           removeIcon={removeIcon}
         />
