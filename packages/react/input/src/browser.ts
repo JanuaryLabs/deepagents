@@ -1,5 +1,6 @@
 export * from './index.ts';
 export { Composer } from './lib/Composer.tsx';
+export { clearStoredDrafts } from './lib/ComposerDraft.ts';
 export { useComposer } from './lib/ComposerContext.ts';
 export type {
   ComposerAcceptSuggestionOptions,

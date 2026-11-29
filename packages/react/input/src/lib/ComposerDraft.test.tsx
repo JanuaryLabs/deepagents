@@ -9,7 +9,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { Composer } from '@deepagents/react-input/browser';
+import { Composer, clearStoredDrafts } from '@deepagents/react-input/browser';
 
 import { editorWords, rootWords } from '../testing/english-words.ts';
 import { FakeClock } from '../testing/fake-clock.tsx';
@@ -353,6 +353,242 @@ describe('Composer.Root draftKey', () => {
       render(<DraftScenario draftKey="chat-1" />, { wrapper: FakeClock });
 
       expect(promptElement()).not.toHaveTextContent('about to corrupt');
+    } finally {
+      localStorage.clear();
+    }
+  });
+});
+
+describe('clearStoredDrafts', () => {
+  it('removes the stored draft of every draftKey', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const first = render(<DraftScenario draftKey="chat-1" />, {
+        wrapper: FakeClock,
+      });
+      await user.click(promptElement());
+      await user.keyboard('patient one');
+      first.unmount();
+      const second = render(<DraftScenario draftKey="chat-2" />, {
+        wrapper: FakeClock,
+      });
+      await user.click(promptElement());
+      await user.keyboard('patient two');
+      second.unmount();
+
+      clearStoredDrafts();
+      const remountFirst = render(<DraftScenario draftKey="chat-1" />, {
+        wrapper: FakeClock,
+      });
+      const firstText = promptElement().textContent;
+      remountFirst.unmount();
+      render(<DraftScenario draftKey="chat-2" />, { wrapper: FakeClock });
+
+      expect({ firstText, secondText: promptElement().textContent }).toEqual({
+        firstText: '',
+        secondText: '',
+      });
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('leaves storage keys that are not drafts alone', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      localStorage.setItem('host-theme', 'dark');
+      const view = render(<DraftScenario draftKey="chat-1" />, {
+        wrapper: FakeClock,
+      });
+      await user.click(promptElement());
+      await user.keyboard('patient');
+      view.unmount();
+
+      clearStoredDrafts();
+
+      expect(Object.entries(localStorage)).toEqual([['host-theme', 'dark']]);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('empties a mounted composer, so reset does not bring the draft back, and stores what is typed after', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const seeded = render(<DraftScenario draftKey="chat-1" />, {
+        wrapper: FakeClock,
+      });
+      await user.click(promptElement());
+      await user.keyboard('read at mount');
+      seeded.unmount();
+      render(
+        <Composer.Root
+          {...rootWords}
+          draftKey="chat-1"
+          onSubmit={() => undefined}
+        >
+          <Composer.Content>
+            <Composer.Editor {...editorWords} />
+          </Composer.Content>
+          <Composer.Reset>Reset</Composer.Reset>
+        </Composer.Root>,
+        { wrapper: FakeClock },
+      );
+      await user.click(promptElement());
+      await user.keyboard(' and typed');
+
+      act(() => clearStoredDrafts());
+      const afterClear = {
+        editor: promptElement().textContent,
+        stored: localStorage.getItem('composer-draft:v1:chat-1'),
+      };
+      await user.click(screen.getByRole('button', { name: 'Reset' }));
+      const afterReset = promptElement().textContent;
+      await user.click(promptElement());
+      await user.keyboard('next user');
+
+      expect({
+        afterClear,
+        afterReset,
+        stored: JSON.parse(
+          localStorage.getItem('composer-draft:v1:chat-1') ?? 'null',
+        )?.persistedPrompt,
+      }).toEqual({
+        afterClear: { editor: '', stored: null },
+        afterReset: '',
+        stored: 'next user',
+      });
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('does not store a send that rejects after the drafts were cleared', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const { promise, reject } = Promise.withResolvers<never>();
+      const first = render(
+        <DraftScenario draftKey="chat-1" send={() => promise} />,
+        { wrapper: FakeClock },
+      );
+      await user.click(promptElement());
+      await user.keyboard('patient text');
+      await user.keyboard('{Enter}');
+      first.unmount();
+
+      clearStoredDrafts();
+      await act(async () => reject(new Error('offline')));
+      const stored = localStorage.getItem('composer-draft:v1:chat-1');
+      render(<DraftScenario draftKey="chat-1" />, { wrapper: FakeClock });
+
+      expect({ stored, editor: promptElement().textContent }).toEqual({
+        stored: null,
+        editor: '',
+      });
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('does not give a send that rejects after the clear back to the mounted composer', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const { promise, reject } = Promise.withResolvers<never>();
+      render(<DraftScenario draftKey="chat-1" send={() => promise} />, {
+        wrapper: FakeClock,
+      });
+      await user.click(promptElement());
+      await user.keyboard('patient text');
+      await user.keyboard('{Enter}');
+
+      act(() => clearStoredDrafts());
+      await act(async () => reject(new Error('offline')));
+
+      expect({
+        editor: promptElement().textContent,
+        stored: localStorage.getItem('composer-draft:v1:chat-1'),
+      }).toEqual({ editor: '', stored: null });
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('does not let a send that succeeds after the clear remove a draft typed since', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const first = render(
+        <DraftScenario draftKey="chat-1" send={() => promise} />,
+        { wrapper: FakeClock },
+      );
+      await user.click(promptElement());
+      await user.keyboard('patient text');
+      await user.keyboard('{Enter}');
+      first.unmount();
+      clearStoredDrafts();
+      render(<DraftScenario draftKey="chat-1" />, { wrapper: FakeClock });
+      await user.click(promptElement());
+      await user.keyboard('next user');
+
+      await act(async () => resolve());
+
+      expect(
+        JSON.parse(localStorage.getItem('composer-draft:v1:chat-1') ?? 'null')
+          ?.persistedPrompt,
+      ).toBe('next user');
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('gives a send made after the clear back when it rejects', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const { promise, reject } = Promise.withResolvers<never>();
+      render(<DraftScenario draftKey="chat-1" send={() => promise} />, {
+        wrapper: FakeClock,
+      });
+      clearStoredDrafts();
+      await user.click(promptElement());
+      await user.keyboard('after sign-in');
+      await user.keyboard('{Enter}');
+
+      await act(async () => reject(new Error('offline')));
+
+      expect({
+        editor: promptElement().textContent,
+        stored: JSON.parse(
+          localStorage.getItem('composer-draft:v1:chat-1') ?? 'null',
+        )?.persistedPrompt,
+      }).toEqual({ editor: 'after sign-in', stored: 'after sign-in' });
     } finally {
       localStorage.clear();
     }

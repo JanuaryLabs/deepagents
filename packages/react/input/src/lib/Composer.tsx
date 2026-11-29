@@ -45,7 +45,11 @@ import {
   unknownSlashCommand,
   wrapIndex,
 } from './ComposerCore.ts';
-import { readStoredDraft, writeStoredDraft } from './ComposerDraft.ts';
+import {
+  onStoredDraftsCleared,
+  readStoredDraft,
+  writeStoredDraft,
+} from './ComposerDraft.ts';
 import {
   ComposerCommand,
   ComposerMention,
@@ -560,6 +564,40 @@ function ComposerRootInner({
       writeStoredDraft(draftKey, null);
     }
   }, [composer, draftKey, preparedPayload]);
+
+  // Reset goes back to an empty draft too: its baseline may be the stored draft read at mount.
+  const emptyAfterDraftsCleared = useEffectEvent(() => {
+    for (const attached of attachedImagesRef.current.values()) {
+      releaseAttachedFile(attached);
+    }
+    attachedImagesRef.current.clear();
+    initialContentRef.current = emptyDoc();
+    initialRemoteImagesRef.current = [];
+    initialUploadedFilesRef.current = [];
+    historyCursorRef.current = null;
+    remoteImagesRef.current = [];
+    uploadedFilesRef.current = [];
+    setRemoteImages([]);
+    setActivePopup(null);
+    replaceEditorContent(emptyDoc());
+    setComposer((state) => ({
+      ...state,
+      text: '',
+      cursor: 0,
+      elements: [],
+      mentionBindings: [],
+      imageAttachments: [],
+      remoteImages: [],
+      uploadedFiles: [],
+      pendingPastes: [],
+      selectedRemoteImageId: null,
+      error: null,
+      shortcutsOpen: false,
+      historyCursor: null,
+    }));
+  });
+
+  useEffect(() => onStoredDraftsCleared(() => emptyAfterDraftsCleared()), []);
 
   useEffect(() => {
     setComposer((current) =>
@@ -1382,6 +1420,10 @@ function ComposerRootInner({
       (!mountedRef.current || composerUntouched());
     if (isThenable(submitResult)) {
       pendingSendsRef.current += 1;
+      // Like the Codex desktop app's reset revision: no send in flight at a clearStoredDrafts() gives its draft back, even after unmount.
+      const stopHearingClear = onStoredDraftsCleared(() => {
+        latestSendRef.current = null;
+      });
       submitResult
         .then(() => {
           for (const attached of sentImageFiles.values()) {
@@ -1446,6 +1488,7 @@ function ComposerRootInner({
         })
         .finally(() => {
           pendingSendsRef.current -= 1;
+          stopHearingClear();
         });
     } else {
       for (const attached of sentImageFiles.values()) {
