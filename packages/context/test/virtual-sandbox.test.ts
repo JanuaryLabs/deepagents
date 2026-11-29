@@ -163,6 +163,31 @@ describe('createVirtualSandbox', () => {
 });
 
 describe('VirtualSandboxEnvironment', () => {
+  it('works in /workspace, or in the cwd it is given, and reports the directory its commands start in', async () => {
+    const chat = { chatId: 'chat-1', userId: 'user-1' };
+    await using standard = await new VirtualSandboxEnvironment().open(chat);
+    await using given = await new VirtualSandboxEnvironment({
+      cwd: '/home/agent',
+    }).open(chat);
+
+    assert.deepStrictEqual(
+      [
+        [
+          standard.defaultWorkingDirectory,
+          (await standard.run({ command: 'pwd' })).stdout,
+        ],
+        [
+          given.defaultWorkingDirectory,
+          (await given.run({ command: 'pwd' })).stdout,
+        ],
+      ],
+      [
+        ['/workspace', '/workspace\n'],
+        ['/home/agent', '/home/agent\n'],
+      ],
+    );
+  });
+
   it('rejects resume on a handle whose chat sandbox was deleted, also after the chat is opened again', async () => {
     const environment = new VirtualSandboxEnvironment();
     const chat = { chatId: 'chat-1', userId: 'user-1' };

@@ -221,17 +221,14 @@ export class DaytonaSandboxEnvironment implements SandboxEnvironment {
       sandbox = existing;
     }
 
+    const workdir = await startingDirectory(sdk, sandbox);
     const handle = chatSandboxHandle(
       chat.chatId,
-      daytonaSession({
-        sdk,
-        sandbox,
-        workdir: await startingDirectory(sdk, sandbox),
-        commandTimeout,
-      }),
+      daytonaSession({ sdk, sandbox, workdir, commandTimeout }),
       {
         resume: () => assertExists(sdk, sandbox),
         release: async () => {},
+        defaultWorkingDirectory: workdir,
       },
     );
     if (readiness) {

@@ -106,6 +106,8 @@ export interface ChatSandboxLifecycle extends Omit<
 > {
   /** The backend's `resume`, which makes its own check that the sandbox is the handle's. */
   resume: () => Promise<void>;
+  /** The handle's {@link ChatSandbox.defaultWorkingDirectory}. */
+  defaultWorkingDirectory: string;
 }
 
 /**
@@ -116,7 +118,12 @@ export interface ChatSandboxLifecycle extends Omit<
 export function chatSandboxHandle(
   chatId: string,
   session: SandboxSession,
-  { resume, release, assertCurrent }: ChatSandboxLifecycle,
+  {
+    resume,
+    release,
+    assertCurrent,
+    defaultWorkingDirectory,
+  }: ChatSandboxLifecycle,
 ): ChatSandbox {
   const guarded = guardSession(session, {
     release,
@@ -124,6 +131,7 @@ export function chatSandboxHandle(
     assertCurrent,
   });
   return Object.assign(guarded.session, {
+    defaultWorkingDirectory,
     resume: async () => {
       guarded.assertOpen();
       return resume();

@@ -488,5 +488,6 @@ export function chatContainerSandbox(
     resume: () => container.resume(),
     release,
     assertCurrent: container.assertCurrent?.bind(container),
+    defaultWorkingDirectory: container.workdir,
   });
 }
