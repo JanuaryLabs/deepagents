@@ -654,6 +654,13 @@ export function http(
                 status: event.status,
                 ...(event.child ? { child: event.child } : {}),
               } satisfies OwnerEvent;
+            } else if (event.type === 'titled') {
+              yield {
+                type: 'change',
+                resource: 'conversation',
+                id: event.conversation.chatId,
+                title: event.title,
+              } satisfies OwnerEvent;
             } else {
               yield {
                 type: 'change',
