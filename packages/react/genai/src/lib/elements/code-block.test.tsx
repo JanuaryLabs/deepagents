@@ -1,6 +1,7 @@
 import { createClock } from '@sinonjs/fake-timers';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Toaster } from '@zukhruf/shadcn';
 import { ClockProvider } from '@zukhruf/ui';
 import type { ChatTransport, UIMessage } from 'ai';
 import { expect, test, vi } from 'vitest';
@@ -150,6 +151,46 @@ test('the copy button writes the code and shows its check for the timeout of the
 
     expect(container.querySelector('svg.lucide-check')).toBeNull();
     expect(container.querySelector('svg.lucide-copy')).toBeInTheDocument();
+  } finally {
+    Reflect.deleteProperty(navigator, 'clipboard');
+    cleanup();
+  }
+});
+
+test('on a page with no Clipboard API, as an insecure origin is, the copy button shows Couldn’t copy to clipboard, keeps its copy icon and gives onError the TypeError (#6473)', async () => {
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: undefined,
+  });
+  const errors: unknown[] = [];
+  const copies: string[] = [];
+  try {
+    const { container } = render(
+      <ClockProvider clock={createClock()}>
+        <Toaster>
+          <CodeBlock code="select 1" language="sql">
+            <CodeBlockCopyButton
+              aria-label="Copy code"
+              onCopy={() => copies.push('copied')}
+              onError={(error) => errors.push(error)}
+            />
+          </CodeBlock>
+        </Toaster>
+      </ClockProvider>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+
+    expect(
+      await within(
+        screen.getByRole('region', { name: 'Notifications' }),
+      ).findByText('Couldn’t copy to clipboard'),
+    ).toBeInTheDocument();
+    expect({
+      typeErrors: errors.map((error) => error instanceof TypeError),
+      copies,
+      copyIcon: container.querySelector('svg.lucide-copy') !== null,
+    }).toEqual({ typeErrors: [true], copies: [], copyIcon: true });
   } finally {
     Reflect.deleteProperty(navigator, 'clipboard');
     cleanup();

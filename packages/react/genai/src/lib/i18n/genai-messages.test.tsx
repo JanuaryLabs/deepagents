@@ -62,6 +62,7 @@ const ar: GenaiMessages = {
   'message.copied': 'نُسخت',
   'message.regenerate': 'أعد إنشاء الرد',
   'message.copyDebugJson': 'انسخ JSON التصحيح',
+  'clipboard.copyFailed': 'تعذّر النسخ إلى الحافظة',
   'steps.working': 'جارٍ العمل…',
   'steps.reasoning': ({ detail }) => (detail ? `يفكّر ${detail}` : 'يفكّر'),
   'steps.reasoned': ({ detail }) => (detail ? `فكّر ${detail}` : 'فكّر'),

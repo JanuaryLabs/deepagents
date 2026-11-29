@@ -1,6 +1,7 @@
 import { createClock } from '@sinonjs/fake-timers';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Toaster } from '@zukhruf/shadcn';
 import { ClockProvider } from '@zukhruf/ui';
 import type { Citation, UIMessage } from 'ai';
 import type { ReactNode } from 'react';
@@ -8,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { StoredMessagesTransport } from '../../../../testing/stored-messages-transport.ts';
 import type { GenAIInteractiveElement } from '../../../elements/interactive-element.ts';
+import type { GenaiMessages } from '../../../i18n/messages.ts';
+import { GenaiMessagesProvider } from '../../../i18n/provider.tsx';
 import type { ComponentRegistry } from '../../../tools/registry.ts';
 import { AgentProvider } from '../../agent-context.tsx';
 import { useMessageItem, useMessagesContext } from '../messages-context.ts';
@@ -1012,3 +1015,97 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
     expect(copied.trimEnd()).toBe(text);
   });
 });
+
+describe('CompactMessages copy the browser refuses (#6473)', () => {
+  /** Renders one answer with Copy, in the host's words and Toaster, on a clipboard that refuses every write. */
+  function renderRefusedCopy(
+    stack: DisposableStack,
+    locale: string,
+    words: Partial<GenaiMessages>,
+  ) {
+    stack.defer(cleanup);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: () =>
+          Promise.reject(
+            new DOMException('Document is not focused.', 'NotAllowedError'),
+          ),
+      },
+    });
+    stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    const answer = makeAssistantMessage('The paint dries in an hour.');
+    render(
+      <ClockProvider clock={createClock()}>
+        <Toaster>
+          <GenaiMessagesProvider locale={locale} messages={words}>
+            <CompactMessages.Root messages={[answer]}>
+              <CompactMessages.Item message={answer} index={0}>
+                <CompactMessages.CopyAction />
+              </CompactMessages.Item>
+            </CompactMessages.Root>
+          </GenaiMessagesProvider>
+        </Toaster>
+      </ClockProvider>,
+      { wrapper: AgentHarness },
+    );
+  }
+
+  const toasts = () =>
+    within(screen.getByRole('region', { name: 'Notifications' }));
+
+  it('shows Couldn’t copy to clipboard in the host’s toasts, keeps Copy, and leaves no unhandled rejection', async () => {
+    using stack = new DisposableStack();
+    using rejections = unhandledRejections();
+    renderRefusedCopy(stack, 'en', {});
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+
+    expect(
+      await toasts().findByText('Couldn’t copy to clipboard'),
+    ).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect({
+      copy: screen.queryByRole('button', { name: 'Copy message' }) !== null,
+      copied: screen.queryByRole('button', { name: 'Copied' }),
+      rejections: rejections.reasons,
+    }).toEqual({ copy: true, copied: null, rejections: [] });
+  });
+
+  it('shows one toast for two refused copies', async () => {
+    using stack = new DisposableStack();
+    renderRefusedCopy(stack, 'en', {});
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    await toasts().findByText('Couldn’t copy to clipboard');
+    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(document.querySelectorAll('[data-slot="toast"]')).toHaveLength(1);
+  });
+
+  it('names the failure in the host catalog’s words', async () => {
+    using stack = new DisposableStack();
+    renderRefusedCopy(stack, 'ar', {
+      'message.copy': 'انسخ الرسالة',
+      'clipboard.copyFailed': 'تعذّر النسخ إلى الحافظة',
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'انسخ الرسالة' }));
+
+    expect(
+      await toasts().findByText('تعذّر النسخ إلى الحافظة'),
+    ).toBeInTheDocument();
+  });
+});
+
+/** Records every unhandled rejection the process sees until disposed. */
+function unhandledRejections() {
+  const reasons: unknown[] = [];
+  const listener = (reason: unknown) => reasons.push(reason);
+  process.on('unhandledRejection', listener);
+  return {
+    reasons,
+    [Symbol.dispose]: () => process.off('unhandledRejection', listener),
+  };
+}

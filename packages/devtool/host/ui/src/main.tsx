@@ -1,11 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { Toaster } from '@zukhruf/shadcn';
 import { ClockProvider } from '@zukhruf/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router';
 
 import { queryClient } from './app/runtime-data.ts';
+import { TopToaster } from './app/toaster.tsx';
 import { router } from './router.tsx';
 
 const root = document.getElementById('root');
@@ -15,9 +15,9 @@ createRoot(root).render(
   <StrictMode>
     <ClockProvider clock={globalThis}>
       <QueryClientProvider client={queryClient}>
-        <Toaster>
+        <TopToaster>
           <RouterProvider router={router} />
-        </Toaster>
+        </TopToaster>
       </QueryClientProvider>
     </ClockProvider>
   </StrictMode>,
