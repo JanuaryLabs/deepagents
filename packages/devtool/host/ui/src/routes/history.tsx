@@ -2,13 +2,13 @@ import { type LoaderFunctionArgs, useLoaderData } from 'react-router';
 
 import {
   ChildProgressList,
-  type HistoryRecord,
   StatusBadge,
   conversationName,
   conversationStatusLabel,
   formatTimestamp,
   useConversationStatus,
 } from '@deepagents/devtool-history';
+import type { ZukhrufHistoryItem } from '@deepagents/react-genai';
 
 import { loadRuntime } from '../app/runtime-data.ts';
 
@@ -34,7 +34,7 @@ export function HistoryRoute() {
 export function ConversationSummary({
   conversation,
 }: {
-  conversation: HistoryRecord;
+  conversation: ZukhrufHistoryItem;
 }) {
   const status = useConversationStatus(
     conversation.chatId,

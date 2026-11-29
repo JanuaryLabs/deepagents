@@ -7,7 +7,7 @@ import {
   useParams,
 } from 'react-router';
 
-import type { HistoryRecord } from '@deepagents/devtool-history';
+import type { ZukhrufHistoryItem } from '@deepagents/react-genai';
 
 import { loadRuntime } from '../app/runtime-data.ts';
 import { TracesView } from '../traces/view.tsx';
@@ -39,7 +39,7 @@ function ConversationTraces({
   conversation,
   href,
 }: {
-  conversation: HistoryRecord;
+  conversation: ZukhrufHistoryItem;
   href: string;
 }) {
   const { traceId } = useParams();

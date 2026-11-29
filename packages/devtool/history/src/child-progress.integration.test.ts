@@ -6,10 +6,12 @@ import { createRoot } from 'react-dom/client';
 
 import {
   ChildProgressList,
-  type HistoryRecord,
   RuntimeEventsProvider,
 } from '@deepagents/devtool-history';
-import type { ChildProgress } from '@deepagents/experimental/zukhruf';
+import type {
+  AgentHistoryItem,
+  ChildProgress,
+} from '@deepagents/experimental/zukhruf';
 import type { OwnerEvent } from '@deepagents/experimental/zukhruf/http';
 
 test('DevTool projects owner events into bounded child rows for the selected project and resyncs on ready', async () => {
@@ -71,7 +73,7 @@ test('DevTool projects owner events into bounded child rows for the selected pro
     path: '/root/other',
     activities: {},
   };
-  const history: HistoryRecord[] = [child, other].map((entry) => ({
+  const history: AgentHistoryItem[] = [child, other].map((entry) => ({
     chatId: entry.treeId,
     userId: 'owner',
     createdAt: 1,

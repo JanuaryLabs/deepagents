@@ -17,6 +17,7 @@ import {
 } from 'react';
 
 import type {
+  AgentHistoryItem,
   ChildActivity,
   ChildProgress,
   ConversationStatus,
@@ -24,18 +25,6 @@ import type {
 import type { OwnerEvent } from '@deepagents/experimental/zukhruf/http';
 
 export type { ConversationStatus } from '@deepagents/experimental/zukhruf';
-
-export type HistoryRecord = {
-  chatId: string;
-  userId: string;
-  title?: string;
-  preview?: string;
-  createdAt: number;
-  updatedAt: number;
-  messageCount: number;
-  status: ConversationStatus;
-  children?: readonly ChildProgress[];
-};
 
 export type ConversationStatusEvent = {
   type: 'change';
@@ -57,7 +46,9 @@ export type ConversationEvent =
 
 export type RuntimeEvent = OwnerEvent;
 
-export function conversationName(record: HistoryRecord) {
+export function conversationName(
+  record: Pick<AgentHistoryItem, 'chatId' | 'title' | 'preview'>,
+) {
   return record.title ?? record.preview ?? record.chatId;
 }
 
@@ -77,7 +68,7 @@ export function conversationStatusLabel(status: ConversationStatus) {
 type LiveStatuses = ReadonlyMap<string, ConversationStatusEvent>;
 
 const ConversationStatusContext = createContext<LiveStatuses | null>(null);
-const RuntimeHistoryContext = createContext<readonly HistoryRecord[]>([]);
+const RuntimeHistoryContext = createContext<readonly AgentHistoryItem[]>([]);
 
 export function RuntimeEventsProvider({
   href,
@@ -87,7 +78,7 @@ export function RuntimeEventsProvider({
 }: {
   href: string | undefined;
   onEvent: (event: RuntimeEvent) => void;
-  history?: readonly HistoryRecord[];
+  history?: readonly AgentHistoryItem[];
   children: ReactNode;
 }) {
   const [statuses, setStatuses] = useState<LiveStatuses>(new Map());
@@ -224,23 +215,6 @@ export function isConversationEvent(
   );
 }
 
-/** One entry of the runtime's `/history` response (`AgentHistoryItem`). */
-export function isHistoryRecord(value: unknown): value is HistoryRecord {
-  return (
-    isRecord(value) &&
-    typeof value.chatId === 'string' &&
-    typeof value.userId === 'string' &&
-    (value.title === undefined || typeof value.title === 'string') &&
-    (value.preview === undefined || typeof value.preview === 'string') &&
-    typeof value.createdAt === 'number' &&
-    typeof value.updatedAt === 'number' &&
-    typeof value.messageCount === 'number' &&
-    isConversationStatus(value.status) &&
-    (value.children === undefined ||
-      (Array.isArray(value.children) && value.children.every(isChildProgress)))
-  );
-}
-
 function parseRuntimeEvent(data: string): RuntimeEvent | undefined {
   let event: unknown;
   try {
@@ -317,7 +291,7 @@ function isChildProgress(value: unknown): value is ChildProgress {
 
 type HistoryContextValue = {
   activeChatId: string | undefined;
-  onSelect: (history: HistoryRecord) => void;
+  onSelect: (history: AgentHistoryItem) => void;
 };
 
 const HistoryContext = createContext<HistoryContextValue | null>(null);
@@ -337,7 +311,7 @@ function HistoryRoot({
   children,
 }: {
   activeChatId: string | undefined;
-  onSelect: (history: HistoryRecord) => void;
+  onSelect: (history: AgentHistoryItem) => void;
   className?: string;
   children: ReactNode;
 }) {
@@ -373,7 +347,7 @@ function HistoryItemTrigger({
   className,
   children,
 }: {
-  history: HistoryRecord;
+  history: AgentHistoryItem;
   className?: string;
   children: ReactNode;
 }) {
@@ -414,7 +388,7 @@ function HistoryEmpty({
 export function ChatStatusIcon({
   chatId,
   status,
-}: Pick<HistoryRecord, 'chatId' | 'status'>) {
+}: Pick<AgentHistoryItem, 'chatId' | 'status'>) {
   const className = 'size-3.5 shrink-0';
   const label = conversationStatusLabel(useConversationStatus(chatId, status));
   switch (label) {

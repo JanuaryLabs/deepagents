@@ -19,12 +19,12 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { z } from 'zod';
 
 import {
-  type HistoryRecord,
   StatusBadge,
   conversationName,
   conversationStatusLabel,
   formatTimestamp,
 } from '@deepagents/devtool-history';
+import type { ZukhrufHistoryItem } from '@deepagents/react-genai';
 
 const recordingStateSchema = z.enum(['recorded', 'not-recorded']);
 const spanStatusSchema = z.enum([
@@ -80,7 +80,7 @@ export function TracesView({
   traceId,
   onTraceId,
 }: {
-  conversation: HistoryRecord;
+  conversation: ZukhrufHistoryItem;
   /** Trace capability base advertised by runtime discovery. */
   href: string;
   traceId?: string;
@@ -508,13 +508,13 @@ function spanDepths(spans: AgentTraceSpan[]) {
   return depths;
 }
 
-function traceListUrl(href: string, conversation: HistoryRecord) {
+function traceListUrl(href: string, conversation: ZukhrufHistoryItem) {
   return `${href}/${encodeURIComponent(conversation.chatId)}`;
 }
 
 function traceDetailUrl(
   href: string,
-  conversation: HistoryRecord,
+  conversation: ZukhrufHistoryItem,
   traceId: string,
 ) {
   return `${traceListUrl(href, conversation)}/${encodeURIComponent(traceId)}`;

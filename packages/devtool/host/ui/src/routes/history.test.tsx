@@ -4,10 +4,10 @@ import { HttpResponse, http } from 'msw';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 
-import type { HistoryRecord } from '@deepagents/devtool-history';
 import {
   type ZukhrufCapabilities,
   ZukhrufChatTransport,
+  type ZukhrufHistoryItem,
 } from '@deepagents/react-genai';
 
 import { AppLayout, loader as layoutLoader } from '../app/layout.tsx';
@@ -43,7 +43,7 @@ class FakeEventSource extends EventTarget {
   }
 }
 
-const record: HistoryRecord = {
+const record: ZukhrufHistoryItem = {
   chatId: sessionId,
   userId: 'user-1',
   title: 'Research market',
@@ -55,7 +55,7 @@ const record: HistoryRecord = {
 
 function renderHistory(
   capabilities: ZukhrufCapabilities,
-  historyRecord: HistoryRecord = record,
+  historyItem: ZukhrufHistoryItem = record,
 ) {
   let layoutLoads = 0;
   const router = createMemoryRouter(
@@ -67,7 +67,7 @@ function renderHistory(
           layoutLoads++;
           return {
             transport: new ZukhrufChatTransport({ capabilities }),
-            history: [historyRecord],
+            history: [historyItem],
             historyError: false,
           };
         },
@@ -75,7 +75,7 @@ function renderHistory(
           {
             path: 'history/:userId?/:chatId?',
             Component: HistoryRoute,
-            loader: () => ({ conversation: historyRecord }),
+            loader: () => ({ conversation: historyItem }),
           },
         ],
       },

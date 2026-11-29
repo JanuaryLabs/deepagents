@@ -71,7 +71,7 @@ it('renders the Devtool transcript through the compact trajectory', async () => 
             historyError: false,
             initialMessages: messages,
             sessionError: false,
-            sessionExists: false,
+            resume: false,
           }),
         },
       ],
@@ -132,10 +132,7 @@ const eventPart = (data: CompactionEvent) => ({
   data,
 });
 
-function renderConversation(
-  initialMessages: UIMessage[],
-  sessionExists: boolean,
-) {
+function renderConversation(initialMessages: UIMessage[], resume: boolean) {
   const router = createMemoryRouter(
     [
       {
@@ -145,7 +142,7 @@ function renderConversation(
           chatId: 'chat-compaction',
           transport,
           initialMessages,
-          sessionExists,
+          resume,
           sessionError: false,
         }),
       },

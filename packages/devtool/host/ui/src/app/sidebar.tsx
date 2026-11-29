@@ -31,9 +31,9 @@ import {
 import {
   ChatStatusIcon,
   History,
-  type HistoryRecord,
   conversationName,
 } from '@deepagents/devtool-history';
+import type { ZukhrufHistoryItem } from '@deepagents/react-genai';
 
 import type { loader } from './layout.tsx';
 
@@ -123,7 +123,7 @@ function RunsNavigation() {
   const { transport, history, historyError } = useLoaderData<typeof loader>();
   const selectedChatId = selectedChatIdOf(useMatches().at(-1)?.loaderData);
   const select = useCallback(
-    (entry: HistoryRecord) => {
+    (entry: ZukhrufHistoryItem) => {
       void navigate(
         generatePath('/chat/:sessionId', { sessionId: entry.chatId }),
       );

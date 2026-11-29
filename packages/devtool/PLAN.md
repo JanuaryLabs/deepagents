@@ -27,7 +27,7 @@ changes.
 - The browser uses same-origin HTTP only: discovery at the host-configured
   protocol mount (default `GET /zukhruf/v1/info`),
   health `GET /zukhruf/v1/health`, History via `capabilities.history.href`,
-  chat via `capabilities.chat.href` (the unchanged `ZukhrufChatTransport`),
+  chat through the `ZukhrufChatTransport` that `ZukhrufChatTransport.discover()` builds from that `GET /info` once per page load,
   and traces via `capabilities.traces.href`. Trace list/detail URLs carry no
   `userId`. The Traces links stay hidden when discovery omits `traces`.
 - The root `@deepagents/experimental/zukhruf` entry point is transport-neutral.
