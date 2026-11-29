@@ -16,12 +16,14 @@
 
 **Transcription.** One call of the transport, from the clip to the text.
 
-**End.** How a dictation finishes: `abort` (the clip or the transcription is dropped), `insert` (the text goes to `onTranscript`, in the composer at the cursor) or `send` (composer only: the text goes in, then the draft is submitted). The names are ChatGPT's and Codex's.
+**End.** How a dictation finishes: `abort` (the clip or the transcription is dropped), `insert` (the text goes to `onTranscript`, in the composer at the cursor) or `send` (the text goes in, then the field's host submits: the composer submits its draft, and a plain field's host calls `stop('send')` from its own submit; ADR 0009, amended 2026-11-29). The names are ChatGPT's and Codex's.
 
-**Finishing.** The status from the end of a recording to the end of its transcription. In the composer it carries the end that will follow.
+**Finishing.** The status from the end of a recording to the end of its transcription. It carries the end that will follow, in every field.
 
-**Dictation state.** The `DictationState` union of one dictation control, one dictation at a time. `useDictation` and `useDictationContext` read it. The composer's `ComposerDictationState` is the same union whose `finishing` carries the end; `useComposerDictation` reads it. The parts put the status on their element as `data-status`.
+**Dictation state.** The `DictationState` union of one dictation control, one dictation at a time. `useDictation` and `useDictationContext` read it. `useComposerDictation` reads the same union, through the same `DictationApi`. The parts put the status on their element as `data-status`.
 
 **Unavailable.** Dictation cannot start in this browser: no `MediaRecorder` (`unsupported`), or the microphone permission is `denied` (`blocked`). A host that does not offer dictation at all passes no `dictation`; that is not unavailable.
 
 **Insertion.** The transcribed text goes in at the cursor, with a space before it when the character before the cursor is not whitespace: the composer does it in its editor, and `insertTranscript` in a plain textarea or input.
+
+**Dictation shortcut.** The key that toggles dictation while focus is in the field: ⌃⇧D on macOS, matched on `event.code`; no key on other platforms. `DictationApi.shortcut` is it, or `null`. Esc stops a recording and keeps the text (ADR 0011).

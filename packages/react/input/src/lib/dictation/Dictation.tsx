@@ -1,4 +1,4 @@
-import { type ReactNode, createContext, use } from 'react';
+import { type ComponentPropsWithoutRef, createContext, use } from 'react';
 
 import {
   type DictationButtonProps,
@@ -8,13 +8,15 @@ import {
 import {
   type DictationApi,
   type DictationOptions,
-  type DictationState,
+  stopDictationOnEscape,
+  toggleDictationOnShortcut,
   useDictation,
 } from './useDictation.ts';
 
-export type DictationRootProps = DictationOptions & { children: ReactNode };
+export type DictationRootProps = DictationOptions &
+  Omit<ComponentPropsWithoutRef<'div'>, keyof DictationOptions>;
 
-export type DictationToggleProps = DictationButtonProps<DictationState>;
+export type DictationToggleProps = DictationButtonProps;
 
 export type DictationCancelProps = DictationToggleProps;
 
@@ -35,13 +37,33 @@ export function useDictationContext(componentName: string): DictationApi {
   return useDictationRoot(componentName).dictation;
 }
 
-function DictationRoot({ children, ...options }: DictationRootProps) {
-  const dictation = useDictation(options);
+/**
+ * A `div` around the field and its dictation parts: its keys are the
+ * dictation's while focus is inside it.
+ */
+function DictationRoot({
+  transcribe,
+  onTranscript,
+  disabled,
+  onKeyDownCapture,
+  onKeyDown,
+  ...props
+}: DictationRootProps) {
+  const dictation = useDictation({ transcribe, onTranscript, disabled });
   return (
-    <DictationContext
-      value={{ dictation, disabled: options.disabled === true }}
-    >
-      {children}
+    <DictationContext value={{ dictation, disabled: disabled === true }}>
+      <div
+        data-slot="dictation"
+        {...props}
+        onKeyDownCapture={(event) => {
+          onKeyDownCapture?.(event);
+          toggleDictationOnShortcut(event, dictation);
+        }}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          stopDictationOnEscape(event, dictation);
+        }}
+      />
     </DictationContext>
   );
 }

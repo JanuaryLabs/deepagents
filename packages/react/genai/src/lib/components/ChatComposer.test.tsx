@@ -2,7 +2,7 @@ import { createClock } from '@sinonjs/fake-timers';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { ClockProvider } from '@zukhruf/ui';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import {
   AgentProvider,
@@ -124,3 +124,46 @@ test('a file over maxUploadBytes is refused with the size in words and attaches 
     cleanup();
   }
 });
+
+test.each(['MacIntel', 'Win32'])(
+  'on %s the Dictate tooltip names no shortcut while dictation is unavailable',
+  (platform) => {
+    using _platform = vi
+      .spyOn(navigator, 'platform', 'get')
+      .mockReturnValue(platform);
+    try {
+      render(
+        <ClockProvider clock={createClock()}>
+          <AgentProvider
+            chatId="chat-1"
+            transport={new ZukhrufChatTransport({ capabilities })}
+            onResetChat={() => {}}
+          >
+            <ChatComposer.Provider
+              dictation={{ transcribe: async () => ({ text: 'never heard' }) }}
+            >
+              <ChatComposer.Root>
+                <ChatComposer.Content>
+                  <ChatComposer.Editor placeholder="Message" />
+                </ChatComposer.Content>
+                <ChatComposer.Toolbar>
+                  <ChatComposer.Dictate />
+                </ChatComposer.Toolbar>
+              </ChatComposer.Root>
+            </ChatComposer.Provider>
+          </AgentProvider>
+        </ClockProvider>,
+      );
+
+      const dictate = screen.getByRole('button', {
+        name: 'Dictation is not available in this browser',
+      });
+      expect(dictate).toHaveAttribute(
+        'title',
+        'Dictation is not available in this browser',
+      );
+    } finally {
+      cleanup();
+    }
+  },
+);

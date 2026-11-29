@@ -1,15 +1,8 @@
-import { useState } from 'react';
-
-import type {
-  ComposerDictation,
-  ComposerDictationApi,
-  ComposerDictationState,
-  DictationEnd,
-} from './ComposerDictationContext.ts';
-import { useDictationSession } from './useDictation.ts';
+import type { ComposerDictation } from './ComposerDictationContext.ts';
+import { type DictationApi, useDictationSession } from './useDictation.ts';
 
 export type ComposerDictationController = {
-  api: ComposerDictationApi;
+  api: DictationApi;
   endWithSend: () => boolean;
 };
 
@@ -28,11 +21,10 @@ export function useComposerDictationController({
   insertTranscript: (transcript: string) => void;
   submitDraft: () => void;
 }): ComposerDictationController | null {
-  const [end, setEnd] = useState<DictationEnd>('insert');
   const session = useDictationSession({
     offered: dictation !== undefined,
     disabled,
-    onTranscript: (text) => {
+    onTranscript: (text, end) => {
       const transcript = text.trim();
       if (transcript) {
         insertTranscript(transcript);
@@ -48,16 +40,7 @@ export function useComposerDictationController({
   }
 
   const { transcribe } = dictation;
-  const state: ComposerDictationState =
-    session.state.status === 'finishing'
-      ? { status: 'finishing', end }
-      : session.state;
-
-  function start() {
-    if (session.start(transcribe)) {
-      setEnd('insert');
-    }
-  }
+  const { state } = session;
 
   function endWithSend() {
     switch (state.status) {
@@ -65,19 +48,26 @@ export function useComposerDictationController({
         session.cancel();
         return false;
       case 'recording':
-        setEnd('send');
-        session.stop();
-        return true;
       case 'finishing':
-        setEnd('send');
+        session.stop('send');
         return true;
-      default:
+      case 'unavailable':
+      case 'idle':
+      case 'failed':
         return false;
     }
   }
 
   return {
-    api: { state, start, stop: session.stop, cancel: session.cancel },
+    api: {
+      state,
+      shortcut: session.shortcut,
+      start: () => {
+        session.start(transcribe);
+      },
+      stop: session.stop,
+      cancel: session.cancel,
+    },
     endWithSend,
   };
 }

@@ -1,5 +1,8 @@
 import { DictationError, type DictationErrorCode } from './DictationError.ts';
 
+/** How a dictation that keeps its clip ends: the text goes in, or goes in and is sent. */
+export type DictationEnd = 'insert' | 'send';
+
 export type DictationTranscribe = (
   audio: Blob,
   options: { signal: AbortSignal },
@@ -8,20 +11,17 @@ export type DictationTranscribe = (
 export type DictationSessionSnapshot =
   | { status: 'starting' }
   | { status: 'recording' }
-  | { status: 'finishing' }
+  | { status: 'finishing'; end: DictationEnd }
   | { status: 'ended' }
   | { status: 'failed'; error: DictationError };
 
-type CapturingPhase = {
-  status: 'recording' | 'stopping';
-  stream: MediaStream;
-  recorder: MediaRecorder;
-};
+type Devices = { stream: MediaStream; recorder: MediaRecorder };
 
 type Phase =
   | { status: 'starting' }
-  | CapturingPhase
-  | { status: 'transcribing' }
+  | ({ status: 'recording' } & Devices)
+  | ({ status: 'stopping'; end: DictationEnd } & Devices)
+  | { status: 'transcribing'; end: DictationEnd }
   | { status: 'ended' }
   | { status: 'failed'; error: DictationError };
 
@@ -42,7 +42,7 @@ function snapshotOf(phase: Phase): DictationSessionSnapshot {
       return { status: 'recording' };
     case 'stopping':
     case 'transcribing':
-      return { status: 'finishing' };
+      return { status: 'finishing', end: phase.end };
     case 'failed':
       return { status: 'failed', error: phase.error };
   }
@@ -57,7 +57,9 @@ export class DictationSession {
   #snapshot: DictationSessionSnapshot = { status: 'starting' };
   readonly #abort = new AbortController();
   readonly #listeners = new Set<() => void>();
-  readonly #transcriptListeners = new Set<(text: string) => void>();
+  readonly #transcriptListeners = new Set<
+    (text: string, end: DictationEnd) => void
+  >();
   readonly #transcribe: DictationTranscribe;
 
   private constructor(transcribe: DictationTranscribe) {
@@ -79,24 +81,38 @@ export class DictationSession {
 
   readonly getSnapshot = (): DictationSessionSnapshot => this.#snapshot;
 
-  onTranscript(listener: (text: string) => void) {
+  onTranscript(listener: (text: string, end: DictationEnd) => void) {
     this.#transcriptListeners.add(listener);
     return () => {
       this.#transcriptListeners.delete(listener);
     };
   }
 
-  stop() {
+  /**
+   * Ends the dictation with `end` (ADR 0008). Nothing is recorded while it
+   * starts, so it cancels. While it finishes, `send` replaces `insert`, and
+   * `insert` never replaces `send`.
+   */
+  stop(end: DictationEnd) {
     const phase = this.#phase;
-    if (phase.status === 'starting') {
-      this.cancel();
-      return;
+    switch (phase.status) {
+      case 'starting':
+        this.cancel();
+        return;
+      case 'recording':
+        this.#set({ ...phase, status: 'stopping', end });
+        phase.recorder.stop();
+        return;
+      case 'stopping':
+      case 'transcribing':
+        if (end === 'send') {
+          this.#set({ ...phase, end });
+        }
+        return;
+      case 'ended':
+      case 'failed':
+        return;
     }
-    if (phase.status !== 'recording') {
-      return;
-    }
-    this.#set({ ...phase, status: 'stopping' });
-    phase.recorder.stop();
   }
 
   cancel() {
@@ -140,11 +156,13 @@ export class DictationSession {
     recorder.addEventListener(
       'stop',
       () => {
-        if (this.#phase.status !== 'stopping') {
+        const phase = this.#phase;
+        if (phase.status !== 'stopping') {
           return;
         }
         void this.#transcribeClip(
           new Blob(chunks, { type: recorder.mimeType }),
+          phase.end,
         );
       },
       { signal },
@@ -175,17 +193,19 @@ export class DictationSession {
     this.#set({ status: 'recording', stream, recorder });
   }
 
-  async #transcribeClip(clip: Blob) {
+  async #transcribeClip(clip: Blob, end: DictationEnd) {
     this.#releaseDevices();
-    this.#set({ status: 'transcribing' });
+    this.#set({ status: 'transcribing', end });
     const { signal } = this.#abort;
     try {
       const { text } = await this.#transcribe(clip, { signal });
-      if (signal.aborted) {
+      // Only #finish leaves transcribing, and it aborts the signal.
+      const phase = this.#phase;
+      if (phase.status !== 'transcribing') {
         return;
       }
       for (const listener of this.#transcriptListeners) {
-        listener(text);
+        listener(text, phase.end);
       }
     } catch (cause) {
       if (signal.aborted) {

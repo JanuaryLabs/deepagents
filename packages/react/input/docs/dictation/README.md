@@ -2,13 +2,15 @@
 
 > Dictation in `@deepagents/react-input/browser`: `useDictation` and `Dictation` for any field, `Composer.Root`'s `dictation` for the composer, and `ChatComposer.Dictate` in `@deepagents/react-genai`. Dictation is its own primitive, and the composer is one consumer ([ADR 0009](./adr/0009-dictation-is-its-own-primitive-and-the-composer-is-one-consumer.md)). Each decision has an ADR in [`adr/`](./adr). The words have one meaning each; see [CONTEXT.md](./CONTEXT.md). Backlog #4920 holds the history and the rulings, and #5658 the plain field.
 >
-> **Tests.** `src/lib/ComposerDictation.test.tsx` and `src/lib/Dictation.test.tsx` cover what happy-dom runs for real: no `MediaRecorder` gives `unavailable`, a host's `start()` then does nothing, the parts throw outside their root, and `insertTranscript` on a real textarea. Everything that needs a microphone (the three ends, the composer's space rule, the errors of `getUserMedia`, the permission) has no test: Ezz ruled on 2026-11-20 against vitest browser mode and against a hand-written `MediaRecorder`. A React-controlled field's `onChange` has no test either: happy-dom 20.11.2 (and 21.0.4) writes `setRangeText` through the `value` setter, which React's value tracker watches, so React sees no change there; a browser writes the value natively, and React's `onChange` fires. That was checked once by hand on 2026-11-25 in Chromium (Playwright's chromium-1255): `setRangeText` and a bubbling `input` event on Meddit's controlled complaint input moved its React state (the matching chip turned pressed).
+> **Tests.** `src/lib/ComposerDictation.test.tsx` and `src/lib/Dictation.test.tsx` cover what happy-dom runs for real: no `MediaRecorder` gives `unavailable`, a host's `start()` then does nothing, the parts throw outside their root, `insertTranscript` on a real textarea, `Dictation.Root`'s `div`, Esc and ⌃⇧D passing through while no dictation runs, the composer's popups closing on Esc first, `aria-keyshortcuts` on macOS only, and the types of the end. Everything that needs a microphone (the three ends, `send` reaching `onTranscript`, the `insert` to `send` upgrade, Esc stopping and keeping the text, ⌃⇧D starting and stopping, the composer's space rule, the errors of `getUserMedia`, the permission) has no test: Ezz ruled on 2026-11-20 against vitest browser mode and against a hand-written `MediaRecorder`. A React-controlled field's `onChange` has no test either: happy-dom 20.11.2 (and 21.0.4) writes `setRangeText` through the `value` setter, which React's value tracker watches, so React sees no change there; a browser writes the value natively, and React's `onChange` fires. That was checked once by hand on 2026-11-25 in Chromium (Playwright's chromium-1255): `setRangeText` and a bubbling `input` event on Meddit's controlled complaint input moved its React state (the matching chip turned pressed). A one-off Chromium probe on 2026-11-29 (Playwright's chromium-1255, `--use-fake-device-for-media-stream`, the built package, `transcribe` stubbed by the page) saw a plain field's send while recording insert and then send, Esc while recording keep the text, ⌃⇧D start and stop on macOS and also with an Arabic `key` (`code` `KeyD`), and nothing on a `Win32` platform. That proves the day, not the future.
 
-The user starts a dictation and speaks. A dictation into a plain field ends by cancel or stop. A dictation into the composer ends one of three ways, as in the ChatGPT and Codex desktop apps:
+The user starts a dictation and speaks. A dictation, in a plain field or in the composer, ends one of three ways, as in the ChatGPT and Codex desktop apps:
 
 - **Cancel**: the clip, or the transcription in flight, is dropped.
-- **Stop**: the host transcribes the clip, and the composer puts the text at the cursor.
-- **Send**: the composer stops the recording, waits for the text, puts it in, and submits the draft ("Transcribe and send" in ChatGPT).
+- **Stop** (`stop('insert')`): the host transcribes the clip, and the text goes in at the cursor.
+- **Send** (`stop('send')`): the recording stops, the text goes in, and then the draft is submitted ("Transcribe and send" in ChatGPT). The composer's submit does it; a plain field's host calls `stop('send')` from its own submit, and `onTranscript` gets `'send'`, as Codex's comment editor does.
+
+While a dictation finishes, `stop('send')` changes its end to `send`, and `stop('insert')` never changes a `send` back.
 
 Two copies of the first two steps exist today: text2sql `packages/genui/voice` and blackboard `packages/voice` (its ledger: `packages/voice/docs/copied-from-text2sql.md`). Both are `@genui/voice` 0.1.0. They move here after the two apps use `@deepagents/react-input` (backlog #3158).
 
@@ -23,8 +25,9 @@ function Notes() {
   return (
     <Dictation.Root
       transcribe={(audio, { signal }) => api.transcribe({ audio, signal })}
-      onTranscript={(text) => {
+      onTranscript={(text, end) => {
         if (field.current) insertTranscript(field.current, text);
+        if (end === 'send') save(field.current.value);
       }}
     >
       <textarea
@@ -32,6 +35,7 @@ function Notes() {
         value={notes}
         onChange={(event) => setNotes(event.target.value)}
       />
+      <SaveButton onSave={() => save(notes)} />
       <Dictation.Toggle
         render={(props, dictation) => (
           <button {...props} aria-label={labelFor(dictation)}>
@@ -43,7 +47,19 @@ function Notes() {
     </Dictation.Root>
   );
 }
+
+function SaveButton({ onSave }: { onSave: () => void }) {
+  const { state, stop } = useDictationContext('SaveButton');
+  const dictating = ['starting', 'recording', 'finishing'].includes(
+    state.status,
+  );
+  return (
+    <button onClick={dictating ? () => stop('send') : onSave}>Save</button>
+  );
+}
 ```
+
+`Dictation.Root` renders a `div` (`data-slot="dictation"`, with the `div`'s props) around the field and its parts: its keys are the dictation's while focus is inside it (see [Keys](#keys)).
 
 `insertTranscript` puts the text at the cursor with `setRangeText(…, 'end')`, with a space before it when the character before the cursor is not whitespace, and dispatches a bubbling `input` event, so a controlled field's `onChange` and an uncontrolled field's listeners both see the new value. It trims the text, and an empty text inserts nothing. A host that keeps its text elsewhere passes its own `onTranscript`.
 
@@ -52,11 +68,13 @@ Without the parts, `useDictation` gives the same `{ state, start, stop, cancel }
 ```tsx
 const { state, start, stop, cancel } = useDictation({
   transcribe,
-  onTranscript: (text) => {
+  onTranscript: (text, end) => {
     if (field.current) insertTranscript(field.current, text);
   },
 });
 ```
+
+`useDictation` binds no keys: only `Dictation.Root` and `Composer.Root` do.
 
 ## Dictate into a composer
 
@@ -121,14 +139,14 @@ import { ChatComposer } from '@deepagents/react-genai';
 
 `ChatComposer.Dictate` renders `Composer.Dictate` and, while a dictation is active, `Composer.CancelDictation`, with the chat kit's `ChatActionButton` and lucide icons, as `ChatComposer.AttachFiles` does for `Composer.AttachFiles`. It takes no props. Its labels are the `dictation.*` keys of react-genai's `GenaiMessagesProvider`, English unless the host gives its own. It refuses a new dictation while `useAgentStatus()` is `streaming` or `submitted`.
 
-## Start and stop from the keyboard
+## Keys
 
-```tsx
-const { state, start, stop, cancel } =
-  useComposerDictation('DictationShortcut');
-```
+`Dictation.Root` and `Composer.Root` bind two keys while focus is inside them (the field and its dictation buttons), as the Codex desktop app's browser build does:
 
-Codex binds `composer.toggleDictation` to a key, and Esc stops a dictation and keeps the text. A host binds its own keys to `start`, `stop` and `cancel`.
+- **⌃⇧D** (Ctrl+Shift+D), on macOS only: while a dictation starts or records, it stops with `insert`; otherwise it starts one. Off macOS there is no binding, as in Codex's browser build (Chrome on Windows bookmarks all tabs with it). It matches `event.code` `KeyD`, so an Arabic layout presses the same key. It listens in the capture phase, before the editor's own Ctrl+D. `shortcut` in the dictation API is `'⌃⇧D'` on macOS and `null` elsewhere (and on the server), the toggle carries `aria-keyshortcuts="Control+Shift+D"` there, and `ChatComposer.Dictate` names it in its tooltip.
+- **Esc**, while a dictation starts or records: it stops with `insert` and keeps the text (ADR 0008). While the text is prepared, Esc is used up and changes nothing. While no dictation runs, it passes through. It listens in the bubble phase, so the composer's popup, reverse search and shortcuts panel close on Esc first.
+
+There is no host option for the key.
 
 ## Signatures
 
@@ -141,14 +159,17 @@ type DictationOptions = {
     audio: Blob,
     options: { signal: AbortSignal },
   ) => Promise<{ text: string }>;
-  onTranscript: (text: string) => void;
+  onTranscript: (text: string, end: DictationEnd) => void;
   disabled?: boolean; // true refuses a start and ends an active dictation with abort
 };
 
+type DictationEnd = 'insert' | 'send';
+
 type DictationApi = {
   state: DictationState;
+  shortcut: '⌃⇧D' | null; // DictationShortcut; null where no key is bound
   start(): void;
-  stop(): void;
+  stop(end: DictationEnd): void;
   cancel(): void;
 };
 
@@ -157,12 +178,12 @@ type DictationState =
   | { status: 'idle' }
   | { status: 'starting' }
   | { status: 'recording' }
-  | { status: 'finishing' }
+  | { status: 'finishing'; end: DictationEnd }
   | { status: 'failed'; error: DictationError };
 
 const Dictation: {
   Root(
-    props: DictationOptions & { children: React.ReactNode },
+    props: DictationOptions & React.ComponentPropsWithoutRef<'div'>,
   ): React.ReactNode;
   Toggle(props: DictationToggleProps): React.ReactNode;
   Cancel(props: DictationCancelProps): React.ReactNode;
@@ -186,10 +207,6 @@ type ComposerDictation = {
   ) => Promise<{ text: string }>;
 };
 
-type ComposerDictationState =
-  | Exclude<DictationState, { status: 'finishing' }>
-  | { status: 'finishing'; end: 'insert' | 'send' };
-
 class DictationError extends Error {
   readonly code:
     | 'permission-denied'
@@ -199,12 +216,7 @@ class DictationError extends Error {
     | 'transcription-failed';
 }
 
-function useComposerDictation(componentName?: string): {
-  state: ComposerDictationState;
-  start(): void;
-  stop(): void;
-  cancel(): void;
-};
+function useComposerDictation(componentName?: string): DictationApi;
 
 type ComposerDictateProps = Omit<
   ComposerActionTriggerProps,
@@ -215,16 +227,16 @@ type ComposerDictateProps = Omit<
     | React.ReactElement
     | ((
         props: React.HTMLAttributes<HTMLElement>,
-        state: ComposerDictationState,
+        state: DictationState,
       ) => React.ReactElement);
 };
 type ComposerCancelDictationProps = ComposerDictateProps;
-// DictationToggleProps and DictationCancelProps: the same, with DictationState
+// DictationToggleProps and DictationCancelProps: the same
 
 // @deepagents/react-genai: ChatComposer.Dictate takes no props.
 ```
 
-`Dictation.Toggle`, `Dictation.Cancel` and `useDictationContext` throw outside `Dictation.Root`. `Composer.Dictate`, `Composer.CancelDictation` and `useComposerDictation` throw when the root has no `dictation`, as every part throws outside `Composer.Root`. `Composer.Dictate` and `Composer.CancelDictation` are `Dictation.Toggle` and `Dictation.Cancel` (one implementation, `src/lib/dictation/DictationButtons.tsx`) with the composer's state, its root's `disabled`, and `data-end`. The parts are Base UI `Button`s like the other action triggers, and they carry the state as attributes: `data-status` (`unavailable`, `idle`, …), `data-end` while the composer finishes, `aria-pressed` while recording, and `disabled` when a click can do nothing.
+`Dictation.Toggle`, `Dictation.Cancel` and `useDictationContext` throw outside `Dictation.Root`. `Composer.Dictate`, `Composer.CancelDictation` and `useComposerDictation` throw when the root has no `dictation`, as every part throws outside `Composer.Root`. `Composer.Dictate` and `Composer.CancelDictation` are `Dictation.Toggle` and `Dictation.Cancel` (one implementation, `src/lib/dictation/DictationButtons.tsx`) with the composer's state and its root's `disabled`. The parts are Base UI `Button`s like the other action triggers, and they carry the state as attributes: `data-status` (`unavailable`, `idle`, …), `data-end` on the toggle while a dictation finishes, `aria-pressed` while recording, `aria-keyshortcuts` on the toggle where ⌃⇧D is bound, and `disabled` when a click can do nothing.
 
 ## The dictation state
 
@@ -236,7 +248,7 @@ In a plain field:
 | `idle`        | ready                                                                               | starts             | disabled           |
 | `starting`    | the browser opens the microphone                                                    | disabled           | ends with `abort`  |
 | `recording`   | the clip is being recorded                                                          | ends with `insert` | ends with `abort`  |
-| `finishing`   | the clip closes and the host transcribes it; `onTranscript` gets the text           | disabled           | ends with `abort`  |
+| `finishing`   | the clip closes and the host transcribes it; `onTranscript` gets the text and `end` | disabled           | ends with `abort`  |
 | `failed`      | the last dictation failed; `error.code` says how                                    | starts again       | disabled           |
 
 `disabled` on `Dictation.Toggle` or `Dictation.Root` refuses a start and never an end; `disabled` on the root also ends an active dictation with `abort`.
@@ -261,7 +273,7 @@ In the composer:
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | A root (`Dictation.Root`, or `Composer.Root` with `dictation`) mounts | It checks for `MediaRecorder` and queries the `microphone` permission once, and it follows the permission's `change` event. No microphone opens.                                                                                                                                                                                                                                     |
 | `start()` (a click or a command)                                      | A new `DictationSession` with the `transcribe` of that render ([ADR 0010](./adr/0010-one-dictationsession-per-dictation-owns-the-recording-the-transcription-and-its-abort.md)): `navigator.mediaDevices.getUserMedia({ audio: true })`, then `new MediaRecorder(stream).start()`. The state goes `starting`, then `recording`. Only event handlers call `start()`, never an effect. |
-| An end of `insert` or `send`                                          | `recorder.stop()`. The state is `finishing` (in the composer, with that end). On the recorder's `stop` event, the clip is `new Blob(chunks, { type: recorder.mimeType })`, the tracks stop, and the session calls `transcribe(clip, { signal })` with its own signal.                                                                                                                |
+| An end of `insert` or `send`                                          | `recorder.stop()`. The state is `finishing`, with that end. On the recorder's `stop` event, the clip is `new Blob(chunks, { type: recorder.mimeType })`, the tracks stop, and the session calls `transcribe(clip, { signal })` with its own signal.                                                                                                                                  |
 | `transcribe` gives `{ text }`                                         | The session gives the text to the host's latest `onTranscript`. The composer's `onTranscript` trims it; a non-empty text goes in at the cursor, with a space before it when the character before the cursor is not whitespace, and with the end `send` the composer then submits the draft. The state goes `idle`.                                                                   |
 | `transcribe` rejects                                                  | An `AbortError` from the session's own signal ends at `idle`. Any other rejection ends at `failed` with `transcription-failed`, its `cause` the rejection. With the end `send`, the draft is not sent.                                                                                                                                                                               |
 | An end of `abort`                                                     | The session's one `AbortController` aborts. In `starting` or `recording`, the recorder stops and the clip is dropped. In `finishing`, the transcription's signal aborts, and nothing goes in or is sent. The state goes `idle`.                                                                                                                                                      |

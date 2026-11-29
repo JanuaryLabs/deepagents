@@ -1,4 +1,5 @@
 import {
+  type KeyboardEvent,
   useEffect,
   useEffectEvent,
   useState,
@@ -7,35 +8,119 @@ import {
 
 import type { DictationError } from './DictationError.ts';
 import {
+  type DictationEnd,
   DictationSession,
   type DictationTranscribe,
 } from './DictationSession.ts';
 import { MicrophonePermission } from './MicrophonePermission.ts';
 
+export type { DictationEnd };
+
 export type DictationOptions = {
   transcribe: DictationTranscribe;
-  onTranscript: (text: string) => void;
+  onTranscript: (text: string, end: DictationEnd) => void;
   disabled?: boolean;
 };
+
+/**
+ * The key that starts and stops a dictation, as the Codex desktop app's
+ * browser build binds it: Ctrl+Shift+D on macOS and nothing elsewhere, where
+ * Chrome's Ctrl+Shift+D bookmarks all tabs.
+ */
+export type DictationShortcut = '⌃⇧D';
 
 export type DictationState =
   | { status: 'unavailable'; reason: 'unsupported' | 'blocked' }
   | { status: 'idle' }
   | { status: 'starting' }
   | { status: 'recording' }
-  | { status: 'finishing' }
+  | { status: 'finishing'; end: DictationEnd }
   | { status: 'failed'; error: DictationError };
 
 export type DictationApi = {
   state: DictationState;
+  /** `null` where the platform binds no dictation key. */
+  shortcut: DictationShortcut | null;
   start: () => void;
-  stop: () => void;
+  stop: (end: DictationEnd) => void;
   cancel: () => void;
 };
 
 const subscribeToNothing = () => () => undefined;
 const getNoSession = () => null;
 const getUnknownPermission = () => 'unknown' as const;
+const getShortcut = (): DictationShortcut | null =>
+  navigator.platform.startsWith('Mac') ? '⌃⇧D' : null;
+// The server cannot know the platform; the client renders it after hydration.
+const getServerShortcut = () => null;
+
+/**
+ * The dictation shortcut, in the capture phase so that it acts before the
+ * field's own keys (the editor binds Ctrl+D). Matched on `code`, so an
+ * Arabic layout presses the same key. While a dictation starts or records it
+ * stops with `insert`; otherwise it starts one.
+ */
+export function toggleDictationOnShortcut(
+  event: KeyboardEvent,
+  { state, shortcut, start, stop }: DictationApi,
+) {
+  if (
+    shortcut === null ||
+    event.defaultPrevented ||
+    event.code !== 'KeyD' ||
+    !event.ctrlKey ||
+    !event.shiftKey ||
+    event.metaKey ||
+    event.altKey
+  ) {
+    return;
+  }
+  switch (state.status) {
+    case 'starting':
+    case 'recording':
+      event.preventDefault();
+      stop('insert');
+      return;
+    case 'idle':
+    case 'failed':
+      event.preventDefault();
+      start();
+      return;
+    case 'unavailable':
+    case 'finishing':
+      return;
+  }
+}
+
+/**
+ * Esc stops a dictation and keeps its text, as in the Codex desktop app (ADR
+ * 0008). It listens in the bubble phase, so a popup that closes on Esc first
+ * prevents it. While the text is prepared Esc is used up and changes nothing.
+ */
+export function stopDictationOnEscape(
+  event: KeyboardEvent,
+  { state, stop }: DictationApi,
+) {
+  if (event.defaultPrevented || event.key !== 'Escape') {
+    return;
+  }
+  switch (state.status) {
+    case 'starting':
+    case 'recording':
+      event.preventDefault();
+      event.stopPropagation();
+      stop('insert');
+      return;
+    case 'finishing':
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    case 'unavailable':
+    case 'idle':
+    case 'failed':
+      return;
+  }
+}
 
 /**
  * The sessions of one dictation control. `offered` is false only for a
@@ -49,7 +134,7 @@ export function useDictationSession({
 }: {
   offered: boolean;
   disabled: boolean;
-  onTranscript: (text: string) => void;
+  onTranscript: (text: string, end: DictationEnd) => void;
 }) {
   const supported =
     'MediaRecorder' in globalThis && 'mediaDevices' in navigator;
@@ -65,16 +150,23 @@ export function useDictationSession({
     session ? session.getSnapshot : getNoSession,
     getNoSession,
   );
-  const deliverTranscript = useEffectEvent((text: string) => {
-    onTranscript(text);
-  });
+  const shortcut = useSyncExternalStore(
+    subscribeToNothing,
+    getShortcut,
+    getServerShortcut,
+  );
+  const deliverTranscript = useEffectEvent(
+    (text: string, end: DictationEnd) => {
+      onTranscript(text, end);
+    },
+  );
 
   useEffect(() => {
     if (!session) {
       return;
     }
-    const unsubscribe = session.onTranscript((text) => {
-      deliverTranscript(text);
+    const unsubscribe = session.onTranscript((text, end) => {
+      deliverTranscript(text, end);
     });
     return () => {
       unsubscribe();
@@ -101,8 +193,9 @@ export function useDictationSession({
     switch (snapshot?.status) {
       case 'starting':
       case 'recording':
-      case 'finishing':
         return { status: snapshot.status };
+      case 'finishing':
+        return snapshot;
       case 'ended':
       case 'failed':
       case undefined:
@@ -125,15 +218,15 @@ export function useDictationSession({
     return true;
   }
 
-  function stop() {
-    session?.stop();
+  function stop(end: DictationEnd) {
+    session?.stop(end);
   }
 
   function cancel() {
     session?.cancel();
   }
 
-  return { state, start, stop, cancel };
+  return { state, shortcut, start, stop, cancel };
 }
 
 export function useDictation({
@@ -148,6 +241,7 @@ export function useDictation({
   });
   return {
     state: dictation.state,
+    shortcut: dictation.shortcut,
     start: () => {
       dictation.start(transcribe);
     },

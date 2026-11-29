@@ -452,9 +452,13 @@ function dictationIcon(state: DictationState) {
 
 function ChatComposerDictate() {
   const { status } = useAgentStatus();
-  const { state } = useComposerDictation('ChatComposer.Dictate');
+  const { state, shortcut } = useComposerDictation('ChatComposer.Dictate');
   const t = useGenaiMessages();
   const label = dictationLabel(state, t);
+  const tooltip =
+    shortcut === null || state.status === 'unavailable'
+      ? label
+      : `${label} (${shortcut})`;
   const active =
     state.status === 'starting' ||
     state.status === 'recording' ||
@@ -468,7 +472,7 @@ function ChatComposerDictate() {
           <ChatActionButton
             icon={dictationIcon(state)}
             aria-label={label}
-            title={label}
+            title={tooltip}
           />
         }
       />

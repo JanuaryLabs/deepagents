@@ -1,8 +1,12 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import {
   Dictation,
+  type DictationApi,
+  type DictationEnd,
+  type DictationOptions,
+  type DictationState,
   insertTranscript,
   useDictationContext,
 } from '@deepagents/react-input/browser';
@@ -70,6 +74,125 @@ describe('Dictation without a composer', () => {
 
     expect(() => render(part)).toThrow(
       `${name} must be used inside Dictation.Root.`,
+    );
+  });
+});
+
+function onPlatform(platform: string) {
+  return vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+}
+
+describe('Dictation ends and keys', () => {
+  it('ends with insert or send, and a finishing dictation carries its end', () => {
+    expectTypeOf<DictationOptions['onTranscript']>().toEqualTypeOf<
+      (text: string, end: DictationEnd) => void
+    >();
+    expectTypeOf<DictationApi['stop']>().toEqualTypeOf<
+      (end: DictationEnd) => void
+    >();
+    expectTypeOf<
+      Extract<DictationState, { status: 'finishing' }>
+    >().toEqualTypeOf<{ status: 'finishing'; end: DictationEnd }>();
+    // @ts-expect-error a finishing dictation always says how it ends
+    const finishing: DictationState = { status: 'finishing' };
+    expect(finishing.status).toBe('finishing');
+  });
+
+  it('renders a div around the field and its parts', () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    render(
+      <Dictation.Root
+        className="note-dictation"
+        transcribe={async () => ({ text: 'never heard' })}
+        onTranscript={() => undefined}
+      >
+        <textarea aria-label="Note" />
+      </Dictation.Root>,
+    );
+
+    const field = screen.getByRole('textbox', { name: 'Note' });
+    const root = field.parentElement;
+    expect(root).toBeInstanceOf(HTMLDivElement);
+    expect(root).toHaveAttribute('data-slot', 'dictation');
+    expect(root).toHaveClass('note-dictation');
+  });
+
+  it('lets Esc and the dictation shortcut through while no dictation runs', () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    using _platform = onPlatform('MacIntel');
+    const reached: Array<{ key: string; defaultPrevented: boolean }> = [];
+
+    render(
+      <div
+        onKeyDown={(event) => {
+          reached.push({
+            key: event.key,
+            defaultPrevented: event.defaultPrevented,
+          });
+        }}
+      >
+        <Dictation.Root
+          transcribe={async () => ({ text: 'never heard' })}
+          onTranscript={() => undefined}
+        >
+          <textarea aria-label="Note" />
+        </Dictation.Root>
+      </div>,
+    );
+    const field = screen.getByRole('textbox', { name: 'Note' });
+    fireEvent.keyDown(field, { key: 'Escape', code: 'Escape' });
+    fireEvent.keyDown(field, {
+      key: 'D',
+      code: 'KeyD',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+
+    expect(reached).toEqual([
+      { key: 'Escape', defaultPrevented: false },
+      { key: 'D', defaultPrevented: false },
+    ]);
+  });
+
+  it('names the shortcut ⌃⇧D on its toggle on macOS', () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    using _platform = onPlatform('MacIntel');
+
+    render(
+      <Dictation.Root
+        transcribe={async () => ({ text: 'never heard' })}
+        onTranscript={() => undefined}
+      >
+        <Dictation.Toggle render={<button>Dictate</button>} />
+      </Dictation.Root>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Dictate' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Control+Shift+D',
+    );
+  });
+
+  it.each(['Win32', 'Linux x86_64'])('binds no shortcut on %s', (platform) => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    using _platform = onPlatform(platform);
+
+    render(
+      <Dictation.Root
+        transcribe={async () => ({ text: 'never heard' })}
+        onTranscript={() => undefined}
+      >
+        <Dictation.Toggle render={<button>Dictate</button>} />
+      </Dictation.Root>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Dictate' })).not.toHaveAttribute(
+      'aria-keyshortcuts',
     );
   });
 });
