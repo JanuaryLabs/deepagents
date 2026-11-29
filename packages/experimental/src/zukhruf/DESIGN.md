@@ -1083,9 +1083,12 @@ const traceTelemetry: AgentPluginDefinition<TracePlugin> = {
   `projectHttp(definition, project)` resolves the installed instance and explicitly adapts it into
   HTTP-owned `publicRoutes`, `authenticatedRoutes`, capability paths, and optional event sources.
 - `http(runtime, ...projections)` mounts built-in and projected routes at the host-selected Hono
-  path. It rejects relative paths and duplicate capability names, mounts public routes before its
-  authentication boundary, and mounts authenticated routes after it so handlers use the trusted
-  `userId` from Hono context.
+  path. Discovery advertises the built-in capabilities `history`, `chat`, `events`, `archive`,
+  `unarchive`, `delete` and `title`; the four session actions share the session collection path
+  `/session`, to which a client appends `/:id/archive`, `/:id/unarchive`, `/:id` (DELETE) or
+  `/:id/title`, as `uploads` does. It rejects relative paths and duplicate capability names, the
+  built-in names included, mounts public routes before its authentication boundary, and mounts
+  authenticated routes after it so handlers use the trusted `userId` from Hono context.
 - A future `@deepagents/experimental/zukhruf/grpc` entry point can accept the same plugin definition
   and adapt its installed instance into services, interceptors, and streams. Core does not derive
   REST or RPC semantics from arbitrary TypeScript methods.

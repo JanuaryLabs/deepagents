@@ -289,15 +289,19 @@ of each session and sub-agent chat that was deleted, archived or unarchived
 with `{ type: 'change', resource: 'conversation', id, lifecycle }`, where
 `lifecycle` is `deleted`, `archived` or `unarchived`, and of each rename of a
 session, one to the same title included, with
-`{ type: 'change', resource: 'conversation', id, title }`. `GET /info` advertises mount-relative
-`capabilities.history.href` and `capabilities.chat.href`. A runtime plugin's
+`{ type: 'change', resource: 'conversation', id, title }`. `GET /info` advertises the built-in
+capabilities under the host's mount: `history`, `chat`, `events`, and the
+session actions `archive`, `unarchive`, `delete` and `title`, whose `href` is
+the session collection (`POST {href}/:id/archive`, `POST {href}/:id/unarchive`,
+`DELETE {href}/:id`, `POST {href}/:id/title`). A runtime plugin's
 `initialize(host)` returns its typed transport-neutral running phase, which
 `host.plugin(definition)` returns. Transport packages bind those exact running
 phases explicitly: `projectHttp(definition, project)` produces HTTP-owned
 `publicRoutes`, `authenticatedRoutes`, and discovery entries, while a future
 gRPC package can project the same running phase into
 services and streaming without changing core. The HTTP transport plugin rejects
-duplicate capability names and relative paths.
+relative paths and duplicate capability names, the seven built-in names
+included.
 Runtime refusals keep their meaning over HTTP, and no answer names another user
 or session: a session the caller does not own answers 404
 `zukhruf/session-not-found` (so does a deleted session's id, for good, even to

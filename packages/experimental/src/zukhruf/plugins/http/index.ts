@@ -161,6 +161,10 @@ export function http(
     history: { path: HISTORY_ROUTE_PATH },
     chat: { path: '/session' },
     events: { path: EVENTS_ROUTE_PATH },
+    archive: { path: '/session' },
+    unarchive: { path: '/session' },
+    delete: { path: '/session' },
+    title: { path: '/session' },
   };
   for (const { capabilities: contributed } of contributions) {
     for (const [name, capability] of Object.entries(contributed)) {

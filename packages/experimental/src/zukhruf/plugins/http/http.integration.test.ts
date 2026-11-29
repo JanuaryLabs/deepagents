@@ -867,6 +867,10 @@ test('GET /zukhruf/v1/info and health expose runtime and deployment metadata', a
       history: { href: mounted('/history') },
       chat: { href: mounted('/session') },
       events: { href: mounted('/events') },
+      archive: { href: mounted('/session') },
+      unarchive: { href: mounted('/session') },
+      delete: { href: mounted('/session') },
+      title: { href: mounted('/session') },
     },
   });
 
@@ -904,7 +908,81 @@ test('discovery follows the host-selected Hono mount', async () => {
     history: { href: '/chosen/by-host/history' },
     chat: { href: '/chosen/by-host/session' },
     events: { href: '/chosen/by-host/events' },
+    archive: { href: '/chosen/by-host/session' },
+    unarchive: { href: '/chosen/by-host/session' },
+    delete: { href: '/chosen/by-host/session' },
+    title: { href: '/chosen/by-host/session' },
   });
+});
+
+test('each advertised session action reaches its route', async () => {
+  const sessionId = '9d1f5c40-f250-5aa9-8979-2e0ef4fc2c15';
+  const calls: unknown[] = [];
+  const historyItem = {
+    chatId: sessionId,
+    userId: 'user-1',
+    createdAt: 1,
+    updatedAt: 2,
+    messageCount: 1,
+    status: { type: 'active' as const, activeFlags: [] },
+  };
+  const app = createApp(
+    createRuntime({
+      async archiveSession(conversation) {
+        calls.push(['archive', conversation]);
+      },
+      async unarchiveSession(conversation) {
+        calls.push(['unarchive', conversation]);
+        return historyItem;
+      },
+      async setSessionTitle(conversation, title) {
+        calls.push(['title', conversation, title]);
+      },
+      async deleteSession(conversation) {
+        calls.push(['delete', conversation]);
+      },
+    }),
+  );
+  const { capabilities } = discoverySchema.parse(
+    await (await app.request(mounted('/info'))).json(),
+  );
+  const href = (name: string) => {
+    const capability = capabilities[name];
+    assert.ok(capability, `capability "${name}" is advertised`);
+    return capability.href;
+  };
+
+  const archived = await app.request(
+    `${href('archive')}/${sessionId}/archive`,
+    {
+      method: 'POST',
+    },
+  );
+  assert.equal(archived.status, 204);
+  const unarchived = await app.request(
+    `${href('unarchive')}/${sessionId}/unarchive`,
+    { method: 'POST' },
+  );
+  assert.equal(unarchived.status, 200);
+  assert.deepEqual(await unarchived.json(), historyItem);
+  const titled = await app.request(`${href('title')}/${sessionId}/title`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Renamed' }),
+  });
+  assert.equal(titled.status, 204);
+  const deleted = await app.request(`${href('delete')}/${sessionId}`, {
+    method: 'DELETE',
+  });
+  assert.equal(deleted.status, 204);
+
+  const conversation = { chatId: sessionId, userId: 'user-1' };
+  assert.deepEqual(calls, [
+    ['archive', conversation],
+    ['unarchive', conversation],
+    ['title', conversation, 'Renamed'],
+    ['delete', conversation],
+  ]);
 });
 
 test('GET /zukhruf/v1/history exposes runtime observations', async () => {
@@ -1020,6 +1098,20 @@ test('HTTP discovery rejects invalid contributed capabilities', () => {
     /must use an absolute path/,
   );
 });
+
+void test.each(['archive', 'unarchive', 'delete', 'title'], (name) =>
+  test(`a projection cannot take the built-in capability name "${name}"`, () => {
+    assert.throws(
+      () =>
+        http(createRuntime(), {
+          project: () => ({
+            capabilities: { [name]: { path: '/session' } },
+          }),
+        }),
+      new RegExp(`duplicate capability "${name}"`),
+    );
+  }),
+);
 
 test('GET /zukhruf/v1/events multiplexes owner changes after every source is ready', async () => {
   const ownSession = '9d1f5c40-f250-5aa9-8979-2e0ef4fc2c15';
