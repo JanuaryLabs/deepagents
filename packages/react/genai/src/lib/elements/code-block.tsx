@@ -49,7 +49,10 @@ export const CodeBlock = ({
   );
 };
 
-export type CodeBlockCopyButtonProps = ComponentProps<typeof Button> & {
+export type CodeBlockCopyButtonProps = Omit<
+  ComponentProps<typeof Button>,
+  'onCopy' | 'onError'
+> & {
   onCopy?: () => void;
   onError?: (error: Error) => void;
   timeout?: number;
