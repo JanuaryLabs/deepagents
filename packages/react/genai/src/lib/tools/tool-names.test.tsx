@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
 
-import type { ChatDataTypes } from '@deepagents/context';
 import {
   AgentProvider,
   CompactMessages,
@@ -13,13 +12,11 @@ import {
   useAgentMessages,
 } from '@deepagents/react-genai';
 
-type ChatMessage = UIMessage<unknown, ChatDataTypes>;
-
-class IdleTransport implements ChatTransport<ChatMessage> {
-  sendMessages: ChatTransport<ChatMessage>['sendMessages'] = () =>
+class IdleTransport implements ChatTransport<UIMessage> {
+  sendMessages: ChatTransport<UIMessage>['sendMessages'] = () =>
     Promise.reject(new Error('No sends expected'));
 
-  reconnectToStream: ChatTransport<ChatMessage>['reconnectToStream'] = () =>
+  reconnectToStream: ChatTransport<UIMessage>['reconnectToStream'] = () =>
     Promise.resolve(null);
 
   uploadFile = async (sessionId: string, file: File) => ({
@@ -47,7 +44,7 @@ function CompactHarness() {
 }
 
 function renderChat(
-  parts: ChatMessage['parts'],
+  parts: UIMessage['parts'],
   children: ReactNode,
   options: { registry?: ComponentRegistry; debugMode?: boolean } = {},
 ) {

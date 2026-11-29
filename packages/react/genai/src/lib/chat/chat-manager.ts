@@ -8,7 +8,6 @@ import {
 
 import { isRecord } from '@deepagents/context/browser';
 
-import type { AgentUIMessage } from './agent-ui-message.ts';
 import { clearPrefill, readPrefill, writePrefill } from './prefill.ts';
 import type { ZukhrufChatTransport } from './zukhruf-chat-transport.ts';
 
@@ -23,7 +22,7 @@ export interface ChatSubmission {
   files?: File[];
 }
 
-type BoundChat = UseChatHelpers<AgentUIMessage>;
+type BoundChat = UseChatHelpers<UIMessage>;
 
 export interface ChatManagerOptions {
   chat: BoundChat;
@@ -88,10 +87,7 @@ export class ChatManager {
   }
 
   /** The chat's `onFinish`: a turn that ends interrupted or aborted holds the queue, as the AI SDK does. */
-  finished: ChatOnFinishCallback<AgentUIMessage> = ({
-    isAbort,
-    finishReason,
-  }) => {
+  finished: ChatOnFinishCallback<UIMessage> = ({ isAbort, finishReason }) => {
     if (isAbort || finishReason === 'interrupted') {
       this.onQueueInterrupted(true);
     }
@@ -192,7 +188,7 @@ export class ChatManager {
     this.chat.setMessages([]);
   }
 
-  setChat(messages: AgentUIMessage[]): void {
+  setChat(messages: UIMessage[]): void {
     this.chat.setMessages(messages);
   }
 
@@ -290,7 +286,7 @@ export class ChatManager {
     });
   }
 
-  getTriggeringUserMessage(toolCallId: string): AgentUIMessage | null {
+  getTriggeringUserMessage(toolCallId: string): UIMessage | null {
     const { messages } = this.chat;
     const idx = messages.findIndex(
       (msg) =>
@@ -310,7 +306,7 @@ export class ChatManager {
     return null;
   }
 
-  getLastAssistantMessage(): AgentUIMessage | null {
+  getLastAssistantMessage(): UIMessage | null {
     const { messages } = this.chat;
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === 'assistant') return messages[i];

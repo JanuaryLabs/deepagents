@@ -5,8 +5,6 @@ import type { ChatStatus, ChatTransport, UIMessage, UIMessageChunk } from 'ai';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import type { ChatDataTypes } from '@deepagents/context';
-
 import {
   ChatManager,
   type ChatManagerOptions,
@@ -17,8 +15,7 @@ import { useAgentChatSetup } from './chat.tsx';
 import { prefillTransport } from './prefill-transport.ts';
 import { type PendingPrefill, writePrefill } from './prefill.ts';
 
-type TestUIMessage = UIMessage<unknown, ChatDataTypes>;
-type TestChatHelpers = UseChatHelpers<TestUIMessage>;
+type TestChatHelpers = UseChatHelpers<UIMessage>;
 
 const PREFILL_STORAGE_KEY = 'pending-chat-prefill';
 const streamHarness = new StreamHarness();
@@ -29,12 +26,12 @@ const streamHarness = new StreamHarness();
  * leaves the busy state. Everything above this boundary — `Chat`, `useChat`,
  * `ChatManager` — runs for real.
  */
-class ControllableTransport implements ChatTransport<TestUIMessage> {
+class ControllableTransport implements ChatTransport<UIMessage> {
   readonly streams: StreamSource<UIMessageChunk>[] = [];
   sendCount = 0;
   reconnectCount = 0;
 
-  sendMessages: ChatTransport<TestUIMessage>['sendMessages'] = (options) => {
+  sendMessages: ChatTransport<UIMessage>['sendMessages'] = (options) => {
     this.sendCount++;
     const handle = streamHarness.source<UIMessageChunk>();
     this.streams.push(handle);
@@ -46,7 +43,7 @@ class ControllableTransport implements ChatTransport<TestUIMessage> {
     return Promise.resolve(handle.stream);
   };
 
-  reconnectToStream: ChatTransport<TestUIMessage>['reconnectToStream'] = () => {
+  reconnectToStream: ChatTransport<UIMessage>['reconnectToStream'] = () => {
     this.reconnectCount++;
     return Promise.resolve(null);
   };
@@ -147,9 +144,9 @@ function renderChatManager(
     'chat' | 'cancel' | 'onQueueInterrupted'
   >,
   options: {
-    transport: ChatTransport<TestUIMessage>;
+    transport: ChatTransport<UIMessage>;
     chatId?: string;
-    initialMessages?: TestUIMessage[];
+    initialMessages?: UIMessage[];
   },
 ) {
   const chatId = options.chatId ?? crypto.randomUUID();
@@ -187,12 +184,12 @@ function isBusy(status: ChatStatus): boolean {
   return status === 'streaming' || status === 'submitted';
 }
 
-function textOf(message: TestUIMessage): string | undefined {
+function textOf(message: UIMessage): string | undefined {
   const part = message.parts.find((p) => p.type === 'text');
   return part && part.type === 'text' ? part.text : undefined;
 }
 
-function userTexts(messages: readonly TestUIMessage[]): string[] {
+function userTexts(messages: readonly UIMessage[]): string[] {
   return messages.filter((m) => m.role === 'user').map((m) => textOf(m) ?? '');
 }
 
@@ -618,7 +615,7 @@ describe('ChatManager', () => {
       );
       const { manager } = first;
       const second = renderHook(() =>
-        useChat<TestUIMessage>({ id: 'chat-b', transport: replacement }),
+        useChat<UIMessage>({ id: 'chat-b', transport: replacement }),
       );
       try {
         let pending!: Promise<void>;
@@ -737,9 +734,7 @@ describe('ChatManager', () => {
         { transport },
       );
       try {
-        const messages: TestUIMessage[] = [
-          { id: 'u1', role: 'user', parts: [] },
-        ];
+        const messages: UIMessage[] = [{ id: 'u1', role: 'user', parts: [] }];
         await act(async () => {
           manager.setChat(messages);
         });
@@ -1032,7 +1027,7 @@ describe('ChatManager', () => {
 
   describe('message utilities', () => {
     it('finds the user message that triggered a tool call', () => {
-      const messages: TestUIMessage[] = [
+      const messages: UIMessage[] = [
         { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'help' }] },
         {
           id: 'a1',
@@ -1083,7 +1078,7 @@ describe('ChatManager', () => {
     });
 
     it('finds the last user message id', () => {
-      const messages: TestUIMessage[] = [
+      const messages: UIMessage[] = [
         { id: 'u1', role: 'user', parts: [] },
         { id: 'a1', role: 'assistant', parts: [] },
         { id: 'u2', role: 'user', parts: [] },

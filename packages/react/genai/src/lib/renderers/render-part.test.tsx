@@ -3,21 +3,18 @@ import { userEvent } from '@testing-library/user-event';
 import type { ChatTransport, UIMessage } from 'ai';
 import { expect, test, vi } from 'vitest';
 
-import type { ChatDataTypes } from '@deepagents/context';
 import {
   AgentProvider,
   CompactMessages,
   useAgentMessages,
 } from '@deepagents/react-genai';
 
-type ChatMessage = UIMessage<unknown, ChatDataTypes>;
+type SendRequest = Parameters<ChatTransport<UIMessage>['sendMessages']>[0];
 
-type SendRequest = Parameters<ChatTransport<ChatMessage>['sendMessages']>[0];
-
-class RecordingTransport implements ChatTransport<ChatMessage> {
+class RecordingTransport implements ChatTransport<UIMessage> {
   readonly sends: SendRequest[] = [];
 
-  sendMessages: ChatTransport<ChatMessage>['sendMessages'] = (request) => {
+  sendMessages: ChatTransport<UIMessage>['sendMessages'] = (request) => {
     this.sends.push({
       ...request,
       messages: structuredClone(request.messages),
@@ -25,7 +22,7 @@ class RecordingTransport implements ChatTransport<ChatMessage> {
     return Promise.reject(new Error('Approval continuation recorded'));
   };
 
-  reconnectToStream: ChatTransport<ChatMessage>['reconnectToStream'] = () =>
+  reconnectToStream: ChatTransport<UIMessage>['reconnectToStream'] = () =>
     Promise.resolve(null);
 
   uploadFile = async (sessionId: string, file: File) => ({
@@ -39,7 +36,7 @@ class RecordingTransport implements ChatTransport<ChatMessage> {
   cancel = async () => {};
 }
 
-const approvalMessage: ChatMessage = {
+const approvalMessage: UIMessage = {
   id: 'approval-request',
   role: 'assistant',
   parts: [
@@ -56,7 +53,7 @@ const approvalMessage: ChatMessage = {
   ],
 };
 
-const terminalErrorMessage: ChatMessage = {
+const terminalErrorMessage: UIMessage = {
   id: 'terminal-tool-error',
   role: 'assistant',
   parts: [
@@ -84,7 +81,7 @@ function ApprovalHarness() {
   );
 }
 
-function renderMessage(message: ChatMessage, transport: RecordingTransport) {
+function renderMessage(message: UIMessage, transport: RecordingTransport) {
   return render(
     <AgentProvider
       chatId="render-part-test"

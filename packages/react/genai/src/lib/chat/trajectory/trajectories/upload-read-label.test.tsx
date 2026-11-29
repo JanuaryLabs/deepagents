@@ -2,7 +2,6 @@ import { cleanup, render, screen } from '@testing-library/react';
 import type { ChatStatus, ChatTransport, ToolUIPart, UIMessage } from 'ai';
 import { expect, test } from 'vitest';
 
-import type { ChatDataTypes } from '@deepagents/context';
 import {
   AgentProvider,
   CompactMessages,
@@ -11,13 +10,11 @@ import {
   useAgentMessages,
 } from '@deepagents/react-genai';
 
-type ChatMessage = UIMessage<unknown, ChatDataTypes>;
-
-class IdleTransport implements ChatTransport<ChatMessage> {
-  sendMessages: ChatTransport<ChatMessage>['sendMessages'] = () =>
+class IdleTransport implements ChatTransport<UIMessage> {
+  sendMessages: ChatTransport<UIMessage>['sendMessages'] = () =>
     Promise.reject(new Error('No send expected'));
 
-  reconnectToStream: ChatTransport<ChatMessage>['reconnectToStream'] = () =>
+  reconnectToStream: ChatTransport<UIMessage>['reconnectToStream'] = () =>
     Promise.resolve(null);
 
   uploadFile = async (sessionId: string, file: File) => ({

@@ -6,8 +6,6 @@ import { HttpResponse, http } from 'msw';
 import { StrictMode, useState } from 'react';
 import { expect, test, vi } from 'vitest';
 
-import type { ChatDataTypes } from '@deepagents/context';
-
 import {
   AgentProvider,
   useAgent,
@@ -19,18 +17,16 @@ import { persistedPromptOf } from './chat-manager.ts';
 import { clearPrefill, readPrefill, writePrefill } from './prefill.ts';
 import { ZukhrufChatTransport } from './zukhruf-chat-transport.ts';
 
-type ChatMessage = UIMessage<unknown, ChatDataTypes>;
-
-type SendRequest = Parameters<ChatTransport<ChatMessage>['sendMessages']>[0];
+type SendRequest = Parameters<ChatTransport<UIMessage>['sendMessages']>[0];
 type ReconnectRequest = Parameters<
-  ChatTransport<ChatMessage>['reconnectToStream']
+  ChatTransport<UIMessage>['reconnectToStream']
 >[0];
 
 /**
  * The only stubbed seam: records every request the real `Chat` issues and
  * answers with an already-closed stream, so the status machine settles.
  */
-class RecordingTransport implements ChatTransport<ChatMessage> {
+class RecordingTransport implements ChatTransport<UIMessage> {
   readonly sends: SendRequest[] = [];
   readonly reconnects: ReconnectRequest[] = [];
   private readonly responses: UIMessageChunk[][];
@@ -40,7 +36,7 @@ class RecordingTransport implements ChatTransport<ChatMessage> {
     this.responses = [...responses];
   }
 
-  sendMessages: ChatTransport<ChatMessage>['sendMessages'] = (request) => {
+  sendMessages: ChatTransport<UIMessage>['sendMessages'] = (request) => {
     this.sends.push(request);
     const chunks = this.responses.shift() ?? [];
     return Promise.resolve(
@@ -53,7 +49,7 @@ class RecordingTransport implements ChatTransport<ChatMessage> {
     );
   };
 
-  reconnectToStream: ChatTransport<ChatMessage>['reconnectToStream'] = (
+  reconnectToStream: ChatTransport<UIMessage>['reconnectToStream'] = (
     request,
   ) => {
     this.reconnects.push(request);
@@ -128,7 +124,7 @@ function SubmitHarness() {
 
 /** Answers each send with a stream that stays open, and records its abort signal. */
 class HeldOpenTransport extends RecordingTransport {
-  override sendMessages: ChatTransport<ChatMessage>['sendMessages'] = (
+  override sendMessages: ChatTransport<UIMessage>['sendMessages'] = (
     request,
   ) => {
     this.sends.push(request);
@@ -144,7 +140,7 @@ class HeldOpenTransport extends RecordingTransport {
 class HeldStreamTransport extends RecordingTransport {
   private readonly open: ReadableStreamDefaultController<UIMessageChunk>[] = [];
 
-  override sendMessages: ChatTransport<ChatMessage>['sendMessages'] = (
+  override sendMessages: ChatTransport<UIMessage>['sendMessages'] = (
     request,
   ) => {
     this.sends.push(request);
@@ -223,7 +219,7 @@ function QueueProbe() {
   );
 }
 
-function textsOf(messages: readonly ChatMessage[]): string {
+function textsOf(messages: readonly UIMessage[]): string {
   return messages
     .map((message) =>
       message.parts
@@ -258,7 +254,7 @@ function ConversationProbe() {
   );
 }
 
-const greeting: ChatMessage = {
+const greeting: UIMessage = {
   id: 'u1',
   role: 'user',
   parts: [{ type: 'text', text: 'earlier question' }],
@@ -502,7 +498,7 @@ test('skipInitialView reports the conversation as started with no messages', () 
 
 test('a new chatId starts a chat seeded with the initialMessages of that render', () => {
   const transport = new RecordingTransport();
-  const other: ChatMessage = {
+  const other: UIMessage = {
     id: 'u2',
     role: 'user',
     parts: [{ type: 'text', text: 'other conversation' }],
@@ -840,7 +836,7 @@ async function postedQuestions(requests: readonly Request[]) {
   );
   return Promise.all(
     turns.map(async (request) => {
-      const body: { message: ChatMessage } = await request.clone().json();
+      const body: { message: UIMessage } = await request.clone().json();
       return textsOf([body.message]);
     }),
   );
@@ -1031,7 +1027,7 @@ test('a prefill is sent under the same message id on every attempt, so Zukhruf d
 
     const messageIds = await Promise.all(
       interception.requests.map(async (request) => {
-        const body: { message: ChatMessage } = await request.clone().json();
+        const body: { message: UIMessage } = await request.clone().json();
         return body.message.id;
       }),
     );
@@ -1383,7 +1379,7 @@ test('a prefill sent into a chat that already has history is not sent again afte
     ),
     answeringStream(),
   );
-  const history: ChatMessage[] = [
+  const history: UIMessage[] = [
     {
       id: 'earlier-question',
       role: 'user',

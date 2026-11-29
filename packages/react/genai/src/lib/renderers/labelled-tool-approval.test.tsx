@@ -3,7 +3,6 @@ import { userEvent } from '@testing-library/user-event';
 import type { ChatTransport, UIMessage } from 'ai';
 import { expect, test } from 'vitest';
 
-import type { ChatDataTypes } from '@deepagents/context';
 import {
   AgentProvider,
   CompactMessages,
@@ -11,13 +10,11 @@ import {
   useAgentMessages,
 } from '@deepagents/react-genai';
 
-type ChatMessage = UIMessage<unknown, ChatDataTypes>;
-
-class IdleTransport implements ChatTransport<ChatMessage> {
-  sendMessages: ChatTransport<ChatMessage>['sendMessages'] = () =>
+class IdleTransport implements ChatTransport<UIMessage> {
+  sendMessages: ChatTransport<UIMessage>['sendMessages'] = () =>
     Promise.reject(new Error('No send expected'));
 
-  reconnectToStream: ChatTransport<ChatMessage>['reconnectToStream'] = () =>
+  reconnectToStream: ChatTransport<UIMessage>['reconnectToStream'] = () =>
     Promise.resolve(null);
 
   uploadFile = async (sessionId: string, file: File) => ({
@@ -39,7 +36,7 @@ const registry: ComponentRegistry = {
   },
 };
 
-const approvalMessage: ChatMessage = {
+const approvalMessage: UIMessage = {
   id: 'approval-request',
   role: 'assistant',
   parts: [

@@ -5,7 +5,6 @@ import { ClockProvider } from '@zukhruf/ui';
 import type { Citation, UIMessage, UIMessageChunk } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ChatDataTypes } from '@deepagents/context';
 import { extractAnswer, markCitations } from '@deepagents/react-genai';
 
 import { citedAnswers } from '../../../../testing/cited-answers.ts';
@@ -13,16 +12,14 @@ import { StoredMessagesTransport } from '../../../../testing/stored-messages-tra
 import { AgentProvider, useAgentMessages } from '../../agent-context.tsx';
 import { CompactMessages } from './compact-messages.tsx';
 
-type ChatMessage = UIMessage<unknown, ChatDataTypes>;
-
-const question: ChatMessage = {
+const question: UIMessage = {
   id: 'question',
   role: 'user',
   parts: [{ type: 'text', text: 'How long does the paint take to dry?' }],
 };
 
 /** A host's own copy of an answer, built from react-genai's answer model. */
-function HostNote({ message }: { message: ChatMessage }) {
+function HostNote({ message }: { message: UIMessage }) {
   const { texts, sources } = extractAnswer(message);
   return (
     <>
@@ -64,7 +61,7 @@ function pillNames() {
     .map((pill) => pill.getAttribute('aria-label'));
 }
 
-function Chat({ messages }: { messages: ChatMessage[] }) {
+function Chat({ messages }: { messages: UIMessage[] }) {
   return (
     <CompactMessages.Root messages={messages}>
       {messages.map((message, index) => (
@@ -89,8 +86,8 @@ function Chat({ messages }: { messages: ChatMessage[] }) {
 }
 
 /** The answer as stored history draws it: the chat is idle. */
-function renderStatic(parts: ChatMessage['parts']) {
-  const answer: ChatMessage = { id: 'answer', role: 'assistant', parts };
+function renderStatic(parts: UIMessage['parts']) {
+  const answer: UIMessage = { id: 'answer', role: 'assistant', parts };
   render(
     <ClockProvider clock={createClock()}>
       <AgentProvider
@@ -105,7 +102,7 @@ function renderStatic(parts: ChatMessage['parts']) {
 }
 
 /** The stream the AI SDK reads for `parts`: each text part streams in small deltas and gets its citations at its text-end, as ai 7 gives them. */
-function chunksOf(parts: ChatMessage['parts']): UIMessageChunk[] {
+function chunksOf(parts: UIMessage['parts']): UIMessageChunk[] {
   return [
     { type: 'start', messageId: 'answer' },
     { type: 'start-step' },
@@ -144,7 +141,7 @@ class OpenStreamTransport extends StoredMessagesTransport {
   readonly #chunks: UIMessageChunk[];
   readonly #open: ReadableStreamDefaultController<UIMessageChunk>[] = [];
 
-  constructor(parts: ChatMessage['parts']) {
+  constructor(parts: UIMessage['parts']) {
     super();
     this.#chunks = chunksOf(parts);
   }
@@ -180,7 +177,7 @@ function LiveChat() {
 /** The answer while the model still streams it: every part has arrived, the stream is still open. */
 async function renderStreaming(
   stack: DisposableStack,
-  parts: ChatMessage['parts'],
+  parts: UIMessage['parts'],
 ) {
   const transport = new OpenStreamTransport(parts);
   stack.defer(() => transport.close());
@@ -246,7 +243,7 @@ async function copyAnswer(copied: string[]) {
 }
 
 /** The one-part answer, drawn and copied as stored history: what the split answer must match. */
-async function oneBlockAnswer(parts: ChatMessage['parts']) {
+async function oneBlockAnswer(parts: UIMessage['parts']) {
   using stack = new DisposableStack();
   stack.defer(cleanup);
   const copied = stubClipboard(stack);
@@ -280,7 +277,7 @@ const anthropicCitation: Citation = {
   },
   citedText: 'Allow 2.5 hours between coats when the room is cold or damp',
 };
-const anthropicSplit: ChatMessage['parts'] = [
+const anthropicSplit: UIMessage['parts'] = [
   {
     type: 'text',
     text: 'For most walls wait **5 hours between coats**; ',
