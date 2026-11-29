@@ -19,6 +19,11 @@ import {
 
 const msw = new Msw();
 const sessions = new URL('/sessions', location.href).href;
+const capabilities = {
+  chat: { href: sessions },
+  history: { href: '/zukhruf/v1/history' },
+  events: { href: '/zukhruf/v1/events' },
+};
 const sessionNotFound = {
   cause: {
     code: 'zukhruf/session-not-found',
@@ -52,7 +57,7 @@ function renderChat(chat: ReactNode) {
     <ClockProvider clock={createClock()}>
       <AgentProvider
         chatId="chat-1"
-        transport={new ZukhrufChatTransport({ api: sessions })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         {chat}

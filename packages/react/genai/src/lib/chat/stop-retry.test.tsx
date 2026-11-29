@@ -19,6 +19,11 @@ import {
 
 const msw = new Msw();
 const zukhrufApi = new URL('/zukhruf/v1/session', location.href).href;
+const capabilities = {
+  chat: { href: zukhrufApi },
+  history: { href: '/zukhruf/v1/history' },
+  events: { href: '/zukhruf/v1/events' },
+};
 const sse = {
   'content-type': 'text/event-stream',
   'x-vercel-ai-ui-message-stream': 'v1',
@@ -126,7 +131,7 @@ function renderChat(chat: ReactNode) {
       <Toaster>
         <AgentProvider
           chatId="11111111-1111-4111-8111-111111111111"
-          transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+          transport={new ZukhrufChatTransport({ capabilities })}
           onResetChat={() => {}}
         >
           {chat}

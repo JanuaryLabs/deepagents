@@ -39,6 +39,9 @@
     },
     {
       "path": "../../context/tsconfig.lib.json"
+    },
+    {
+      "path": "../../experimental/tsconfig.lib.json"
     }
   ]
 }

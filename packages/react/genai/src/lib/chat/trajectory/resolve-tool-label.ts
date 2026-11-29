@@ -3,7 +3,7 @@ import type { ToolUIPart } from 'ai';
 import type { GenaiMessages } from '../../i18n/messages.ts';
 import type { GenaiTranslate } from '../../i18n/provider.tsx';
 import type { ComponentRegistry, ToolLabel } from '../../tools/registry.ts';
-import type { UploadReceipt } from '../zukhruf-chat-transport.ts';
+import type { UploadReceipt } from '../zukhruf-protocol.ts';
 
 type ReadUploadStatus = Parameters<
   GenaiMessages['steps.readUpload']

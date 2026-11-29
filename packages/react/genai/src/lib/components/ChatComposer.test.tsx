@@ -10,12 +10,18 @@ import {
   ZukhrufChatTransport,
 } from '@deepagents/react-genai';
 
+const capabilities = {
+  chat: { href: '/sessions' },
+  history: { href: '/history' },
+  events: { href: '/events' },
+};
+
 function renderComposer() {
   return render(
     <ClockProvider clock={createClock()}>
       <AgentProvider
         chatId="chat-1"
-        transport={new ZukhrufChatTransport({ api: '/sessions' })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <ChatComposer.Provider>
@@ -75,7 +81,7 @@ test('a file over maxUploadBytes is refused with the size in words and attaches 
       <ClockProvider clock={createClock()}>
         <AgentProvider
           chatId="chat-1"
-          transport={new ZukhrufChatTransport({ api: '/sessions' })}
+          transport={new ZukhrufChatTransport({ capabilities })}
           onResetChat={() => {}}
         >
           <ChatComposer.Provider maxUploadBytes={5_000_000}>

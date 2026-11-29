@@ -2,7 +2,7 @@ import type { ToolUIPart } from 'ai';
 import type { ComponentType } from 'react';
 import type { ZodType } from 'zod';
 
-import type { UploadReceipt } from '../chat/zukhruf-chat-transport.ts';
+import type { UploadReceipt } from '../chat/zukhruf-protocol.ts';
 import type { ToolTip } from '../elements/interactive-element.ts';
 
 type ToolLabelBase = {

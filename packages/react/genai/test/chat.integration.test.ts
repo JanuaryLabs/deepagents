@@ -123,7 +123,11 @@ test('native chat helpers preserve initial messages during server rendering', ()
     createElement(AgentProvider, {
       chatId: 'server-render',
       transport: new ZukhrufChatTransport({
-        api: 'https://unused.test/session',
+        capabilities: {
+          chat: { href: 'https://unused.test/session' },
+          history: { href: 'https://unused.test/history' },
+          events: { href: 'https://unused.test/events' },
+        },
       }),
       initialMessages: [
         {
@@ -156,7 +160,11 @@ test('a disconnect holds the queued send through the full replay, until the next
     { type: 'finish', finishReason: 'stop' },
   ];
   const transport = new ZukhrufChatTransport({
-    api: 'https://chat.test/session',
+    capabilities: {
+      chat: { href: 'https://chat.test/session' },
+      history: { href: 'https://chat.test/history' },
+      events: { href: 'https://chat.test/events' },
+    },
     fetch: async (input, init) => {
       requests.push({ url: String(input), method: init?.method ?? 'GET' });
       if (init?.method === 'POST') {
@@ -380,7 +388,11 @@ test('two same-tick sends queue the second until the first response finishes', a
   const writer = first.writable.getWriter();
   const sent: Array<{ message: { parts: Array<{ text: string }> } }> = [];
   const transport = new ZukhrufChatTransport({
-    api: 'https://chat.test/session',
+    capabilities: {
+      chat: { href: 'https://chat.test/session' },
+      history: { href: 'https://chat.test/history' },
+      events: { href: 'https://chat.test/events' },
+    },
     fetch: async (_input, init) => {
       if (init?.method === 'POST') {
         sent.push(JSON.parse(String(init.body)));
@@ -471,7 +483,11 @@ test('a text submission cannot overtake an image upload and queues behind its tu
     url: 'https://chat.test/shot.png',
   };
   const transport = new ZukhrufChatTransport({
-    api: 'https://chat.test/session',
+    capabilities: {
+      chat: { href: 'https://chat.test/session' },
+      history: { href: 'https://chat.test/history' },
+      events: { href: 'https://chat.test/events' },
+    },
     fetch: async (input, init) => {
       if (String(input).endsWith('/uploads/uploads')) return upload.promise;
       if (init?.method === 'POST') {
@@ -549,7 +565,11 @@ test('a failed upload rejects its submission without blocking a following text s
   const upload = Promise.withResolvers<Response>();
   const sent: Array<{ message: { parts: Array<{ text: string }> } }> = [];
   const transport = new ZukhrufChatTransport({
-    api: 'https://chat.test/session',
+    capabilities: {
+      chat: { href: 'https://chat.test/session' },
+      history: { href: 'https://chat.test/history' },
+      events: { href: 'https://chat.test/events' },
+    },
     fetch: async (input, init) => {
       if (String(input).endsWith('/uploads')) return upload.promise;
       if (init?.method === 'POST') {
@@ -616,7 +636,11 @@ test('rapid sends with immediate responses drain in order without overlapping re
   let active = 0;
   let peak = 0;
   const transport = new ZukhrufChatTransport({
-    api: 'https://chat.test/session',
+    capabilities: {
+      chat: { href: 'https://chat.test/session' },
+      history: { href: 'https://chat.test/history' },
+      events: { href: 'https://chat.test/events' },
+    },
     fetch: async (_input, init) => {
       if (init?.method === 'POST') {
         sent.push(JSON.parse(String(init.body)).message.parts[0].text);
@@ -673,7 +697,11 @@ test('rapid sends with immediate responses drain in order without overlapping re
 test('an explicit send after an error retries through the native SDK and drains FIFO', async () => {
   const sent: string[] = [];
   const transport = new ZukhrufChatTransport({
-    api: 'https://chat.test/session',
+    capabilities: {
+      chat: { href: 'https://chat.test/session' },
+      history: { href: 'https://chat.test/history' },
+      events: { href: 'https://chat.test/events' },
+    },
     fetch: async (_input, init) => {
       if (init?.method === 'POST') {
         sent.push(JSON.parse(String(init.body)).message.parts[0].text);
@@ -728,7 +756,11 @@ test('SDK ownership stops the old stream on chat changes and the current stream 
   const signals: AbortSignal[] = [];
   const requests: string[] = [];
   const transport = new ZukhrufChatTransport({
-    api: 'https://chat.test/session',
+    capabilities: {
+      chat: { href: 'https://chat.test/session' },
+      history: { href: 'https://chat.test/history' },
+      events: { href: 'https://chat.test/events' },
+    },
     fetch: async (input, init) => {
       const url = String(input);
       requests.push(url);
@@ -789,7 +821,11 @@ test('an upload finishing after a chat change rejects without sending to either 
   const upload = Promise.withResolvers<Response>();
   const requests: string[] = [];
   const transport = new ZukhrufChatTransport({
-    api: 'https://chat.test/session',
+    capabilities: {
+      chat: { href: 'https://chat.test/session' },
+      history: { href: 'https://chat.test/history' },
+      events: { href: 'https://chat.test/events' },
+    },
     fetch: async (input) => {
       requests.push(String(input));
       return upload.promise;

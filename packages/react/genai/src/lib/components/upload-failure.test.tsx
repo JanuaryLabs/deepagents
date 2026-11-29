@@ -18,6 +18,11 @@ import {
 
 const msw = new Msw();
 const sessions = new URL('/sessions', location.href).href;
+const capabilities = {
+  chat: { href: sessions },
+  history: { href: '/zukhruf/v1/history' },
+  events: { href: '/zukhruf/v1/events' },
+};
 const uploads = `${sessions}/chat-1/uploads`;
 
 const failures = [
@@ -98,7 +103,7 @@ function renderChat(chat: ReactNode) {
     <ClockProvider clock={createClock()}>
       <AgentProvider
         chatId="chat-1"
-        transport={new ZukhrufChatTransport({ api: sessions })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         {chat}
