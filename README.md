@@ -58,8 +58,8 @@ upload rejects that submission without sending it. A stop, an error or a
 network disconnect holds the queue, even after a successful
 `useAgentMessages().resumeStream()`. After a stop or an interrupted answer,
 `MessageQueue.Paused` says so and offers Resume (`useMessageQueue().resume()`),
-and a send through `ChatComposer` while no answer runs asks whether to clear
-the queue first; otherwise the next submission clears the current error, joins
+and a send through `ChatComposer` while the queue is held asks whether to clear
+the queue first, even while an answer runs; otherwise the next submission clears the current error, joins
 the end of the queue, and the held messages send first. Label a queued message
 with `persistedPromptOf(message)`, the prompt as the user typed it, and remove
 one with `useMessageQueue().remove(id)`.

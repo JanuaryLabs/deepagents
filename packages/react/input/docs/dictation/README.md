@@ -137,7 +137,7 @@ import { ChatComposer } from '@deepagents/react-genai';
 </ChatComposer.Provider>;
 ```
 
-`ChatComposer.Dictate` renders `Composer.Dictate` and, while a dictation is active, `Composer.CancelDictation`, with the chat kit's `ChatActionButton` and lucide icons, as `ChatComposer.AttachFiles` does for `Composer.AttachFiles`. It takes no props. Its labels are the `dictation.*` keys of react-genai's `GenaiMessagesProvider`, English unless the host gives its own. It refuses a new dictation while `useAgentStatus()` is `streaming` or `submitted`.
+`ChatComposer.Dictate` renders `Composer.Dictate` and, while a dictation is active, `Composer.CancelDictation`, with the chat kit's `ChatActionButton` and lucide icons, as `ChatComposer.AttachFiles` does for `Composer.AttachFiles`. It takes no props. Its labels are the `dictation.*` keys of react-genai's `GenaiMessagesProvider`, English unless the host gives its own. It refuses a new dictation while `useAgentStatus().running` is true: while an answer is submitted or streams, while a Stop waits for the server's cancel, and while a submit waits in the chat's runner.
 
 ## Keys
 
