@@ -20,6 +20,7 @@ import {
   createMicrosandboxSandbox,
   createVirtualSandbox,
   mxc,
+  srt,
 } from '@deepagents/context';
 
 import { appleContainerUnavailable } from './helpers/apple-container.ts';
@@ -227,6 +228,21 @@ const backends: Backend[] = [
     stderrAfterStdoutCancel: 'flows',
     linkWrite: 'through',
     open: () => createHostSandbox({ sandbox: mxc() }),
+    engine: {
+      // A one-off's sandbox is the host folder it works in.
+      nameOf: async (sandbox) =>
+        (await sandbox.run({ command: 'pwd' })).stdout.trimEnd(),
+      holds: async (folder) => existsSync(folder),
+    },
+  },
+  {
+    name: 'srt',
+    unavailable: () => hostSandboxUnavailable(srt()),
+    writableStdin: true,
+    runAbort: 'rejects',
+    stderrAfterStdoutCancel: 'flows',
+    linkWrite: 'through',
+    open: () => createHostSandbox({ sandbox: srt() }),
     engine: {
       // A one-off's sandbox is the host folder it works in.
       nameOf: async (sandbox) =>

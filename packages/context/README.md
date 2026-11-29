@@ -29,7 +29,8 @@ The server-side package also ships the sandbox primitives used by
 `@deepagents/text2sql` and other tool-driven agents. Use `createBashTool()`
 with `createVirtualSandbox()`, `createDockerSandbox()`,
 `createAppleContainerSandbox()`, `createMicrosandboxSandbox()`,
-`createDaytonaSandbox(daytona.v2, options)`, or `createHostSandbox({ sandbox: mxc() })` depending
+`createDaytonaSandbox(daytona.v2, options)`, or `createHostSandbox({ sandbox: mxc() })`
+(or `srt()`) depending
 on whether commands should run in memory, Docker, Apple Container lightweight
 VMs, Microsandbox microVMs, managed Daytona sandboxes, or confined processes on
 the host itself.
@@ -57,37 +58,51 @@ deletes it. A chat's sandbox, which outlives the process, comes from
 `createHostSandbox({ sandbox })` and `HostSandboxEnvironment` run each command
 as a new process on the host, which the sandboxer `sandbox` confines. They
 need no Docker, image or hardware virtualization. There is no image either:
-commands use the host's own programs. `mxc()` confines through Microsoft's
-[MXC](https://github.com/microsoft/mxc) (`@microsoft/mxc-sdk`, an optional peer
-dependency, Node 24 or later): Seatbelt on macOS (Apple silicon), bubblewrap
-on Linux.
+commands use the host's own programs. Each sandboxer keeps its tool's own
+policy, so what it can do differs:
+
+|               | `mxc()` ([MXC](https://github.com/microsoft/mxc), `@microsoft/mxc-sdk`) | `srt()` ([SRT](https://github.com/anthropics/sandbox-runtime), `@anthropic-ai/sandbox-runtime`) |
+| ------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Confines with | Seatbelt on macOS (Apple silicon), bubblewrap on Linux                  | Seatbelt on macOS, bubblewrap on Linux (with `socat` and `ripgrep`)                             |
+| Commands read | only the chat's folders and the paths the policy lists                  | the host, except the user's home, the other chats' folders and what the policy denies           |
+| Network       | denied, or open to every host when the policy allows egress             | only the domains in the policy's `allowedDomains`, through SRT's proxy                          |
+| Variables     | MXC's own (`PATH=/usr/bin:/bin:/usr/sbin:/sbin`), `HOME`, `TMPDIR`      | the host's `PATH`, `HOME`, `TMPDIR`, SRT's proxy settings                                       |
+| Policy        | MXC's request: `filesystem`, `network`, `environment`, `containment`    | SRT's configuration: `filesystem`, `credentials`, its switches, and `allowedDomains`            |
+| Needs         | Node 24 or later                                                        | Node 22.12 or later; one SRT configuration per process                                          |
 
 ```ts
-import { HostSandboxEnvironment, mxc } from '@deepagents/context';
+import { HostSandboxEnvironment, srt } from '@deepagents/context';
 
 const environment = new HostSandboxEnvironment({
   namespace: 'my-app',
   root: '/srv/chats', // one filesystem shared by every worker host
-  sandbox: mxc((chat) => ({ network: { egress: { default: 'allow' } } })),
+  sandbox: srt((chat) => ({ allowedDomains: ['registry.npmjs.org'] })),
 });
 await using sandbox = await environment.open({ chatId, userId });
 sandbox.defaultWorkingDirectory; // <root>/<chat sandbox name>
 ```
 
 - A chat's sandbox is its folder under `root`; its files are all of its state.
-  `delete` removes it. There is no `stop`: nothing runs between commands.
-- Commands may write only the chat's folder and a temporary folder beside it;
-  everything else stays denied unless the sandboxer's policy opens it. `mxc`
-  takes a function that gives each sandbox MXC's own request (`filesystem`,
-  `network`, `environment`, `containment`) with the chat it opens, or
-  `undefined` for a one-off. The network is denied unless the policy allows
-  it.
+  `delete` removes it. There is no `stop`: nothing runs between commands, and
+  the processes a command starts end with it.
+- Commands may write only the chat's folder and a temporary folder beside it,
+  their `TMPDIR`, unless the policy adds paths. Both sandboxers take a function
+  that gives each sandbox its policy, with the chat it opens, or `undefined`
+  for a one-off. A command sees none of your process's variables.
 - The sandbox's file calls run in your process, outside the confinement, so
-  they keep to the same paths, after resolving symbolic links, and reject
-  with `HostSandboxError` outside them.
+  they keep to the paths a command reaches, after resolving symbolic links,
+  and reject with `HostSandboxError` outside them. Under `srt()` they keep to
+  a part of SRT's rules: an allow pattern opens nothing, every deny pattern
+  denies, and SRT's protected files (`.bashrc`, `.git/hooks`, …) are refused in
+  every writable folder.
+- `srt()` initializes SRT for the whole process with no domain and no path of
+  its own, and refuses to run a command once another part of the process
+  configures SRT differently. On macOS, `mktemp` needs a template in
+  `$TMPDIR` under it: without one it writes to the user's temporary folder,
+  which SRT denies.
 - `open` and `createHostSandbox` prove the host with a real command and
   reject with `HostSandboxNotAvailableError`, whose `sandbox` names the
-  sandboxer, where it cannot run one. MXC cannot on Linux without bubblewrap
+  sandboxer, where it cannot run one. Neither can on Linux without bubblewrap
   or without user namespaces, as in a default-security Docker container or on
   Ubuntu 24.04 without an AppArmor profile that allows them.
 

@@ -84,6 +84,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@anthropic-ai/sandbox-runtime": "^0.0.83",
     "@daytona/sdk": "2.0.0-alpha.13",
     "@microsoft/mxc-sdk": "^1.1.0",
     "@sinonjs/fake-timers": "^15.4.0",
@@ -95,6 +96,7 @@
     "msw": "^3.0.8"
   },
   "peerDependencies": {
+    "@anthropic-ai/sandbox-runtime": "^0.0.83",
     "@daytona/sdk": "2.0.0-alpha.13",
     "@microsoft/mxc-sdk": "^1.1.0",
     "microsandbox": "^0.7.16",
@@ -102,6 +104,9 @@
     "pg": "^8.22.0"
   },
   "peerDependenciesMeta": {
+    "@anthropic-ai/sandbox-runtime": {
+      "optional": true
+    },
     "@daytona/sdk": {
       "optional": true
     },
