@@ -193,6 +193,73 @@ describe('Composer.Root draftKey', () => {
     }
   });
 
+  it('keeps the draft typed during a send stored when that send succeeds (#6470)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const { promise, resolve } = Promise.withResolvers<void>();
+      render(<DraftScenario draftKey="chat-1" send={() => promise} />, {
+        wrapper: FakeClock,
+      });
+      await user.click(promptElement());
+      await user.keyboard('first question');
+      await user.keyboard('{Enter}');
+      await user.keyboard('typed meanwhile');
+      await waitFor(() =>
+        expect(localStorage.getItem('composer-draft:v1:chat-1')).toContain(
+          'typed meanwhile',
+        ),
+      );
+
+      await act(async () => resolve());
+
+      expect({
+        editor: promptElement().textContent,
+        stored: JSON.parse(
+          localStorage.getItem('composer-draft:v1:chat-1') ?? 'null',
+        )?.persistedPrompt,
+      }).toEqual({ editor: 'typed meanwhile', stored: 'typed meanwhile' });
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('stores a send that rejects after unmount, and a remount shows it (#6470)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    try {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const { promise, reject } = Promise.withResolvers<never>();
+      const first = render(
+        <DraftScenario draftKey="chat-1" send={() => promise} />,
+        { wrapper: FakeClock },
+      );
+      await user.click(promptElement());
+      await user.keyboard('will fail');
+      await user.keyboard('{Enter}');
+      await user.keyboard('x');
+      await waitFor(() =>
+        expect(localStorage.getItem('composer-draft:v1:chat-1')).toContain(
+          '"x"',
+        ),
+      );
+      await user.keyboard('{Backspace}');
+      first.unmount();
+
+      await act(async () => reject(new Error('offline')));
+      render(<DraftScenario draftKey="chat-1" />, { wrapper: FakeClock });
+
+      expect(promptElement().textContent).toBe('will fail');
+    } finally {
+      localStorage.clear();
+    }
+  });
+
   it('restores the draft into the editor and focuses it when the send fails', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);

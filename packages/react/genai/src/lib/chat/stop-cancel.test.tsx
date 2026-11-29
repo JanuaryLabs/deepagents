@@ -677,7 +677,7 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
     });
   });
 
-  it('gives a text follow-up typed while the image uploads back to the composer too, after the image follow-up, and sends neither (#6419)', async () => {
+  it('gives back only the latest unsent follow-up, the text typed while the image uploads, and sends neither; the image follow-up is lost until the queue keeps it (#6470, #6527)', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     using rejections = unhandledRejections();
@@ -767,9 +767,9 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
       alert: screen.queryByRole('alert'),
       rejections: rejections.reasons,
     }).toEqual({
-      paragraphs: ['[Image #1] What is in this picture?', 'And its colours?'],
+      paragraphs: ['And its colours?'],
       turnPosts: 1,
-      image: true,
+      image: false,
       alert: null,
       rejections: [],
     });
