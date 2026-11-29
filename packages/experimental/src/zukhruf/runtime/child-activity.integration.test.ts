@@ -37,6 +37,7 @@ import {
 } from '@deepagents/experimental/zukhruf/http';
 
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
+import { ownerEvents } from '../../testing/owner-events.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
@@ -146,7 +147,6 @@ test(
     const mailboxStore = new SqliteMailboxStore(':memory:');
     const streams = streamsFor(streamStore);
     const abort = new AbortController();
-    const readers: ReadableStreamDefaultReader<string>[] = [];
     const consumers: Promise<void>[] = [];
     const errors: unknown[] = [];
     boss.on('error', (error) => errors.push(error));
@@ -262,36 +262,17 @@ test(
           signal: abort.signal,
         });
         assert.equal(result.status, 200);
-        assert.ok(result.body);
-        const reader = result.body
-          .pipeThrough(new TextDecoderStream())
-          .getReader();
-        readers.push(reader);
-        consumers.push(
-          (async () => {
-            let buffer = '';
-            for (;;) {
-              const { value, done } = await reader.read();
-              if (done) return;
-              buffer += value;
-              let end: number;
-              while ((end = buffer.indexOf('\n\n')) !== -1) {
-                const frame = buffer.slice(0, end);
-                buffer = buffer.slice(end + 2);
-                if (frame.startsWith('data: '))
-                  events.push(
-                    ownerEventSchema.parse(JSON.parse(frame.slice(6))),
-                  );
-              }
-            }
-          })(),
-        );
+        const consumer = (async () => {
+          for await (const event of ownerEvents(result))
+            events.push(ownerEventSchema.parse(event));
+        })();
+        consumers.push(consumer);
         await waitFor(() => assert.deepEqual(events[0], { type: 'ready' }), {
           signal: t.signal,
         });
         return events;
       };
-      const ownerEvents = await listen('owner');
+      const ownerReceived = await listen('owner');
       const otherEvents = await listen('other');
       await using worker = await runtime.work({ concurrency: 4 });
       void worker;
@@ -443,7 +424,7 @@ test(
 
       await waitFor(
         () => {
-          const childEvents = ownerEvents.filter(
+          const childEvents = ownerReceived.filter(
             (event) => event.type === 'change' && event.child,
           );
           for (const kind of [
@@ -484,13 +465,13 @@ test(
           (event) => event.child?.activities.message?.id === secondMessage.id,
         ),
       );
-      for (const event of ownerEvents)
+      for (const event of ownerReceived)
         if (event.type === 'change' && event.child)
           assert.notEqual(event.child.treeId, otherProject.chatId);
       for (const event of otherEvents)
         if (event.type === 'change' && event.child)
           assert.equal(event.child.treeId, otherProject.chatId);
-      assert.equal(JSON.stringify(ownerEvents).includes('private'), false);
+      assert.equal(JSON.stringify(ownerReceived).includes('private'), false);
       assert.equal((await snapshot()).length, 4);
       assert.equal((await snapshot(secondProject)).length, 1);
       assert.ok(
@@ -520,7 +501,6 @@ test(
       assert.deepEqual(errors, []);
     } finally {
       abort.abort();
-      await Promise.all(readers.map((reader) => reader.cancel()));
       await Promise.all(consumers);
       await boss.stop({ graceful: false });
       await database.close();

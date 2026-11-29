@@ -54,6 +54,7 @@ import {
   uploadsHttp,
 } from '@deepagents/experimental/zukhruf/uploads/http';
 
+import { ownerEvents } from '../../../testing/owner-events.fixture.ts';
 import {
   textResult,
   toolCallResult,
@@ -337,28 +338,6 @@ function idleChild(
     },
     { signal },
   );
-}
-
-/** The owner events of a GET /events response, one per SSE data frame, until the stream ends. */
-async function* ownerEvents(
-  response: Response,
-): AsyncGenerator<Record<string, unknown>> {
-  assert.ok(response.body);
-  let buffered = '';
-  for await (const chunk of response.body.pipeThrough(
-    new TextDecoderStream(),
-  )) {
-    buffered += chunk;
-    const frames = buffered.split('\n\n');
-    buffered = frames.pop() ?? '';
-    for (const frame of frames) {
-      if (frame.startsWith('data: ')) {
-        yield z
-          .record(z.string(), z.unknown())
-          .parse(JSON.parse(frame.slice('data: '.length)));
-      }
-    }
-  }
 }
 
 /** How long a DELETE waits for a running turn: Codex's wait_for_thread_shutdown bound. */
