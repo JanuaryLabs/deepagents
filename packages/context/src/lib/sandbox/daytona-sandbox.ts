@@ -27,6 +27,7 @@ import {
   createByteReadable,
   guardSession,
   resolveIn,
+  streamCalls,
   textCalls,
 } from './session.ts';
 import {
@@ -575,16 +576,8 @@ function daytonaSession(args: {
     },
     spawn,
     readBinaryFile,
-    readFile: async (options) => {
-      const bytes = await readBinaryFile(options);
-      return bytes && ReadableStream.from([bytes]);
-    },
     writeBinaryFile,
-    writeFile: async ({ content, ...options }) =>
-      writeBinaryFile({
-        ...options,
-        content: await new Response(content).bytes(),
-      }),
+    ...streamCalls({ readBinaryFile, writeBinaryFile }),
     ...textCalls({ readBinaryFile, writeBinaryFile }),
     stat,
     listDirectory: async ({ path, abortSignal }) => {

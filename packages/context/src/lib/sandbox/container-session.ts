@@ -24,6 +24,7 @@ import {
   collect,
   controlProcess,
   resolveIn,
+  streamCalls,
   textCalls,
 } from './session.ts';
 import { shellQuote } from './shell-quote.ts';
@@ -450,16 +451,8 @@ export function containerSession(
     },
     spawn,
     readBinaryFile,
-    readFile: async (options) => {
-      const bytes = await readBinaryFile(options);
-      return bytes && ReadableStream.from([bytes]);
-    },
     writeBinaryFile,
-    writeFile: async ({ content, ...options }) =>
-      writeBinaryFile({
-        ...options,
-        content: await new Response(content).bytes(),
-      }),
+    ...streamCalls({ readBinaryFile, writeBinaryFile }),
     ...textCalls({ readBinaryFile, writeBinaryFile }),
     stat: async ({ path, abortSignal }) => {
       abortSignal?.throwIfAborted();

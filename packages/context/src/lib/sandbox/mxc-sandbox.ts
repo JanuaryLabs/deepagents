@@ -34,6 +34,7 @@ import {
   createByteReadable,
   guardSession,
   resolveIn,
+  streamCalls,
   textCalls,
 } from './session.ts';
 import { shellQuote } from './shell-quote.ts';
@@ -462,23 +463,8 @@ function mxcSession(
       collect(await spawn(options), maxOutputLength),
     readBinaryFile,
     writeBinaryFile,
+    ...streamCalls({ readBinaryFile, writeBinaryFile }),
     ...textCalls({ readBinaryFile, writeBinaryFile }),
-    readFile: async (options) => {
-      const bytes = await readBinaryFile(options);
-      return bytes === null
-        ? null
-        : new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(bytes);
-              controller.close();
-            },
-          });
-    },
-    writeFile: async ({ content, ...options }) =>
-      writeBinaryFile({
-        ...options,
-        content: new Uint8Array(await new Response(content).arrayBuffer()),
-      }),
     stat: async ({ path, abortSignal }) => {
       abortSignal?.throwIfAborted();
       try {
