@@ -69,7 +69,10 @@ export function ToolLabelBlock({
         ) : (
           /* Separating args in CSS rather than by index lets a host arg
              render null without leaving a stray comma behind. */
-          <span className="text-muted-foreground min-w-0 truncate font-mono text-xs [&>[data-slot=tool-arg]+[data-slot=tool-arg]]:before:mr-1 [&>[data-slot=tool-arg]+[data-slot=tool-arg]]:before:content-[',']">
+          <span
+            dir="ltr"
+            className="text-muted-foreground min-w-0 truncate font-mono text-xs [&>[data-slot=tool-arg]+[data-slot=tool-arg]]:before:me-1 [&>[data-slot=tool-arg]+[data-slot=tool-arg]]:before:content-[',']"
+          >
             {label.name}({children}
             {label.args
               ? Object.entries(label.args).map(([key, value]) => (

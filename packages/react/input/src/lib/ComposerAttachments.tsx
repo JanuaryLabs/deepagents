@@ -91,7 +91,7 @@ function ComposerAttachment({
         aria-label={removeLabel(label)}
         disabled={disabled}
         onClick={() => actions.removeImageAttachment(id)}
-        className="bg-background text-foreground border-border hover:bg-muted absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border disabled:opacity-50"
+        className="bg-background text-foreground border-border hover:bg-muted absolute -end-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border disabled:opacity-50"
       >
         {removeIcon}
       </Button>
@@ -138,7 +138,7 @@ function ComposerAttachedVideoTile({ label, file, previewUrl }: PreviewProps) {
         ▶
       </span>
       {duration !== null && Number.isFinite(duration) ? (
-        <span className="absolute right-0.5 bottom-0.5 rounded bg-black/70 px-1 text-[10px] leading-4 text-white">
+        <span className="absolute end-0.5 bottom-0.5 rounded bg-black/70 px-1 text-[10px] leading-4 text-white">
           {formatDuration(duration)}
         </span>
       ) : null}

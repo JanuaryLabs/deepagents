@@ -77,7 +77,7 @@ function ReminderItem({ text }: { text: string }) {
         onClick={() => setExpanded((v) => !v)}
         aria-pressed={expanded}
         className={cn(
-          'hover:text-foreground w-full cursor-pointer text-left whitespace-pre-wrap',
+          'hover:text-foreground w-full cursor-pointer text-start whitespace-pre-wrap',
           !expanded && 'line-clamp-3',
         )}
       >
@@ -106,7 +106,7 @@ function UserMessageReminders({
       contentClassName="mt-1.5"
       chevronClassName="size-3.5"
     >
-      <ul className="border-ink-12 text-muted-foreground space-y-1 border-l pl-3 text-xs">
+      <ul className="border-ink-12 text-muted-foreground space-y-1 border-s ps-3 text-xs">
         {reminders.map((r) => (
           <ReminderItem key={r.id} text={r.text} />
         ))}

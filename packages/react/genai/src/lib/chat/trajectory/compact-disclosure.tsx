@@ -10,7 +10,7 @@ export function CompactDisclosureChevron({
     <ChevronRight
       aria-hidden
       className={cn(
-        'size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90',
+        'size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90 rtl:not-group-data-[panel-open]:rotate-180',
         className,
       )}
     />
@@ -19,7 +19,7 @@ export function CompactDisclosureChevron({
 
 export function compactDisclosureTriggerClass(extra?: string) {
   return cn(
-    'group hover:bg-muted/30 flex min-h-7 w-full gap-2 rounded-sm py-1 text-left transition-colors',
+    'group hover:bg-muted/30 flex min-h-7 w-full gap-2 rounded-sm py-1 text-start transition-colors',
     extra,
   );
 }

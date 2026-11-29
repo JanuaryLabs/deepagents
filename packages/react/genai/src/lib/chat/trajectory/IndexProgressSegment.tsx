@@ -525,7 +525,7 @@ function EventLog({ className }: { className?: string }) {
   const { events } = useIndexProgress('EventLog');
   const groupedEvents = useGroupedProgressEvents(events);
   const containerClass = cn(
-    'mt-2 ml-4 max-h-64 overflow-y-auto font-mono text-[11px]',
+    'mt-2 ms-4 max-h-64 overflow-y-auto font-mono text-[11px]',
     className,
   );
 
@@ -726,7 +726,7 @@ function AdapterProgressEventLog({ events }: { events: IndexProgressEvent[] }) {
   return (
     <SingleEventLog
       events={events}
-      className="mt-2 ml-4 max-h-64 overflow-y-auto font-mono text-[11px]"
+      className="ms-4 mt-2 max-h-64 overflow-y-auto font-mono text-[11px]"
     />
   );
 }
