@@ -1417,7 +1417,7 @@ lifecycle}` per member.
   and the chain has not opened its turn yet, the read appends the question from the queued turn
   under an `inProgress` turn, with its own message id, which is the id the chain will store and
   the turn id derives from. This is Codex's started turn: queued with nothing ahead of it, or held
-  by a worker in setup before `#recordInput`. Nothing is written at enqueue (#5800). Reading the
+  by a worker in setup before `#recordInput`. Nothing is written to the chain at enqueue (#5800): enqueue only creates a missing root and stores its preview (#6436 step 1). Reading the
   queue first means a question its worker stores in between is read from the chain, never missed
   or listed twice. A turn queued behind another (Codex's steer), a regenerate, a continuation and
   a mailbox wake are not listed from the queue; whether the session is busy is `status`.
