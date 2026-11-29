@@ -14,11 +14,10 @@ type WrapOptions = Omit<CreateBashToolOptions, 'sandbox'>;
 
 type SessionSandboxEnvironment = SessionSandboxDeclaration['environment'];
 
-const DEFAULT_WORKING_DIRECTORY = '/workspace';
-
 /**
  * An agent's sandboxes in `environment`, each wrapped in Zukhruf's Bash
- * toolkit with its working-directory metadata. The environment is a value,
+ * toolkit with its working-directory metadata: `workingDirectory` when given,
+ * else the one the chat's sandbox reports. The environment is a value,
  * not a function, so the runtime stops and deletes a chat's sandbox in the
  * same environment that opened it. An environment that can stop its
  * sandboxes requires `idleTimeoutMs`, a non-negative safe integer or `false`;
@@ -37,10 +36,10 @@ export function defineSandbox(
   options?: WrapOptions & { readonly idleTimeoutMs?: number | false },
 ): ZukhrufSandboxDeclaration {
   const { idleTimeoutMs, ...wrapOptions } = options ?? {};
-  const workingDirectory =
-    wrapOptions.workingDirectory ?? DEFAULT_WORKING_DIRECTORY;
   const open: ZukhrufSandboxDeclaration['open'] = async (chat) => {
     const sandbox = await environment.open(chat);
+    const workingDirectory =
+      wrapOptions.workingDirectory ?? sandbox.defaultWorkingDirectory;
     try {
       return Object.assign(
         await createBashTool({ sandbox, ...wrapOptions, workingDirectory }),

@@ -60,6 +60,9 @@ export type VirtualSandboxEnvironmentOptions = Omit<
   customCommands?: (chat: SandboxContext) => CustomCommand[];
 };
 
+/** A chat sandbox's `cwd` when none is given: the container backends' default workdir. */
+const VIRTUAL_WORKING_DIRECTORY = '/workspace';
+
 /**
  * Chat sandboxes of just-bash in this process, each over its own in-memory
  * filesystem, which the environment keeps until `delete`. Another process or
@@ -85,9 +88,14 @@ export class VirtualSandboxEnvironment implements SandboxEnvironment {
       fs = new InMemoryFs();
       this.#filesystems.set(chat.chatId, fs);
     }
-    const { customCommands, ...options } = this.#options;
+    const {
+      customCommands,
+      cwd = VIRTUAL_WORKING_DIRECTORY,
+      ...options
+    } = this.#options;
     const sandbox = await createVirtualSandbox({
       ...options,
+      cwd,
       customCommands: customCommands?.(chat),
       fs,
     });
@@ -100,6 +108,7 @@ export class VirtualSandboxEnvironment implements SandboxEnvironment {
       resume: async () => assertCurrent(),
       release: () => sandbox.dispose(),
       assertCurrent,
+      defaultWorkingDirectory: cwd,
     });
   }
 

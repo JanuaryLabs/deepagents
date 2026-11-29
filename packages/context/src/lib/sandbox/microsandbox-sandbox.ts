@@ -377,6 +377,7 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
           await previous.detach();
         },
         release: () => vm.detach(),
+        defaultWorkingDirectory: workdir,
       },
     );
     if (this.#options.readiness) {

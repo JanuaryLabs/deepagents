@@ -65,6 +65,12 @@ export interface SandboxContext {
  */
 export interface ChatSandbox extends SandboxSession, AsyncDisposable {
   /**
+   * The absolute directory commands start in and relative paths resolve
+   * against. A container's is the workdir it was created with; a sandbox over
+   * the host's own filesystem, such as MXC's, works in its chat's folder.
+   */
+  readonly defaultWorkingDirectory: string;
+  /**
    * Makes the sandbox this handle holds usable again: starts it when it is
    * stopped, and resolves at once when it runs. Rejects with
    * {@link SandboxNotFoundError} when the sandbox no longer exists, or when
