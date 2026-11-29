@@ -32,6 +32,7 @@ import {
   ChatStatusIcon,
   History,
   type HistoryRecord,
+  conversationName,
 } from '@deepagents/devtool-history';
 
 import type { loader } from './layout.tsx';
@@ -145,6 +146,7 @@ function RunsNavigation() {
           ) : (
             history.map((entry) => {
               const active = selectedChatId === entry.chatId;
+              const name = conversationName(entry);
               return (
                 <History.Item
                   key={`${entry.userId}:${entry.chatId}`}
@@ -161,16 +163,13 @@ function RunsNavigation() {
                       chatId={entry.chatId}
                       status={entry.status}
                     />
-                    <span
-                      className="text-foreground truncate"
-                      title={entry.title ?? entry.chatId}
-                    >
-                      {entry.title ?? entry.chatId}
+                    <span className="text-foreground truncate" title={name}>
+                      {name}
                     </span>
                   </History.ItemTrigger>
                   {discovery?.capabilities.traces ? (
                     <NavLink
-                      aria-label={`View traces for ${entry.title ?? entry.chatId}`}
+                      aria-label={`View traces for ${name}`}
                       title="View traces"
                       to={generatePath('/history/:userId/:chatId/traces', {
                         chatId: entry.chatId,

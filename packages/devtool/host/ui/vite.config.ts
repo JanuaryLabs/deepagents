@@ -16,6 +16,6 @@ export default defineConfig({
     name: '@deepagents/devtool-ui',
     watch: false,
     environment: 'happy-dom',
-    include: ['src/routes/**/*.{test,spec}.{ts,tsx}'],
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
   },
 });

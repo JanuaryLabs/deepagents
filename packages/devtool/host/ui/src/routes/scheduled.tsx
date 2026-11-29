@@ -61,6 +61,8 @@ import {
   useParams,
 } from 'react-router';
 
+import { conversationName } from '@deepagents/devtool-history';
+
 import { loadRuntime } from '../app/runtime-data.ts';
 import {
   type ScheduleDefinitionInput,
@@ -252,7 +254,7 @@ function TaskDetail({
   const archived = task.status === 'archived';
   const chats = history.map((entry) => ({
     value: entry.chatId,
-    label: entry.title ?? entry.chatId,
+    label: conversationName(entry),
   }));
   const update = (definition: Partial<ScheduleDefinitionInput>) =>
     command.mutate({ kind: 'update', taskId, definition });
@@ -705,7 +707,7 @@ function CreateTaskDialog({
     { value: 'new-conversation', label: 'New chat for every run' },
     ...history.map((entry) => ({
       value: entry.chatId,
-      label: entry.title ?? entry.chatId,
+      label: conversationName(entry),
     })),
   ];
   const patch = (values: Partial<ScheduleDefinitionInput>) =>

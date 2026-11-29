@@ -66,7 +66,10 @@ function schedulesApi(
   return { fetch, unexpected };
 }
 
-function renderScheduled(path: string) {
+function renderScheduled(
+  path: string,
+  history: HistoryRecord[] = [conversation],
+) {
   const loaderData = {
     discovery: {
       capabilities: {
@@ -76,9 +79,9 @@ function renderScheduled(path: string) {
         schedules: { href: SCHEDULES },
       },
     },
-    history: [conversation],
+    history,
     historyError: false,
-    conversation,
+    conversation: history[0],
   };
   const router = createMemoryRouter(
     [
@@ -343,3 +346,60 @@ it.each(Object.entries(unreadableRuns))(
     }
   },
 );
+
+const preview = 'What does the lab report say about potassium?';
+
+const untitled: HistoryRecord = {
+  chatId: conversation.chatId,
+  userId: conversation.userId,
+  preview,
+  createdAt: 1,
+  updatedAt: 2,
+  messageCount: 1,
+  status: { type: 'idle' },
+};
+
+it("names a task's chat by its preview when the chat has no title", async () => {
+  const pinned: ScheduledTaskView = {
+    ...task,
+    target: { kind: 'existing-conversation', chatId: untitled.chatId },
+  };
+  const api = schedulesApi({
+    [`GET ${SCHEDULES}/tasks`]: () => Response.json([pinned]),
+    [`GET ${SCHEDULES}/runs/inbox`]: () => Response.json([]),
+    [`GET ${SCHEDULES}/tasks/${task.id}/runs`]: () => Response.json([]),
+  });
+  vi.stubGlobal('fetch', api.fetch);
+  try {
+    renderScheduled(`/scheduled/tasks/${task.id}`, [untitled]);
+
+    const chat = await screen.findByRole('combobox', { name: 'Chat' });
+    expect(within(chat).getByText(preview)).toBeTruthy();
+    expect(api.unexpected).toEqual([]);
+  } finally {
+    cleanup();
+    queryClient.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('offers a chat with no title by its preview when creating a task', async () => {
+  const api = schedulesApi({
+    [`GET ${SCHEDULES}/tasks`]: () => Response.json([task]),
+    [`GET ${SCHEDULES}/runs/inbox`]: () => Response.json([]),
+  });
+  vi.stubGlobal('fetch', api.fetch);
+  try {
+    renderScheduled('/scheduled/tasks', [untitled]);
+    const dialog = await openCreateDialog();
+
+    fireEvent.click(within(dialog).getByLabelText('Runs in'));
+
+    expect(await screen.findByRole('option', { name: preview })).toBeTruthy();
+    expect(api.unexpected).toEqual([]);
+  } finally {
+    cleanup();
+    queryClient.clear();
+    vi.unstubAllGlobals();
+  }
+});

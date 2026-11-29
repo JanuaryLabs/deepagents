@@ -11,7 +11,6 @@ import {
 } from 'react-router';
 import { z } from 'zod';
 
-import type { ChatDataTypes } from '@deepagents/context';
 import { ChildProgressList } from '@deepagents/devtool-history';
 import {
   AgentHeader,
@@ -95,7 +94,7 @@ export async function loader(args: LoaderFunctionArgs) {
       initialMessages:
         body.data.messages.length === 0
           ? []
-          : await validateUIMessages<UIMessage<unknown, ChatDataTypes>>({
+          : await validateUIMessages<UIMessage>({
               messages: body.data.messages,
             }),
       sessionExists: true,
@@ -166,7 +165,7 @@ function ChatSession({
 }: {
   api: string;
   chatId: string;
-  initialMessages?: UIMessage<unknown, ChatDataTypes>[];
+  initialMessages?: UIMessage[];
   sessionExists: boolean;
   supportsUploads: boolean;
   acceptedMediaTypes?: readonly ComposerMediaType[];
