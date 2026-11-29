@@ -252,6 +252,7 @@ function ChatInput({
             return submit({
               prompt: submission.prompt,
               persistedPrompt: submission.persistedPrompt,
+              uploadedFiles: submission.uploadedFiles,
               files: submission.files,
             });
           }}

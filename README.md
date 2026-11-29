@@ -50,8 +50,10 @@ Changing `chatId` or unmounting the provider stops its active stream.
 
 A submission made while a response is in flight waits in the AI SDK's queue,
 `useMessageQueue().messages`, and the queued messages send in order, one per
-finished response. `useAgent().submit()` resolves when the message is queued or
-handed to the chat, before the assistant finishes responding. A failed file
+finished response. `useAgent().submit()` resolves when the server accepts the
+turn, when the message is queued, or when the outcome is unknown: a lost POST or
+a 5xx keeps the message with Try again. It rejects with `TurnRefusedError` when
+the server refuses the turn, and the message leaves the chat. A failed file
 upload rejects that submission without sending it. A stop, an error or a
 network disconnect holds the queue, even after a successful
 `useAgentMessages().resumeStream()`. After a stop or an interrupted answer,

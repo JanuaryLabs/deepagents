@@ -50,19 +50,41 @@ export type ComposerRemoteImage = {
   url: string;
 };
 
+/**
+ * A file the host already stores, such as an upload a refused send gives back:
+ * drawn as an attachment, sent again by reference and never uploaded again.
+ * `id` is the host's id for it, unique in the composer.
+ */
+export type ComposerUploadedFile = {
+  id: string;
+  name: string;
+  mediaType: ComposerMediaType;
+  size: number;
+  url: string;
+};
+
 export type ComposerInitialDraft = {
   text?: string;
   elements?: ComposerTextElement[];
   mentionBindings?: ComposerItemBinding[];
   remoteImages?: ComposerRemoteImage[];
   remoteImageUrls?: string[];
+  uploadedFiles?: ComposerUploadedFile[];
   pendingPastes?: ComposerPendingPaste[];
 };
 
-export type ComposerDraftSource = {
+/**
+ * A sent prompt the history recalls. Uploaded files stay out: a recall can
+ * land in another chat, where the host's files are not the chat's.
+ */
+export type ComposerHistoryEntry = {
   persistedPrompt: string;
   remoteImages: ComposerRemoteImage[];
   pendingPastes: ComposerPendingPaste[];
+};
+
+export type ComposerDraftSource = ComposerHistoryEntry & {
+  uploadedFiles: ComposerUploadedFile[];
 };
 
 export type ComposerState = {
@@ -74,10 +96,11 @@ export type ComposerState = {
     id: string;
     placeholder: string;
     media: ComposerAttachmentMedia;
-    /** The attachment's place among the prompt's images, videos and audio, remote images first; the `N` of its placeholder. */
+    /** The attachment's place among the prompt's images, videos and audio, remote images and uploaded files first; the `N` of its placeholder. */
     number: number;
   }>;
   remoteImages: ComposerRemoteImage[];
+  uploadedFiles: ComposerUploadedFile[];
   pendingPastes: ComposerPendingPaste[];
   selectedRemoteImageId: string | null;
   isTaskRunning: boolean;
@@ -85,7 +108,7 @@ export type ComposerState = {
   error: string | null;
   reverseSearch: string | null;
   shortcutsOpen: boolean;
-  history: ComposerDraftSource[];
+  history: ComposerHistoryEntry[];
   historyCursor: number | null;
   killBuffer: string;
 };
@@ -171,6 +194,7 @@ export type ComposerSubmissionItem =
       file: File;
     }
   | { type: 'remote_image'; url: string }
+  | { type: 'uploaded_file'; file: ComposerUploadedFile }
   | { type: 'link'; text: string; href: string }
   | {
       type: 'rich_link';
@@ -196,6 +220,8 @@ export type ComposerSubmission = {
   command?: string;
   args?: string;
   items: ComposerSubmissionItem[];
+  /** The files the host already stores, in number order, before `files`. */
+  uploadedFiles: ComposerUploadedFile[];
   /** The `File` of each `image`, `video` and `audio` item, in placeholder order: `[Image #1]` first. */
   files: File[];
 };

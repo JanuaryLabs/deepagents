@@ -54,6 +54,7 @@ import type {
   ComposerState,
   ComposerTextElement,
   ComposerTriggerSets,
+  ComposerUploadedFile,
 } from '../ComposerTypes.ts';
 
 export type ComposerTiptapKillBuffer = {
@@ -77,7 +78,8 @@ type SelectedPasteRange = {
 export type ComposerAttachImageFile = (file: File) => string | null;
 
 export type ComposerClipboardOptions = {
-  getRemoteImageCount: () => number;
+  /** The numbers taken before the text's atoms: remote images, then uploaded files. */
+  getAttachmentsBeforeText: () => number;
   getMentionTrigger: () => string;
   getFilePolicy: () => ComposerFilePolicy;
   attachImageFile: ComposerAttachImageFile;
@@ -418,7 +420,7 @@ function insertTransferredFileInView(
   } else {
     insertImageFileInView(
       view,
-      options.getRemoteImageCount(),
+      options.getAttachmentsBeforeText(),
       file,
       options.attachImageFile,
     );
@@ -704,6 +706,7 @@ function inlineContentFromPlainText(
 export function serializeTiptapContent(
   content: JSONContent,
   remoteImages: ComposerRemoteImage[],
+  uploadedFiles: ComposerUploadedFile[],
   slashCommands: ComposerItemEntry[],
   isTaskRunning: boolean,
   queueSubmissions: boolean,
@@ -736,6 +739,7 @@ export function serializeTiptapContent(
     mentionBindings: serialized.mentionBindings,
     imageAttachments: serialized.imageAttachments,
     remoteImages,
+    uploadedFiles,
     pendingPastes: serialized.pendingPastes,
   };
 }
@@ -1275,7 +1279,7 @@ function insertPlainTextInView(
 
 function insertImageFileInView(
   view: EditorView,
-  remoteImageCount: number,
+  attachmentsBeforeText: number,
   file: File,
   attachImageFile: ComposerAttachImageFile,
 ) {
@@ -1284,7 +1288,7 @@ function insertImageFileInView(
     return;
   }
   const localCount = countAtomKind(view.state.doc.toJSON(), 'image');
-  const number = remoteImageCount + localCount + 1;
+  const number = attachmentsBeforeText + localCount + 1;
   const media = attachmentMediaOf(file) ?? 'image';
   const node = view.state.schema.nodeFromJSON(
     imageAttachmentNodeContent(id, media, number),
@@ -1323,7 +1327,7 @@ function insertFileMentionInView(
 
 export function renumberImageAttachmentAtoms(
   content: JSONContent,
-  remoteCount: number,
+  attachmentsBeforeText: number,
 ) {
   let index = 0;
   return mapJsonContent(content, (node) => {
@@ -1331,7 +1335,7 @@ export function renumberImageAttachmentAtoms(
       return node;
     }
     index += 1;
-    const number = remoteCount + index;
+    const number = attachmentsBeforeText + index;
     return {
       ...node,
       attrs: {

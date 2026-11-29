@@ -112,8 +112,13 @@ function Chat({
         <ChatComposer.Provider
           isTaskRunning={status === 'submitted' || status === 'streaming'}
           {...(submitErrorMessage ? { submitErrorMessage } : {})}
-          onSubmit={({ prompt, persistedPrompt }) => {
-            const sent = submit({ prompt, persistedPrompt });
+          onSubmit={({ prompt, persistedPrompt, files, uploadedFiles }) => {
+            const sent = submit({
+              prompt,
+              persistedPrompt,
+              files,
+              uploadedFiles,
+            });
             void Promise.allSettled([sent]).then(([outcome]) =>
               submitted?.(outcome),
             );
@@ -123,9 +128,13 @@ function Chat({
           <section aria-label="composer">
             <ChatComposer.Root>
               <ChatComposer.Content>
+                <ChatComposer.Attachments />
                 <ChatComposer.Editor />
                 <ChatComposer.Error />
               </ChatComposer.Content>
+              <ChatComposer.Toolbar>
+                <ChatComposer.AttachFiles />
+              </ChatComposer.Toolbar>
             </ChatComposer.Root>
           </section>
         </ChatComposer.Provider>
@@ -188,6 +197,71 @@ const bubbles = () =>
 const composerAlert = () =>
   within(screen.getByRole('region', { name: 'composer' })).queryByRole('alert')
     ?.textContent ?? null;
+
+/** The `metadata.uploads` of the user message a POST carried. */
+async function postedUploads(request: Request) {
+  const body: { message: { metadata?: { uploads?: unknown } } } = await request
+    .clone()
+    .json();
+  return body.message.metadata?.uploads;
+}
+
+const uploadsHref = `${zukhrufApi}/${chatId}/uploads`;
+const photoReceipt = {
+  path: '/workspace/uploads/photo.png',
+  name: 'photo.png',
+  mediaType: 'image/png',
+  size: 4,
+  url: 'https://files.example.test/photo.png',
+} as const;
+const noteReceipt = {
+  path: '/workspace/uploads/note.m4a',
+  name: 'note.m4a',
+  mediaType: 'audio/mp4',
+  size: 6,
+  url: 'https://files.example.test/note.m4a',
+} as const;
+const chartReceipt = {
+  path: '/workspace/uploads/chart.png',
+  name: 'chart.png',
+  mediaType: 'image/png',
+  size: 5,
+  url: 'https://files.example.test/chart.png',
+} as const;
+const chartFile = () =>
+  new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d])], 'chart.png', {
+    type: 'image/png',
+  });
+const tiles = () =>
+  within(screen.getByRole('list', { name: 'Attached files' }))
+    .getAllByRole('img')
+    .map((tile) => tile.getAttribute('aria-label') ?? tile.getAttribute('alt'));
+
+/** A prefill with a photo and a voice note whose first POST the server refuses, and whose resend it accepts. */
+async function refusedPrefillWithUploads() {
+  const posts: Request[] = [];
+  const uploads: Request[] = [];
+  const interception = await msw.intercept(
+    http.post(uploadsHref, ({ request }) => {
+      uploads.push(request);
+      return HttpResponse.json(chartReceipt);
+    }),
+    http.post(`${zukhrufApi}/:sessionId`, ({ request, params }) => {
+      posts.push(request);
+      return posts.length === 1
+        ? HttpResponse.json(invalidMessage, { status: 400 })
+        : accepted(String(params.sessionId));
+    }),
+    http.get(`${zukhrufApi}/:sessionId/stream`, () => answer('Compared.')),
+  );
+  writePrefill({
+    prompt: 'compare these',
+    persistedPrompt: 'compare these',
+    targetChatId: chatId,
+    uploads: [photoReceipt, noteReceipt],
+  });
+  return { interception, posts, uploads };
+}
 
 async function ask(text: string) {
   const user = userEvent.setup();
@@ -636,6 +710,128 @@ describe('a turn the server refuses before any stream (#6509)', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'The file is too large to upload.',
     );
+  });
+
+  it('gives a refused prefill back with its uploads, and a resend sends the same receipts without uploading again', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    stack.defer(clearPrefill);
+    const { interception, posts, uploads } = await refusedPrefillWithUploads();
+    await using _ = interception;
+    renderChat(<Chat />);
+
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    expect({ composer: prompt().textContent, tiles: tiles() }).toEqual({
+      composer: 'compare these',
+      tiles: ['[Image #1]', '[Audio #2]'],
+    });
+    const user = userEvent.setup();
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect({
+      uploads: await postedUploads(posts[1]),
+      uploadRequests: uploads.length,
+    }).toEqual({ uploads: [photoReceipt, noteReceipt], uploadRequests: 0 });
+  });
+
+  it('does not send a restored upload the user removed', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    stack.defer(clearPrefill);
+    const { interception, posts } = await refusedPrefillWithUploads();
+    await using _ = interception;
+    renderChat(<Chat />);
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Remove [Image #1]' }));
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect(await postedUploads(posts[1])).toEqual([noteReceipt]);
+  });
+
+  it('sends restored uploads before a new one, so each marker keeps its receipt', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    stack.defer(clearPrefill);
+    const { interception, posts, uploads } = await refusedPrefillWithUploads();
+    await using _ = interception;
+    renderChat(<Chat />);
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    const user = userEvent.setup();
+
+    await user.upload(screen.getByLabelText('Attach media files'), chartFile());
+    await vi.waitFor(() =>
+      expect(prompt().textContent).toContain('[Image #3]'),
+    );
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect({
+      text: await postedText(posts[1]),
+      uploads: await postedUploads(posts[1]),
+      uploadRequests: uploads.length,
+    }).toEqual({
+      text: 'compare these[Image #3]',
+      uploads: [photoReceipt, noteReceipt, chartReceipt],
+      uploadRequests: 1,
+    });
+  });
+
+  it('gives a refused queued follow-up back with its upload, and its resend does not upload again', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const firstEnds = Promise.withResolvers<void>();
+    let streams = 0;
+    const seconds: Request[] = [];
+    const uploads: Request[] = [];
+    await using _ = msw.intercept(
+      http.post(uploadsHref, ({ request }) => {
+        uploads.push(request);
+        return HttpResponse.json(chartReceipt);
+      }),
+      http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) => {
+        if ((await postedText(request)).includes('second')) {
+          seconds.push(request);
+          if (seconds.length === 1) {
+            return HttpResponse.json(invalidMessage, { status: 400 });
+          }
+        }
+        return accepted(String(params.sessionId));
+      }),
+      http.get(`${zukhrufApi}/:sessionId/stream`, async () => {
+        streams += 1;
+        if (streams === 1) await firstEnds.promise;
+        return answer('First answer.');
+      }),
+    );
+    renderChat(<Chat />);
+    const user = await ask('first');
+    await vi.waitFor(() => expect(streams).toBe(1));
+    await user.upload(screen.getByLabelText('Attach media files'), chartFile());
+    await user.click(prompt());
+    await user.keyboard('second{Enter}');
+    await vi.waitFor(() => expect(prompt().textContent).toBe(''));
+
+    firstEnds.resolve();
+
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    expect({ composer: prompt().textContent, tiles: tiles() }).toEqual({
+      composer: 'second',
+      tiles: ['[Image #1]'],
+    });
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(seconds).toHaveLength(2));
+    expect({
+      uploads: await postedUploads(seconds[1]),
+      uploadRequests: uploads.length,
+    }).toEqual({ uploads: [chartReceipt], uploadRequests: 1 });
   });
 });
 

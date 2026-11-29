@@ -7,10 +7,16 @@ import {
 } from 'ai';
 
 import { isRecord } from '@deepagents/context/browser';
+import type { ComposerUploadedFile } from '@deepagents/react-input/browser';
 
 import type { TurnAdmission } from './admission-transport.ts';
 import { clearPrefill, readPrefill, writePrefill } from './prefill.ts';
 import type { TurnRefusedError } from './turn-refused-error.ts';
+import {
+  extractUploads,
+  toUploadReceipt,
+  toUploadedFile,
+} from './upload-receipts.ts';
 import type { ZukhrufChatTransport } from './zukhruf-chat-transport.ts';
 
 type UploadFile = ZukhrufChatTransport['uploadFile'];
@@ -20,7 +26,9 @@ export interface ChatSubmission {
   prompt: string;
   persistedPrompt: string;
   metadata?: Record<string, unknown>;
-  /** Image files referenced from `prompt`, in `[Image #N]` order. */
+  /** Files already uploaded to this chat, such as a refused turn's, in number order, before `files`; sent again by their receipts, not uploaded again. */
+  uploadedFiles?: ComposerUploadedFile[];
+  /** Image files referenced from `prompt`, in `[Image #N]` order, after `uploadedFiles`. */
   files?: File[];
 }
 
@@ -33,6 +41,8 @@ type BoundChat = UseChatHelpers<UIMessage>;
  */
 export interface TurnRefusal {
   persistedPrompt: string;
+  /** The files the refused message had uploaded, from its `metadata.uploads`. */
+  uploadedFiles: ComposerUploadedFile[];
   error: TurnRefusedError;
 }
 
@@ -157,6 +167,7 @@ export class ChatManager {
     if (refused) {
       this.onTurnRefused({
         persistedPrompt: persistedPromptOf(refused),
+        uploadedFiles: extractUploads(refused).map(toUploadedFile),
         error,
       });
     }
@@ -211,7 +222,7 @@ export class ChatManager {
    */
   async submit(submission: ChatSubmission): Promise<void> {
     this.chat.clearError();
-    const { files = [], ...message } = submission;
+    const { files = [], uploadedFiles = [], ...message } = submission;
     const chatId = this.chat.id;
     const id = crypto.randomUUID();
     const submitted = new AbortController();
@@ -221,11 +232,14 @@ export class ChatManager {
     // The admission is awaited outside the job, so a later submission does not wait for this POST's answer.
     await this.submissions.run(async () => {
       try {
-        const uploads = await Promise.all(
-          files.map((file) =>
-            this.uploadFile(chatId, file, { signal: submitted.signal }),
-          ),
-        );
+        const uploads = [
+          ...uploadedFiles.map(toUploadReceipt),
+          ...(await Promise.all(
+            files.map((file) =>
+              this.uploadFile(chatId, file, { signal: submitted.signal }),
+            ),
+          )),
+        ];
         submitted.signal.throwIfAborted();
         this.assertCurrentChat(chatId);
         this.admissions.set(id, admission);
@@ -261,7 +275,9 @@ export class ChatManager {
     prompt,
     persistedPrompt,
     metadata,
-  }: Omit<ChatSubmission, 'files'> & { id: string }): Promise<void> {
+  }: Omit<ChatSubmission, 'files' | 'uploadedFiles'> & {
+    id: string;
+  }): Promise<void> {
     this.onQueueInterrupted(false);
     return this.chat.sendMessage({
       id,

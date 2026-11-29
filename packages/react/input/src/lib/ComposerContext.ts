@@ -22,6 +22,7 @@ export type ComposerActions = {
   insertText: (text: string) => void;
   attachImageFiles: (files: Iterable<File>) => void;
   removeImageAttachment: (id: string) => void;
+  removeUploadedFile: (id: string) => void;
   addRemoteImage: (url: string) => void;
   /**
    * Gives back a send that failed outside the composer, such as a turn the
