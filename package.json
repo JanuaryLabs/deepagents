@@ -204,6 +204,8 @@
     "w3c-keyname": false,
     "whatwg-encoding": false,
     "@bcoe/v8-coverage": false,
-    "@npm/types": false
+    "@npm/types": false,
+    "koffi": false,
+    "node-pty": false
   }
 }
