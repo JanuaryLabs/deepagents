@@ -4,7 +4,6 @@ import {
   CollapsibleTrigger,
 } from '@zukhruf/shadcn';
 import {
-  type ChatStatus,
   type ToolUIPart,
   type UIMessage,
   isStaticToolUIPart,
@@ -385,33 +384,26 @@ function isPendingToolState(state: ToolUIPart['state'] | undefined) {
   return !!state && !isTerminalToolState(state);
 }
 
-function isPendingToolAborted(
-  state: ToolUIPart['state'] | undefined,
-  status: ChatStatus,
-) {
-  return isToolStateAborted(state, status);
-}
-
 function getGroupStatus({
   items,
   labels,
-  status,
+  running,
   hasLaterText,
 }: {
   items: CompactNodeGroupItem[];
   labels: CompactSegmentLabel[];
-  status: ChatStatus;
+  running: boolean;
   hasLaterText: boolean;
 }): CompactGroupStatus {
   if (
     items.some(({ segment }) =>
-      isPendingToolAborted(getToolPartState(segment), status),
+      isToolStateAborted(getToolPartState(segment), running),
     )
   ) {
     return 'aborted';
   }
 
-  if (!hasLaterText && (status === 'streaming' || status === 'submitted')) {
+  if (!hasLaterText && running) {
     return 'running';
   }
 
@@ -434,7 +426,7 @@ function getGroupStatus({
   if (
     !hasLaterText &&
     labels.every((label) => label.kind === 'reasoning') &&
-    (status === 'streaming' || status === 'submitted')
+    running
   ) {
     return 'running';
   }
@@ -634,8 +626,7 @@ function CompactTrajectoryGroup({
   children: ReactNode;
 }) {
   const { registry } = useAgent();
-  const { message } = useMessageItem();
-  const status = useMessagesStatus();
+  const { message, running } = useMessageItem();
   const t = useGenaiMessages();
   const receipts = useUploadReceipts();
   const [isOpen, setIsOpen] = useState(!group.hasLaterText);
@@ -645,7 +636,7 @@ function CompactTrajectoryGroup({
   const groupStatus = getGroupStatus({
     items: group.items,
     labels,
-    status,
+    running,
     hasLaterText: group.hasLaterText,
   });
   const tone = getCompactGroupTone({ groupStatus, labelCount: labels.length });
@@ -863,16 +854,12 @@ export const CompactTrajectory = {
 };
 
 function CompactThinking() {
-  const status = useMessagesStatus();
+  const { running } = useMessagesStatus();
   const { messages } = useMessagesContext();
   const { debugMode } = useAgent();
   const latestMessage = messages[messages.length - 1];
 
-  if (
-    status !== 'ready' &&
-    status !== 'error' &&
-    hasCurrentCompactNodeGroup(latestMessage, debugMode)
-  ) {
+  if (running && hasCurrentCompactNodeGroup(latestMessage, debugMode)) {
     return null;
   }
 

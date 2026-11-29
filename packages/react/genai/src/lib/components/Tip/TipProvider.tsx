@@ -117,24 +117,24 @@ async function selectTip<C>(
 
 export function TipProvider<C>({
   tips,
-  streaming,
+  running,
   chatId,
   context,
   children,
 }: {
   tips: Tip<C>[];
-  streaming: boolean;
+  running: boolean;
   chatId: string;
   context: C;
   children: React.ReactNode;
 }) {
   const [session] = useState(() => resolveSession(chatId));
   const [tip, setTip] = useState('');
-  const [wasStreaming, setWasStreaming] = useState(streaming);
-  const [streamStarts, setStreamStarts] = useState(0);
-  if (streaming !== wasStreaming) {
-    setWasStreaming(streaming);
-    if (streaming) setStreamStarts((count) => count + 1);
+  const [wasRunning, setWasRunning] = useState(running);
+  const [runStarts, setRunStarts] = useState(0);
+  if (running !== wasRunning) {
+    setWasRunning(running);
+    if (running) setRunStarts((count) => count + 1);
   }
   const selectingRef = useRef(false);
 
@@ -155,7 +155,7 @@ export function TipProvider<C>({
 
   useEffect(() => {
     pick();
-  }, [streamStarts]);
+  }, [runStarts]);
 
   return <TipValueContext value={tip}>{children}</TipValueContext>;
 }
@@ -169,12 +169,11 @@ export function Tips<C>({
   context: C;
 }>) {
   const { chatId } = useAgent();
-  const { status } = useAgentStatus();
-  const streaming = status === 'streaming' || status === 'submitted';
+  const { running } = useAgentStatus();
   return (
     <TipProvider
       tips={tips}
-      streaming={streaming}
+      running={running}
       chatId={chatId ?? ''}
       context={context}
     >

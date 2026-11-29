@@ -1,20 +1,14 @@
-import type { ChatStatus, ToolUIPart } from 'ai';
+import type { ToolUIPart } from 'ai';
 
-import { useAgentStatus } from './agent-context.tsx';
-
+/** A tool call with no output yet is aborted once the run no longer writes its message. */
 export function isToolStateAborted(
   state: ToolUIPart['state'] | undefined,
-  status: ChatStatus,
+  running: boolean,
 ): boolean {
-  if (status === 'streaming' || status === 'submitted') return false;
+  if (running) return false;
   return state === 'input-streaming' || state === 'input-available';
 }
 
-export function isToolAborted(part: ToolUIPart, status: ChatStatus): boolean {
-  return isToolStateAborted(part.state, status);
-}
-
-export function useIsToolAborted(part: ToolUIPart): boolean {
-  const { status } = useAgentStatus();
-  return isToolAborted(part, status);
+export function isToolAborted(part: ToolUIPart, running: boolean): boolean {
+  return isToolStateAborted(part.state, running);
 }

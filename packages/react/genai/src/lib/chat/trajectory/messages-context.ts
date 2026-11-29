@@ -5,6 +5,7 @@ import type { GenAIInteractiveElement } from '../../components/InteractiveRespon
 import type { ImageUrlCheck } from '../../elements/markdown-image.tsx';
 import { useAgentStatus } from '../agent-context.tsx';
 import type { UrlCitation } from '../citations.ts';
+import { isRunning } from '../running.ts';
 
 export type MessagesContextValue = {
   messages: UIMessage[];
@@ -19,6 +20,8 @@ export type MessagesContextValue = {
 type MessageItemContextValue = {
   message: UIMessage;
   index: number;
+  /** The run is writing this message: the last one, an assistant message, while the chat runs. */
+  running: boolean;
 };
 
 export const MessagesContext = createContext<MessagesContextValue | undefined>(
@@ -40,10 +43,11 @@ export function useMessagesContext() {
 
 export function useMessagesStatus() {
   const ctx = use(MessagesContext);
-  const { status } = useAgentStatus();
+  const agent = useAgentStatus();
   // Soft fallback: status is derivable from agent context, so we don't
   // force callers to wrap in <CompactMessages.Root> or pass status= just to read it.
-  return ctx?.status ?? status;
+  const status = ctx?.status ?? agent.status;
+  return { status, running: isRunning(status) };
 }
 
 export function useMessageItem() {

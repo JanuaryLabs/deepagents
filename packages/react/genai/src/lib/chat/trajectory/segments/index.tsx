@@ -27,7 +27,7 @@ import {
 import { isToolAborted } from '../../tool-abort.ts';
 import { useUploadReceipts } from '../../use-upload-receipts.ts';
 import type { MessagesContextValue } from '../messages-context.ts';
-import { useMessagesStatus } from '../messages-context.ts';
+import { useMessageItem } from '../messages-context.ts';
 import { resolveToolLabel } from '../resolve-tool-label.ts';
 import { ToolLabelBlock } from '../tool-label.tsx';
 import type { MessageTrajectorySegment } from '../trajectory-segments.ts';
@@ -44,6 +44,7 @@ function SegmentText({
   return (
     <AssistantTextPart
       text={segment.answer}
+      state={segment.parts.at(-1)?.part.state}
       elements={elements}
       className={className}
     />
@@ -89,7 +90,7 @@ function SegmentReasoning({
 }: {
   segment: Extract<MessageTrajectorySegment, { kind: 'reasoning' }>;
 }) {
-  const status = useMessagesStatus();
+  const { running } = useMessageItem();
   const { part } = segment;
   if (part.type !== 'reasoning') return null;
 
@@ -97,7 +98,7 @@ function SegmentReasoning({
     <div className="text-muted-foreground text-xs">
       <Response
         animated={SLIDE_UP_ANIMATED}
-        isAnimating={status === 'streaming'}
+        isAnimating={running && part.state === 'streaming'}
       >
         {part.text}
       </Response>
@@ -143,14 +144,14 @@ function SegmentTool({
   children?: ReactNode;
 }) {
   const agent = useAgent();
-  const status = useMessagesStatus();
+  const { running } = useMessageItem();
   const t = useGenaiMessages();
   const receipts = useUploadReceipts();
   const { part: toolPart } = segment;
   if (!isStaticToolUIPart(toolPart)) return null;
   const { toolEntry } = resolveToolEntry(toolPart, agent.registry);
   const activeClientInput = isActiveClientInputTool(toolEntry, toolPart.state);
-  const aborted = !activeClientInput && isToolAborted(toolPart, status);
+  const aborted = !activeClientInput && isToolAborted(toolPart, running);
   const baseLabel = resolveToolLabel(toolPart, toolEntry, receipts, t);
   const label = aborted
     ? {

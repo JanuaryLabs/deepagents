@@ -7,12 +7,12 @@ import { TimelineDot } from './timeline-dot.tsx';
 import { TimelineItem } from './timeline-item.tsx';
 
 export function TrajectoryThinking() {
-  const status = useMessagesStatus();
+  const { running } = useMessagesStatus();
   const { messages } = useMessagesContext();
   const activePendingTool = useActivePendingToolInput();
   const t = useGenaiMessages();
   const thinkingHint = thinking(
-    status,
+    running,
     messages[messages.length - 1],
     t('steps.thinking'),
   );

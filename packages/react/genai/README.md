@@ -198,6 +198,21 @@ Under `ChatBot`, the `List` of `CompactMessages` is the content of the scroller,
 </ChatBot>
 ```
 
+## Running
+
+`useAgentStatus()` gives `{ status, running }`: `status` is the AI SDK's `ChatStatus`, and `running` is true while the chat's run is active, that is while `status` is `submitted` or `streaming`. `useMessagesStatus()` gives the same shape for the `status` given to `CompactMessages.Root`, or the agent's when none is given.
+
+Inside a `CompactMessages.Item`, `useMessageItem()` gives `{ message, index, running }`. There `running` is true only for the message the run is writing: the last message, an assistant message, while the chat runs. An earlier answer never runs, so its tool calls with no output read as cancelled while a newer answer streams.
+
+Only a text or reasoning part the run is still writing animates: its message runs and the AI SDK's `part.state` is `streaming`. A finished part, and every earlier answer, stays as it is.
+
+```tsx
+function AnswerActions() {
+  const { running } = useMessageItem();
+  return running ? null : <CompactMessages.CopyAction />;
+}
+```
+
 ## Stop
 
 `ChatComposer.Stop` is the composer's Stop button; render it while the answer runs. Stop freezes the answer at once and asks the server to cancel the turn with the transport's `cancel(sessionId)`. A question asked meanwhile is sent once the cancel answers. A question whose images are still uploading is not sent, nor is one asked after it that waits for it: Stop aborts them and the uploads with no error. The composer gets back only the latest one, text and images, when nothing was typed or attached since it was asked; the earlier ones are lost (#6527). When the server refuses the cancel, the turn is still running, so the chat keeps watching it: it reconnects to the turn's stream with the AI SDK's `resumeStream`, which the transport's `reconnectToStream` reads from `GET /session/:id/stream`, and the rest of the answer keeps arriving. A question asked meanwhile is sent once that turn ends. Stop pressed again while that answer arrives freezes it at once and sends a new cancel right away: when the server accepts it, the answer stays frozen; when it refuses again, the answer resumes. Stop shows `composer.stopFailed` as an error toast until the server accepts a cancel or the resumed stream ends: then the server's turn has really ended. A cancel lost at the network shows nothing and does not reconnect: the server may have cancelled the turn, and the stream's request would most likely fail as the cancel did. `ChatComposer.Error` shows only the composer's own failures, such as a failed send.
@@ -218,7 +233,7 @@ createRoot(container).render(
 
 ```tsx
 <ChatComposer.Toolbar>
-  {status === 'submitted' || status === 'streaming' ? (
+  {running ? (
     <ChatComposer.Stop className="ml-auto" />
   ) : (
     <Composer.Submit render={<SubmitButton type="button" variant="send" />} />
@@ -385,6 +400,14 @@ A host's own `components.img` wins over all of this.
 ## One copy of @zukhruf/ui
 
 The host and this package must use the same copy of `@zukhruf/ui`. Each copy has its own React context. A `ClockProvider` of one copy does not reach a `TheButton` of the other copy, and the button throws `No clock set, use ClockProvider to set one`. For this reason `@zukhruf/ui` is a peer dependency. npm refuses an install when the version of the host is out of the range.
+
+## Move from 7.87.1
+
+- `useAgentStatus()` and `useMessagesStatus()` give `{ status, running }`. `useMessagesStatus()` gave a bare `ChatStatus`: read `.status`. Replace `status === 'submitted' || status === 'streaming'` with `running`.
+- Inside a message, read `useMessageItem().running` in place of `index === messages.length - 1 && running`.
+- `isToolAborted(part, running)` and `isToolStateAborted(state, running)` take the message's `running` from `useMessageItem()`, not a `ChatStatus`.
+- `useIsToolAborted` is gone. Call `isToolAborted(part, useMessageItem().running)`.
+- `TipProvider` takes `running` in place of `streaming`.
 
 ## Move from 7.5.2
 

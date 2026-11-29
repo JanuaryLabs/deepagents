@@ -14,13 +14,11 @@ import {
 } from '../messages-context.ts';
 
 function useMessageComplete() {
-  const { index } = useMessageItem();
+  const { index, running } = useMessageItem();
   const { messages } = useMessagesContext();
-  const status = useMessagesStatus();
+  const { status } = useMessagesStatus();
   const isLastMessage = index === messages.length - 1;
-  const isBusy =
-    status === 'submitted' || status === 'streaming' || status === 'error';
-  return !(isLastMessage && isBusy);
+  return !(running || (isLastMessage && status === 'error'));
 }
 
 export function MessagesActions({
