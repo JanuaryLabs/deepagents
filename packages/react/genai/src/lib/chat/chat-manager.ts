@@ -119,6 +119,10 @@ export class ChatManager {
   >();
   /** Refusals heard from the transport, settled once the chat has finished the request. */
   private readonly refusals = new Map<string, TurnRefusedError>();
+  /** How many `clearStoredDrafts()` calls this manager has heard. */
+  private draftClears = 0;
+  /** The clear count each turn's submission started at, by message id, until the server answers its POST. */
+  private readonly draftClearsAtSubmit = new Map<string, number>();
 
   onResetChat: (chatId: string) => void;
 
@@ -165,8 +169,19 @@ export class ChatManager {
       this.refusals.set(admission.messageId, admission.error);
       return;
     }
+    this.draftClearsAtSubmit.delete(admission.messageId);
     this.admissions.get(admission.messageId)?.resolve();
   };
+
+  /**
+   * Hears `clearStoredDrafts()`. A refused turn whose submission started
+   * before it gives nothing back to the host, as nothing in flight at the
+   * Codex desktop app's logout survives it: the words were the previous
+   * user's.
+   */
+  draftsCleared(): void {
+    this.draftClears += 1;
+  }
 
   /**
    * Runs after the chat has set its error: a refused turn leaves the chat, a
@@ -180,6 +195,8 @@ export class ChatManager {
     messages: UIMessage[],
   ): void {
     const refused = messages.find((message) => message.id === id);
+    const draftClearsAtSubmit = this.draftClearsAtSubmit.get(id);
+    this.draftClearsAtSubmit.delete(id);
     this.chat.setMessages((current) =>
       current.filter((message) => message.id !== id),
     );
@@ -192,6 +209,13 @@ export class ChatManager {
           uploaded: waiting.uploaded,
         }),
       );
+      return;
+    }
+    if (
+      draftClearsAtSubmit !== undefined &&
+      draftClearsAtSubmit < this.draftClears
+    ) {
+      this.chat.clearError();
       return;
     }
     if (refused) {
@@ -255,6 +279,7 @@ export class ChatManager {
     const { files = [], uploadedFiles = [], ...message } = submission;
     const chatId = this.chat.id;
     const id = crypto.randomUUID();
+    const draftClears = this.draftClears;
     const submitted = new AbortController();
     const admission = Promise.withResolvers<void>();
     const handed = Promise.withResolvers<{ sent: Promise<void> }>();
@@ -276,6 +301,7 @@ export class ChatManager {
         ];
         submitted.signal.throwIfAborted();
         this.assertCurrentChat(chatId);
+        this.draftClearsAtSubmit.set(id, draftClears);
         this.admissions.set(id, {
           ...admission,
           uploaded: stored.map(({ file, receipt }) => ({
@@ -425,8 +451,10 @@ export class ChatManager {
     if (!prefill || prefill.targetChatId !== chatId) return;
     const currentChatId = this.chat.id;
     const { messageId, prompt, persistedPrompt, uploads, metadata } = prefill;
+    const draftClears = this.draftClears;
     void this.run(async () => {
       this.assertCurrentChat(currentChatId);
+      this.draftClearsAtSubmit.set(messageId, draftClears);
       void this.send({
         id: messageId,
         prompt,

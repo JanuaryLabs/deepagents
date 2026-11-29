@@ -549,6 +549,8 @@ function ComposerRootInner({
   }, [composer, draftKey, preparedPayload]);
 
   // Reset goes back to an empty draft too: its baseline may be the stored draft read at mount.
+  // Like the Codex desktop app's logout, which forgets its prompt history, the
+  // clear forgets the previous user's prompts: history, kill buffer and an open reverse search.
   const emptyAfterDraftsCleared = useEffectEvent(() => {
     for (const attached of attachedImagesRef.current.values()) {
       releaseAttachedFile(attached);
@@ -557,6 +559,7 @@ function ComposerRootInner({
     initialContentRef.current = emptyDoc();
     initialUploadedFilesRef.current = [];
     historyCursorRef.current = null;
+    richKillBufferRef.current = null;
     uploadedFilesRef.current = [];
     setActivePopup(null);
     replaceEditorContent(emptyDoc());
@@ -571,7 +574,10 @@ function ComposerRootInner({
       pendingPastes: [],
       error: null,
       shortcutsOpen: false,
+      history: [],
       historyCursor: null,
+      killBuffer: '',
+      reverseSearch: null,
     }));
   });
 
