@@ -1374,6 +1374,17 @@ lifecycle}` per member.
   `ConversationNotFoundError`. It writes under the same lock, so a title model still running for
   the first turn keeps the rename. `POST /session/:sessionId/title` with `{ title }` answers 204.
   Nothing is published on `GET /events` for a rename yet (Codex sends `thread/name/updated`).
+- **The preview is stored at admission (#6436).** `enqueue` creates a missing root with the same
+  `loadOrCreateRoot` that `resolve()` uses, inside the admission, so a session is in `listHistory`
+  as soon as its first message is admitted, by HTTP, `AgentRuntime.enqueue` or a schedule alike. A
+  user message that is not `regenerate-message`, on a root with no `lastTurnId` and no preview,
+  stores its preview in `metadata.zukhruf.preview` under the store's lock: its text without the
+  `[Image|Video|Audio #N]` markers whose N indexes the message's `metadata.uploads` (1-based, all
+  kinds in one sequence; a marker with no receipt is the user's own text and stays), whitespace
+  collapsed, the receipt names joined with ", " when no text is left, cut at 60 graphemes
+  (`Intl.Segmenter`) then '…', as Codex desktop's fallback thread title. Only a root has a preview
+  (`AgentThread` refuses one on a child). `AgentHistoryItem.preview`, and so `GET /history`,
+  carries it; a session admitted before #6436 has none.
 
 ## Session read _(Built, #6056)_
 

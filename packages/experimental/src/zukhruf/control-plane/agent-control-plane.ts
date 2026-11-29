@@ -17,6 +17,7 @@ import {
 import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
 import type { ChildActivity } from '../runtime/conversation-status/child-progress.ts';
 import { withChildActivity } from '../runtime/conversation-status/projector.ts';
+import { sessionPreview } from '../runtime/session-preview.ts';
 import type { TurnInterruption } from '../runtime/turn-interruption.ts';
 import { AgentDeclarationRegistry } from './agent-declaration-registry.ts';
 import { AgentDirectory } from './agent-directory.ts';
@@ -162,12 +163,23 @@ export class AgentControlPlane {
       if (continues) {
         await admission.streams.reopenStream(streamId);
       } else {
+        if (!thread) {
+          await admission.directory.loadOrCreateRoot(
+            conversation,
+            this.#root.name,
+          );
+        }
         await admission.registerStream(streamId);
         await admission.admittedMessages.record(
           streamId,
           conversation.chatId,
           AgentControlPlane.#digest(message),
         );
+        const preview =
+          message.role === 'user' ? sessionPreview(message) : undefined;
+        if (preview !== undefined) {
+          await admission.directory.recordPreview(conversation, preview);
+        }
       }
       await admission.queue.push({
         kind: 'message',

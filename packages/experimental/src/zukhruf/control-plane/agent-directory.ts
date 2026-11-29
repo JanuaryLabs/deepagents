@@ -86,6 +86,20 @@ export class AgentDirectory {
     );
   }
 
+  /** Stores the root's first user message preview while it has neither a turn nor a preview. */
+  async recordPreview(
+    conversation: ConversationId,
+    preview: string,
+  ): Promise<void> {
+    await this.#updateThread(conversation, (thread) =>
+      thread.path.isRoot &&
+      thread.lastTurnId === undefined &&
+      thread.preview === undefined
+        ? thread.withPreview(preview)
+        : undefined,
+    );
+  }
+
   /** Clears the agent's archive mark. */
   async markUnarchived(conversation: ConversationId): Promise<void> {
     await this.#updateThread(conversation, (thread) =>

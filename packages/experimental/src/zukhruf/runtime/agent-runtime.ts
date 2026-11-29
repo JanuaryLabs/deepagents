@@ -246,6 +246,8 @@ export interface AgentHistoryItem {
   readonly chatId: string;
   readonly userId: string;
   readonly title?: string;
+  /** The session's first user message as one line of at most 60 graphemes, stored when it was admitted. */
+  readonly preview?: string;
   /** When the session was archived; absent while it is not. */
   readonly archivedAt?: number;
   readonly createdAt: number;
@@ -1121,6 +1123,7 @@ class RuntimeHost implements AsyncDisposable {
       chatId: chat.id,
       userId: chat.userId,
       ...(chat.title === undefined ? {} : { title: chat.title }),
+      ...(root.preview === undefined ? {} : { preview: root.preview }),
       ...(root.archivedAt === undefined ? {} : { archivedAt: root.archivedAt }),
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
