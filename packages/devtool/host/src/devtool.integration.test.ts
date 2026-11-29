@@ -125,6 +125,10 @@ test('one host server mounts Zukhruf and the DevTool UI on one origin', async ()
       history: { href: HISTORY_URL },
       chat: { href: CREATE_SESSION_URL },
       events: { href: `${ZUKHRUF_MOUNT_PATH}/events` },
+      archive: { href: CREATE_SESSION_URL },
+      unarchive: { href: CREATE_SESSION_URL },
+      delete: { href: CREATE_SESSION_URL },
+      title: { href: CREATE_SESSION_URL },
       traces: { href: `${ZUKHRUF_MOUNT_PATH}/traces` },
     },
   });
