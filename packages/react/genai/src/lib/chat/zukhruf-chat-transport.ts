@@ -1,6 +1,9 @@
 import {
   type FlexibleSchema,
   createJsonResponseHandler,
+  delay,
+  isAbortError,
+  parseJsonEventStream,
   safeParseJSON,
 } from '@ai-sdk/provider-utils';
 import {
@@ -17,8 +20,10 @@ import type { SerializedToolRegistry } from './tools-schema.ts';
 import { TurnRefusedError } from './turn-refused-error.ts';
 import {
   type ZukhrufCapabilities,
+  type ZukhrufEvent,
   type ZukhrufHistoryItem,
   type ZukhrufSession,
+  eventSchema,
   historySchema,
   infoSchema,
   sessionBodySchema,
@@ -28,6 +33,9 @@ import {
 
 /** Carries the URI-encoded original filename alongside the raw upload body. */
 const UPLOAD_FILENAME_HEADER = 'x-upload-filename';
+
+/** The wait before `events()` reopens a dropped or ended `GET /events`. */
+const RECONNECT_MS = 3000;
 
 export interface ZukhrufChatTransportOptions {
   /** `GET /info`'s capabilities; `ZukhrufChatTransport.discover` reads them. */
@@ -201,6 +209,48 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
         ? {}
         : { archivedAt: value.archivedAt }),
     };
+  }
+
+  /**
+   * The user's live changes from `GET /events`, read through the transport's
+   * `fetch`. Every `ready` means "read `history()` again": the stream opened,
+   * reopened, or a server source reset, and the server keeps no log to replay.
+   * A stream that drops or ends reopens after 3 s; a refused connect throws
+   * the AI SDK's `APICallError` and ends the iteration. An event this client
+   * does not know is skipped. Aborting `signal` ends the iteration.
+   */
+  async *events({
+    signal,
+  }: {
+    signal: AbortSignal;
+  }): AsyncGenerator<ZukhrufEvent, void> {
+    const url = this.capabilities.events.href;
+    while (!signal.aborted) {
+      try {
+        const response = await this.request(url, {
+          signal,
+          headers: { accept: 'text/event-stream' },
+        });
+        if (!response.ok || !response.body) {
+          throw await refusal(response, url, 'Failed to read the events.');
+        }
+        for await (const event of parseJsonEventStream({
+          stream: response.body,
+          schema: eventSchema,
+        })) {
+          if (event.success) yield event.value;
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        // Fetch reports a network error, before or during the body, as a TypeError.
+        if (!(error instanceof TypeError)) throw error;
+      }
+      await delay(RECONNECT_MS, { abortSignal: signal }).catch(
+        (error: unknown) => {
+          if (!isAbortError(error)) throw error;
+        },
+      );
+    }
   }
 
   /**

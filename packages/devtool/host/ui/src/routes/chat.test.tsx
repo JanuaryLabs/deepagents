@@ -30,17 +30,6 @@ const capabilities = {
   events: { href: eventsHref },
 };
 
-class FakeEventSource extends EventTarget {
-  readonly url: string;
-
-  constructor(url: string) {
-    super();
-    this.url = url;
-  }
-
-  close() {}
-}
-
 it('puts a client-generated durable chat ID in the new-chat URL', () => {
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(sessionId);
   try {
@@ -141,14 +130,13 @@ it('highlights a query chat as soon as it appears in Runs', async () => {
     messageCount: 1,
     status: { type: 'idle' as const },
   };
-  vi.stubGlobal('EventSource', FakeEventSource);
   try {
     const router = createMemoryRouter(
       [
         {
           path: '/',
           element: (
-            <RuntimeEventsProvider href={eventsHref} onEvent={() => {}}>
+            <RuntimeEventsProvider events={undefined} onEvent={() => {}}>
               <SidebarProvider>
                 <DevtoolSidebar />
                 <Outlet />
@@ -181,7 +169,6 @@ it('highlights a query chat as soon as it appears in Runs', async () => {
     ).toBe('true');
   } finally {
     cleanup();
-    vi.unstubAllGlobals();
   }
 });
 

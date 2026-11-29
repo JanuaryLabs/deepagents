@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Msw } from '@zukhruf/testing/msw';
 import { HttpResponse, http } from 'msw';
 import { RouterProvider, createMemoryRouter } from 'react-router';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 
 import {
   type ZukhrufCapabilities,
@@ -17,30 +17,54 @@ import { HistoryRoute, loader as historyLoader } from './history.tsx';
 const sessionId = '9d1f5c40-f250-4aa9-8979-2e0ef4fc2c15';
 const eventsHref = '/zukhruf/v1/events';
 
-class FakeEventSource extends EventTarget {
-  static instances: FakeEventSource[] = [];
-  readonly url: string;
-  readonly #closed = new AbortController();
+const msw = new Msw();
+const absolute = (path: string) => new URL(path, location.href).href;
 
-  constructor(url: string) {
-    super();
-    this.url = url;
-    FakeEventSource.instances.push(this);
-  }
+/** Serves `GET /events` as SSE streams the test writes to, one per connect. */
+function eventStream() {
+  const connects: {
+    signal: AbortSignal;
+    stream: ReadableStreamDefaultController<Uint8Array>;
+  }[] = [];
+  const handler = http.get(absolute(eventsHref), ({ request }) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        connects.push({ signal: request.signal, stream });
+        request.signal.addEventListener('abort', () => stream.close(), {
+          once: true,
+        });
+      },
+    });
+    return new HttpResponse(body, {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+  const encoder = new TextEncoder();
+  return {
+    handler,
+    async opened() {
+      await waitFor(() => expect(connects).toHaveLength(1));
+      const [{ signal, stream }] = connects;
+      return {
+        signal,
+        emit(event: unknown) {
+          stream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        },
+      };
+    },
+  };
+}
 
-  get closed() {
-    return this.#closed.signal.aborted;
-  }
-
-  close() {
-    this.#closed.abort();
-  }
-
-  emit(event: unknown) {
-    this.dispatchEvent(
-      new MessageEvent('message', { data: JSON.stringify(event) }),
-    );
-  }
+/** Resolves once every event emitted before it has reached the layout. */
+async function delivered(source: { emit(event: unknown): void }) {
+  const marker = ['schedules', 'tasks', 'delivered'];
+  queryClient.setQueryData(marker, []);
+  act(() =>
+    source.emit({ type: 'change', resource: 'schedule-task', id: 'marker' }),
+  );
+  await waitFor(() =>
+    expect(queryClient.getQueryState(marker)?.isInvalidated).toBe(true),
+  );
 }
 
 const record: ZukhrufHistoryItem = {
@@ -58,6 +82,7 @@ function renderHistory(
   historyItem: ZukhrufHistoryItem = record,
 ) {
   let layoutLoads = 0;
+  const transport = new ZukhrufChatTransport({ capabilities });
   const router = createMemoryRouter(
     [
       {
@@ -66,7 +91,7 @@ function renderHistory(
         loader: () => {
           layoutLoads++;
           return {
-            transport: new ZukhrufChatTransport({ capabilities }),
+            transport,
             history: [historyItem],
             historyError: false,
           };
@@ -89,7 +114,8 @@ function renderHistory(
 }
 
 it('follows the live conversation status in the run list and the conversation badge', async () => {
-  vi.stubGlobal('EventSource', FakeEventSource);
+  const events = eventStream();
+  await using _ = msw.intercept(events.handler);
   try {
     const view = renderHistory({
       chat: { href: '/zukhruf/v1/session' },
@@ -99,12 +125,7 @@ it('follows the live conversation status in the run list and the conversation ba
 
     expect(await screen.findByText('idle')).toBeTruthy();
     expect(screen.getByLabelText('idle')).toBeTruthy();
-    await waitFor(() =>
-      expect(FakeEventSource.instances.map((source) => source.url)).toEqual([
-        eventsHref,
-      ]),
-    );
-    const source = FakeEventSource.instances[0];
+    const source = await events.opened();
 
     act(() =>
       source.emit({
@@ -114,7 +135,7 @@ it('follows the live conversation status in the run list and the conversation ba
         status: { type: 'active', activeFlags: [] },
       }),
     );
-    expect(screen.getByText('active')).toBeTruthy();
+    expect(await screen.findByText('active')).toBeTruthy();
     expect(
       screen.getByLabelText('Active').classList.contains('animate-spin'),
     ).toBe(false);
@@ -127,7 +148,7 @@ it('follows the live conversation status in the run list and the conversation ba
         status: { type: 'active', activeFlags: ['waitingOnApproval'] },
       }),
     );
-    expect(screen.getByText('approval')).toBeTruthy();
+    expect(await screen.findByText('approval')).toBeTruthy();
     expect(screen.getByLabelText('Waiting on approval')).toBeTruthy();
 
     act(() =>
@@ -138,7 +159,7 @@ it('follows the live conversation status in the run list and the conversation ba
         status: { type: 'active', activeFlags: ['waitingOnUserInput'] },
       }),
     );
-    expect(screen.getByText('input')).toBeTruthy();
+    expect(await screen.findByText('input')).toBeTruthy();
     expect(screen.getByLabelText('Waiting on user input')).toBeTruthy();
 
     act(() =>
@@ -149,7 +170,7 @@ it('follows the live conversation status in the run list and the conversation ba
         status: { type: 'systemError' },
       }),
     );
-    expect(screen.getByText('error')).toBeTruthy();
+    expect(await screen.findByText('error')).toBeTruthy();
     expect(screen.getByLabelText('Error')).toBeTruthy();
     await waitFor(() => expect(view.layoutLoads()).toBeGreaterThan(1));
 
@@ -161,7 +182,7 @@ it('follows the live conversation status in the run list and the conversation ba
         status: { type: 'idle' },
       }),
     );
-    expect(screen.getByText('idle')).toBeTruthy();
+    expect(await screen.findByText('idle')).toBeTruthy();
     expect(screen.getByLabelText('idle')).toBeTruthy();
 
     const loadsBeforeReady = view.layoutLoads();
@@ -178,20 +199,58 @@ it('follows the live conversation status in the run list and the conversation ba
         status: { type: 'not-real' },
       }),
     );
+    const loadsBeforeMarker = view.layoutLoads();
+    act(() => source.emit({ type: 'ready' }));
+    await waitFor(() =>
+      expect(view.layoutLoads()).toBeGreaterThan(loadsBeforeMarker),
+    );
     expect(screen.getByText('idle')).toBeTruthy();
 
     cleanup();
-    expect(source.closed).toBe(true);
+    expect(source.signal.aborted).toBe(true);
   } finally {
     cleanup();
-    FakeEventSource.instances = [];
     queryClient.clear();
-    vi.unstubAllGlobals();
   }
 });
 
+it.each(['archived', 'unarchived', 'deleted'])(
+  'reloads the Runs list when a run is %s elsewhere',
+  async (lifecycle) => {
+    const events = eventStream();
+    await using _ = msw.intercept(events.handler);
+    try {
+      const view = renderHistory({
+        chat: { href: '/zukhruf/v1/session' },
+        history: { href: '/zukhruf/v1/history' },
+        events: { href: eventsHref },
+      });
+      await screen.findByText('idle');
+      const source = await events.opened();
+      const loadsBefore = view.layoutLoads();
+
+      act(() =>
+        source.emit({
+          type: 'change',
+          resource: 'conversation',
+          id: sessionId,
+          lifecycle,
+        }),
+      );
+
+      await waitFor(() =>
+        expect(view.layoutLoads()).toBeGreaterThan(loadsBefore),
+      );
+    } finally {
+      cleanup();
+      queryClient.clear();
+    }
+  },
+);
+
 it('invalidates only the schedule queries named by owner events', async () => {
-  vi.stubGlobal('EventSource', FakeEventSource);
+  const events = eventStream();
+  await using _ = msw.intercept(events.handler);
   try {
     const tasksKey = ['schedules', 'tasks', '/zukhruf/v1/schedules'];
     const inboxKey = ['schedules', 'inbox', '/zukhruf/v1/schedules'];
@@ -204,12 +263,7 @@ it('invalidates only the schedule queries named by owner events', async () => {
       schedules: { href: '/zukhruf/v1/schedules' },
     });
     await screen.findByText('idle');
-    await waitFor(() =>
-      expect(FakeEventSource.instances.map((source) => source.url)).toEqual([
-        eventsHref,
-      ]),
-    );
-    const source = FakeEventSource.instances[0];
+    const source = await events.opened();
 
     act(() =>
       source.emit({
@@ -238,20 +292,18 @@ it('invalidates only the schedule queries named by owner events', async () => {
     expect(queryClient.getQueryState(tasksKey)?.isInvalidated).toBe(false);
   } finally {
     cleanup();
-    FakeEventSource.instances = [];
     queryClient.clear();
-    vi.unstubAllGlobals();
   }
 });
 
-const msw = new Msw();
 const infoHref = '/zukhruf/v1/info';
 const historyHref = '/zukhruf/v1/history';
-const absolute = (path: string) => new URL(path, location.href).href;
 
 function runtimeServing(conversation: () => Record<string, unknown>) {
   const reads = { history: 0 };
+  const events = eventStream();
   const handlers = [
+    events.handler,
     http.get(absolute(infoHref), () =>
       HttpResponse.json({
         capabilities: {
@@ -276,11 +328,10 @@ function runtimeServing(conversation: () => Record<string, unknown>) {
       ]);
     }),
   ];
-  return { handlers, reads };
+  return { handlers, reads, events };
 }
 
 function openHistory() {
-  vi.stubGlobal('EventSource', FakeEventSource);
   const configuration = document.createElement('meta');
   configuration.name = 'deepagents-zukhruf-info';
   configuration.content = infoHref;
@@ -307,20 +358,9 @@ function openHistory() {
     [Symbol.dispose]() {
       cleanup();
       configuration.remove();
-      FakeEventSource.instances = [];
       queryClient.clear();
-      vi.unstubAllGlobals();
     },
   };
-}
-
-async function eventSource() {
-  await waitFor(() =>
-    expect(FakeEventSource.instances.map((source) => source.url)).toEqual([
-      eventsHref,
-    ]),
-  );
-  return FakeEventSource.instances[0];
 }
 
 async function expectConversationNamed(name: string) {
@@ -376,7 +416,7 @@ it('renames the conversation when /events announces its title, and keeps its liv
   await expectConversationNamed(
     'What does the lab report say about potassium?',
   );
-  const source = await eventSource();
+  const source = await runtime.events.opened();
   act(() =>
     source.emit({
       type: 'change',
@@ -385,7 +425,7 @@ it('renames the conversation when /events announces its title, and keeps its liv
       status: { type: 'active', activeFlags: [] },
     }),
   );
-  expect(screen.getByText('active')).toBeTruthy();
+  expect(await screen.findByText('active')).toBeTruthy();
 
   stored.title = 'Potassium lab report';
   act(() =>
@@ -407,7 +447,7 @@ it('leaves the conversation as it is when /events announces the title it already
   await using _ = msw.intercept(...runtime.handlers);
   using __ = openHistory();
   await expectConversationNamed('Potassium lab report');
-  const source = await eventSource();
+  const source = await runtime.events.opened();
   const readsBefore = runtime.reads.history;
 
   act(() =>
@@ -418,13 +458,13 @@ it('leaves the conversation as it is when /events announces the title it already
       title: 'Potassium lab report',
     }),
   );
+  await delivered(source);
 
   expect(
     screen.getByRole('heading', { level: 2, name: 'Potassium lab report' }),
   ).toBeTruthy();
   expect(screen.getAllByTitle('Potassium lab report')).toHaveLength(1);
   expect(screen.getByText('idle')).toBeTruthy();
-  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(runtime.reads.history).toBe(readsBefore);
 });
 
@@ -456,7 +496,7 @@ it.each(Object.entries(mixedTitleEvents))(
     await expectConversationNamed(
       'What does the lab report say about potassium?',
     );
-    const source = await eventSource();
+    const source = await runtime.events.opened();
     const readsBefore = runtime.reads.history;
 
     stored.title = 'Potassium lab report';
@@ -469,8 +509,8 @@ it.each(Object.entries(mixedTitleEvents))(
         ...extra,
       }),
     );
+    await delivered(source);
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(runtime.reads.history).toBe(readsBefore);
     expect(
       screen.getByRole('heading', {

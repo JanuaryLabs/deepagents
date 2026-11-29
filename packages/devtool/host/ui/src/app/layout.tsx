@@ -5,7 +5,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '@zukhruf/shadcn';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   type LoaderFunctionArgs,
   Outlet,
@@ -16,7 +16,6 @@ import {
 import {
   type RuntimeEvent,
   RuntimeEventsProvider,
-  isConversationEvent,
 } from '@deepagents/devtool-history';
 
 import { loadRuntime, queryClient } from './runtime-data.ts';
@@ -37,6 +36,12 @@ export function AppLayout() {
   const [sidebarOpen] = useState(getSidebarStateFromCookie);
   const { transport, history } = useLoaderData<typeof loader>();
   const { revalidate } = useRevalidator();
+  const events = useMemo(
+    () =>
+      transport &&
+      ((options: { signal: AbortSignal }) => transport.events(options)),
+    [transport],
+  );
   const refreshRuntime = useCallback(
     (event: RuntimeEvent) => {
       if (event.type === 'ready') {
@@ -57,7 +62,6 @@ export function AppLayout() {
         });
         return;
       }
-      if (!isConversationEvent(event)) return;
       if ('title' in event) {
         if (
           !history.some(
@@ -66,6 +70,10 @@ export function AppLayout() {
         ) {
           void revalidate();
         }
+        return;
+      }
+      if ('lifecycle' in event) {
+        void revalidate();
         return;
       }
       if (event.child) return;
@@ -81,7 +89,7 @@ export function AppLayout() {
 
   return (
     <RuntimeEventsProvider
-      href={transport?.capabilities.events.href}
+      events={events}
       onEvent={refreshRuntime}
       history={history}
     >

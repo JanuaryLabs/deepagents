@@ -87,6 +87,25 @@ const session = await transport.open(chatId, { signal });
 />;
 ```
 
+`transport.events({ signal })` reads the user's live changes from `GET /events`, through the same `fetch`, as `ZukhrufEvent`s: `ready`, a conversation's `status` (with `child` when the change is a subagent's), its `title`, its `lifecycle` (`archived`, `unarchived` or `deleted`), and the schedules plugin's `schedule-task` and `schedule-run`. Narrow a conversation event with `'status' in event`, `'title' in event` or `'lifecycle' in event`. Every `ready` means "read `history()` again": the stream opened, reopened, or a server source reset, and the server keeps no log to replay. A stream that drops or ends reopens after 3 s; a refused connect throws the `APICallError` and ends the iteration. An event this client does not know is skipped. Aborting `signal` ends the iteration with no error.
+
+```ts
+useEffect(() => {
+  const abort = new AbortController();
+  void (async () => {
+    for await (const event of transport.events({ signal: abort.signal })) {
+      if (
+        event.type === 'ready' ||
+        (event.resource === 'conversation' && !('status' in event))
+      ) {
+        refreshHistory();
+      }
+    }
+  })();
+  return () => abort.abort();
+}, [transport]);
+```
+
 ## Words and languages
 
 Every word the chat draws comes from one typed catalog, `GenaiMessages`. The package ships English (`en`). A host gives its own words on `GenaiMessagesProvider`, above the chat:
