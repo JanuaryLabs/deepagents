@@ -162,7 +162,7 @@ test('on a page with no Clipboard API, as an insecure origin is, the copy button
     configurable: true,
     value: undefined,
   });
-  const errors: unknown[] = [];
+  const errors: Error[] = [];
   const copies: string[] = [];
   try {
     const { container } = render(
