@@ -121,7 +121,7 @@ with built package output.
 ## Change a package and a repo that uses it
 
 To change a package and a repo that uses it together, push the package to
-`main`: the release workflow publishes it (see [MAINTAINERS.md](MAINTAINERS.md)).
+`main`: the release workflow publishes it (see [MAINTAINERS.md](./MAINTAINERS.md)).
 Then install the published version in the other repo:
 
 ```bash
