@@ -1,0 +1,688 @@
+import { createClock } from '@sinonjs/fake-timers';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { Msw } from '@zukhruf/testing/msw';
+import { ClockProvider } from '@zukhruf/ui';
+import { APICallError } from 'ai';
+import { HttpResponse, http } from 'msw';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  AgentProvider,
+  ChatComposer,
+  MessagesError,
+  TurnRefusedError,
+  ZukhrufChatTransport,
+  clearPrefill,
+  readPrefill,
+  useAgent,
+  useAgentMessages,
+  useAgentStatus,
+  writePrefill,
+} from '@deepagents/react-genai';
+
+const msw = new Msw();
+const zukhrufApi = new URL('/zukhruf/v1/session', location.href).href;
+const capabilities = {
+  chat: { href: zukhrufApi },
+  history: { href: '/zukhruf/v1/history' },
+  events: { href: '/zukhruf/v1/events' },
+};
+const chatId = '22222222-2222-4222-8222-222222222222';
+const sse = {
+  'content-type': 'text/event-stream',
+  'x-vercel-ai-ui-message-stream': 'v1',
+};
+/** http()'s own refusal of a turn whose text it cannot store (#5942). */
+const invalidMessage = {
+  error: 'Invalid message',
+  cause: {
+    code: 'api/validation-failed',
+    detail: 'The message holds U+0000.',
+  },
+};
+const threadLimit = {
+  error: 'Too many running conversations',
+  cause: { code: 'zukhruf/agent-thread-limit' },
+};
+
+const sendRefused = 'The message was not sent. Edit it and send again.';
+const sendRateLimited = 'Too many requests. Wait a moment, then send again.';
+const chatRefused = 'The message was not sent.';
+const chatRateLimited = 'Too many requests. Wait a moment, then try again.';
+const chatError = 'Something went wrong. Try again.';
+
+function frames(chunks: readonly object[]) {
+  return chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('');
+}
+
+function answer(text: string) {
+  return new HttpResponse(
+    frames([
+      { type: 'start' },
+      { type: 'text-start', id: 't1' },
+      { type: 'text-delta', id: 't1', delta: text },
+      { type: 'text-end', id: 't1' },
+      { type: 'finish' },
+    ]) + 'data: [DONE]\n\n',
+    { headers: sse },
+  );
+}
+
+function accepted(sessionId: string) {
+  return HttpResponse.json(
+    { ok: true, sessionId, turnId: crypto.randomUUID() },
+    { status: 202 },
+  );
+}
+
+/** The text of the user message a POST carried. */
+async function postedText(request: Request) {
+  const body: { message: { parts: { type: string; text?: string }[] } } =
+    await request.clone().json();
+  return body.message.parts.map((part) => part.text ?? '').join('');
+}
+
+function Chat({
+  composer = true,
+  submitErrorMessage,
+  submitted,
+}: {
+  composer?: boolean;
+  submitErrorMessage?: (error: Error) => string | undefined;
+  submitted?: (outcome: PromiseSettledResult<void>) => void;
+}) {
+  const { submit } = useAgent();
+  const { status } = useAgentStatus();
+  const { messages, error, regenerate } = useAgentMessages();
+  return (
+    <>
+      <ol aria-label="messages">
+        {messages.map((message) => (
+          <li key={message.id}>
+            {message.parts
+              .map((part) => (part.type === 'text' ? part.text : ''))
+              .join('')}
+          </li>
+        ))}
+      </ol>
+      <MessagesError error={error} onRetry={() => void regenerate()} />
+      {composer ? (
+        <ChatComposer.Provider
+          isTaskRunning={status === 'submitted' || status === 'streaming'}
+          {...(submitErrorMessage ? { submitErrorMessage } : {})}
+          onSubmit={({ prompt, persistedPrompt }) => {
+            const sent = submit({ prompt, persistedPrompt });
+            void Promise.allSettled([sent]).then(([outcome]) =>
+              submitted?.(outcome),
+            );
+            return sent;
+          }}
+        >
+          <section aria-label="composer">
+            <ChatComposer.Root>
+              <ChatComposer.Content>
+                <ChatComposer.Editor />
+                <ChatComposer.Error />
+              </ChatComposer.Content>
+            </ChatComposer.Root>
+          </section>
+        </ChatComposer.Provider>
+      ) : null}
+    </>
+  );
+}
+
+/** Sends from outside any composer, as the devtool's follow-up chip does. */
+function SendOutside({
+  submitted,
+}: {
+  submitted: (outcome: PromiseSettledResult<void>) => void;
+}) {
+  const { submit } = useAgent();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        void Promise.allSettled([
+          submit({ prompt: 'chip', persistedPrompt: 'chip' }),
+        ]).then(([outcome]) => submitted(outcome))
+      }
+    >
+      Ask chip
+    </button>
+  );
+}
+
+function Regenerate() {
+  const { regenerate } = useAgentMessages();
+  return (
+    <button type="button" onClick={() => void regenerate()}>
+      Regenerate
+    </button>
+  );
+}
+
+function renderChat(chat: ReactNode) {
+  return render(
+    <ClockProvider clock={createClock()}>
+      <AgentProvider
+        chatId={chatId}
+        transport={new ZukhrufChatTransport({ capabilities })}
+        onResetChat={() => {}}
+      >
+        {chat}
+      </AgentProvider>
+    </ClockProvider>,
+  );
+}
+
+const prompt = () =>
+  screen.getByRole('textbox', { name: 'Rich prompt composer' });
+const bubbles = () =>
+  Array.from(
+    screen.getByRole('list', { name: 'messages' }).querySelectorAll('li'),
+    (item) => item.textContent,
+  );
+const composerAlert = () =>
+  within(screen.getByRole('region', { name: 'composer' })).queryByRole('alert')
+    ?.textContent ?? null;
+
+async function ask(text: string) {
+  const user = userEvent.setup();
+  await user.click(prompt());
+  await user.keyboard(`${text}{Enter}`);
+  return user;
+}
+
+describe('a turn the server refuses before any stream (#6509)', () => {
+  it('takes a refused follow-up out of the chat and gives it back to the composer, with no Try again', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, () =>
+        HttpResponse.json(invalidMessage, { status: 400 }),
+      ),
+    );
+    renderChat(<Chat />);
+
+    await ask('hello');
+
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    expect({
+      bubbles: bubbles(),
+      composer: prompt().textContent,
+      retry: screen.queryByRole('button', { name: 'Try Again' }),
+      alerts: screen.getAllByRole('alert').map((alert) => alert.textContent),
+    }).toEqual({
+      bubbles: [],
+      composer: 'hello',
+      retry: null,
+      alerts: [sendRefused],
+    });
+  });
+
+  it('keeps the chat sentence for a refused submit made outside a composer, and takes its message out', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, () =>
+        HttpResponse.json(invalidMessage, { status: 400 }),
+      ),
+    );
+    const outcome = Promise.withResolvers<PromiseSettledResult<void>>();
+    renderChat(
+      <>
+        <Chat />
+        <SendOutside submitted={outcome.resolve} />
+      </>,
+    );
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Ask chip' }));
+    const settled = await outcome.promise;
+
+    await vi.waitFor(() => expect(bubbles()).toEqual([]));
+    expect({
+      submit:
+        settled.status === 'rejected' &&
+        TurnRefusedError.isInstance(settled.reason),
+      alerts: screen.queryAllByRole('alert').map((alert) => alert.textContent),
+      composer: prompt().textContent,
+      retry: screen.queryByRole('button', { name: 'Try Again' }),
+    }).toEqual({
+      submit: true,
+      alerts: [chatRefused],
+      composer: '',
+      retry: null,
+    });
+  });
+
+  it.each([
+    { status: 400, body: invalidMessage, sentence: chatRefused },
+    { status: 429, body: threadLimit, sentence: chatRateLimited },
+  ])(
+    'keeps a regenerate refused with $status and its Try again, which sends it again',
+    async ({ status, body, sentence }) => {
+      using stack = new DisposableStack();
+      stack.defer(cleanup);
+      let posts = 0;
+      await using _ = msw.intercept(
+        http.post(`${zukhrufApi}/:sessionId`, ({ params }) => {
+          posts += 1;
+          return posts === 2
+            ? HttpResponse.json(body, { status })
+            : accepted(String(params.sessionId));
+        }),
+        http.get(`${zukhrufApi}/:sessionId/stream`, () =>
+          answer(posts === 1 ? 'First answer.' : 'Second answer.'),
+        ),
+      );
+      renderChat(
+        <>
+          <Chat />
+          <Regenerate />
+        </>,
+      );
+      const user = await ask('hello');
+      await vi.waitFor(() =>
+        expect(bubbles()).toEqual(['hello', 'First answer.']),
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Regenerate' }));
+      const retry = await screen.findByRole('button', { name: 'Try Again' });
+      const refused = {
+        bubbles: bubbles(),
+        alerts: screen.getAllByRole('alert').map((alert) => alert.textContent),
+        composer: prompt().textContent,
+      };
+      await user.click(retry);
+
+      await vi.waitFor(() =>
+        expect(bubbles()).toEqual(['hello', 'Second answer.']),
+      );
+      expect(refused).toEqual({
+        bubbles: ['hello'],
+        alerts: [sentence],
+        composer: '',
+      });
+    },
+  );
+
+  it('rejects submit with TurnRefusedError whose cause is the APICallError with the status and the server body', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, () =>
+        HttpResponse.json(invalidMessage, { status: 400 }),
+      ),
+    );
+    const outcome = Promise.withResolvers<PromiseSettledResult<void>>();
+    renderChat(<Chat submitted={outcome.resolve} />);
+
+    await ask('hello');
+    const settled = await outcome.promise;
+
+    expect(settled.status).toBe('rejected');
+    const reason: unknown =
+      settled.status === 'rejected' ? settled.reason : undefined;
+    expect(TurnRefusedError.isInstance(reason)).toBe(true);
+    const cause = TurnRefusedError.isInstance(reason) ? reason.cause : null;
+    expect({
+      apiCallError: APICallError.isInstance(cause),
+      statusCode: cause?.statusCode,
+      body: JSON.parse(cause?.responseBody ?? 'null'),
+    }).toEqual({ apiCallError: true, statusCode: 400, body: invalidMessage });
+  });
+
+  it('keeps what the user typed after a send the server then refuses, and still says so', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const refuse = Promise.withResolvers<void>();
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, async () => {
+        await refuse.promise;
+        return HttpResponse.json(invalidMessage, { status: 400 });
+      }),
+    );
+    renderChat(<Chat />);
+
+    const user = await ask('hello');
+    await user.keyboard('typed meanwhile');
+    refuse.resolve();
+
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    expect({ bubbles: bubbles(), composer: prompt().textContent }).toEqual({
+      bubbles: [],
+      composer: 'typed meanwhile',
+    });
+  });
+
+  it.each([
+    { name: 'a POST lost at the network', reply: () => HttpResponse.error() },
+    {
+      name: 'a POST answered 500',
+      reply: () => HttpResponse.json({ error: 'down' }, { status: 500 }),
+    },
+  ])(
+    'keeps the message with Try again after $name: the server may hold it',
+    async ({ reply }) => {
+      using stack = new DisposableStack();
+      stack.defer(cleanup);
+      await using _ = msw.intercept(
+        http.post(`${zukhrufApi}/:sessionId`, reply),
+      );
+      const outcome = Promise.withResolvers<PromiseSettledResult<void>>();
+      renderChat(<Chat submitted={outcome.resolve} />);
+
+      await ask('hello');
+
+      expect(
+        await screen.findByRole('button', { name: 'Try Again' }),
+      ).toBeInTheDocument();
+      expect({
+        bubbles: bubbles(),
+        submit: (await outcome.promise).status,
+        composer: prompt().textContent,
+        composerAlert: composerAlert(),
+        chatAlert: screen.getAllByRole('alert')[0].textContent,
+      }).toEqual({
+        bubbles: ['hello'],
+        submit: 'fulfilled',
+        composer: '',
+        composerAlert: null,
+        chatAlert: chatError,
+      });
+    },
+  );
+
+  it('keeps an accepted turn whose stream answers 404: only the POST can refuse a turn', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, ({ params }) =>
+        accepted(String(params.sessionId)),
+      ),
+      http.get(`${zukhrufApi}/:sessionId/stream`, () =>
+        HttpResponse.json({ error: 'No stream' }, { status: 404 }),
+      ),
+    );
+    const outcome = Promise.withResolvers<PromiseSettledResult<void>>();
+    renderChat(<Chat submitted={outcome.resolve} />);
+
+    await ask('hello');
+
+    expect(
+      await screen.findByRole('button', { name: 'Try Again' }),
+    ).toBeInTheDocument();
+    expect({
+      bubbles: bubbles(),
+      submit: (await outcome.promise).status,
+    }).toEqual({ bubbles: ['hello'], submit: 'fulfilled' });
+  });
+
+  it('clears a refused prefill, does not send it again on a remount, and gives its text to the composer', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    stack.defer(clearPrefill);
+    await using interception = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, () =>
+        HttpResponse.json(invalidMessage, { status: 400 }),
+      ),
+    );
+    writePrefill({
+      prompt: 'first question',
+      persistedPrompt: 'first question',
+      targetChatId: chatId,
+    });
+    const posts = () =>
+      interception.requests.filter((request) => request.method === 'POST')
+        .length;
+
+    const first = renderChat(<Chat />);
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    expect({
+      pending: readPrefill(),
+      bubbles: bubbles(),
+      composer: prompt().textContent,
+      retry: screen.queryByRole('button', { name: 'Try Again' }),
+    }).toEqual({
+      pending: null,
+      bubbles: [],
+      composer: 'first question',
+      retry: null,
+    });
+    first.unmount();
+
+    renderChat(<Chat />);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(posts()).toBe(1);
+  });
+
+  it('shows a refused prefill with no composer as the chat error, without Try again', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    stack.defer(clearPrefill);
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, () =>
+        HttpResponse.json(invalidMessage, { status: 400 }),
+      ),
+    );
+    writePrefill({
+      prompt: 'first question',
+      persistedPrompt: 'first question',
+      targetChatId: chatId,
+    });
+
+    renderChat(<Chat composer={false} />);
+
+    await vi.waitFor(() =>
+      expect({
+        alert: screen.queryByRole('alert')?.textContent,
+        bubbles: bubbles(),
+        retry: screen.queryByRole('button', { name: 'Try Again' }),
+        pending: readPrefill(),
+      }).toEqual({
+        alert: chatRefused,
+        bubbles: [],
+        retry: null,
+        pending: null,
+      }),
+    );
+  });
+
+  it('gives a queued follow-up the server refuses when its turn comes back to the untouched composer', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const firstEnds = Promise.withResolvers<void>();
+    let streams = 0;
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) =>
+        (await postedText(request)) === 'second'
+          ? HttpResponse.json(invalidMessage, { status: 400 })
+          : accepted(String(params.sessionId)),
+      ),
+      http.get(`${zukhrufApi}/:sessionId/stream`, async () => {
+        streams += 1;
+        if (streams === 1) await firstEnds.promise;
+        return answer('First answer.');
+      }),
+    );
+    renderChat(<Chat />);
+
+    const user = await ask('first');
+    await vi.waitFor(() => expect(streams).toBe(1));
+    await user.keyboard('second{Enter}');
+    await vi.waitFor(() => expect(prompt().textContent).toBe(''));
+    firstEnds.resolve();
+
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    expect({ bubbles: bubbles(), composer: prompt().textContent }).toEqual({
+      bubbles: ['first', 'First answer.'],
+      composer: 'second',
+    });
+  });
+
+  it('keeps what the user typed while a queued follow-up waited, when the server refuses it, and still says so', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const firstEnds = Promise.withResolvers<void>();
+    let streams = 0;
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) =>
+        (await postedText(request)) === 'second'
+          ? HttpResponse.json(invalidMessage, { status: 400 })
+          : accepted(String(params.sessionId)),
+      ),
+      http.get(`${zukhrufApi}/:sessionId/stream`, async () => {
+        streams += 1;
+        if (streams === 1) await firstEnds.promise;
+        return answer('First answer.');
+      }),
+    );
+    renderChat(<Chat />);
+
+    const user = await ask('first');
+    await vi.waitFor(() => expect(streams).toBe(1));
+    await user.keyboard('second{Enter}');
+    await vi.waitFor(() => expect(prompt().textContent).toBe(''));
+    await user.keyboard('typed meanwhile');
+    firstEnds.resolve();
+
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    expect(prompt().textContent).toBe('typed meanwhile');
+  });
+
+  it('gives a turn refused with 429 back with the rate-limit words, and a resend the server accepts streams its answer', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    let posts = 0;
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, ({ params }) => {
+        posts += 1;
+        return posts === 1
+          ? HttpResponse.json(threadLimit, { status: 429 })
+          : accepted(String(params.sessionId));
+      }),
+      http.get(`${zukhrufApi}/:sessionId/stream`, () => answer('The answer.')),
+    );
+    renderChat(<Chat />);
+
+    const user = await ask('hello');
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRateLimited));
+    expect(prompt().textContent).toBe('hello');
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(bubbles()).toEqual(['hello', 'The answer.']));
+    expect(screen.queryAllByRole('alert')).toEqual([]);
+  });
+
+  it("shows the host's words for a refused turn from ChatComposer.Provider's submitErrorMessage", async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, () =>
+        HttpResponse.json(invalidMessage, { status: 400 }),
+      ),
+    );
+    renderChat(
+      <Chat
+        submitErrorMessage={(error) =>
+          TurnRefusedError.isInstance(error)
+            ? 'The question holds characters we cannot read.'
+            : undefined
+        }
+      />,
+    );
+
+    await ask('hello');
+
+    await vi.waitFor(() =>
+      expect(composerAlert()).toBe(
+        'The question holds characters we cannot read.',
+      ),
+    );
+  });
+
+  it("falls back to the catalog's upload words when the host's submitErrorMessage returns undefined", async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const tooLarge = new APICallError({
+      message: 'Upload refused with 413',
+      url: `${zukhrufApi}/${chatId}/uploads`,
+      requestBodyValues: {},
+      statusCode: 413,
+      responseBody: '{}',
+    });
+    renderChat(
+      <ChatComposer.Provider
+        submitErrorMessage={() => undefined}
+        onSubmit={() => Promise.reject(tooLarge)}
+      >
+        <ChatComposer.Root>
+          <ChatComposer.Content>
+            <ChatComposer.Editor />
+            <ChatComposer.Error />
+          </ChatComposer.Content>
+        </ChatComposer.Root>
+      </ChatComposer.Provider>,
+    );
+
+    await ask('hello');
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The file is too large to upload.',
+    );
+  });
+});
+
+describe('MessagesError (#6509)', () => {
+  const rateLimited = new APICallError({
+    message: 'Too many requests',
+    url: `${zukhrufApi}/${chatId}/stream`,
+    requestBodyValues: {},
+    statusCode: 429,
+    responseBody: '{}',
+  });
+
+  it("falls back to the catalog's sentence when children return undefined, and shows the text they return", () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const fallback = render(
+      <MessagesError error={rateLimited} onRetry={() => {}}>
+        {() => undefined}
+      </MessagesError>,
+    );
+    const fellBack = screen.getByRole('alert').textContent;
+    fallback.unmount();
+    render(
+      <MessagesError error={rateLimited} onRetry={() => {}}>
+        {() => 'The host says wait.'}
+      </MessagesError>,
+    );
+
+    expect({
+      fellBack,
+      replaced: screen.getByRole('alert').textContent,
+    }).toEqual({
+      fellBack: 'Too many requests. Wait a moment, then try again.',
+      replaced: 'The host says wait.',
+    });
+  });
+
+  it('shows a failed stream without onRetry, with no button', () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    render(<MessagesError error={new Error('stream broke')} />);
+
+    expect({
+      alert: screen.getByRole('alert').textContent,
+      buttons: screen.queryAllByRole('button'),
+    }).toEqual({ alert: chatError, buttons: [] });
+  });
+});

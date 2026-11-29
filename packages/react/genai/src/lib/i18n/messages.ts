@@ -51,6 +51,8 @@ export type GenaiMessages = {
   'chat.error': string;
   /** The host answered 429. */
   'chat.errorRateLimited': string;
+  /** The server refused the turn before storing it, so it is not in the chat and Try again does not show. */
+  'chat.errorRefused': string;
   'chat.scrollToBottom': string;
   /** The accessible name of the scrolling region that holds the messages. */
   'chat.messagesRegion': string;
@@ -64,6 +66,10 @@ export type GenaiMessages = {
   'composer.placeholder': string;
   /** Shown when the host's submit rejects with anything but a failed upload. */
   'composer.sendFailed': string;
+  /** The server refused the turn; its draft is back in the composer. */
+  'composer.sendRefused': string;
+  /** The server refused the turn with 429; its draft is back in the composer. */
+  'composer.sendRateLimited': string;
   /** An upload the server refused with 413. */
   'composer.uploadTooLarge': string;
   /** An upload the server refused with 415. */
@@ -208,6 +214,7 @@ export const en: GenaiMessages = {
   'chat.retry': 'Try Again',
   'chat.error': 'Something went wrong. Try again.',
   'chat.errorRateLimited': 'Too many requests. Wait a moment, then try again.',
+  'chat.errorRefused': 'The message was not sent.',
   'chat.scrollToBottom': 'Scroll to the latest message',
   'chat.messagesRegion': 'Messages',
   'composer.attachFiles': 'Attach files',
@@ -218,6 +225,9 @@ export const en: GenaiMessages = {
   'composer.editor': 'Rich prompt composer',
   'composer.placeholder': 'Type a message or / for commands',
   'composer.sendFailed': 'Could not send prompt',
+  'composer.sendRefused': 'The message was not sent. Edit it and send again.',
+  'composer.sendRateLimited':
+    'Too many requests. Wait a moment, then send again.',
   'composer.uploadTooLarge': 'The file is too large to upload.',
   'composer.uploadUnsupported': 'This type of file cannot be uploaded.',
   'composer.uploadFailed': 'Could not upload the file. Try again.',

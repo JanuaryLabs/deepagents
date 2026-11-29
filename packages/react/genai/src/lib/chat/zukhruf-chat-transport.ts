@@ -14,6 +14,7 @@ import { type ElementDescriptor, toDescriptor } from '@deepagents/elements';
 
 import type { GenAIInteractiveElement } from '../elements/interactive-element.ts';
 import type { SerializedToolRegistry } from './tools-schema.ts';
+import { TurnRefusedError } from './turn-refused-error.ts';
 import {
   type ZukhrufCapabilities,
   type ZukhrufHistoryItem,
@@ -85,7 +86,17 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
       api: sessionsApi,
       fetch: async (input, init) => {
         const response = await request(input, init);
-        if ((init?.method ?? 'GET').toUpperCase() !== 'POST' || !response.ok) {
+        if ((init?.method ?? 'GET').toUpperCase() !== 'POST') {
+          return response;
+        }
+        // http() answers a turn it will not run with a 4xx before any write; a 5xx or a lost POST may have stored it.
+        if (response.status >= 400 && response.status < 500) {
+          throw new TurnRefusedError(
+            await refusal(response, String(input), 'The turn was refused.'),
+            { withdrawn: false },
+          );
+        }
+        if (!response.ok) {
           return response;
         }
 

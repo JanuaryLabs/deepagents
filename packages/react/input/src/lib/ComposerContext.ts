@@ -4,6 +4,7 @@ import { createContext, use } from 'react';
 import type {
   ActivePopup,
   ComposerAttachmentLabel,
+  ComposerDraftSource,
   ComposerDropTransfer,
   ComposerMediaType,
   ComposerRichLinkMetadata,
@@ -22,6 +23,16 @@ export type ComposerActions = {
   attachImageFiles: (files: Iterable<File>) => void;
   removeImageAttachment: (id: string) => void;
   addRemoteImage: (url: string) => void;
+  /**
+   * Gives back a send that failed outside the composer, such as a turn the
+   * server refused after its submit settled: it replaces the content only
+   * while the composer is untouched, as a rejected submit does, and shows the
+   * error, worded by `submitErrorMessage`, either way.
+   */
+  restoreSubmittedDraft: (
+    source: ComposerDraftSource,
+    options: { error: Error },
+  ) => void;
   handleDrop: (transfer: ComposerDropTransfer) => boolean;
   insertPaste: (content: string) => void;
   insertRichLink: (

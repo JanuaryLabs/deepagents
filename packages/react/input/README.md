@@ -99,6 +99,8 @@ A submission carries its attached files in `files`, in placeholder order (`[Imag
 
 When the promise `onSubmit` returns rejects, the composer shows the error. The draft comes back, its text, images and remote images, only when it was the latest send and the composer is untouched: nothing typed and nothing attached since the send. It then replaces the composer's content. Otherwise the typed draft stays and the failed one does not come back. A rejection named `AbortError`, as an aborted `fetch` gives, shows no error: the user stopped the send, nothing failed. With a `draftKey`, a settled send writes the stored draft only under the same rule: success clears it, a rejection stores the failed draft. After unmount the composer counts as untouched.
 
+A send that fails after its `onSubmit` settled, such as a turn the server refuses once its queued turn comes, is given back with `useComposer().actions.restoreSubmittedDraft(source, { error })`: `source` is a `ComposerDraftSource`, as `onSubmit`'s `editableSource` is. It replaces the content, and with a `draftKey` writes the stored draft, only while the composer is untouched, the same rule a rejected send follows, and shows `error` worded by `submitErrorMessage` either way.
+
 ## Features
 
 [COMPOSER_FEATURE_MATRIX.md](./COMPOSER_FEATURE_MATRIX.md) lists what the composer does and the contract of each feature.

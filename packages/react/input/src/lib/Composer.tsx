@@ -1321,14 +1321,10 @@ function ComposerRootInner({
       history: nextHistory,
       historyCursor: null,
     }));
-    const sentDoc = editor?.state.doc;
-    // Like the Codex desktop app, a settled send owns the composer only while it is the latest send and the composer still holds what submit left in it.
+    // Like the Codex desktop app, a settled send owns the composer only while it is the latest send and the composer is untouched since.
     const ownsComposer = () =>
       latestSendRef.current === send &&
-      (!mountedRef.current ||
-        (sentDoc !== undefined &&
-          editor?.state.doc.eq(sentDoc) === true &&
-          remoteImagesRef.current.length === 0));
+      (!mountedRef.current || composerUntouched());
     if (isThenable(submitResult)) {
       pendingSendsRef.current += 1;
       submitResult
@@ -1379,6 +1375,41 @@ function ComposerRootInner({
         releaseAttachedFile(attached);
       }
     }
+  }
+
+  /** Holds what submit leaves in it: an empty editor and no remote image. */
+  function composerUntouched() {
+    return (
+      editor !== null &&
+      editor.state.doc.eq(editor.schema.nodeFromJSON(emptyDoc())) &&
+      remoteImagesRef.current.length === 0
+    );
+  }
+
+  function restoreSubmittedDraft(
+    source: ComposerDraftSource,
+    { error }: { error: Error },
+  ) {
+    if (composerUntouched()) {
+      const draft = createDraftFromSource({
+        source,
+        slashCommands,
+        mentionCandidates,
+      });
+      remoteImagesRef.current = source.remoteImages;
+      setRemoteImages(source.remoteImages);
+      replaceEditorContent(
+        contentFromStateOrText({
+          state: draft,
+          slashCommands,
+          mentionCandidates,
+          triggers,
+        }),
+      );
+      if (draftKey !== undefined) writeStoredDraft(draftKey, source);
+      editor?.commands.focus('end');
+    }
+    setComposer((state) => ({ ...state, error: submitErrorMessage(error) }));
   }
 
   function reset() {
@@ -1924,6 +1955,7 @@ function ComposerRootInner({
       attachImageFiles,
       removeImageAttachment,
       addRemoteImage,
+      restoreSubmittedDraft,
       handleDrop,
       insertPaste,
       insertRichLink,

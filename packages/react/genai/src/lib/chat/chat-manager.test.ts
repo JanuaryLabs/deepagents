@@ -5,6 +5,7 @@ import type { ChatStatus, ChatTransport, UIMessage, UIMessageChunk } from 'ai';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
+import { admissionTransport } from './admission-transport.ts';
 import {
   ChatManager,
   type ChatManagerOptions,
@@ -12,7 +13,6 @@ import {
   persistedPromptOf,
 } from './chat-manager.ts';
 import { useAgentChatSetup } from './chat.tsx';
-import { prefillTransport } from './prefill-transport.ts';
 import { type PendingPrefill, writePrefill } from './prefill.ts';
 
 type TestChatHelpers = UseChatHelpers<UIMessage>;
@@ -119,9 +119,12 @@ function uploadReceipt(sessionId: string, file: File) {
 function withStubUploads(
   options: Omit<
     ChatManagerOptions,
-    'chat' | 'uploadFile' | 'cancel' | 'onQueueInterrupted'
+    'chat' | 'uploadFile' | 'cancel' | 'onQueueInterrupted' | 'onTurnRefused'
   >,
-): Omit<ChatManagerOptions, 'chat' | 'cancel' | 'onQueueInterrupted'> {
+): Omit<
+  ChatManagerOptions,
+  'chat' | 'cancel' | 'onQueueInterrupted' | 'onTurnRefused'
+> {
   return {
     ...options,
     uploadFile: async (sessionId, file) => uploadReceipt(sessionId, file),
@@ -141,7 +144,7 @@ function imageFile(name = 'shot.png'): File {
 function renderChatManager(
   managerOptions: Omit<
     ChatManagerOptions,
-    'chat' | 'cancel' | 'onQueueInterrupted'
+    'chat' | 'cancel' | 'onQueueInterrupted' | 'onTurnRefused'
   >,
   options: {
     transport: ChatTransport<UIMessage>;
@@ -150,22 +153,28 @@ function renderChatManager(
   },
 ) {
   const chatId = options.chatId ?? crypto.randomUUID();
-  const transport = prefillTransport(options.transport);
+  const managers: ChatManager[] = [];
+  const transport = admissionTransport(options.transport, (admission) =>
+    managers[0].admit(admission),
+  );
   const rendered = renderHook(() => {
     const helpers = useAgentChatSetup({
       chatId,
       initialMessages: options.initialMessages,
       transport,
+      onFinish: (event) => managers[0].finished(event),
     });
-    const [manager] = useState(
-      () =>
-        new ChatManager({
-          ...managerOptions,
-          cancel: async () => {},
-          onQueueInterrupted: () => {},
-          chat: helpers,
-        }),
-    );
+    const [manager] = useState(() => {
+      const created = new ChatManager({
+        ...managerOptions,
+        cancel: async () => {},
+        onQueueInterrupted: () => {},
+        onTurnRefused: () => {},
+        chat: helpers,
+      });
+      managers.push(created);
+      return created;
+    });
     manager.bind(helpers);
     return { helpers, manager };
   });

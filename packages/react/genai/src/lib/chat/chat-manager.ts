@@ -8,7 +8,9 @@ import {
 
 import { isRecord } from '@deepagents/context/browser';
 
+import type { TurnAdmission } from './admission-transport.ts';
 import { clearPrefill, readPrefill, writePrefill } from './prefill.ts';
+import type { TurnRefusedError } from './turn-refused-error.ts';
 import type { ZukhrufChatTransport } from './zukhruf-chat-transport.ts';
 
 type UploadFile = ZukhrufChatTransport['uploadFile'];
@@ -24,6 +26,16 @@ export interface ChatSubmission {
 
 type BoundChat = UseChatHelpers<UIMessage>;
 
+/**
+ * A turn the server refused after its submit had settled, a prefill's or a
+ * queued follow-up's: its message left the chat, and its words wait for the
+ * composer to take them back.
+ */
+export interface TurnRefusal {
+  persistedPrompt: string;
+  error: TurnRefusedError;
+}
+
 export interface ChatManagerOptions {
   chat: BoundChat;
   uploadFile: UploadFile;
@@ -37,6 +49,8 @@ export interface ChatManagerOptions {
    * the hold (docs/aisdk-parity.md G3).
    */
   onQueueInterrupted: (interrupted: boolean) => void;
+  /** Hears a refused turn no submit is waiting on; the chat error stays until it is taken. */
+  onTurnRefused: (refusal: TurnRefusal) => void;
 }
 
 /**
@@ -71,6 +85,14 @@ export class ChatManager {
   /** One per submission not yet handed to the chat: Stop aborts each, so none of them is sent. */
   private readonly unsent = new Set<AbortController>();
   private readonly onQueueInterrupted: (interrupted: boolean) => void;
+  private readonly onTurnRefused: (refusal: TurnRefusal) => void;
+  /** One per submit waiting to hear whether the server takes its turn, by message id. */
+  private readonly admissions = new Map<
+    string,
+    { resolve: () => void; reject: (error: TurnRefusedError) => void }
+  >();
+  /** Refusals heard from the transport, settled once the chat has finished the request. */
+  private readonly refusals = new Map<string, TurnRefusedError>();
 
   onResetChat: (chatId: string) => void;
 
@@ -80,6 +102,7 @@ export class ChatManager {
     this.cancel = options.cancel;
     this.onResetChat = options.onResetChat;
     this.onQueueInterrupted = options.onQueueInterrupted;
+    this.onTurnRefused = options.onTurnRefused;
   }
 
   bind(chat: BoundChat): void {
@@ -87,11 +110,57 @@ export class ChatManager {
   }
 
   /** The chat's `onFinish`: a turn that ends interrupted or aborted holds the queue, as the AI SDK does. */
-  finished: ChatOnFinishCallback<UIMessage> = ({ isAbort, finishReason }) => {
+  finished: ChatOnFinishCallback<UIMessage> = ({
+    isAbort,
+    finishReason,
+    messages,
+  }) => {
     if (isAbort || finishReason === 'interrupted') {
       this.onQueueInterrupted(true);
     }
+    for (const [id, error] of this.refusals) {
+      this.refusals.delete(id);
+      this.settleRefusal(id, error, messages);
+    }
   };
+
+  /** The admission transport's report on a user message's turn. */
+  admit = (admission: TurnAdmission): void => {
+    if (admission.outcome === 'refused') {
+      this.refusals.set(admission.messageId, admission.error);
+      return;
+    }
+    this.admissions.get(admission.messageId)?.resolve();
+  };
+
+  /**
+   * Runs after the chat has set its error: a refused turn leaves the chat, a
+   * refused prefill is not sent again, and the refusal goes to the submit
+   * waiting on it or, when none is, to the host. The chat error keeps the
+   * refusal's sentence until a composer takes the refusal back.
+   */
+  private settleRefusal(
+    id: string,
+    error: TurnRefusedError,
+    messages: UIMessage[],
+  ): void {
+    const refused = messages.find((message) => message.id === id);
+    this.chat.setMessages((current) =>
+      current.filter((message) => message.id !== id),
+    );
+    if (readPrefill()?.messageId === id) clearPrefill();
+    const waiting = this.admissions.get(id);
+    if (waiting) {
+      waiting.reject(error);
+      return;
+    }
+    if (refused) {
+      this.onTurnRefused({
+        persistedPrompt: persistedPromptOf(refused),
+        error,
+      });
+    }
+  }
 
   /** Sends the first queued message, which releases the queue's hold; the rest follow it in order. */
   resumeQueue(): Promise<void> {
@@ -129,19 +198,28 @@ export class ChatManager {
   }
 
   /**
-   * Resolves once the message is queued or handed to the chat; rejects,
+   * Resolves once the server accepts the turn, once the message is queued,
+   * or when the turn's outcome is unknown, such as a POST lost at the network
+   * or a 5xx, which keeps the message for Try again. Rejects with
+   * `TurnRefusedError` when the server refuses the turn: the message leaves
+   * the chat, whose error shows the refusal until a composer takes it back,
+   * as `ChatComposer` does with its own send's. Rejects,
    * sending nothing, when a file cannot be prepared or uploaded. A Stop
    * pressed before it is handed to the chat, while it waits behind another
    * submission or while its files upload, aborts it, and it rejects with an
    * `AbortError`, sending nothing.
    */
-  submit(submission: ChatSubmission): Promise<void> {
+  async submit(submission: ChatSubmission): Promise<void> {
     this.chat.clearError();
     const { files = [], ...message } = submission;
     const chatId = this.chat.id;
+    const id = crypto.randomUUID();
     const submitted = new AbortController();
+    const admission = Promise.withResolvers<void>();
+    const handed = Promise.withResolvers<{ sent: Promise<void> }>();
     this.unsent.add(submitted);
-    return this.submissions.run(async () => {
+    // The admission is awaited outside the job, so a later submission does not wait for this POST's answer.
+    await this.submissions.run(async () => {
       try {
         const uploads = await Promise.all(
           files.map((file) =>
@@ -150,15 +228,25 @@ export class ChatManager {
         );
         submitted.signal.throwIfAborted();
         this.assertCurrentChat(chatId);
-        this.send(
-          uploads.length > 0
-            ? { ...message, metadata: { ...message.metadata, uploads } }
-            : message,
-        );
+        this.admissions.set(id, admission);
+        handed.resolve({
+          sent: this.send(
+            uploads.length > 0
+              ? { ...message, id, metadata: { ...message.metadata, uploads } }
+              : { ...message, id },
+          ),
+        });
       } finally {
         this.unsent.delete(submitted);
       }
     });
+    try {
+      // A queued message's send settles at once; the server's answer comes when its turn does.
+      const { sent } = await handed.promise;
+      await Promise.race([admission.promise, sent]);
+    } finally {
+      this.admissions.delete(id);
+    }
   }
 
   private assertCurrentChat(chatId: string): void {
@@ -173,14 +261,18 @@ export class ChatManager {
     prompt,
     persistedPrompt,
     metadata,
-  }: Omit<ChatSubmission, 'files'> & { id?: string }): void {
+  }: Omit<ChatSubmission, 'files'> & { id: string }): Promise<void> {
     this.onQueueInterrupted(false);
-    void this.chat.sendMessage({
+    return this.chat.sendMessage({
       id,
       role: 'user',
       parts: [{ type: 'text', text: prompt }],
       metadata: { ...metadata, persistedPrompt },
     });
+  }
+
+  clearError(): void {
+    this.chat.clearError();
   }
 
   clearChat(): void {
@@ -266,9 +358,9 @@ export class ChatManager {
    * Sends the chat's pending prefill under its own message id, with its
    * metadata and its uploads' receipts in `metadata.uploads` as `submit`
    * sends them. The transport AgentProvider wraps clears it once a turn
-   * holding that message is accepted, so a send that fails leaves it,
-   * receipts included, for the chat's next mount, and no file is uploaded
-   * again.
+   * holding that message is accepted, and the manager once the server
+   * refuses it; a send whose outcome is unknown leaves it, receipts
+   * included, for the chat's next mount, and no file is uploaded again.
    */
   consumePrefill(chatId: string): void {
     const prefill = readPrefill();
@@ -277,7 +369,7 @@ export class ChatManager {
     const { messageId, prompt, persistedPrompt, uploads, metadata } = prefill;
     void this.submissions.run(async () => {
       this.assertCurrentChat(currentChatId);
-      this.send({
+      void this.send({
         id: messageId,
         prompt,
         persistedPrompt,

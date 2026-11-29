@@ -32,6 +32,7 @@ import {
 import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
 import {
   AgentProvider,
+  TurnRefusedError,
   ZukhrufChatTransport,
   type ZukhrufChildProgress,
   type ZukhrufHistoryItem,
@@ -788,5 +789,37 @@ test('the server types fit the client types without a cast', async ({
       status: { type: 'idle' },
       resume: false,
     },
+  );
+});
+
+test('a turn the real http() refuses throws TurnRefusedError, its cause the APICallError with the status and the body (#6509)', async () => {
+  await using resources = new AsyncDisposableStack();
+  const { app } = await serve(resources, answering());
+  const { transport } = await discover(app);
+  const chatId = crypto.randomUUID();
+
+  const error = await ask(transport, chatId, 'hello\u0000world').then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+
+  assert.ok(TurnRefusedError.isInstance(error), String(error));
+  assert.ok(APICallError.isInstance(error.cause));
+  assert.deepStrictEqual(
+    {
+      statusCode: error.cause.statusCode,
+      url: error.cause.url,
+      code: z
+        .looseObject({ cause: z.looseObject({ code: z.string() }) })
+        .parse(JSON.parse(error.cause.responseBody ?? '')).cause.code,
+    },
+    {
+      statusCode: 400,
+      url: `${MOUNT}/session/${chatId}`,
+      code: 'api/validation-failed',
+    },
+  );
+  assert.ok(
+    (await drain(await ask(transport, chatId, 'hello world'))).length > 0,
   );
 });
