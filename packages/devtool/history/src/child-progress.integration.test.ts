@@ -1,47 +1,44 @@
 import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
+import { EventEmitter, on } from 'node:events';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import {
   ChildProgressList,
+  type RuntimeEvent,
   RuntimeEventsProvider,
 } from '@deepagents/devtool-history';
 import type {
   AgentHistoryItem,
   ChildProgress,
 } from '@deepagents/experimental/zukhruf';
-import type { OwnerEvent } from '@deepagents/experimental/zukhruf/http';
 
 test('DevTool projects owner events into bounded child rows for the selected project and resyncs on ready', async () => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>');
   const previous = Object.getOwnPropertyDescriptors(globalThis);
-  class OwnerEventSource extends EventTarget {
-    static current: OwnerEventSource;
-    readonly #closed = new AbortController();
-    readonly url: string;
-    constructor(url: string) {
-      super();
-      this.url = url;
-      OwnerEventSource.current = this;
-    }
-    get closed() {
-      return this.#closed.signal.aborted;
-    }
-    close() {
-      this.#closed.abort();
-    }
-    emit(event: unknown) {
-      this.dispatchEvent(
-        new MessageEvent('message', { data: JSON.stringify(event) }),
-      );
+  const owner = new EventEmitter<{ event: [RuntimeEvent] }>();
+  const reads: AbortSignal[] = [];
+  async function* events({ signal }: { signal: AbortSignal }) {
+    reads.push(signal);
+    try {
+      for await (const [event] of on(owner, 'event', { signal })) {
+        yield event;
+      }
+    } catch (error) {
+      if (!signal.aborted) throw error;
     }
   }
+  const send = async (event: RuntimeEvent) =>
+    act(async () => {
+      owner.emit('event', event);
+      await setImmediate();
+    });
   Object.defineProperties(globalThis, {
     window: { value: dom.window, configurable: true },
     document: { value: dom.window.document, configurable: true },
-    EventSource: { value: OwnerEventSource, configurable: true },
     IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
   });
   const container = dom.window.document.getElementById('root');
@@ -86,7 +83,7 @@ test('DevTool projects owner events into bounded child rows for the selected pro
     act(() =>
       root.render(
         createElement(RuntimeEventsProvider, {
-          href: '/runtime/events',
+          events,
           history,
           onEvent: () => {},
           children: createElement(ChildProgressList, { treeId }),
@@ -94,18 +91,16 @@ test('DevTool projects owner events into bounded child rows for the selected pro
       ),
     );
   const emit = async (progress: ChildProgress) =>
-    act(() =>
-      OwnerEventSource.current.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: progress.chatId,
-        status: { type: 'idle' },
-        child: progress,
-      } satisfies OwnerEvent),
-    );
+    send({
+      type: 'change',
+      resource: 'conversation',
+      id: progress.chatId,
+      status: { type: 'idle' },
+      child: progress,
+    });
   try {
     await render('project-one');
-    assert.equal(OwnerEventSource.current.url, '/runtime/events');
+    assert.equal(reads.length, 1);
     assert.match(container.textContent ?? '', /research/);
     assert.match(container.textContent ?? '', /Queued/);
     assert.doesNotMatch(container.textContent ?? '', /other/);
@@ -146,31 +141,11 @@ test('DevTool projects owner events into bounded child rows for the selected pro
     assert.match(container.textContent ?? '', /Waiting on approval/);
     await emit({ ...child, state: 'waitingOnUserInput' });
     assert.match(container.textContent ?? '', /Waiting on user input/);
-    await act(() =>
-      OwnerEventSource.current.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: child.chatId,
-        status: { type: 'idle' },
-        child: { ...child, state: 'invalid' },
-      }),
-    );
-    assert.match(container.textContent ?? '', /Waiting on user input/);
-    await act(() =>
-      OwnerEventSource.current.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: child.chatId,
-        status: { type: 'idle' },
-        child: { ...child, activities: { unbounded: {} } },
-      }),
-    );
-    assert.match(container.textContent ?? '', /Waiting on user input/);
     history[0] = {
       ...history[0],
       children: [{ ...child, state: 'completed', activities: {} }],
     };
-    await act(() => OwnerEventSource.current.emit({ type: 'ready' }));
+    await send({ type: 'ready' });
     await render('project-one');
     assert.match(container.textContent ?? '', /Completed/);
     assert.doesNotMatch(container.textContent ?? '', /Waiting on/);
@@ -181,14 +156,12 @@ test('DevTool projects owner events into bounded child rows for the selected pro
     assert.equal(container.textContent, '');
   } finally {
     await act(() => root.unmount());
-    assert.equal(OwnerEventSource.current.closed, true);
+    assert.deepStrictEqual(
+      reads.map((signal) => signal.aborted),
+      [true],
+    );
     dom.window.close();
-    for (const key of [
-      'window',
-      'document',
-      'EventSource',
-      'IS_REACT_ACT_ENVIRONMENT',
-    ]) {
+    for (const key of ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT']) {
       if (previous[key]) Object.defineProperty(globalThis, key, previous[key]);
       else Reflect.deleteProperty(globalThis, key);
     }

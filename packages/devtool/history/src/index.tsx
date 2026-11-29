@@ -22,29 +22,21 @@ import type {
   ChildProgress,
   ConversationStatus,
 } from '@deepagents/experimental/zukhruf';
-import type { OwnerEvent } from '@deepagents/experimental/zukhruf/http';
+import type { ConversationOwnerEvent } from '@deepagents/experimental/zukhruf/http';
+import type { ScheduledChange } from '@deepagents/experimental/zukhruf/schedules';
 
 export type { ConversationStatus } from '@deepagents/experimental/zukhruf';
 
-export type ConversationStatusEvent = {
-  type: 'change';
-  resource: 'conversation';
-  id: string;
-  status: ConversationStatus;
-  child?: ChildProgress;
-};
+/** One event of the runtime's `GET /events`, as `ZukhrufChatTransport.events()` yields it. */
+export type RuntimeEvent =
+  | { readonly type: 'ready' }
+  | ConversationOwnerEvent
+  | Exclude<ScheduledChange, { type: 'reset' }>;
 
-export type ConversationTitleEvent = {
-  type: 'change';
-  resource: 'conversation';
-  id: string;
-  title: string;
-};
-
-export type ConversationEvent =
-  ConversationStatusEvent | ConversationTitleEvent;
-
-export type RuntimeEvent = OwnerEvent;
+type ConversationStatusEvent = Extract<
+  ConversationOwnerEvent,
+  { readonly status: ConversationStatus }
+>;
 
 export function conversationName(
   record: Pick<AgentHistoryItem, 'chatId' | 'title' | 'preview'>,
@@ -71,12 +63,19 @@ const ConversationStatusContext = createContext<LiveStatuses | null>(null);
 const RuntimeHistoryContext = createContext<readonly AgentHistoryItem[]>([]);
 
 export function RuntimeEventsProvider({
-  href,
+  events,
   onEvent,
   history = [],
   children,
 }: {
-  href: string | undefined;
+  /**
+   * Reads the runtime's events until `signal` aborts, such as
+   * `(options) => transport.events(options)`. A new function reopens the
+   * stream, so keep it stable across renders.
+   */
+  events:
+    | ((options: { signal: AbortSignal }) => AsyncIterable<RuntimeEvent>)
+    | undefined;
   onEvent: (event: RuntimeEvent) => void;
   history?: readonly AgentHistoryItem[];
   children: ReactNode;
@@ -84,24 +83,22 @@ export function RuntimeEventsProvider({
   const [statuses, setStatuses] = useState<LiveStatuses>(new Map());
   const notify = useEffectEvent(onEvent);
   useEffect(() => {
-    if (!href) return;
-    const source = new EventSource(href);
-    const handleEvent = (message: MessageEvent<string>) => {
-      const event = parseRuntimeEvent(message.data);
-      if (!event) return;
-      if (event.type === 'ready') {
-        setStatuses(new Map());
-      } else if (isConversationEvent(event) && 'status' in event) {
-        setStatuses((previous) => new Map(previous).set(event.id, event));
+    if (!events) return;
+    const abort = new AbortController();
+    void (async () => {
+      for await (const event of events({ signal: abort.signal })) {
+        if (event.type === 'ready') {
+          setStatuses(new Map());
+        } else if ('status' in event) {
+          setStatuses((previous) => new Map(previous).set(event.id, event));
+        }
+        notify(event);
       }
-      notify(event);
-    };
-    source.addEventListener('message', handleEvent);
-    return () => {
-      source.removeEventListener('message', handleEvent);
-      source.close();
-    };
-  }, [href]);
+    })()
+      // A refused stream ends the reads; the sidebar keeps the loaded snapshot.
+      .catch((error: unknown) => console.error(error));
+    return () => abort.abort();
+  }, [events]);
   return (
     <ConversationStatusContext value={statuses}>
       <RuntimeHistoryContext value={history}>{children}</RuntimeHistoryContext>
@@ -192,100 +189,6 @@ export function ChildProgressList({
           })}
       </ul>
     </section>
-  );
-}
-
-export function isConversationEvent(
-  event: RuntimeEvent,
-): event is ConversationEvent {
-  if (event.type !== 'change' || event.resource !== 'conversation') {
-    return false;
-  }
-  if (event.title !== undefined) {
-    return (
-      typeof event.title === 'string' &&
-      event.status === undefined &&
-      event.child === undefined
-    );
-  }
-  return (
-    isConversationStatus(event.status) &&
-    (event.child === undefined ||
-      (isChildProgress(event.child) && event.child.chatId === event.id))
-  );
-}
-
-function parseRuntimeEvent(data: string): RuntimeEvent | undefined {
-  let event: unknown;
-  try {
-    event = JSON.parse(data);
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(event) || typeof event.type !== 'string') return undefined;
-  if (event.type === 'ready') return { type: 'ready' };
-  if (
-    event.type !== 'change' ||
-    typeof event.resource !== 'string' ||
-    !event.resource ||
-    typeof event.id !== 'string' ||
-    !event.id
-  ) {
-    return undefined;
-  }
-  const change: RuntimeEvent = {
-    ...event,
-    type: 'change',
-    resource: event.resource,
-    id: event.id,
-  };
-  if (change.resource === 'conversation' && !isConversationEvent(change)) {
-    return undefined;
-  }
-  return change;
-}
-
-function isConversationStatus(value: unknown): value is ConversationStatus {
-  if (!isRecord(value) || typeof value.type !== 'string') return false;
-  if (value.type === 'idle' || value.type === 'systemError') return true;
-  return (
-    value.type === 'active' &&
-    Array.isArray(value.activeFlags) &&
-    value.activeFlags.every(
-      (flag) => flag === 'waitingOnApproval' || flag === 'waitingOnUserInput',
-    )
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isChildProgress(value: unknown): value is ChildProgress {
-  if (
-    !isRecord(value) ||
-    !isRecord(value.activities) ||
-    !['chatId', 'treeId', 'path', 'parentChatId', 'declarationName'].every(
-      (key) => typeof value[key] === 'string',
-    ) ||
-    typeof value.state !== 'string' ||
-    !Object.hasOwn(childStateLabels, value.state)
-  )
-    return false;
-  return Object.entries(value.activities).every(
-    ([kind, activity]) =>
-      Object.hasOwn(activityLabels, kind) &&
-      isRecord(activity) &&
-      activity.type === kind &&
-      typeof activity.at === 'number' &&
-      Number.isFinite(activity.at) &&
-      (activity.outcome === undefined ||
-        activity.outcome === 'completed' ||
-        activity.outcome === 'failed' ||
-        activity.outcome === 'cancelled') &&
-      ['id', 'actorPath', 'targetPath', 'streamId'].every(
-        (key) => typeof activity[key] === 'string',
-      ),
   );
 }
 

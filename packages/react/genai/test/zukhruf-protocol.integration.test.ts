@@ -29,12 +29,19 @@ import {
   defineStack,
   defineTool,
 } from '@deepagents/experimental/zukhruf';
-import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
+import {
+  type ConversationOwnerEvent,
+  type HttpEnv,
+  type HttpProjection,
+  http,
+} from '@deepagents/experimental/zukhruf/http';
 import {
   AgentProvider,
   TurnRefusedError,
   ZukhrufChatTransport,
   type ZukhrufChildProgress,
+  type ZukhrufConversationEvent,
+  type ZukhrufEvent,
   type ZukhrufHistoryItem,
   type ZukhrufSession,
   useAgentMessages,
@@ -122,7 +129,10 @@ function askingApproval() {
 async function serve(
   resources: AsyncDisposableStack,
   model: MockLanguageModelV4,
-  { approval = false } = {},
+  {
+    approval = false,
+    projections = [],
+  }: { approval?: boolean; projections?: readonly HttpProjection[] } = {},
 ) {
   const directory = resources.use(
     await new TemporaryFiles().directory('react-genai-zukhruf-'),
@@ -159,7 +169,7 @@ async function serve(
     if (userId) context.set('userId', userId);
     return next();
   });
-  app.route(MOUNT, http(host));
+  app.route(MOUNT, http(host, ...projections));
   return { app, host };
 }
 
@@ -762,6 +772,8 @@ test('the server types fit the client types without a cast', async ({
   await sessionStatus(app, chatId, 'idle', signal);
   const item = (served: AgentHistoryItem): ZukhrufHistoryItem => served;
   const child = (served: ChildProgress): ZukhrufChildProgress => served;
+  const event = (served: ConversationOwnerEvent): ZukhrufConversationEvent =>
+    served;
   const session = (
     served: Omit<SessionRead, 'status'>,
   ): Omit<ZukhrufSession, 'resume'> => served;
@@ -781,6 +793,12 @@ test('the server types fit the client types without a cast', async ({
       session: session(read),
       status,
       resume,
+      event: event({
+        type: 'change',
+        resource: 'conversation',
+        id: chatId,
+        lifecycle: 'archived',
+      }),
     },
     {
       item: (await transport.history())[0],
@@ -788,6 +806,12 @@ test('the server types fit the client types without a cast', async ({
       session: wire,
       status: { type: 'idle' },
       resume: false,
+      event: {
+        type: 'change',
+        resource: 'conversation',
+        id: chatId,
+        lifecycle: 'archived',
+      },
     },
   );
 });
@@ -821,5 +845,356 @@ test('a turn the real http() refuses throws TurnRefusedError, its cause the APIC
   );
   assert.ok(
     (await drain(await ask(transport, chatId, 'hello world'))).length > 0,
+  );
+});
+
+/** Reads `transport.events()` one event at a time; disposing aborts it. */
+function subscribe(transport: ZukhrufChatTransport) {
+  const abort = new AbortController();
+  const iterator = transport
+    .events({ signal: abort.signal })
+    [Symbol.asyncIterator]();
+  const next = async () => {
+    const result = await iterator.next();
+    assert.ok(!result.done, 'the events ended');
+    return result.value;
+  };
+  return {
+    next,
+    /** The events up to and including the first one `last` accepts. */
+    async until(last: (event: ZukhrufEvent) => boolean) {
+      const seen: ZukhrufEvent[] = [];
+      for (;;) {
+        const event = await next();
+        seen.push(event);
+        if (last(event)) return seen;
+      }
+    },
+    async [Symbol.asyncDispose]() {
+      abort.abort();
+      await iterator.return();
+    },
+  };
+}
+
+function counting(request: Fetch, href: string) {
+  const calls = { count: 0 };
+  const fetch: Fetch = (input, init) => {
+    if (String(input) === href) calls.count++;
+    return request(input, init);
+  };
+  return { calls, fetch };
+}
+
+async function rename(request: Fetch, href: string, title: string) {
+  const response = await request(href, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  assert.equal(response.status, 204, await response.clone().text());
+}
+
+test('events yields ready, then a turn status going active and back to idle', async () => {
+  await using resources = new AsyncDisposableStack();
+  const { app } = await serve(resources, answering());
+  const { transport } = await discover(app);
+  await using events = subscribe(transport);
+  assert.deepStrictEqual(await events.next(), { type: 'ready' });
+  const chatId = crypto.randomUUID();
+
+  await drain(await ask(transport, chatId, 'Hello'));
+
+  assert.deepStrictEqual(
+    await events.until(
+      (event) => 'status' in event && event.status.type === 'idle',
+    ),
+    [
+      {
+        type: 'change',
+        resource: 'conversation',
+        id: chatId,
+        status: { type: 'active', activeFlags: [] },
+      },
+      {
+        type: 'change',
+        resource: 'conversation',
+        id: chatId,
+        status: { type: 'idle' },
+      },
+    ],
+  );
+});
+
+test('events yields a rename as { title } and archive, unarchive and delete as lifecycle events', async ({
+  signal,
+}) => {
+  await using resources = new AsyncDisposableStack();
+  const { app } = await serve(resources, answering());
+  const { transport, request } = await discover(app);
+  const chatId = crypto.randomUUID();
+  await drain(await ask(transport, chatId, 'Hello'));
+  await sessionStatus(app, chatId, 'idle', signal);
+  await using events = subscribe(transport);
+  assert.deepStrictEqual(await events.next(), { type: 'ready' });
+  const session = `${transport.capabilities.chat.href}/${chatId}`;
+
+  await rename(request, `${session}/title`, 'Renamed');
+  for (const [url, method] of [
+    [`${session}/archive`, 'POST'],
+    [`${session}/unarchive`, 'POST'],
+    [session, 'DELETE'],
+  ]) {
+    const response = await request(url, { method });
+    assert.ok(response.ok, await response.clone().text());
+  }
+
+  const seen = await events.until(
+    (event) => 'lifecycle' in event && event.lifecycle === 'deleted',
+  );
+  assert.deepStrictEqual(
+    seen.map((event) =>
+      event.type === 'change' && event.resource === 'conversation'
+        ? 'title' in event
+          ? `title:${event.title}`
+          : 'lifecycle' in event
+            ? `lifecycle:${event.lifecycle}`
+            : `status:${event.status.type}`
+        : event.type,
+    ),
+    [
+      'title:Renamed',
+      'lifecycle:archived',
+      'lifecycle:unarchived',
+      'lifecycle:deleted',
+    ],
+  );
+  assert.deepStrictEqual(
+    seen.map((event) => event.type === 'change' && event.id),
+    [chatId, chatId, chatId, chatId],
+  );
+});
+
+test('events leaves out another user conversations', async ({ signal }) => {
+  await using resources = new AsyncDisposableStack();
+  const { app } = await serve(resources, answering());
+  const { transport: mine } = await discover(app);
+  const { transport: theirs } = await discover(app, 'user-2');
+  await using events = subscribe(theirs);
+  assert.deepStrictEqual(await events.next(), { type: 'ready' });
+  const myChat = crypto.randomUUID();
+  const theirChat = crypto.randomUUID();
+
+  await drain(await ask(mine, myChat, 'Mine'));
+  await sessionStatus(app, myChat, 'idle', signal);
+  await drain(await ask(theirs, theirChat, 'Theirs'));
+
+  const seen = await events.until(
+    (event) => 'status' in event && event.status.type === 'idle',
+  );
+  assert.deepStrictEqual(
+    [...new Set(seen.map((event) => event.type === 'change' && event.id))],
+    [theirChat],
+  );
+});
+
+test.each([
+  ['ends', (stream: ReadableStreamDefaultController) => stream.close()],
+  [
+    'fails with a network error',
+    (stream: ReadableStreamDefaultController) =>
+      stream.error(new TypeError('terminated')),
+  ],
+])(
+  'events reconnects when the stream %s, yields ready again, and keeps delivering',
+  async (_drop, drop) => {
+    await using resources = new AsyncDisposableStack();
+    const { app } = await serve(resources, answering());
+    const { transport, request } = await discover(app);
+    const href = transport.capabilities.events.href;
+    const opened = counting(request, href);
+    const dropFirst: Fetch = async (input, init) => {
+      const response = await opened.fetch(input, init);
+      if (String(input) !== href || opened.calls.count > 1) return response;
+      assert.ok(response.body);
+      const reader = response.body.getReader();
+      const { value } = await reader.read();
+      await reader.cancel();
+      return new Response(
+        new ReadableStream({
+          start(stream) {
+            stream.enqueue(value);
+          },
+          pull: drop,
+        }),
+        response,
+      );
+    };
+    const dropping = new ZukhrufChatTransport({
+      capabilities: transport.capabilities,
+      fetch: dropFirst,
+    });
+    const chatId = crypto.randomUUID();
+    await drain(await ask(transport, chatId, 'Hello'));
+    await using events = subscribe(dropping);
+    assert.deepStrictEqual(await events.next(), { type: 'ready' });
+    assert.deepStrictEqual(await events.next(), { type: 'ready' });
+
+    await rename(
+      request,
+      `${transport.capabilities.chat.href}/${chatId}/title`,
+      'After the drop',
+    );
+
+    assert.deepStrictEqual(await events.until((event) => 'title' in event), [
+      {
+        type: 'change',
+        resource: 'conversation',
+        id: chatId,
+        title: 'After the drop',
+      },
+    ]);
+    assert.equal(opened.calls.count, 2);
+  },
+);
+
+test('events throws the APICallError of a refused connect, and does not reconnect', async ({
+  signal,
+}) => {
+  await using resources = new AsyncDisposableStack();
+  const { app } = await serve(resources, answering());
+  const { transport } = await discover(app);
+  const href = transport.capabilities.events.href;
+  const anonymous = counting(
+    (input, init) => Promise.resolve(app.request(input, init)),
+    href,
+  );
+  const refused = new ZukhrufChatTransport({
+    capabilities: transport.capabilities,
+    fetch: anonymous.fetch,
+  });
+
+  const error = await Array.fromAsync(refused.events({ signal })).then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+
+  assert.ok(APICallError.isInstance(error), String(error));
+  assert.deepStrictEqual(
+    {
+      statusCode: error.statusCode,
+      url: error.url,
+      connects: anonymous.calls.count,
+    },
+    { statusCode: 401, url: href, connects: 1 },
+  );
+});
+
+test('events ends when its signal aborts, and makes no further request', async () => {
+  await using resources = new AsyncDisposableStack();
+  const { app } = await serve(resources, answering());
+  const { transport, request } = await discover(app);
+  const href = transport.capabilities.events.href;
+  const opened = counting(request, href);
+  const counted = new ZukhrufChatTransport({
+    capabilities: transport.capabilities,
+    fetch: opened.fetch,
+  });
+  const abort = new AbortController();
+  const events = counted
+    .events({ signal: abort.signal })
+    [Symbol.asyncIterator]();
+  assert.deepStrictEqual(await events.next(), {
+    done: false,
+    value: { type: 'ready' },
+  });
+  const pending = events.next();
+
+  abort.abort();
+
+  assert.deepStrictEqual(await pending, { done: true, value: undefined });
+  assert.equal(opened.calls.count, 1);
+});
+
+test('events ends with no error when its signal aborts while it connects', async ({
+  signal: testSignal,
+}) => {
+  await using resources = new AsyncDisposableStack();
+  const { app } = await serve(resources, answering());
+  const { transport } = await discover(app);
+  let connects = 0;
+  const connecting = new ZukhrufChatTransport({
+    capabilities: transport.capabilities,
+    fetch: (_input, init) => {
+      connects++;
+      const signal = init?.signal;
+      assert.ok(signal);
+      // As fetch does: an abort rejects the pending request with the signal's reason.
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        }),
+      );
+    },
+  });
+  const abort = new AbortController();
+  const events = Array.fromAsync(connecting.events({ signal: abort.signal }));
+  await waitFor(() => assert.equal(connects, 1), { signal: testSignal });
+
+  abort.abort();
+
+  assert.deepStrictEqual(await events, []);
+  assert.equal(connects, 1);
+});
+
+test('events skips an event this client does not know or that breaks the protocol shape', async () => {
+  await using resources = new AsyncDisposableStack();
+  const child = {
+    chatId: 'child-1',
+    treeId: 'root-1',
+    path: '/root/research',
+    parentChatId: 'root-1',
+    declarationName: 'researcher',
+    state: 'running',
+    activities: {},
+  };
+  const status = { type: 'idle' };
+  const plugin: HttpProjection = {
+    project: () => ({
+      capabilities: {},
+      events: async () =>
+        (async function* () {
+          yield { type: 'change', resource: 'other', id: 'x' } as const;
+          for (const shape of [
+            { status: { type: 'not-real' } },
+            { status, child: { ...child, state: 'invalid' } },
+            { status, child: { ...child, activities: { unbounded: {} } } },
+            { status, child: { ...child, chatId: 'another-child' } },
+            { title: 'Mixed', status },
+            { title: 'Mixed', status, child },
+          ]) {
+            yield {
+              type: 'change',
+              resource: 'conversation',
+              id: child.chatId,
+              ...shape,
+            } as const;
+          }
+          yield { type: 'change', resource: 'schedule-task', id: 'task-1' };
+        })(),
+    }),
+  };
+  const { app } = await serve(resources, answering(), {
+    projections: [plugin],
+  });
+  const { transport } = await discover(app);
+  await using events = subscribe(transport);
+
+  assert.deepStrictEqual(
+    await events.until((event) => event.type === 'change'),
+    [
+      { type: 'ready' },
+      { type: 'change', resource: 'schedule-task', id: 'task-1' },
+    ],
   );
 });

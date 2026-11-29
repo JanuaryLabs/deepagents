@@ -34,6 +34,8 @@ import type {
   AgentPluginInitialization,
   TurnCancellation,
 } from '../../runtime/agent-runtime.ts';
+import type { ChildProgress } from '../../runtime/conversation-status/child-progress.ts';
+import type { ConversationStatus } from '../../runtime/conversation-status/projector.ts';
 
 export type HttpEnv = { Variables: { userId: string } };
 
@@ -44,6 +46,29 @@ export type OwnerEvent =
       readonly resource: string;
       readonly id: string;
       readonly [key: string]: unknown;
+    };
+
+/** The `resource: 'conversation'` events `GET /events` sends: a status change, a rename, or an archive, unarchive or delete. */
+export type ConversationOwnerEvent =
+  | {
+      readonly type: 'change';
+      readonly resource: 'conversation';
+      readonly id: string;
+      readonly status: ConversationStatus;
+      /** Set when the change is a subagent's; `child.chatId === id`. */
+      readonly child?: ChildProgress;
+    }
+  | {
+      readonly type: 'change';
+      readonly resource: 'conversation';
+      readonly id: string;
+      readonly title: string;
+    }
+  | {
+      readonly type: 'change';
+      readonly resource: 'conversation';
+      readonly id: string;
+      readonly lifecycle: 'archived' | 'unarchived' | 'deleted';
     };
 
 type OwnerEventNotification =
@@ -657,21 +682,21 @@ export function http(
                 id: event.conversation.chatId,
                 status: event.status,
                 ...(event.child ? { child: event.child } : {}),
-              } satisfies OwnerEvent;
+              } satisfies ConversationOwnerEvent;
             } else if (event.type === 'titled') {
               yield {
                 type: 'change',
                 resource: 'conversation',
                 id: event.conversation.chatId,
                 title: event.title,
-              } satisfies OwnerEvent;
+              } satisfies ConversationOwnerEvent;
             } else {
               yield {
                 type: 'change',
                 resource: 'conversation',
                 id: event.conversation.chatId,
                 lifecycle: event.type,
-              } satisfies OwnerEvent;
+              } satisfies ConversationOwnerEvent;
             }
           }
         },

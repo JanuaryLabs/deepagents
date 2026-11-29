@@ -96,6 +96,62 @@ export interface ZukhrufTurn {
   readonly error?: string;
 }
 
+/** `GET /events` (re)opened, or a server source reset: read `history()` again. */
+export interface ZukhrufReadyEvent {
+  readonly type: 'ready';
+}
+
+export interface ZukhrufConversationStatusEvent {
+  readonly type: 'change';
+  readonly resource: 'conversation';
+  readonly id: string;
+  readonly status: ZukhrufConversationStatus;
+  /** Set when the change is a subagent's; `child.chatId === id`. */
+  readonly child?: ZukhrufChildProgress;
+}
+
+export interface ZukhrufConversationTitleEvent {
+  readonly type: 'change';
+  readonly resource: 'conversation';
+  readonly id: string;
+  readonly title: string;
+}
+
+export interface ZukhrufConversationLifecycleEvent {
+  readonly type: 'change';
+  readonly resource: 'conversation';
+  readonly id: string;
+  readonly lifecycle: 'archived' | 'unarchived' | 'deleted';
+}
+
+/** The schedules plugin's task was created, changed or removed. */
+export interface ZukhrufScheduleTaskEvent {
+  readonly type: 'change';
+  readonly resource: 'schedule-task';
+  readonly id: string;
+}
+
+/** The schedules plugin's task `taskId` started or finished a run. */
+export interface ZukhrufScheduleRunEvent {
+  readonly type: 'change';
+  readonly resource: 'schedule-run';
+  readonly id: string;
+  readonly taskId: string;
+}
+
+/** The wire tells these apart by key: narrow with `'status' in event`, `'title' in event` or `'lifecycle' in event`. */
+export type ZukhrufConversationEvent =
+  | ZukhrufConversationStatusEvent
+  | ZukhrufConversationTitleEvent
+  | ZukhrufConversationLifecycleEvent;
+
+/** One event of `GET /events`. */
+export type ZukhrufEvent =
+  | ZukhrufReadyEvent
+  | ZukhrufConversationEvent
+  | ZukhrufScheduleTaskEvent
+  | ZukhrufScheduleRunEvent;
+
 /** An opened conversation: what a chat starts from. */
 export interface ZukhrufSession {
   readonly messages: UIMessage[];
@@ -189,6 +245,40 @@ export const historySchema: z.ZodType<ZukhrufHistoryItem[]> = z.array(
     children: z.array(childProgressSchema).optional(),
   }),
 );
+
+const conversationChange = {
+  type: z.literal('change'),
+  resource: z.literal('conversation'),
+  id: z.string(),
+};
+
+/** Strict objects, so that one event cannot read as two of the conversation shapes. */
+export const eventSchema: z.ZodType<ZukhrufEvent> = z.union([
+  z.strictObject({ type: z.literal('ready') }),
+  z
+    .strictObject({
+      ...conversationChange,
+      status: conversationStatusSchema,
+      child: childProgressSchema.optional(),
+    })
+    .refine(({ id, child }) => child === undefined || child.chatId === id),
+  z.strictObject({ ...conversationChange, title: z.string() }),
+  z.strictObject({
+    ...conversationChange,
+    lifecycle: z.enum(['archived', 'unarchived', 'deleted']),
+  }),
+  z.strictObject({
+    type: z.literal('change'),
+    resource: z.literal('schedule-task'),
+    id: z.string(),
+  }),
+  z.strictObject({
+    type: z.literal('change'),
+    resource: z.literal('schedule-run'),
+    id: z.string(),
+    taskId: z.string(),
+  }),
+]);
 
 const turnSchema: z.ZodType<ZukhrufTurn> = z.looseObject({
   turnId: z.string(),
