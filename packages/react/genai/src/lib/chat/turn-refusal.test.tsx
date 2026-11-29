@@ -1,11 +1,17 @@
 import { createClock } from '@sinonjs/fake-timers';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { Msw } from '@zukhruf/testing/msw';
 import { ClockProvider } from '@zukhruf/ui';
 import { APICallError } from 'ai';
 import { HttpResponse, http } from 'msw';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -86,10 +92,12 @@ async function postedText(request: Request) {
 
 function Chat({
   composer = true,
+  draftKey,
   submitErrorMessage,
   submitted,
 }: {
   composer?: boolean;
+  draftKey?: string;
   submitErrorMessage?: (error: Error) => string | undefined;
   submitted?: (outcome: PromiseSettledResult<void>) => void;
 }) {
@@ -111,6 +119,7 @@ function Chat({
       {composer ? (
         <ChatComposer.Provider
           isTaskRunning={status === 'submitted' || status === 'streaming'}
+          draftKey={draftKey}
           {...(submitErrorMessage ? { submitErrorMessage } : {})}
           onSubmit={({ prompt, persistedPrompt, files, uploadedFiles }) => {
             const sent = submit({
@@ -832,6 +841,293 @@ describe('a turn the server refuses before any stream (#6509)', () => {
       uploads: await postedUploads(seconds[1]),
       uploadRequests: uploads.length,
     }).toEqual({ uploads: [chartReceipt], uploadRequests: 1 });
+  });
+});
+
+/** Answers each upload with its receipt, refuses the first `refused` turn POSTs and accepts the rest. */
+async function refusingTurns(receipts: object[], refused = 1) {
+  const posts: Request[] = [];
+  const uploads: Request[] = [];
+  const interception = await msw.intercept(
+    http.post(uploadsHref, ({ request }) => {
+      uploads.push(request);
+      return HttpResponse.json(receipts[uploads.length - 1]);
+    }),
+    http.post(`${zukhrufApi}/:sessionId`, ({ request, params }) => {
+      posts.push(request);
+      return posts.length <= refused
+        ? HttpResponse.json(invalidMessage, { status: 400 })
+        : accepted(String(params.sessionId));
+    }),
+    http.get(`${zukhrufApi}/:sessionId/stream`, () => answer('Seen.')),
+  );
+  return { interception, posts, uploads };
+}
+
+/** Each attachment tile, and whether it draws the upload's receipt or a local preview. */
+const tileSources = () =>
+  within(screen.getByRole('list', { name: 'Attached files' }))
+    .getAllByRole('img')
+    .map((tile) => ({
+      name: tile.getAttribute('aria-label') ?? tile.getAttribute('alt'),
+      src: tile.getAttribute('src'),
+    }));
+
+async function attachChart(user: ReturnType<typeof userEvent.setup>) {
+  await user.upload(screen.getByLabelText('Attach media files'), chartFile());
+  await vi.waitFor(() => expect(prompt().textContent).toContain('[Image #'));
+}
+
+describe('a refused direct send gives back what it uploaded (#6553)', () => {
+  it('sends again the receipt a refused direct send uploaded: one upload request in the whole run', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const { interception, posts, uploads } = await refusingTurns([
+      chartReceipt,
+      chartReceipt,
+    ]);
+    await using _ = interception;
+    renderChat(<Chat />);
+    const user = userEvent.setup();
+    await attachChart(user);
+    await user.click(prompt());
+    await user.keyboard('look{Enter}');
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+
+    await user.click(prompt());
+    await user.keyboard(' again{Enter}');
+
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect({
+      first: await postedUploads(posts[0]),
+      resend: await postedUploads(posts[1]),
+      uploadRequests: uploads.length,
+    }).toEqual({
+      first: [chartReceipt],
+      resend: [chartReceipt],
+      uploadRequests: 1,
+    });
+  });
+
+  it('shows the stored file as an uploaded tile before the text, with no image atom left in it', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const { interception } = await refusingTurns([chartReceipt]);
+    await using _ = interception;
+    renderChat(<Chat />);
+    const user = userEvent.setup();
+    await attachChart(user);
+    await user.click(prompt());
+    await user.keyboard('look{Enter}');
+
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+
+    expect({
+      composer: prompt().textContent?.trim(),
+      tiles: tileSources(),
+    }).toEqual({
+      composer: 'look',
+      tiles: [{ name: '[Image #1]', src: chartReceipt.url }],
+    });
+  });
+
+  it('keeps a collapsed paste of a refused direct send, and its resend sends the pasted text with no new upload', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const { interception, posts, uploads } = await refusingTurns([
+      chartReceipt,
+      chartReceipt,
+    ]);
+    await using _ = interception;
+    renderChat(<Chat />);
+    const user = userEvent.setup();
+    const pasted = 'p'.repeat(1500);
+    await attachChart(user);
+    await user.click(prompt());
+    await user.keyboard('sum ');
+    fireEvent.paste(prompt(), {
+      clipboardData: {
+        files: [],
+        getData: (type: string) =>
+          type === 'text/plain' || type === 'text' ? pasted : '',
+      },
+    });
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect({
+      resendHoldsPaste: (await postedText(posts[1])).includes(pasted),
+      resend: await postedUploads(posts[1]),
+      uploadRequests: uploads.length,
+    }).toEqual({
+      resendHoldsPaste: true,
+      resend: [chartReceipt],
+      uploadRequests: 1,
+    });
+  });
+
+  it('does not send a stored file whose tile the user removed, and uploads nothing again', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const { interception, posts, uploads } = await refusingTurns([
+      chartReceipt,
+      chartReceipt,
+    ]);
+    await using _ = interception;
+    renderChat(<Chat />);
+    const user = userEvent.setup();
+    await attachChart(user);
+    await user.click(prompt());
+    await user.keyboard('look{Enter}');
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+
+    await user.click(screen.getByRole('button', { name: 'Remove [Image #1]' }));
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect({
+      resend: await postedUploads(posts[1]),
+      uploadRequests: uploads.length,
+    }).toEqual({ resend: undefined, uploadRequests: 1 });
+  });
+
+  it('sends the uploads a refused send already held before the one it stored, with no upload on the resend', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    stack.defer(clearPrefill);
+    const { interception, posts, uploads } = await refusingTurns(
+      [chartReceipt, chartReceipt],
+      2,
+    );
+    await using _ = interception;
+    writePrefill({
+      prompt: 'compare these',
+      persistedPrompt: 'compare these',
+      targetChatId: chatId,
+      uploads: [photoReceipt, noteReceipt],
+    });
+    renderChat(<Chat />);
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    const user = userEvent.setup();
+    await attachChart(user);
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    const restored = tileSources();
+
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+
+    await vi.waitFor(() => expect(posts).toHaveLength(3));
+    expect({
+      restored,
+      resend: await postedUploads(posts[2]),
+      uploadRequests: uploads.length,
+    }).toEqual({
+      restored: [
+        { name: '[Image #1]', src: photoReceipt.url },
+        { name: '[Audio #2]', src: null },
+        { name: '[Image #3]', src: chartReceipt.url },
+      ],
+      resend: [photoReceipt, noteReceipt, chartReceipt],
+      uploadRequests: 1,
+    });
+  });
+
+  it('keeps the stored file in the stored draft, so a remount shows its tile and the resend uploads nothing again', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const draftKey = `draft-${crypto.randomUUID()}`;
+    stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
+    const { interception, posts, uploads } = await refusingTurns([
+      chartReceipt,
+      chartReceipt,
+    ]);
+    await using _ = interception;
+    const first = renderChat(<Chat draftKey={draftKey} />);
+    const user = userEvent.setup();
+    await attachChart(user);
+    await user.click(prompt());
+    await user.keyboard('look{Enter}');
+    await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
+    first.unmount();
+
+    renderChat(<Chat draftKey={draftKey} />);
+
+    await vi.waitFor(() => expect(prompt().textContent).toBe('look'));
+    expect(tileSources()).toEqual([
+      { name: '[Image #1]', src: chartReceipt.url },
+    ]);
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect({
+      resend: await postedUploads(posts[1]),
+      uploadRequests: uploads.length,
+    }).toEqual({ resend: [chartReceipt], uploadRequests: 1 });
+  });
+
+  it('stores the uploaded file for a composer that left before the refusal came, so it comes back with no new upload', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const draftKey = `draft-${crypto.randomUUID()}`;
+    stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
+    const answerFirst = Promise.withResolvers<void>();
+    const posts: Request[] = [];
+    const uploads: Request[] = [];
+    await using _ = msw.intercept(
+      http.post(uploadsHref, ({ request }) => {
+        uploads.push(request);
+        return HttpResponse.json(chartReceipt);
+      }),
+      http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) => {
+        posts.push(request);
+        if (posts.length > 1) return accepted(String(params.sessionId));
+        await answerFirst.promise;
+        return HttpResponse.json(invalidMessage, { status: 400 });
+      }),
+      http.get(`${zukhrufApi}/:sessionId/stream`, () => answer('Seen.')),
+    );
+    function Toggled() {
+      const [composer, setComposer] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setComposer(!composer)}>
+            Toggle composer
+          </button>
+          <Chat composer={composer} draftKey={draftKey} />
+        </>
+      );
+    }
+    renderChat(<Toggled />);
+    const user = userEvent.setup();
+    await attachChart(user);
+    await user.click(prompt());
+    await user.keyboard('look{Enter}');
+    await vi.waitFor(() => expect(bubbles()).toEqual(['[Image #1] look']));
+    await user.click(screen.getByRole('button', { name: 'Toggle composer' }));
+
+    answerFirst.resolve();
+    await vi.waitFor(() => expect(bubbles()).toEqual([]));
+    await user.click(screen.getByRole('button', { name: 'Toggle composer' }));
+
+    await vi.waitFor(() => expect(prompt().textContent).toBe('look'));
+    expect(tileSources()).toEqual([
+      { name: '[Image #1]', src: chartReceipt.url },
+    ]);
+    await user.click(prompt());
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect({
+      resend: await postedUploads(posts[1]),
+      uploadRequests: uploads.length,
+    }).toEqual({ resend: [chartReceipt], uploadRequests: 1 });
   });
 });
 

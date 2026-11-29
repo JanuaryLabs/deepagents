@@ -1,5 +1,7 @@
 import type { APICallError } from 'ai';
 
+import type { ComposerUploadedFile } from '@deepagents/react-input/browser';
+
 const marker: unique symbol = Symbol.for(
   'deepagents.react-genai.TurnRefusedError',
 );
@@ -19,10 +21,23 @@ export class TurnRefusedError extends Error {
    * regenerate's refusal keeps its message, and its Try again.
    */
   readonly withdrawn: boolean;
+  /**
+   * The files the refused submit uploaded, each with the File it was given,
+   * for the composer to take back as uploaded files, as `ChatComposer` does:
+   * a resend sends their receipts and uploads nothing again.
+   */
+  readonly uploaded: ReadonlyArray<{
+    file: File;
+    uploadedFile: ComposerUploadedFile;
+  }>;
 
-  constructor(cause: APICallError, { withdrawn }: { withdrawn: boolean }) {
+  constructor(
+    cause: APICallError,
+    { withdrawn, uploaded }: Pick<TurnRefusedError, 'withdrawn' | 'uploaded'>,
+  ) {
     super(cause.message, { cause });
     this.withdrawn = withdrawn;
+    this.uploaded = uploaded;
   }
 
   /** Matches across copies of the package, as the AI SDK's own errors do. */

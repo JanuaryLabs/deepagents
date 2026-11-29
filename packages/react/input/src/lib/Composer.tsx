@@ -72,6 +72,7 @@ import type {
   ComposerRichLinkMetadata,
   ComposerState,
   ComposerSubmission,
+  ComposerUploadedFile,
 } from './ComposerTypes.ts';
 import {
   type ComposerDictation,
@@ -162,6 +163,13 @@ export type ComposerRootProps = {
 
 export type ComposerSubmitContext = {
   editableSource: ComposerDraftSource;
+  /**
+   * The host stored this sent file, such as an upload made before the send
+   * was refused: a rejected send gives it back as this uploaded file, not as
+   * its local File, so a resend does not store it again. Throws for a File
+   * this send did not attach.
+   */
+  uploaded(file: File, uploadedFile: ComposerUploadedFile): void;
 };
 
 export type ComposerContentProps = ComponentPropsWithoutRef<'div'>;
@@ -1333,7 +1341,16 @@ function ComposerRootInner({
     );
     const send = {};
     latestSendRef.current = send;
-    const submitResult = onSubmitRef.current?.(event, { editableSource });
+    const storedFiles = new Map<File, ComposerUploadedFile>();
+    const submitResult = onSubmitRef.current?.(event, {
+      editableSource,
+      uploaded(file, uploadedFile) {
+        if (!event.files.includes(file)) {
+          throw new Error(`${file.name} was not attached to this send.`);
+        }
+        storedFiles.set(file, uploadedFile);
+      },
+    });
     const nextHistory = preparedPayload
       ? pushComposerHistory(current, prepared.historyPrompt)
       : current.history;
@@ -1376,11 +1393,24 @@ function ComposerRootInner({
         })
         .catch((error: unknown) => {
           const restore = ownsComposer();
+          // A sent file the host stored comes back as its upload, before the text, as a refused queued send's does.
+          const stored = [...sentImageFiles].flatMap(([id, attached]) => {
+            const uploadedFile = storedFiles.get(attached.file);
+            return uploadedFile ? [{ id, uploadedFile }] : [];
+          });
+          const uploadedFiles = [
+            ...current.uploadedFiles,
+            ...stored.map(({ uploadedFile }) => uploadedFile),
+          ];
           if (restore && draftKey !== undefined) {
-            writeStoredDraft(draftKey, editableSource);
+            writeStoredDraft(draftKey, { ...editableSource, uploadedFiles });
           }
           for (const [id, attached] of sentImageFiles) {
-            if (restore && mountedRef.current) {
+            if (
+              restore &&
+              mountedRef.current &&
+              !storedFiles.has(attached.file)
+            ) {
               attachedImagesRef.current.set(id, attached);
             } else {
               releaseAttachedFile(attached);
@@ -1391,9 +1421,17 @@ function ComposerRootInner({
           }
           if (restore) {
             remoteImagesRef.current = current.remoteImages;
-            uploadedFilesRef.current = current.uploadedFiles;
+            uploadedFilesRef.current = uploadedFiles;
             setRemoteImages(current.remoteImages);
-            replaceEditorContent(submittedContent);
+            replaceEditorContent(
+              renumberImageAttachmentAtoms(
+                stored.reduce(
+                  (content, { id }) => removeImageAttachmentAtom(content, id),
+                  submittedContent,
+                ),
+                attachmentsBeforeTextNow(),
+              ),
+            );
             editor?.commands.focus('end');
           }
           // An aborted send is the user's own choice, such as Stop pressed while its upload runs: nothing failed.

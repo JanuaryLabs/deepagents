@@ -101,7 +101,7 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
         if (response.status >= 400 && response.status < 500) {
           throw new TurnRefusedError(
             await refusal(response, String(input), 'The turn was refused.'),
-            { withdrawn: false },
+            { withdrawn: false, uploaded: [] },
           );
         }
         if (!response.ok) {

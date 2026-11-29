@@ -128,9 +128,15 @@ function ChatComposerProvider({
       onSubmit={(...submission) => {
         const sent = send(...submission);
         if (!(sent instanceof Promise)) return sent;
-        // The composer's alert reports its own refused turn, so the chat's sentence goes.
+        const [, context] = submission;
+        // The composer's alert reports its own refused turn, so the chat's sentence goes; the files it uploaded come back as uploads.
         return sent.catch((error: unknown) => {
-          if (TurnRefusedError.isInstance(error)) manager.clearError();
+          if (TurnRefusedError.isInstance(error)) {
+            for (const { file, uploadedFile } of error.uploaded) {
+              context.uploaded(file, uploadedFile);
+            }
+            manager.clearError();
+          }
           throw error;
         });
       }}

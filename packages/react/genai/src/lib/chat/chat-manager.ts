@@ -11,7 +11,7 @@ import type { ComposerUploadedFile } from '@deepagents/react-input/browser';
 
 import type { TurnAdmission } from './admission-transport.ts';
 import { clearPrefill, readPrefill, writePrefill } from './prefill.ts';
-import type { TurnRefusedError } from './turn-refused-error.ts';
+import { TurnRefusedError } from './turn-refused-error.ts';
 import {
   extractUploads,
   toUploadReceipt,
@@ -96,10 +96,14 @@ export class ChatManager {
   private readonly unsent = new Set<AbortController>();
   private readonly onQueueInterrupted: (interrupted: boolean) => void;
   private readonly onTurnRefused: (refusal: TurnRefusal) => void;
-  /** One per submit waiting to hear whether the server takes its turn, by message id. */
+  /** One per submit waiting to hear whether the server takes its turn, by message id, with the files it uploaded. */
   private readonly admissions = new Map<
     string,
-    { resolve: () => void; reject: (error: TurnRefusedError) => void }
+    {
+      resolve: () => void;
+      reject: (error: TurnRefusedError) => void;
+      uploaded: TurnRefusedError['uploaded'];
+    }
   >();
   /** Refusals heard from the transport, settled once the chat has finished the request. */
   private readonly refusals = new Map<string, TurnRefusedError>();
@@ -161,7 +165,12 @@ export class ChatManager {
     if (readPrefill()?.messageId === id) clearPrefill();
     const waiting = this.admissions.get(id);
     if (waiting) {
-      waiting.reject(error);
+      waiting.reject(
+        new TurnRefusedError(error.cause, {
+          withdrawn: error.withdrawn,
+          uploaded: waiting.uploaded,
+        }),
+      );
       return;
     }
     if (refused) {
@@ -232,17 +241,27 @@ export class ChatManager {
     // The admission is awaited outside the job, so a later submission does not wait for this POST's answer.
     await this.submissions.run(async () => {
       try {
+        const stored = await Promise.all(
+          files.map(async (file) => ({
+            file,
+            receipt: await this.uploadFile(chatId, file, {
+              signal: submitted.signal,
+            }),
+          })),
+        );
         const uploads = [
           ...uploadedFiles.map(toUploadReceipt),
-          ...(await Promise.all(
-            files.map((file) =>
-              this.uploadFile(chatId, file, { signal: submitted.signal }),
-            ),
-          )),
+          ...stored.map(({ receipt }) => receipt),
         ];
         submitted.signal.throwIfAborted();
         this.assertCurrentChat(chatId);
-        this.admissions.set(id, admission);
+        this.admissions.set(id, {
+          ...admission,
+          uploaded: stored.map(({ file, receipt }) => ({
+            file,
+            uploadedFile: toUploadedFile(receipt),
+          })),
+        });
         handed.resolve({
           sent: this.send(
             uploads.length > 0
