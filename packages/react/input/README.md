@@ -97,7 +97,7 @@ A submission carries its attached files in `files`, in placeholder order (`[Imag
 <Composer.Root onSubmit={(submission) => send(submission.prompt, submission.files)} {...words}>
 ```
 
-When the promise `onSubmit` returns rejects, the composer gets the draft back, its text and its attachments, before what was typed since the send, and shows the error. Sends that reject while the composer still holds the last draft it got back join it in the order they were sent, each on its own line, with the images renumbered; once the user edits the composer, a later rejected draft comes back before that edited text. A rejection named `AbortError`, as an aborted `fetch` gives, gets the draft back with no error: the user stopped the send, nothing failed.
+When the promise `onSubmit` returns rejects, the composer shows the error. The draft comes back, its text, images and remote images, only when it was the latest send and the composer is untouched: nothing typed and nothing attached since the send. It then replaces the composer's content. Otherwise the typed draft stays and the failed one does not come back. A rejection named `AbortError`, as an aborted `fetch` gives, shows no error: the user stopped the send, nothing failed. With a `draftKey`, a settled send writes the stored draft only under the same rule: success clears it, a rejection stores the failed draft. After unmount the composer counts as untouched.
 
 ## Features
 

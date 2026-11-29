@@ -96,7 +96,6 @@ import {
   isEditorCursorAtStart,
   isPopupDownKey,
   isPopupUpKey,
-  joinDrafts,
   killToLineEnd,
   killToLineStart,
   mentionNodeContent,
@@ -349,12 +348,7 @@ function ComposerRootInner({
     }),
   );
   const pendingSendsRef = useRef(0);
-  const sendsRef = useRef(0);
-  const restoredRef = useRef<{
-    drafts: { send: number; content: JSONContent }[];
-    typed: JSONContent;
-    doc: Editor['state']['doc'];
-  } | null>(null);
+  const latestSendRef = useRef<object | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -667,35 +661,6 @@ function ComposerRootInner({
       refreshFromEditorRef.current(editor);
       syncPopupFromEditorRef.current(editor);
     }
-  }
-
-  /**
-   * Gives a rejected send's draft back as Codex's terminal app restores an
-   * interrupted queue: the drafts in the order they were sent, then what was
-   * typed since. A rejection while the composer still holds the last restore
-   * joins that restore; once the user edits it, the composer counts as typed.
-   */
-  function restoreRejectedDraft(send: number, content: JSONContent) {
-    if (!editor) {
-      return;
-    }
-    const restored = restoredRef.current?.doc.eq(editor.state.doc)
-      ? restoredRef.current
-      : { drafts: [], typed: editor.getJSON() };
-    const drafts = [...restored.drafts, { send, content }].sort(
-      (a, b) => a.send - b.send,
-    );
-    replaceEditorContent(
-      renumberImageAttachmentAtoms(
-        joinDrafts([...drafts.map((draft) => draft.content), restored.typed]),
-        remoteImagesRef.current.length,
-      ),
-    );
-    restoredRef.current = {
-      drafts,
-      typed: restored.typed,
-      doc: editor.state.doc,
-    };
   }
 
   function insertSlashCommand(command: ComposerItemEntry) {
@@ -1330,49 +1295,9 @@ function ComposerRootInner({
       current,
       prepared.persistedPrompt,
     );
-    const send = ++sendsRef.current;
+    const send = {};
+    latestSendRef.current = send;
     const submitResult = onSubmitRef.current?.(event, { editableSource });
-    if (isThenable(submitResult)) {
-      pendingSendsRef.current += 1;
-      submitResult
-        .then(() => {
-          for (const attached of sentImageFiles.values()) {
-            releaseAttachedFile(attached);
-          }
-          if (draftKey !== undefined) writeStoredDraft(draftKey, null);
-        })
-        .catch((error: unknown) => {
-          for (const [id, attached] of sentImageFiles) {
-            if (mountedRef.current) {
-              attachedImagesRef.current.set(id, attached);
-            } else {
-              releaseAttachedFile(attached);
-            }
-          }
-          if (draftKey !== undefined)
-            writeStoredDraft(draftKey, editableSource);
-          if (mountedRef.current) {
-            restoreRejectedDraft(send, submittedContent);
-            editor?.commands.focus('end');
-            // An aborted send is the user's own choice, such as Stop pressed while its upload runs: nothing failed.
-            if (error instanceof Error && error.name === 'AbortError') return;
-            setComposer((state) => ({
-              ...state,
-              error:
-                error instanceof Error
-                  ? submitErrorMessage(error)
-                  : submitFailedMessage,
-            }));
-          }
-        })
-        .finally(() => {
-          pendingSendsRef.current -= 1;
-        });
-    } else {
-      for (const attached of sentImageFiles.values()) {
-        releaseAttachedFile(attached);
-      }
-    }
     const nextHistory = preparedPayload
       ? pushComposerHistory(current, prepared.historyPrompt)
       : current.history;
@@ -1396,6 +1321,64 @@ function ComposerRootInner({
       history: nextHistory,
       historyCursor: null,
     }));
+    const sentDoc = editor?.state.doc;
+    // Like the Codex desktop app, a settled send owns the composer only while it is the latest send and the composer still holds what submit left in it.
+    const ownsComposer = () =>
+      latestSendRef.current === send &&
+      (!mountedRef.current ||
+        (sentDoc !== undefined &&
+          editor?.state.doc.eq(sentDoc) === true &&
+          remoteImagesRef.current.length === 0));
+    if (isThenable(submitResult)) {
+      pendingSendsRef.current += 1;
+      submitResult
+        .then(() => {
+          for (const attached of sentImageFiles.values()) {
+            releaseAttachedFile(attached);
+          }
+          if (draftKey !== undefined && ownsComposer()) {
+            writeStoredDraft(draftKey, null);
+          }
+        })
+        .catch((error: unknown) => {
+          const restore = ownsComposer();
+          if (restore && draftKey !== undefined) {
+            writeStoredDraft(draftKey, editableSource);
+          }
+          for (const [id, attached] of sentImageFiles) {
+            if (restore && mountedRef.current) {
+              attachedImagesRef.current.set(id, attached);
+            } else {
+              releaseAttachedFile(attached);
+            }
+          }
+          if (!mountedRef.current) {
+            return;
+          }
+          if (restore) {
+            remoteImagesRef.current = current.remoteImages;
+            setRemoteImages(current.remoteImages);
+            replaceEditorContent(submittedContent);
+            editor?.commands.focus('end');
+          }
+          // An aborted send is the user's own choice, such as Stop pressed while its upload runs: nothing failed.
+          if (error instanceof Error && error.name === 'AbortError') return;
+          setComposer((state) => ({
+            ...state,
+            error:
+              error instanceof Error
+                ? submitErrorMessage(error)
+                : submitFailedMessage,
+          }));
+        })
+        .finally(() => {
+          pendingSendsRef.current -= 1;
+        });
+    } else {
+      for (const attached of sentImageFiles.values()) {
+        releaseAttachedFile(attached);
+      }
+    }
   }
 
   function reset() {
