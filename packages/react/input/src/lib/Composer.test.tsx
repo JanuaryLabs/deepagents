@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   Composer,
+  type ComposerDraftSource,
   type ComposerInitialDraft,
   type ComposerItem,
   type ComposerItemEntry,
@@ -23,6 +24,7 @@ import {
   type ComposerRootProps,
   type ComposerState,
   type ComposerSubmission,
+  type ComposerUploadedFile,
   createComposerDraftSource,
   createComposerState,
   createDraftFromPersistedText,
@@ -595,6 +597,9 @@ function formatSubmissionItem(item: ComposerSubmission['items'][number]) {
   }
   if (item.type === 'remote_image') {
     return `remote_image:${item.url}`;
+  }
+  if (item.type === 'uploaded_file') {
+    return `uploaded_file:${item.file.name}`;
   }
   if (item.type === 'link') {
     return `link:${item.text}:${item.href}`;
@@ -1205,6 +1210,7 @@ describe('Composer words from the host', () => {
       stored: {
         persistedPrompt: '[Pasted Content 1200 chars]',
         remoteImages: [],
+        uploadedFiles: [],
         pendingPastes: [
           {
             id: expect.any(String),
@@ -6981,5 +6987,330 @@ describe('Composer file size limit', () => {
 
     await waitFor(() => expect(prompt.textContent).toContain('@report.csv'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+const uploadedImage: ComposerUploadedFile = {
+  id: '/uploads/photo.png',
+  name: 'photo.png',
+  mediaType: 'image/png',
+  size: 4,
+  url: 'https://files.example.test/photo.png',
+};
+const uploadedAudio: ComposerUploadedFile = {
+  id: '/uploads/note.m4a',
+  name: 'note.m4a',
+  mediaType: 'audio/mp4',
+  size: 6,
+  url: 'https://files.example.test/note.m4a',
+};
+
+function refusedDraft(
+  persistedPrompt: string,
+  uploadedFiles: ComposerUploadedFile[],
+): ComposerDraftSource {
+  return {
+    persistedPrompt,
+    remoteImages: [],
+    pendingPastes: [],
+    uploadedFiles,
+  };
+}
+
+/** Gives a refused send back as a host does once its submit has settled. */
+function RestoreRefusedSend({
+  label,
+  source,
+}: {
+  label: string;
+  source: ComposerDraftSource;
+}) {
+  const { actions } = useComposer();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        actions.restoreSubmittedDraft(source, { error: new Error(label) })
+      }
+    >
+      {label}
+    </button>
+  );
+}
+
+function UploadedFilesScenario({
+  draftKey,
+  restores,
+  send,
+}: {
+  draftKey?: string;
+  restores: { label: string; source: ComposerDraftSource }[];
+  send: (submission: ComposerSubmission) => Promise<unknown> | void;
+}) {
+  return (
+    <Composer.Root {...rootWords} draftKey={draftKey} onSubmit={send}>
+      <Composer.Content>
+        <Composer.AttachFiles {...attachFilesWords}>
+          Browse image files
+        </Composer.AttachFiles>
+        <Composer.Attachments {...attachmentsWords} />
+        <Composer.Editor {...editorWords} />
+        <Composer.Error />
+      </Composer.Content>
+      {restores.map((restore) => (
+        <RestoreRefusedSend key={restore.label} {...restore} />
+      ))}
+    </Composer.Root>
+  );
+}
+
+function renderUploadedFiles(
+  props: Parameters<typeof UploadedFilesScenario>[0],
+) {
+  const user = userEvent.setup();
+  const view = render(<UploadedFilesScenario {...props} />, {
+    wrapper: FakeClock,
+  });
+  return {
+    user,
+    view,
+    prompt: () =>
+      screen.getByRole<HTMLElement>('textbox', {
+        name: /rich prompt composer/i,
+      }),
+    tiles: () =>
+      within(screen.getByRole('list', { name: 'Attached files' }))
+        .getAllByRole('img')
+        .map((tile) => ({
+          name: tile.getAttribute('aria-label') ?? tile.getAttribute('alt'),
+          title: tile.getAttribute('title'),
+          src: tile.getAttribute('src'),
+        })),
+  };
+}
+
+describe('Composer uploaded files (#6509)', () => {
+  it('shows a restored uploaded file as an attachment and sends it by reference, with no File', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const sent: ComposerSubmission[] = [];
+    const { user, prompt, tiles } = renderUploadedFiles({
+      restores: [
+        { label: 'Refused', source: refusedDraft('compare', [uploadedImage]) },
+      ],
+      send: (submission) => {
+        sent.push(submission);
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Refused' }));
+
+    expect({
+      tiles: tiles(),
+      text: prompt().textContent,
+      alert: screen.getByRole('alert').textContent,
+    }).toEqual({
+      tiles: [
+        { name: '[Image #1]', title: 'photo.png', src: uploadedImage.url },
+      ],
+      text: 'compare',
+      alert: 'Refused',
+    });
+    fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
+    expect(
+      sent.map(({ uploadedFiles, files, items, prompt }) => ({
+        uploadedFiles,
+        files,
+        items,
+        prompt,
+      })),
+    ).toEqual([
+      {
+        uploadedFiles: [uploadedImage],
+        files: [],
+        items: [
+          { type: 'uploaded_file', file: uploadedImage },
+          { type: 'text', text: 'compare', textElements: [] },
+        ],
+        prompt: 'compare',
+      },
+    ]);
+    expect(
+      screen.queryByRole('list', { name: 'Attached files' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not send a removed uploaded file, and numbers a file attached later after the uploaded files left', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const sent: ComposerSubmission[] = [];
+    const { user, prompt, tiles } = renderUploadedFiles({
+      restores: [
+        {
+          label: 'Refused',
+          source: refusedDraft('compare', [uploadedImage, uploadedAudio]),
+        },
+      ],
+      send: (submission) => {
+        sent.push(submission);
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'Refused' }));
+
+    await user.click(screen.getByRole('button', { name: 'Remove [Image #1]' }));
+    await user.upload(
+      screen.getByLabelText('Attach media files'),
+      new File(['new'], 'new.png', { type: 'image/png' }),
+    );
+
+    await waitFor(() => expect(prompt().textContent).toContain('[Image #2]'));
+    expect(tiles().map((tile) => tile.name)).toEqual([
+      '[Audio #1]',
+      '[Image #2]',
+    ]);
+    fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
+    expect(
+      sent.map(({ uploadedFiles, files, prompt }) => ({
+        uploadedFiles,
+        files: files.map((file) => file.name),
+        prompt,
+      })),
+    ).toEqual([
+      {
+        uploadedFiles: [uploadedAudio],
+        files: ['new.png'],
+        prompt: 'compare[Image #2]',
+      },
+    ]);
+  });
+
+  it('sends a draft that holds only an uploaded file', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const sent: ComposerSubmission[] = [];
+    const { user, prompt } = renderUploadedFiles({
+      restores: [
+        { label: 'Refused', source: refusedDraft('', [uploadedAudio]) },
+      ],
+      send: (submission) => {
+        sent.push(submission);
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'Refused' }));
+
+    fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
+
+    expect(
+      sent.map(({ uploadedFiles, items }) => ({ uploadedFiles, items })),
+    ).toEqual([
+      {
+        uploadedFiles: [uploadedAudio],
+        items: [{ type: 'uploaded_file', file: uploadedAudio }],
+      },
+    ]);
+  });
+
+  it('counts an uploaded file as touching the composer, so a later refusal does not replace it', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const { user, prompt, tiles } = renderUploadedFiles({
+      restores: [
+        { label: 'First refused', source: refusedDraft('', [uploadedImage]) },
+        { label: 'Second refused', source: refusedDraft('second', []) },
+      ],
+      send: () => {},
+    });
+
+    await user.click(screen.getByRole('button', { name: 'First refused' }));
+    await user.click(screen.getByRole('button', { name: 'Second refused' }));
+
+    expect({
+      text: prompt().textContent,
+      tiles: tiles().map((tile) => tile.name),
+      alert: screen.getByRole('alert').textContent,
+    }).toEqual({
+      text: '',
+      tiles: ['[Image #1]'],
+      alert: 'Second refused',
+    });
+  });
+
+  it('gives its uploaded files back when the send rejects', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const { user, prompt, tiles } = renderUploadedFiles({
+      restores: [
+        {
+          label: 'Refused',
+          source: refusedDraft('compare', [uploadedImage, uploadedAudio]),
+        },
+      ],
+      send: () => Promise.reject(new Error('Upload failed')),
+    });
+    await user.click(screen.getByRole('button', { name: 'Refused' }));
+
+    fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Upload failed'),
+    );
+    expect({ text: prompt().textContent, tiles: tiles() }).toEqual({
+      text: 'compare',
+      tiles: [
+        { name: '[Image #1]', title: 'photo.png', src: uploadedImage.url },
+        { name: '[Audio #2]', title: 'note.m4a', src: null },
+      ],
+    });
+  });
+
+  it('keeps a stored draft of only uploaded files across a remount', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const draftKey = `draft-${crypto.randomUUID()}`;
+    stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
+    const first = renderUploadedFiles({
+      draftKey,
+      restores: [
+        { label: 'Refused', source: refusedDraft('', [uploadedAudio]) },
+      ],
+      send: () => {},
+    });
+    await first.user.click(screen.getByRole('button', { name: 'Refused' }));
+    first.view.unmount();
+
+    const second = renderUploadedFiles({
+      draftKey,
+      restores: [],
+      send: () => {},
+    });
+
+    expect({
+      text: second.prompt().textContent,
+      tiles: second.tiles(),
+    }).toEqual({
+      text: '',
+      tiles: [{ name: '[Audio #1]', title: 'note.m4a', src: null }],
+    });
+  });
+
+  it('keeps uploaded files out of the prompt history', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const { user, prompt } = renderUploadedFiles({
+      restores: [
+        { label: 'Refused', source: refusedDraft('compare', [uploadedImage]) },
+      ],
+      send: () => {},
+    });
+    await user.click(screen.getByRole('button', { name: 'Refused' }));
+    fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
+    await waitFor(() => expect(prompt().textContent).toBe(''));
+
+    fireEvent.keyDown(prompt(), { key: 'ArrowUp', code: 'ArrowUp' });
+
+    await waitFor(() => expect(prompt().textContent).toBe('compare'));
+    expect(
+      screen.queryByRole('list', { name: 'Attached files' }),
+    ).not.toBeInTheDocument();
   });
 });

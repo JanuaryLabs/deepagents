@@ -1,10 +1,25 @@
 import type { UIMessage } from 'ai';
-import { useMemo } from 'react';
 
 import { isRecord } from '@deepagents/context/browser';
+import type { ComposerUploadedFile } from '@deepagents/react-input/browser';
 
-import { useAgentMessages } from './agent-context.tsx';
 import { type UploadReceipt, uploadReceiptSchema } from './zukhruf-protocol.ts';
+
+/** A receipt as the composer draws and sends it again: the receipt's `path` is its id. */
+export function toUploadedFile({
+  path,
+  ...receipt
+}: UploadReceipt): ComposerUploadedFile {
+  return { id: path, ...receipt };
+}
+
+/** Parses an uploaded file back into its receipt: a draft read back from storage is untrusted. */
+export function toUploadReceipt({
+  id,
+  ...file
+}: ComposerUploadedFile): UploadReceipt {
+  return uploadReceiptSchema.parse({ path: id, ...file });
+}
 
 /** The upload receipts a submit stored in the message's `metadata.uploads`. */
 export function extractUploads(message: UIMessage): UploadReceipt[] {
@@ -15,22 +30,4 @@ export function extractUploads(message: UIMessage): UploadReceipt[] {
         return receipt.success ? [receipt.data] : [];
       })
     : [];
-}
-
-/**
- * Every file the user attached in this chat, by the sandbox path the model
- * reads it at. A read in a later turn can target an earlier turn's upload.
- */
-export function useUploadReceipts(): ReadonlyMap<string, UploadReceipt> {
-  const { messages } = useAgentMessages();
-  return useMemo(
-    () =>
-      new Map(
-        messages
-          .filter((message) => message.role === 'user')
-          .flatMap(extractUploads)
-          .map((receipt) => [receipt.path, receipt]),
-      ),
-    [messages],
-  );
 }

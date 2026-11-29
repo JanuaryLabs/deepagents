@@ -250,6 +250,7 @@ function RefusedTurnRestore() {
       {
         persistedPrompt: refusedTurn.persistedPrompt,
         remoteImages: [],
+        uploadedFiles: refusedTurn.uploadedFiles,
         pendingPastes: [],
       },
       { error: refusedTurn.error },

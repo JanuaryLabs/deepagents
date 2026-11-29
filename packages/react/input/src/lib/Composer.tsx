@@ -28,9 +28,11 @@ import {
 import {
   type ComposerPreparedPayload,
   attachmentMediaOf,
+  attachmentsBeforeText,
   characterCount,
   composerFileDisposition,
   createComposerDraftSource,
+  createDraftFromHistoryEntry,
   createDraftFromSource,
   createDraftFromState,
   findHistorySearchMatch,
@@ -60,6 +62,7 @@ import type {
   ComposerDropTransfer,
   ComposerFilePolicy,
   ComposerFileSizeLimit,
+  ComposerHistoryEntry,
   ComposerInitialDraft,
   ComposerItemEntry,
   ComposerMediaType,
@@ -339,6 +342,8 @@ function ComposerRootInner({
       : undefined;
   });
   const initialRemoteImagesRef = useRef(initialDraft?.remoteImages ?? []);
+  const initialUploadedFilesRef = useRef(initialDraft?.uploadedFiles ?? []);
+  const uploadedFilesRef = useRef(initialUploadedFilesRef.current);
   const initialContentRef = useRef(
     contentFromStateOrText({
       state: initialDraft,
@@ -370,6 +375,7 @@ function ComposerRootInner({
     serializeTiptapContent(
       initialContentRef.current,
       initialRemoteImagesRef.current,
+      initialUploadedFilesRef.current,
       slashCommands,
       isTaskRunning,
       queueSubmissions,
@@ -427,7 +433,7 @@ function ComposerRootInner({
         getAttachmentLabel: () => attachmentLabelRef.current,
         getPastedTextLabel: () => pastedTextLabelRef.current,
         getMentionTrigger: () => mentionTriggersRef.current[0] ?? '@',
-        getRemoteImageCount: () => remoteImagesRef.current.length,
+        getAttachmentsBeforeText: attachmentsBeforeTextNow,
         getFilePolicy: () => filePolicyRef.current,
         attachImageFile: (file) => attachImageFileRef.current(file),
       }),
@@ -567,6 +573,7 @@ function ComposerRootInner({
     const next = serializeTiptapContent(
       currentEditor.getJSON(),
       remoteImagesRef.current,
+      uploadedFilesRef.current,
       slashCommands,
       isTaskRunning,
       queueSubmissions,
@@ -852,7 +859,7 @@ function ComposerRootInner({
     }
     const current = currentStateFromEditor();
     const number =
-      current.remoteImages.length + current.imageAttachments.length + 1;
+      attachmentsBeforeText(current) + current.imageAttachments.length + 1;
     const media = attachmentMediaOf(file) ?? 'image';
     currentEditor
       .chain()
@@ -885,9 +892,31 @@ function ComposerRootInner({
     replaceEditorContent(
       renumberImageAttachmentAtoms(
         removeImageAttachmentAtom(editor.getJSON(), id),
-        remoteImagesRef.current.length,
+        attachmentsBeforeTextNow(),
       ),
     );
+  }
+
+  function removeUploadedFile(id: string) {
+    if (disabled || !editor) {
+      return;
+    }
+    uploadedFilesRef.current = uploadedFilesRef.current.filter(
+      (file) => file.id !== id,
+    );
+    replaceEditorContent(
+      renumberImageAttachmentAtoms(
+        editor.getJSON(),
+        attachmentsBeforeTextNow(),
+      ),
+    );
+  }
+
+  function attachmentsBeforeTextNow() {
+    return attachmentsBeforeText({
+      remoteImages: remoteImagesRef.current,
+      uploadedFiles: uploadedFilesRef.current,
+    });
   }
 
   function addRemoteImage(url: string) {
@@ -904,7 +933,10 @@ function ComposerRootInner({
     remoteImagesRef.current = nextRemoteImages;
     setRemoteImages(nextRemoteImages);
     replaceEditorContent(
-      renumberImageAttachmentAtoms(editor.getJSON(), nextRemoteImages.length),
+      renumberImageAttachmentAtoms(
+        editor.getJSON(),
+        attachmentsBeforeTextNow(),
+      ),
     );
   }
 
@@ -913,7 +945,7 @@ function ComposerRootInner({
       return false;
     }
     return handleComposerDropInView(editor.view, transfer, {
-      getRemoteImageCount: () => remoteImagesRef.current.length,
+      getAttachmentsBeforeText: attachmentsBeforeTextNow,
       getMentionTrigger: () => mentionTriggers[0] ?? '@',
       getFilePolicy: () => filePolicy,
       attachImageFile,
@@ -1077,7 +1109,10 @@ function ComposerRootInner({
     remoteImagesRef.current = nextRemoteImages;
     setRemoteImages(nextRemoteImages);
     replaceEditorContent(
-      renumberImageAttachmentAtoms(editor.getJSON(), nextRemoteImages.length),
+      renumberImageAttachmentAtoms(
+        editor.getJSON(),
+        attachmentsBeforeTextNow(),
+      ),
     );
     setComposer((state) => ({
       ...state,
@@ -1137,6 +1172,7 @@ function ComposerRootInner({
     const serialized = serializeTiptapContent(
       editor.getJSON(),
       remoteImagesRef.current,
+      uploadedFilesRef.current,
       slashCommands,
       isTaskRunning,
       queueSubmissions,
@@ -1263,13 +1299,12 @@ function ComposerRootInner({
         file: attached.file,
       });
     }
-    const remoteItems = prepared.items.filter(
-      (item) => item.type === 'remote_image',
-    );
+    const isBeforeText = (item: ComposerSubmission['items'][number]) =>
+      item.type === 'remote_image' || item.type === 'uploaded_file';
     const items = [
-      ...remoteItems,
+      ...prepared.items.filter(isBeforeText),
       ...imageItems,
-      ...prepared.items.filter((item) => item.type !== 'remote_image'),
+      ...prepared.items.filter((item) => !isBeforeText(item)),
     ];
     const event: ComposerSubmission = {
       id: crypto.randomUUID(),
@@ -1283,6 +1318,7 @@ function ComposerRootInner({
       command: prepared.command,
       args: prepared.args,
       items,
+      uploadedFiles: current.uploadedFiles,
       files: [...sentImageFiles.values()].map((attached) => attached.file),
     };
     if (rejectInvalidSubmission(event)) {
@@ -1303,6 +1339,7 @@ function ComposerRootInner({
       : current.history;
     historyCursorRef.current = null;
     remoteImagesRef.current = [];
+    uploadedFilesRef.current = [];
     setRemoteImages([]);
     setActivePopup(null);
     replaceEditorContent(emptyDoc());
@@ -1314,6 +1351,7 @@ function ComposerRootInner({
       mentionBindings: [],
       imageAttachments: [],
       remoteImages: [],
+      uploadedFiles: [],
       pendingPastes: [],
       selectedRemoteImageId: null,
       error: null,
@@ -1353,6 +1391,7 @@ function ComposerRootInner({
           }
           if (restore) {
             remoteImagesRef.current = current.remoteImages;
+            uploadedFilesRef.current = current.uploadedFiles;
             setRemoteImages(current.remoteImages);
             replaceEditorContent(submittedContent);
             editor?.commands.focus('end');
@@ -1377,12 +1416,12 @@ function ComposerRootInner({
     }
   }
 
-  /** Holds what submit leaves in it: an empty editor and no remote image. */
+  /** Holds what submit leaves in it: an empty editor, no remote image and no uploaded file. */
   function composerUntouched() {
     return (
       editor !== null &&
       editor.state.doc.eq(editor.schema.nodeFromJSON(emptyDoc())) &&
-      remoteImagesRef.current.length === 0
+      attachmentsBeforeTextNow() === 0
     );
   }
 
@@ -1397,6 +1436,7 @@ function ComposerRootInner({
         mentionCandidates,
       });
       remoteImagesRef.current = source.remoteImages;
+      uploadedFilesRef.current = source.uploadedFiles;
       setRemoteImages(source.remoteImages);
       replaceEditorContent(
         contentFromStateOrText({
@@ -1425,6 +1465,7 @@ function ComposerRootInner({
     }
     attachedImagesRef.current.clear();
     remoteImagesRef.current = initialRemoteImagesRef.current;
+    uploadedFilesRef.current = initialUploadedFilesRef.current;
     setRemoteImages(initialRemoteImagesRef.current);
     setActivePopup(null);
     replaceEditorContent(initialContentRef.current);
@@ -1475,11 +1516,11 @@ function ComposerRootInner({
   }
 
   function restoreHistoryEntry(
-    entry: ComposerDraftSource,
+    entry: ComposerHistoryEntry,
     historyCursor: number | null,
   ) {
-    const draft = createDraftFromSource({
-      source: entry,
+    const draft = createDraftFromHistoryEntry({
+      entry,
       slashCommands,
       mentionCandidates,
     });
@@ -1492,6 +1533,7 @@ function ComposerRootInner({
   ) {
     const remoteImages = draft.remoteImages ?? [];
     remoteImagesRef.current = remoteImages;
+    uploadedFilesRef.current = draft.uploadedFiles ?? [];
     composerRef.current = {
       ...composerRef.current,
       historyCursor,
@@ -1606,7 +1648,7 @@ function ComposerRootInner({
   }
 
   function applyReverseSearchMatch(
-    entry: ComposerDraftSource,
+    entry: ComposerHistoryEntry,
     index: number,
     query: string,
   ) {
@@ -1614,13 +1656,14 @@ function ComposerRootInner({
     if (!currentEditor) {
       return;
     }
-    const draft = createDraftFromSource({
-      source: entry,
+    const draft = createDraftFromHistoryEntry({
+      entry,
       slashCommands,
       mentionCandidates,
     });
     const remoteImages = draft.remoteImages ?? [];
     remoteImagesRef.current = remoteImages;
+    uploadedFilesRef.current = [];
     setRemoteImages(remoteImages);
     replaceEditorContent(
       contentFromStateOrText({
@@ -1664,6 +1707,7 @@ function ComposerRootInner({
     };
     historyCursorRef.current = null;
     remoteImagesRef.current = restored.remoteImages;
+    uploadedFilesRef.current = restored.uploadedFiles;
     setRemoteImages(restored.remoteImages);
     replaceEditorContent(
       contentFromStateOrText({
@@ -1954,6 +1998,7 @@ function ComposerRootInner({
       insertText,
       attachImageFiles,
       removeImageAttachment,
+      removeUploadedFile,
       addRemoteImage,
       restoreSubmittedDraft,
       handleDrop,

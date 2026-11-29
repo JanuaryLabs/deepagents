@@ -25,7 +25,7 @@ import {
   useShowDebug,
 } from '../../message-parts.tsx';
 import { isToolAborted } from '../../tool-abort.ts';
-import { useUploadReceipts } from '../../upload-receipts.ts';
+import { useUploadReceipts } from '../../use-upload-receipts.ts';
 import type { MessagesContextValue } from '../messages-context.ts';
 import { useMessagesStatus } from '../messages-context.ts';
 import { resolveToolLabel } from '../resolve-tool-label.ts';

@@ -3,7 +3,8 @@ import { cn } from 'cn';
 import { type ComponentPropsWithoutRef, type ReactNode, useState } from 'react';
 
 import { useComposerContext } from './ComposerContext.ts';
-import type { ComposerState } from './ComposerTypes.ts';
+import { uploadedFileMedia } from './ComposerCore.ts';
+import type { ComposerState, ComposerUploadedFile } from './ComposerTypes.ts';
 
 export type ComposerAttachmentsProps = ComponentPropsWithoutRef<'div'> & {
   'aria-label': string;
@@ -15,11 +16,19 @@ export type ComposerAttachmentsProps = ComponentPropsWithoutRef<'div'> & {
 
 type AttachmentPreviewProps = {
   label: string;
-  file: File;
+  name: string;
+  mediaType: string;
 };
 
-type PreviewProps = AttachmentPreviewProps & { previewUrl: string };
+type PreviewProps = AttachmentPreviewProps & { src: string };
 
+type TilePreview =
+  | (AttachmentPreviewProps & { media: 'audio' })
+  | (PreviewProps & { media: 'image' | 'video' });
+
+type RemoveProps = Pick<ComposerAttachmentsProps, 'removeLabel' | 'removeIcon'>;
+
+/** Lists the uploaded files first, then the attached files, in number order. */
 export function ComposerAttachments({
   className,
   removeLabel,
@@ -30,7 +39,7 @@ export function ComposerAttachments({
   const attachments = state.imageAttachments.filter((attachment) =>
     attachedImages.has(attachment.id),
   );
-  if (attachments.length === 0) {
+  if (state.uploadedFiles.length === 0 && attachments.length === 0) {
     return null;
   }
   return (
@@ -39,6 +48,15 @@ export function ComposerAttachments({
       className={cn('flex flex-wrap gap-2', className)}
       {...props}
     >
+      {state.uploadedFiles.map((file, index) => (
+        <ComposerUploadedFileTile
+          key={file.id}
+          file={file}
+          number={state.remoteImages.length + index + 1}
+          removeLabel={removeLabel}
+          removeIcon={removeIcon}
+        />
+      ))}
       {attachments.map((attachment) => (
         <ComposerAttachment
           key={attachment.id}
@@ -51,46 +69,82 @@ export function ComposerAttachments({
   );
 }
 
+function ComposerUploadedFileTile({
+  file,
+  number,
+  ...remove
+}: { file: ComposerUploadedFile; number: number } & RemoveProps) {
+  const { attachmentLabel, actions } = useComposerContext(
+    'Composer.Attachments',
+  );
+  const media = uploadedFileMedia(file);
+  const label = attachmentLabel({ media, number });
+  const preview = { label, name: file.name, mediaType: file.mediaType };
+  return (
+    <ComposerAttachmentTile
+      preview={
+        media === 'audio'
+          ? { ...preview, media }
+          : { ...preview, media, src: file.url }
+      }
+      onRemove={() => actions.removeUploadedFile(file.id)}
+      {...remove}
+    />
+  );
+}
+
 function ComposerAttachment({
   attachment: { id, media, number },
-  removeLabel,
-  removeIcon,
+  ...remove
 }: {
   attachment: ComposerState['imageAttachments'][number];
-} & Pick<ComposerAttachmentsProps, 'removeLabel' | 'removeIcon'>) {
-  const { attachedImages, attachmentLabel, disabled, actions } =
-    useComposerContext('Composer.Attachments');
+} & RemoveProps) {
+  const { attachedImages, attachmentLabel, actions } = useComposerContext(
+    'Composer.Attachments',
+  );
   const attached = attachedImages.get(id);
   if (!attached) {
     return null;
   }
-  const label = attachmentLabel({ media, number });
+  const preview = {
+    label: attachmentLabel({ media, number }),
+    name: attached.file.name,
+    mediaType: attached.file.type,
+  };
+  return (
+    <ComposerAttachmentTile
+      preview={
+        attached.media === 'audio'
+          ? { ...preview, media: attached.media }
+          : { ...preview, media: attached.media, src: attached.previewUrl }
+      }
+      onRemove={() => actions.removeImageAttachment(id)}
+      {...remove}
+    />
+  );
+}
+
+function ComposerAttachmentTile({
+  preview,
+  onRemove,
+  removeLabel,
+  removeIcon,
+}: { preview: TilePreview; onRemove: () => void } & RemoveProps) {
+  const { disabled } = useComposerContext('Composer.Attachments');
   return (
     <div role="listitem" className="relative">
-      {attached.media === 'video' ? (
-        <ComposerAttachedVideoTile
-          label={label}
-          file={attached.file}
-          previewUrl={attached.previewUrl}
-        />
-      ) : attached.media === 'audio' ? (
-        <ComposerAttachedFileChip
-          label={label}
-          file={attached.file}
-          glyph="♪"
-        />
+      {preview.media === 'video' ? (
+        <ComposerAttachedVideoTile {...preview} />
+      ) : preview.media === 'audio' ? (
+        <ComposerAttachedFileChip {...preview} glyph="♪" />
       ) : (
-        <ComposerImagePreview
-          label={label}
-          file={attached.file}
-          previewUrl={attached.previewUrl}
-        />
+        <ComposerImagePreview {...preview} />
       )}
       <Button
         type="button"
-        aria-label={removeLabel(label)}
+        aria-label={removeLabel(preview.label)}
         disabled={disabled}
-        onClick={() => actions.removeImageAttachment(id)}
+        onClick={onRemove}
         className="bg-background text-foreground border-border hover:bg-muted absolute -end-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border disabled:opacity-50"
       >
         {removeIcon}
@@ -99,32 +153,37 @@ function ComposerAttachment({
   );
 }
 
-function ComposerImagePreview({ label, file, previewUrl }: PreviewProps) {
+function ComposerImagePreview({ label, name, mediaType, src }: PreviewProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  return previewUrl === failedUrl ? (
-    <ComposerAttachedFileChip label={label} file={file} glyph="🖼" />
+  return src === failedUrl ? (
+    <ComposerAttachedFileChip
+      label={label}
+      name={name}
+      mediaType={mediaType}
+      glyph="🖼"
+    />
   ) : (
     <img
-      src={previewUrl}
+      src={src}
       alt={label}
-      title={file.name}
+      title={name}
       className="border-border size-16 rounded-md border object-cover"
-      onError={() => setFailedUrl(previewUrl)}
+      onError={() => setFailedUrl(src)}
     />
   );
 }
 
-function ComposerAttachedVideoTile({ label, file, previewUrl }: PreviewProps) {
+function ComposerAttachedVideoTile({ label, name, src }: PreviewProps) {
   const [duration, setDuration] = useState<number | null>(null);
   return (
     <div
       role="img"
       aria-label={label}
-      title={file.name}
+      title={name}
       className="border-border bg-muted relative size-16 overflow-hidden rounded-md border"
     >
       <video
-        src={previewUrl}
+        src={src}
         muted
         playsInline
         preload="metadata"
@@ -153,21 +212,22 @@ function formatDuration(seconds: number) {
 
 function ComposerAttachedFileChip({
   label,
-  file,
+  name,
+  mediaType,
   glyph,
 }: AttachmentPreviewProps & { glyph: string }) {
   return (
     <div
       role="img"
       aria-label={label}
-      title={file.name}
+      title={name}
       className="border-border bg-muted text-muted-foreground flex h-16 max-w-48 flex-col justify-center gap-0.5 rounded-md border px-2 text-xs"
     >
       <span className="text-foreground truncate">
         <span aria-hidden>{glyph} </span>
-        {file.name || label}
+        {name || label}
       </span>
-      <span className="truncate">{file.type}</span>
+      <span className="truncate">{mediaType}</span>
     </div>
   );
 }

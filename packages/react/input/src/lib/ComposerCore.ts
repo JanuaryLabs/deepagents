@@ -13,6 +13,7 @@ import type {
   ComposerDraftSource,
   ComposerFileDisposition,
   ComposerFilePolicy,
+  ComposerHistoryEntry,
   ComposerInitialDraft,
   ComposerItemBinding,
   ComposerItemEntry,
@@ -22,6 +23,7 @@ import type {
   ComposerSubmission,
   ComposerSubmissionItem,
   ComposerTextElement,
+  ComposerUploadedFile,
   CreateComposerStateOptions,
   TokenKind,
 } from './ComposerTypes.ts';
@@ -82,6 +84,7 @@ export function createComposerState({
     mentionBindings: initialDraft?.mentionBindings ?? mentionBindings,
     imageAttachments: [],
     remoteImages,
+    uploadedFiles: initialDraft?.uploadedFiles ?? [],
     pendingPastes: initialDraft?.pendingPastes ?? [],
     selectedRemoteImageId: null,
     isTaskRunning,
@@ -100,8 +103,29 @@ export function isComposerDraftEmpty(state: ComposerState) {
     state.text.length === 0 &&
     state.imageAttachments.length === 0 &&
     state.remoteImages.length === 0 &&
+    state.uploadedFiles.length === 0 &&
     state.pendingPastes.length === 0
   );
+}
+
+/** How many numbers the attachments outside the text take: remote images, then uploaded files, then the text's atoms. */
+export function attachmentsBeforeText(
+  state: Pick<ComposerState, 'remoteImages' | 'uploadedFiles'>,
+) {
+  return state.remoteImages.length + state.uploadedFiles.length;
+}
+
+/** Which placeholder family an uploaded file belongs to, from its media type. */
+export function uploadedFileMedia(
+  file: ComposerUploadedFile,
+): ComposerAttachmentMedia {
+  if (file.mediaType.startsWith('image/')) {
+    return 'image';
+  }
+  if (file.mediaType.startsWith('video/')) {
+    return 'video';
+  }
+  return 'audio';
 }
 
 export function prepareComposerPayload(
@@ -148,7 +172,7 @@ function syncTextElements(
     mentionBindings,
     imageAttachments: renumberImageAttachments(
       imageAttachments,
-      state.remoteImages.length,
+      attachmentsBeforeText(state),
     ),
     pendingPastes,
   };
@@ -201,7 +225,8 @@ function preparePayload(
   if (
     !trimmedText &&
     liveImageAttachments.length === 0 &&
-    state.remoteImages.length === 0
+    state.remoteImages.length === 0 &&
+    state.uploadedFiles.length === 0
   ) {
     return null;
   }
@@ -246,6 +271,10 @@ function preparePayload(
     ...state.remoteImages.map((image) => ({
       type: 'remote_image' as const,
       url: image.url,
+    })),
+    ...state.uploadedFiles.map((file) => ({
+      type: 'uploaded_file' as const,
+      file,
     })),
   ];
 
@@ -797,6 +826,7 @@ export function createDraftFromState(
     elements: cloneTextElements(draft.elements),
     mentionBindings: cloneMentionBindings(state.mentionBindings),
     remoteImages: state.remoteImages.map((image) => ({ ...image })),
+    uploadedFiles: state.uploadedFiles.map((file) => ({ ...file })),
     pendingPastes: clonePendingPastes(state.pendingPastes),
   };
 }
@@ -806,25 +836,36 @@ export function createComposerDraftSource(
   persistedPrompt: string,
 ): ComposerDraftSource {
   return {
+    ...createHistoryEntry(state, persistedPrompt),
+    uploadedFiles: state.uploadedFiles.map((file) => ({ ...file })),
+  };
+}
+
+function createHistoryEntry(
+  state: ComposerState,
+  persistedPrompt: string,
+): ComposerHistoryEntry {
+  return {
     persistedPrompt,
     remoteImages: state.remoteImages.map((image) => ({ ...image })),
     pendingPastes: clonePendingPastes(state.pendingPastes),
   };
 }
 
+/** Keeps the sent prompt without its uploaded files: see `ComposerHistoryEntry`. */
 export function pushComposerHistory(
   state: ComposerState,
   persistedPrompt: string,
 ) {
-  const source = createComposerDraftSource(state, persistedPrompt);
+  const entry = createHistoryEntry(state, persistedPrompt);
   if (
-    !source.persistedPrompt.trim() &&
-    source.remoteImages.length === 0 &&
-    source.pendingPastes.length === 0
+    !entry.persistedPrompt.trim() &&
+    entry.remoteImages.length === 0 &&
+    entry.pendingPastes.length === 0
   ) {
     return state.history;
   }
-  return [source, ...state.history].slice(0, 8);
+  return [entry, ...state.history].slice(0, 8);
 }
 
 export function createDraftFromPersistedText({
@@ -862,10 +903,24 @@ export function createDraftFromPersistedText({
 
 export function createDraftFromSource({
   source,
+  ...registry
+}: {
+  source: ComposerDraftSource;
+  slashCommands?: ComposerItemEntry[];
+  mentionCandidates?: ComposerItemEntry[];
+}): ComposerInitialDraft {
+  return {
+    ...createDraftFromHistoryEntry({ entry: source, ...registry }),
+    uploadedFiles: source.uploadedFiles.map((file) => ({ ...file })),
+  };
+}
+
+export function createDraftFromHistoryEntry({
+  entry: source,
   slashCommands = [],
   mentionCandidates = [],
 }: {
-  source: ComposerDraftSource;
+  entry: ComposerHistoryEntry;
   slashCommands?: ComposerItemEntry[];
   mentionCandidates?: ComposerItemEntry[];
 }): ComposerInitialDraft {
@@ -1178,7 +1233,7 @@ function clonePendingPastes(pastes: ComposerPendingPaste[]) {
 }
 
 export function findHistorySearchMatch(
-  history: ComposerDraftSource[],
+  history: ComposerHistoryEntry[],
   query: string,
   currentIndex: number | null,
   direction: -1 | 1 = 1,

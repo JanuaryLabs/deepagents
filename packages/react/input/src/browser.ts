@@ -82,6 +82,7 @@ export type {
   ComposerDraftSource,
   ComposerItemBinding,
   ComposerFileSizeLimit,
+  ComposerHistoryEntry,
   ComposerMediaType,
   ComposerPendingPaste,
   ComposerRemoteImage,
@@ -94,6 +95,7 @@ export type {
   ComposerItemEntry,
   ComposerItem,
   ComposerTriggerSets,
+  ComposerUploadedFile,
   CreateComposerStateOptions,
 } from './lib/ComposerTypes.ts';
 export type {
