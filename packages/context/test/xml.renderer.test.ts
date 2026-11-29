@@ -526,7 +526,10 @@ describe('XmlRenderer', () => {
   });
 
   describe('single child fragment unwrapping', () => {
-    it('should not duplicate wrapper when fragment has single fragment child', () => {
+    // A list fragment nested under a parent keeps its own tag, like every
+    // other list; the top-level unwrap of 57b49417 is gone (#6407, decided
+    // 2026-11-29: glossary() has no nested caller).
+    it('renders a single fragment child once, keeping its own tag', () => {
       const renderer = new XmlRenderer();
       const frag = fragment(
         'sql_flags',
@@ -537,15 +540,20 @@ describe('XmlRenderer', () => {
         }),
       );
       const result = renderer.render([frag]);
-      assert.ok(
-        !result.includes('<sql_flags>\n  <glossary>\n    <glossary>'),
-        `Should not have nested duplicate glossary tags. Got:\n${result}`,
-      );
-      assert.ok(result.includes('<sql_flags>'), 'Should have outer wrapper');
-      assert.ok(result.includes('<glossary>'), 'Should have glossary tag');
-      assert.ok(
-        result.includes('<term>is_active</term>'),
-        'Should have glossary content',
+      assert.strictEqual(
+        result,
+        `<sql_flags>
+  <glossary>
+    <glossary>
+      <term>is_active</term>
+      <expression>Indicates whether a user is currently active (1) or not (0)</expression>
+    </glossary>
+    <glossary>
+      <term>Analyst</term>
+      <expression>finance_level = 1</expression>
+    </glossary>
+  </glossary>
+</sql_flags>`,
       );
     });
 

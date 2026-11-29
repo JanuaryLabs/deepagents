@@ -413,11 +413,11 @@ TOON only quotes strings when necessary:
 
 ```typescript
 const fragments = [
-  fragment(
-    'config',
-    { debug: true, timeout: 30 },
-    fragment('database', { host: 'localhost', port: 5432 }),
-  ),
+  fragment('config', {
+    debug: true,
+    timeout: 30,
+    database: { host: 'localhost', port: 5432 },
+  }),
 ];
 ```
 

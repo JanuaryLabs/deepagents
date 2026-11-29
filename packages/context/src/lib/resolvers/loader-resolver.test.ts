@@ -39,14 +39,14 @@ describe('FragmentLoaderResolver — top-level loader', () => {
     const f = fragment('readme', async () => 'file contents');
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.deepStrictEqual(f.data, ['file contents']);
+    assert.deepStrictEqual(f.data, 'file contents');
   });
 
   it('materializes a sync loader', async () => {
     const f = fragment('counter', () => 42);
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.deepStrictEqual(f.data, [42]);
+    assert.deepStrictEqual(f.data, 42);
   });
 
   it('materializes a generator loader into an array', async () => {
@@ -57,7 +57,7 @@ describe('FragmentLoaderResolver — top-level loader', () => {
     const f = fragment('chunks', g);
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.deepStrictEqual(f.data, [['a', 'b']]);
+    assert.deepStrictEqual(f.data, ['a', 'b']);
   });
 });
 
@@ -66,7 +66,7 @@ describe('FragmentLoaderResolver — nested', () => {
     const f = fragment('outer', ['static', async () => 'loaded']);
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.deepStrictEqual(f.data, [['static', 'loaded']]);
+    assert.deepStrictEqual(f.data, ['static', 'loaded']);
   });
 
   it('materializes a loader nested inside a child fragment', async () => {
@@ -75,14 +75,14 @@ describe('FragmentLoaderResolver — nested', () => {
     const walker = newWalker();
     await walker.resolve([outer], await ctx());
     assert.deepStrictEqual(outer.data, [inner]);
-    assert.deepStrictEqual(inner.data, ['deep']);
+    assert.deepStrictEqual(inner.data, 'deep');
   });
 
   it('recurses when a loader returns another loader', async () => {
     const f = fragment('lazy', async () => async () => 'eventually');
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.deepStrictEqual(f.data, ['eventually']);
+    assert.deepStrictEqual(f.data, 'eventually');
   });
 
   it('recurses when a loader returns a fragment containing a loader', async () => {
@@ -91,11 +91,9 @@ describe('FragmentLoaderResolver — nested', () => {
     );
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.ok(Array.isArray(f.data));
-    assert.strictEqual(f.data.length, 1);
-    const [inner] = f.data;
+    const inner = f.data;
     assert.ok(isFragment(inner));
-    assert.deepStrictEqual(inner.data, ['final']);
+    assert.deepStrictEqual(inner.data, 'final');
   });
 });
 
@@ -161,8 +159,7 @@ describe('FragmentLoaderResolver — cycle handling', () => {
     const f = fragment('parent', [shared, shared]);
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.ok(Array.isArray(f.data));
-    const [pair] = f.data;
+    const pair = f.data;
     assert.ok(Array.isArray(pair));
     assert.deepStrictEqual(pair[0], { key: 'value' });
     assert.deepStrictEqual(pair[1], { key: 'value' });
@@ -174,8 +171,7 @@ describe('FragmentLoaderResolver — cycle handling', () => {
     const f = fragment('cyclic', arr);
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.ok(Array.isArray(f.data));
-    const [walked] = f.data;
+    const walked = f.data;
     assert.ok(Array.isArray(walked));
     assert.strictEqual(walked[0], 'a');
     assert.strictEqual(
@@ -215,11 +211,11 @@ describe('FragmentLoaderResolver — sandbox optionality', () => {
     const f = fragment('iterated', new Set(['a', 'b']));
     const walker = newWalker();
     await walker.resolve([f], emptyCtx());
-    assert.deepStrictEqual(f.data, [['a', 'b']]);
+    assert.deepStrictEqual(f.data, ['a', 'b']);
   });
 
   it('allows static fragments without a sandbox', async () => {
-    const f = fragment('static', 'hello', 42);
+    const f = fragment('static', ['hello', 42]);
     const walker = newWalker();
     await walker.resolve([f], emptyCtx());
     assert.deepStrictEqual(f.data, ['hello', 42]);
@@ -242,7 +238,7 @@ describe('FragmentLoaderResolver — sandbox optionality', () => {
     ]);
     const f = fragment('safe', () => 'no-sandbox-needed');
     await walker.resolve([f], emptyCtx());
-    assert.deepStrictEqual(f.data, ['no-sandbox-needed']);
+    assert.deepStrictEqual(f.data, 'no-sandbox-needed');
   });
 });
 
@@ -260,7 +256,7 @@ describe('FragmentLoaderResolver — abort signal', () => {
     const f = fragment('x', async () => 'ok');
     const walker = newWalker();
     await walker.resolve([f], await ctx());
-    assert.deepStrictEqual(f.data, ['ok']);
+    assert.deepStrictEqual(f.data, 'ok');
   });
 
   it('aborts mid-flight when signal triggers during a slow loader', async () => {
@@ -284,7 +280,7 @@ describe('FragmentLoaderResolver — custom resolver chain', () => {
     const walker = new FragmentLoaderResolver([new AsyncResolver()]);
     const f = fragment('only-async', async () => 'async-result');
     await walker.resolve([f], await ctx());
-    assert.deepStrictEqual(f.data, ['async-result']);
+    assert.deepStrictEqual(f.data, 'async-result');
   });
 
   it('does not invoke disabled resolvers', async () => {
@@ -293,8 +289,7 @@ describe('FragmentLoaderResolver — custom resolver chain', () => {
     const syncLoader = () => 'sync';
     const f = fragment('sync-leak', syncLoader);
     await walker.resolve([f], await ctx());
-    assert.ok(Array.isArray(f.data));
-    assert.strictEqual(f.data[0], syncLoader);
+    assert.strictEqual(f.data, syncLoader);
   });
 });
 
@@ -322,10 +317,11 @@ describe('FragmentLoaderResolver — full default chain integration', () => {
       new IterableResolver(),
     ]);
     await walker.resolve([f], await ctx());
-    // f.data is `[children]` because fragment(name, ...children) wraps in array.
     // The Set materializes to its own array (['from-iterable']).
     assert.deepStrictEqual(f.data, [
-      ['from-async', 'from-sync', ['from-iterable']],
+      'from-async',
+      'from-sync',
+      ['from-iterable'],
     ]);
   });
 });

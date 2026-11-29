@@ -115,7 +115,7 @@ tags = ["sql", "database", "query"]
 
 ### Nested Fragments
 
-Fragment arrays render as sections:
+A list of fragments or objects renders as an array of tables, one `[[name]]` table per item:
 
 ```typescript
 fragment('guidelines', hint('Use CTEs'), hint('Avoid SELECT *'));
@@ -124,8 +124,10 @@ fragment('guidelines', hint('Use CTEs'), hint('Avoid SELECT *'));
 **Output:**
 
 ```toml
-[guidelines]
+[[guidelines]]
 hint = "Use CTEs"
+
+[[guidelines]]
 hint = "Avoid SELECT *"
 ```
 
@@ -205,12 +207,7 @@ import {
 
 const context = new ContextEngine({ store: new InMemoryContextStore() }).set(
   role('You are a DevOps assistant.'),
-  fragment(
-    'defaults',
-    { name: 'region', data: 'us-east-1' },
-    { name: 'timeout', data: 30 },
-    { name: 'retries', data: 3 },
-  ),
+  fragment('defaults', { region: 'us-east-1', timeout: 30, retries: 3 }),
 );
 
 const { systemPrompt } = await context.resolve({

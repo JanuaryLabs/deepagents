@@ -113,17 +113,15 @@ async function evolveQuestion(params: {
         'Transform simple questions into complex versions requiring advanced SQL techniques',
     }),
     fragment('original_question', params.question),
-    fragment(
-      'original_sql',
+    fragment('original_sql', [
       params.sql,
       '(This shows what the original question required)',
-    ),
+    ]),
     fragment('database_schema', params.schema),
-    fragment(
-      'technique',
+    fragment('technique', [
       { name: params.technique },
       params.techniqueInstruction,
-    ),
+    ]),
     fragment(
       'task',
       dedent`

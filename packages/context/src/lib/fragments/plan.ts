@@ -196,12 +196,11 @@ function formatExecutionPlanReview({
 }
 
 function instructions(): ContextFragment {
-  return fragment(
-    'plan_instructions',
+  return fragment('plan_instructions', [
     PLAN_FOUNDATION_INSTRUCTIONS,
     EXECUTION_PLAN_INSTRUCTIONS,
     PLAN_REVIEW_INSTRUCTIONS,
-  );
+  ]);
 }
 
 function review(options: { when: WhenPredicate }): ContextFragment {

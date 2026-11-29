@@ -83,11 +83,10 @@ async function paraphraseQuestion(params: {
         'Generate paraphrased versions of questions that preserve exact semantic meaning and produce identical SQL',
     }),
     fragment('original_question', params.question),
-    fragment(
-      'reference_sql',
+    fragment('reference_sql', [
       params.sql,
       'This SQL shows what the question is really asking - all paraphrases must ask for exactly this',
-    ),
+    ]),
     ...(personaInstruction ? [fragment('persona', personaInstruction)] : []),
     ...(styleInstruction
       ? [fragment('communication_styles', styleInstruction)]

@@ -31,6 +31,13 @@ export interface RendererOptions {
 }
 
 /**
+ * One entry of a rendered list: an item, or with groupFragments the
+ * fragments that share a name.
+ */
+export type ListEntry =
+  { item: FragmentData } | { name: string; members: ContextFragment[] };
+
+/**
  * Base renderer implementing the Template Method pattern.
  * Subclasses implement the specific formatting hooks.
  */
@@ -55,18 +62,30 @@ export abstract class ContextRenderer {
   }
 
   /**
-   * Group fragments by name for groupFragments option.
+   * A list's entries in written order. With groupFragments, the fragments
+   * that share a name become one group at the place of the first of them.
    */
-  protected groupByName(
-    fragments: ContextFragment[],
-  ): Map<string, ContextFragment[]> {
-    const groups = new Map<string, ContextFragment[]>();
-    for (const fragment of fragments) {
-      const existing = groups.get(fragment.name) ?? [];
-      existing.push(fragment);
-      groups.set(fragment.name, existing);
+  protected listEntries(items: FragmentData[]): ListEntry[] {
+    if (!this.options.groupFragments) {
+      return items.map((item) => ({ item }));
     }
-    return groups;
+    const groups = new Map<string, ContextFragment[]>();
+    const entries: ListEntry[] = [];
+    for (const item of items) {
+      if (!isFragment(item)) {
+        entries.push({ item });
+        continue;
+      }
+      const members = groups.get(item.name);
+      if (members) {
+        members.push(item);
+        continue;
+      }
+      const group = { name: item.name, members: [item] };
+      groups.set(item.name, group.members);
+      entries.push(group);
+    }
+    return entries;
   }
 
   /**
@@ -215,200 +234,14 @@ export abstract class ContextRenderer {
  */
 export class XmlRenderer extends ContextRenderer {
   render(fragments: ContextFragment[]): string {
-    const sanitized = this.sanitizeFragments(fragments);
-    return sanitized
-      .map((f) => this.#renderTopLevel(f))
+    return this.sanitizeFragments(fragments)
+      .map((f) =>
+        isVerbatimFragment(f)
+          ? f.data
+          : this.renderFragment(f, { depth: 0, path: [] }),
+      )
       .filter(Boolean)
       .join('\n');
-  }
-
-  #renderTopLevel(fragment: ContextFragment): string {
-    if (isVerbatimFragment(fragment)) {
-      return fragment.data;
-    }
-    const data = getFragmentData(fragment);
-    if (this.isPrimitive(data)) {
-      return this.#leafRoot(fragment.name, String(data));
-    }
-    if (Array.isArray(data)) {
-      if (data.length === 1) {
-        const single = data[0];
-        if (this.isPrimitive(single)) {
-          return this.#leafRoot(fragment.name, String(single));
-        }
-        if (isFragment(single)) {
-          return this.#renderFragmentContentsUnderParent(
-            fragment.name,
-            single,
-            0,
-          );
-        }
-        if (isFragmentObject(single)) {
-          return this.#wrap(
-            fragment.name,
-            this.renderEntries(single, { depth: 1, path: [] }),
-          );
-        }
-      }
-      return this.#renderArray(fragment.name, data, 0);
-    }
-    if (isFragment(data)) {
-      return this.#renderFragmentContentsUnderParent(fragment.name, data, 0);
-    }
-    if (isFragmentObject(data)) {
-      return this.#wrap(
-        fragment.name,
-        this.renderEntries(data, { depth: 1, path: [] }),
-      );
-    }
-    return '';
-  }
-
-  #renderFragmentContentsUnderParent(
-    parentName: string,
-    childFragment: ContextFragment,
-    depth: number,
-  ): string {
-    const { name: childName, data: childData } = childFragment;
-    if (this.isPrimitive(childData)) {
-      return this.#wrap(parentName, [
-        this.#leaf(childName, String(childData), depth + 1),
-      ]);
-    }
-    if (isFragment(childData)) {
-      const grandchild = this.renderFragment(childData, {
-        depth: depth + 2,
-        path: [],
-      });
-      return this.#wrap(parentName, [
-        this.#wrapIndented(childName, [grandchild], depth + 1),
-      ]);
-    }
-    if (Array.isArray(childData)) {
-      const hasNonFragmentItems = childData.some(
-        (item) => item != null && !isFragment(item),
-      );
-      if (hasNonFragmentItems) {
-        const children = this.#renderArrayContents(childName, childData, depth);
-        return this.#wrap(parentName, children);
-      }
-      const child = this.renderFragment(childFragment, {
-        depth: depth + 1,
-        path: [],
-      });
-      return this.#wrap(parentName, [child]);
-    }
-    if (isFragmentObject(childData)) {
-      const entries = this.renderEntries(childData, {
-        depth: depth + 2,
-        path: [],
-      });
-      return this.#wrap(parentName, [
-        this.#wrapIndented(childName, entries, depth + 1),
-      ]);
-    }
-    return this.#wrap(parentName, []);
-  }
-
-  #renderArrayContents(
-    itemName: string,
-    items: FragmentData[],
-    depth: number,
-  ): string[] {
-    const fragmentItems = items.filter(isFragment);
-    const nonFragmentItems = items.filter((item) => !isFragment(item));
-
-    const children: string[] = [];
-
-    for (const item of nonFragmentItems) {
-      if (item != null) {
-        if (isFragmentObject(item)) {
-          children.push(
-            this.#wrapIndented(
-              itemName,
-              this.renderEntries(item, { depth: depth + 2, path: [] }),
-              depth + 1,
-            ),
-          );
-        } else {
-          children.push(this.#leaf(itemName, String(item), depth + 1));
-        }
-      }
-    }
-
-    if (this.options.groupFragments && fragmentItems.length > 0) {
-      const groups = this.groupByName(fragmentItems);
-      for (const [groupName, groupFragments] of groups) {
-        const groupChildren = groupFragments.map((frag) =>
-          this.renderFragment(frag, { depth: depth + 2, path: [] }),
-        );
-        const pluralName = pluralize.plural(groupName);
-        children.push(this.#wrapIndented(pluralName, groupChildren, depth + 1));
-      }
-    } else {
-      for (const frag of fragmentItems) {
-        children.push(
-          this.renderFragment(frag, { depth: depth + 1, path: [] }),
-        );
-      }
-    }
-
-    return children;
-  }
-
-  #renderArray(name: string, items: FragmentData[], depth: number): string {
-    const fragmentItems = items.filter(isFragment);
-    const nonFragmentItems = items.filter((item) => !isFragment(item));
-
-    const children: string[] = [];
-
-    // Render non-fragment items
-    for (const item of nonFragmentItems) {
-      if (item != null) {
-        if (isFragmentObject(item)) {
-          // Recursively render plain objects
-          children.push(
-            this.#wrapIndented(
-              pluralize.singular(name),
-              this.renderEntries(item, { depth: depth + 2, path: [] }),
-              depth + 1,
-            ),
-          );
-        } else {
-          children.push(
-            this.#leaf(pluralize.singular(name), String(item), depth + 1),
-          );
-        }
-      }
-    }
-
-    // Render fragment items (possibly grouped)
-    if (this.options.groupFragments && fragmentItems.length > 0) {
-      const groups = this.groupByName(fragmentItems);
-      for (const [groupName, groupFragments] of groups) {
-        const groupChildren = groupFragments.map((frag) =>
-          this.renderFragment(frag, { depth: depth + 2, path: [] }),
-        );
-        const pluralName = pluralize.plural(groupName);
-        children.push(this.#wrapIndented(pluralName, groupChildren, depth + 1));
-      }
-    } else {
-      for (const frag of fragmentItems) {
-        children.push(
-          this.renderFragment(frag, { depth: depth + 1, path: [] }),
-        );
-      }
-    }
-
-    return this.#wrap(name, children);
-  }
-
-  #leafRoot(tag: string, value: string): string {
-    const safe = this.#escape(value);
-    if (safe.includes('\n')) {
-      return `<${tag}>\n${this.#indent(safe, 2)}\n</${tag}>`;
-    }
-    return `<${tag}>${safe}</${tag}>`;
   }
 
   protected renderFragment(
@@ -424,67 +257,12 @@ export class XmlRenderer extends ContextRenderer {
       return this.#wrapIndented(fragment.name, [child], ctx.depth);
     }
     if (Array.isArray(data)) {
-      return this.#renderArrayIndented(fragment.name, data, ctx.depth);
+      return this.renderArray(fragment.name, data, ctx);
     }
     if (isFragmentObject(data)) {
-      const children = this.renderEntries(data, {
-        ...ctx,
-        depth: ctx.depth + 1,
-      });
-      return this.#wrapIndented(fragment.name, children, ctx.depth);
+      return this.renderObject(fragment.name, data, ctx);
     }
     return '';
-  }
-
-  #renderArrayIndented(
-    name: string,
-    items: FragmentData[],
-    depth: number,
-  ): string {
-    const fragmentItems = items.filter(isFragment);
-    const nonFragmentItems = items.filter((item) => !isFragment(item));
-
-    const children: string[] = [];
-
-    // Render non-fragment items
-    for (const item of nonFragmentItems) {
-      if (item != null) {
-        if (isFragmentObject(item)) {
-          // Recursively render plain objects
-          children.push(
-            this.#wrapIndented(
-              pluralize.singular(name),
-              this.renderEntries(item, { depth: depth + 2, path: [] }),
-              depth + 1,
-            ),
-          );
-        } else {
-          children.push(
-            this.#leaf(pluralize.singular(name), String(item), depth + 1),
-          );
-        }
-      }
-    }
-
-    // Render fragment items (possibly grouped)
-    if (this.options.groupFragments && fragmentItems.length > 0) {
-      const groups = this.groupByName(fragmentItems);
-      for (const [groupName, groupFragments] of groups) {
-        const groupChildren = groupFragments.map((frag) =>
-          this.renderFragment(frag, { depth: depth + 2, path: [] }),
-        );
-        const pluralName = pluralize.plural(groupName);
-        children.push(this.#wrapIndented(pluralName, groupChildren, depth + 1));
-      }
-    } else {
-      for (const frag of fragmentItems) {
-        children.push(
-          this.renderFragment(frag, { depth: depth + 1, path: [] }),
-        );
-      }
-    }
-
-    return this.#wrapIndented(name, children, depth);
   }
 
   protected renderPrimitive(
@@ -500,28 +278,19 @@ export class XmlRenderer extends ContextRenderer {
     items: FragmentData[],
     ctx: RenderContext,
   ): string {
-    if (!items.length) {
-      return '';
-    }
     const itemTag = pluralize.singular(key);
-    const children = items
-      .filter((item) => item != null)
-      .map((item) => {
-        // Check for ContextFragment first (has name + data properties)
-        if (isFragment(item)) {
-          return this.renderFragment(item, { ...ctx, depth: ctx.depth + 1 });
-        }
-        // Then check for plain objects
-        if (isFragmentObject(item)) {
-          return this.#wrapIndented(
-            itemTag,
-            this.renderEntries(item, { ...ctx, depth: ctx.depth + 2 }),
-            ctx.depth + 1,
-          );
-        }
-        // Primitives
-        return this.#leaf(itemTag, String(item), ctx.depth + 1);
-      });
+    const itemCtx = { ...ctx, depth: ctx.depth + 1 };
+    const children = this.listEntries(items).map((entry) =>
+      'item' in entry
+        ? this.renderValue(itemTag, entry.item, itemCtx)
+        : this.#wrapIndented(
+            pluralize.plural(entry.name),
+            entry.members.map((member) =>
+              this.renderFragment(member, { ...ctx, depth: ctx.depth + 2 }),
+            ),
+            itemCtx.depth,
+          ),
+    );
     return this.#wrapIndented(key, children, ctx.depth);
   }
 
@@ -566,14 +335,6 @@ export class XmlRenderer extends ContextRenderer {
     return `${pad}<${tag}>${safe}</${tag}>`;
   }
 
-  #wrap(tag: string, children: string[]): string {
-    const content = children.filter(Boolean).join('\n');
-    if (!content) {
-      return '';
-    }
-    return `<${tag}>\n${content}\n</${tag}>`;
-  }
-
   #wrapIndented(tag: string, children: string[], depth: number): string {
     const content = children.filter(Boolean).join('\n');
     if (!content) {
@@ -600,7 +361,7 @@ export class MarkdownRenderer extends ContextRenderer {
           return `${title}\n${String(data)}`;
         }
         if (Array.isArray(data)) {
-          return `${title}\n${this.#renderArray(data, 0)}`;
+          return `${title}\n${this.#renderList(f.name, data, 0).join('\n')}`;
         }
         if (isFragment(data)) {
           return `${title}\n${this.renderFragment(data, { depth: 0, path: [] })}`;
@@ -613,36 +374,25 @@ export class MarkdownRenderer extends ContextRenderer {
       .join('\n\n');
   }
 
-  #renderArray(items: FragmentData[], depth: number): string {
-    const fragmentItems = items.filter(isFragment);
-    const nonFragmentItems = items.filter((item) => !isFragment(item));
+  #renderList(key: string, items: FragmentData[], depth: number): string[] {
+    const itemKey = pluralize.singular(key);
+    return this.listEntries(items).flatMap((entry) =>
+      'item' in entry
+        ? [this.#listItem(itemKey, entry.item, depth)]
+        : [
+            `${this.#pad(depth)}- **${titlecase(pluralize.plural(entry.name))}**:`,
+            ...entry.members.map((member) =>
+              this.renderFragment(member, { depth: depth + 1, path: [] }),
+            ),
+          ],
+    );
+  }
 
-    const lines: string[] = [];
-
-    // Render non-fragment items
-    for (const item of nonFragmentItems) {
-      if (item != null) {
-        lines.push(`${this.#pad(depth)}- ${String(item)}`);
-      }
+  #listItem(itemKey: string, item: FragmentData, depth: number): string {
+    if (this.isPrimitive(item)) {
+      return `${this.#pad(depth)}- ${String(item)}`;
     }
-
-    // Render fragment items (possibly grouped)
-    if (this.options.groupFragments && fragmentItems.length > 0) {
-      const groups = this.groupByName(fragmentItems);
-      for (const [groupName, groupFragments] of groups) {
-        const pluralName = pluralize.plural(groupName);
-        lines.push(`${this.#pad(depth)}- **${titlecase(pluralName)}**:`);
-        for (const frag of groupFragments) {
-          lines.push(this.renderFragment(frag, { depth: depth + 1, path: [] }));
-        }
-      }
-    } else {
-      for (const frag of fragmentItems) {
-        lines.push(this.renderFragment(frag, { depth, path: [] }));
-      }
-    }
-
-    return lines.join('\n');
+    return this.renderValue(itemKey, item, { depth, path: [] });
   }
 
   #pad(depth: number): string {
@@ -653,19 +403,6 @@ export class MarkdownRenderer extends ContextRenderer {
     return `${this.#pad(depth)}- **${key}**: ${value}`;
   }
 
-  #arrayItem(item: unknown, depth: number): string {
-    if (isFragment(item)) {
-      return this.renderFragment(item, { depth, path: [] });
-    }
-    if (isFragmentObject(item)) {
-      return this.renderEntries(item, {
-        depth,
-        path: [],
-      }).join('\n');
-    }
-    return `${this.#pad(depth)}- ${String(item)}`;
-  }
-
   protected renderFragment(
     fragment: ContextFragment,
     ctx: RenderContext,
@@ -673,24 +410,17 @@ export class MarkdownRenderer extends ContextRenderer {
     const data = getFragmentData(fragment);
     const header = `${this.#pad(ctx.depth)}- **${fragment.name}**:`;
     if (this.isPrimitive(data)) {
-      return `${this.#pad(ctx.depth)}- **${fragment.name}**: ${String(data)}`;
+      return `${header} ${String(data)}`;
     }
     if (isFragment(data)) {
       const child = this.renderFragment(data, { ...ctx, depth: ctx.depth + 1 });
       return [header, child].join('\n');
     }
     if (Array.isArray(data)) {
-      const children = data
-        .filter((item) => item != null)
-        .map((item) => this.#arrayItem(item, ctx.depth + 1));
-      return [header, ...children].join('\n');
+      return this.renderArray(fragment.name, data, ctx);
     }
     if (isFragmentObject(data)) {
-      const children = this.renderEntries(data, {
-        ...ctx,
-        depth: ctx.depth + 1,
-      }).join('\n');
-      return [header, children].join('\n');
+      return this.renderObject(fragment.name, data, ctx);
     }
     return header;
   }
@@ -709,10 +439,7 @@ export class MarkdownRenderer extends ContextRenderer {
     ctx: RenderContext,
   ): string {
     const header = `${this.#pad(ctx.depth)}- **${key}**:`;
-    const children = items
-      .filter((item) => item != null)
-      .map((item) => this.#arrayItem(item, ctx.depth + 1));
-    return [header, ...children].join('\n');
+    return [header, ...this.#renderList(key, items, ctx.depth + 1)].join('\n');
   }
 
   protected renderObject(
@@ -734,48 +461,13 @@ export class MarkdownRenderer extends ContextRenderer {
  */
 export class TomlRenderer extends ContextRenderer {
   render(fragments: ContextFragment[]): string {
-    const rendered: string[] = [];
-    for (const it of this.sanitizeFragments(fragments)) {
-      const data = getFragmentData(it);
-      if (isVerbatimFragment(it)) {
-        rendered.push(it.data);
-      } else if (this.isPrimitive(data)) {
-        rendered.push(`${it.name} = ${this.#formatValue(data)}`);
-      } else if (Array.isArray(data)) {
-        rendered.push(this.#renderTopLevelArray(it.name, data));
-      } else if (isFragment(data)) {
-        rendered.push(
-          [
-            `[${it.name}]`,
-            this.renderFragment(data, { depth: 0, path: [it.name] }),
-          ].join('\n'),
-        );
-      } else if (isFragmentObject(data)) {
-        const entries = this.#renderObjectEntries(data, [it.name]);
-        rendered.push([`[${it.name}]`, ...entries].join('\n'));
-      }
-    }
-    return rendered.join('\n\n');
-  }
-
-  #renderTopLevelArray(name: string, items: FragmentData[]): string {
-    const fragmentItems = items.filter(isFragment);
-    const nonFragmentItems = items.filter(
-      (item) => !isFragment(item) && item != null,
-    );
-
-    // If array contains fragments, render as sections
-    if (fragmentItems.length > 0) {
-      const parts: string[] = [`[${name}]`];
-      for (const frag of fragmentItems) {
-        parts.push(this.renderFragment(frag, { depth: 0, path: [name] }));
-      }
-      return parts.join('\n');
-    }
-
-    // Otherwise render as inline array
-    const values = nonFragmentItems.map((item) => this.#formatValue(item));
-    return `${name} = [${values.join(', ')}]`;
+    return this.sanitizeFragments(fragments)
+      .map((it) =>
+        isVerbatimFragment(it)
+          ? it.data
+          : this.renderFragment(it, { depth: 0, path: [] }).trimStart(),
+      )
+      .join('\n\n');
   }
 
   /**
@@ -798,7 +490,6 @@ export class TomlRenderer extends ContextRenderer {
     if (isFragmentObject(value)) {
       return this.renderObject(key, value, ctx);
     }
-    // Preserve original type for TOML formatting
     return `${key} = ${this.#formatValue(value)}`;
   }
 
@@ -811,16 +502,32 @@ export class TomlRenderer extends ContextRenderer {
     return `${key} = ${this.#formatValue(value)}`;
   }
 
+  /**
+   * A list of plain values is an inline array. Any other list is an array of
+   * tables, one `[[path]]` table per item.
+   */
   protected renderArray(
     key: string,
     items: FragmentData[],
     ctx: RenderContext,
   ): string {
-    void ctx;
-    const values = items
-      .filter((item) => item != null)
-      .map((item) => this.#formatValue(item));
-    return `${key} = [${values.join(', ')}]`;
+    if (items.every((item) => this.#isInline(item))) {
+      return `${key} = ${this.#formatValue(items)}`;
+    }
+    const path = [...ctx.path, key];
+    const itemKey = pluralize.singular(key);
+    const itemCtx = { ...ctx, path };
+    return items
+      .map((item) =>
+        [
+          '',
+          `[[${path.join('.')}]]`,
+          isFragmentObject(item)
+            ? this.renderEntries(item, itemCtx).join('\n')
+            : this.renderValue(itemKey, item, itemCtx),
+        ].join('\n'),
+      )
+      .join('\n');
   }
 
   protected renderObject(
@@ -828,31 +535,9 @@ export class TomlRenderer extends ContextRenderer {
     obj: FragmentObject,
     ctx: RenderContext,
   ): string {
-    const newPath = [...ctx.path, key];
-    const entries = this.#renderObjectEntries(obj, newPath);
-    return ['', `[${newPath.join('.')}]`, ...entries].join('\n');
-  }
-
-  #renderObjectEntries(obj: FragmentObject, path: string[]): string[] {
-    return Object.entries(obj)
-      .map(([key, value]) => {
-        if (value == null) {
-          return '';
-        }
-        if (isFragmentObject(value)) {
-          const newPath = [...path, key];
-          const entries = this.#renderObjectEntries(value, newPath);
-          return ['', `[${newPath.join('.')}]`, ...entries].join('\n');
-        }
-        if (Array.isArray(value)) {
-          const values = value
-            .filter((item) => item != null)
-            .map((item) => this.#formatValue(item));
-          return `${key} = [${values.join(', ')}]`;
-        }
-        return `${key} = ${this.#formatValue(value)}`;
-      })
-      .filter(Boolean);
+    const path = [...ctx.path, key];
+    const entries = this.renderEntries(obj, { ...ctx, path });
+    return ['', `[${path.join('.')}]`, ...entries].join('\n');
   }
 
   protected renderFragment(
@@ -860,39 +545,22 @@ export class TomlRenderer extends ContextRenderer {
     ctx: RenderContext,
   ): string {
     const data = getFragmentData(fragment);
-    const newPath = [...ctx.path, fragment.name];
-    if (this.isPrimitive(data)) {
-      return `${fragment.name} = ${this.#formatValue(data)}`;
-    }
     if (isFragment(data)) {
+      const path = [...ctx.path, fragment.name];
       return [
         '',
-        `[${newPath.join('.')}]`,
-        this.renderFragment(data, { ...ctx, path: newPath }),
+        `[${path.join('.')}]`,
+        this.renderFragment(data, { ...ctx, path }),
       ].join('\n');
     }
-    if (Array.isArray(data)) {
-      const fragmentItems = data.filter(isFragment);
-      const nonFragmentItems = data.filter(
-        (item) => !isFragment(item) && item != null,
-      );
+    return this.renderValue(fragment.name, data, ctx);
+  }
 
-      if (fragmentItems.length > 0) {
-        const parts: string[] = ['', `[${newPath.join('.')}]`];
-        for (const frag of fragmentItems) {
-          parts.push(this.renderFragment(frag, { ...ctx, path: newPath }));
-        }
-        return parts.join('\n');
-      }
-
-      const values = nonFragmentItems.map((item) => this.#formatValue(item));
-      return `${fragment.name} = [${values.join(', ')}]`;
-    }
-    if (isFragmentObject(data)) {
-      const entries = this.#renderObjectEntries(data, newPath);
-      return ['', `[${newPath.join('.')}]`, ...entries].join('\n');
-    }
-    return '';
+  #isInline(value: FragmentData): boolean {
+    return (
+      this.isPrimitive(value) ||
+      (Array.isArray(value) && value.every((item) => this.#isInline(item)))
+    );
   }
 
   static readonly #shortEscapes: Record<string, string> = {
@@ -921,8 +589,8 @@ export class TomlRenderer extends ContextRenderer {
     if (typeof value === 'boolean' || typeof value === 'number') {
       return String(value);
     }
-    if (typeof value === 'object' && value !== null) {
-      return JSON.stringify(value);
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => this.#formatValue(item)).join(', ')}]`;
     }
     return `"${String(value)}"`;
   }
@@ -1078,12 +746,7 @@ export class ToonRenderer extends ContextRenderer {
         depth: depth + 1,
         path: [],
       });
-      // For fragments, render key: value on same line as hyphen if primitive
-      const itemData = getFragmentData(item);
-      if (this.isPrimitive(itemData)) {
-        return `${this.#pad(depth)}- ${item.name}: ${this.#formatValue(itemData)}`;
-      }
-      return `${this.#pad(depth)}- ${item.name}:\n${rendered.split('\n').slice(1).join('\n')}`;
+      return `${this.#pad(depth)}- ${rendered.trimStart()}`;
     }
     if (Array.isArray(item)) {
       // Nested array

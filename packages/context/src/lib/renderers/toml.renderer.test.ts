@@ -431,14 +431,13 @@ definition = "Lifetime Value"`;
   });
 
   describe('special TOML values', () => {
-    it('handles objects in arrays by JSON stringifying', () => {
+    it('renders objects in arrays as an array of tables', () => {
       const renderer = new TomlRenderer();
       const fragments: ContextFragment[] = [
         { name: 'items', data: [{ a: 1 }, { b: 2 }] },
       ];
       const result = renderer.render(fragments);
-      assert.ok(result.includes('items = ['));
-      // Objects in arrays are JSON stringified
+      assert.strictEqual(result, '[[items]]\na = 1\n\n[[items]]\nb = 2');
     });
   });
 
