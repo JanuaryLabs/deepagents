@@ -27,6 +27,8 @@ import type {
 } from './store.ts';
 import { ChatNotFoundError, ContextStore } from './store.ts';
 
+const FOREIGN_KEY_VIOLATION = '23503';
+
 // Row shapes as pg returns them for ddl.postgres.ts: unquoted identifiers fold
 // to lowercase, BIGINT and COUNT() arrive as strings (see bigintColumn), JSONB
 // arrives parsed, and BOOLEAN as a boolean.
@@ -287,6 +289,18 @@ export class PostgresContextStore extends ContextStore {
     return chat;
   }
 
+  async #rethrowMissingChat(error: unknown, chatId: string): Promise<never> {
+    if (
+      Error.isError(error) &&
+      'code' in error &&
+      error.code === FOREIGN_KEY_VIOLATION &&
+      !(await this.getChat(chatId))
+    ) {
+      throw new ChatNotFoundError(chatId, { cause: error });
+    }
+    throw error;
+  }
+
   async updateChat(
     chatId: string,
     update: ChatUpdater,
@@ -406,40 +420,42 @@ export class PostgresContextStore extends ContextStore {
       throw new Error(`Message ${message.id} cannot be its own parent`);
     }
 
-    await this.#database.transaction(async (tx) => {
-      await tx.query(
-        `INSERT INTO ${this.#database.table('messages')} (id, chatId, parentId, name, type, data, createdAt)
+    await this.#database
+      .transaction(async (tx) => {
+        await tx.query(
+          `INSERT INTO ${this.#database.table('messages')} (id, chatId, parentId, name, type, data, createdAt)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT(id) DO UPDATE SET
            name = EXCLUDED.name,
            type = EXCLUDED.type,
            data = EXCLUDED.data`,
-        [
-          message.id,
-          message.chatId,
-          message.parentId,
-          message.name,
-          message.type ?? null,
-          JSON.stringify(message.data),
-          message.createdAt,
-        ],
-      );
+          [
+            message.id,
+            message.chatId,
+            message.parentId,
+            message.name,
+            message.type ?? null,
+            JSON.stringify(message.data),
+            message.createdAt,
+          ],
+        );
 
-      const content =
-        typeof message.data === 'string'
-          ? message.data
-          : JSON.stringify(message.data);
+        const content =
+          typeof message.data === 'string'
+            ? message.data
+            : JSON.stringify(message.data);
 
-      await tx.query(
-        `INSERT INTO ${this.#database.table('messages_fts')} (messageId, chatId, name, content)
+        await tx.query(
+          `INSERT INTO ${this.#database.table('messages_fts')} (messageId, chatId, name, content)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT(messageId) DO UPDATE SET
            chatId = EXCLUDED.chatId,
            name = EXCLUDED.name,
            content = EXCLUDED.content`,
-        [message.id, message.chatId, message.name, content],
-      );
-    });
+          [message.id, message.chatId, message.name, content],
+        );
+      })
+      .catch((error) => this.#rethrowMissingChat(error, message.chatId));
   }
 
   async setMessageParent(
@@ -494,9 +510,8 @@ export class PostgresContextStore extends ContextStore {
   }
 
   async getMessages(chatId: string): Promise<MessageData[]> {
-    const chat = await this.getChat(chatId);
-    if (!chat) {
-      throw new Error(`Chat "${chatId}" not found`);
+    if (!(await this.getChat(chatId))) {
+      throw new ChatNotFoundError(chatId);
     }
 
     const activeBranch = await this.getActiveBranch(chatId);
@@ -512,18 +527,20 @@ export class PostgresContextStore extends ContextStore {
   // ==========================================================================
 
   async createBranch(branch: BranchData): Promise<void> {
-    await this.#database.query(
-      `INSERT INTO ${this.#database.table('branches')} (id, chatId, name, headMessageId, isActive, createdAt)
+    await this.#database
+      .query(
+        `INSERT INTO ${this.#database.table('branches')} (id, chatId, name, headMessageId, isActive, createdAt)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [
-        branch.id,
-        branch.chatId,
-        branch.name,
-        branch.headMessageId,
-        branch.isActive,
-        branch.createdAt,
-      ],
-    );
+        [
+          branch.id,
+          branch.chatId,
+          branch.name,
+          branch.headMessageId,
+          branch.isActive,
+          branch.createdAt,
+        ],
+      )
+      .catch((error) => this.#rethrowMissingChat(error, branch.chatId));
   }
 
   async getBranch(
@@ -628,20 +645,22 @@ export class PostgresContextStore extends ContextStore {
   // ==========================================================================
 
   async createCheckpoint(checkpoint: CheckpointData): Promise<void> {
-    await this.#database.query(
-      `INSERT INTO ${this.#database.table('checkpoints')} (id, chatId, name, messageId, createdAt)
+    await this.#database
+      .query(
+        `INSERT INTO ${this.#database.table('checkpoints')} (id, chatId, name, messageId, createdAt)
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT(chatId, name) DO UPDATE SET
          messageId = EXCLUDED.messageId,
          createdAt = EXCLUDED.createdAt`,
-      [
-        checkpoint.id,
-        checkpoint.chatId,
-        checkpoint.name,
-        checkpoint.messageId,
-        checkpoint.createdAt,
-      ],
-    );
+        [
+          checkpoint.id,
+          checkpoint.chatId,
+          checkpoint.name,
+          checkpoint.messageId,
+          checkpoint.createdAt,
+        ],
+      )
+      .catch((error) => this.#rethrowMissingChat(error, checkpoint.chatId));
   }
 
   async getCheckpoint(

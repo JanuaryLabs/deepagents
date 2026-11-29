@@ -26,6 +26,8 @@ import type {
 } from './store.ts';
 import { ChatNotFoundError, ContextStore } from './store.ts';
 
+const FOREIGN_KEY_VIOLATION = 547;
+
 // Row shapes as mssql (tedious) returns them for ddl.sqlserver.ts: BIGINT
 // arrives as a string (see bigintColumn), INT and COUNT() as numbers, BIT as a
 // boolean, and JSON is stored as NVARCHAR.
@@ -416,6 +418,18 @@ export class SqlServerContextStore extends ContextStore {
     return chat;
   }
 
+  async #rethrowMissingChat(error: unknown, chatId: string): Promise<never> {
+    if (
+      Error.isError(error) &&
+      'number' in error &&
+      error.number === FOREIGN_KEY_VIOLATION &&
+      !(await this.getChat(chatId))
+    ) {
+      throw new ChatNotFoundError(chatId, { cause: error });
+    }
+    throw error;
+  }
+
   async updateChat(
     chatId: string,
     update: ChatUpdater,
@@ -598,7 +612,7 @@ export class SqlServerContextStore extends ContextStore {
           INSERT (messageId, chatId, name, content)
           VALUES (@p0, @p1, @p2, @p3);
       `);
-    });
+    }).catch((error) => this.#rethrowMissingChat(error, message.chatId));
   }
 
   async setMessageParent(
@@ -659,9 +673,8 @@ export class SqlServerContextStore extends ContextStore {
   }
 
   async getMessages(chatId: string): Promise<MessageData[]> {
-    const chat = await this.getChat(chatId);
-    if (!chat) {
-      throw new Error(`Chat "${chatId}" not found`);
+    if (!(await this.getChat(chatId))) {
+      throw new ChatNotFoundError(chatId);
     }
 
     const activeBranch = await this.getActiveBranch(chatId);
@@ -688,7 +701,7 @@ export class SqlServerContextStore extends ContextStore {
         branch.isActive ? 1 : 0,
         branch.createdAt,
       ],
-    );
+    ).catch((error) => this.#rethrowMissingChat(error, branch.chatId));
   }
 
   async getBranch(
@@ -823,7 +836,7 @@ export class SqlServerContextStore extends ContextStore {
           INSERT (id, chatId, name, messageId, createdAt)
           VALUES (@p0, @p1, @p2, @p3, @p4);
       `);
-    });
+    }).catch((error) => this.#rethrowMissingChat(error, checkpoint.chatId));
   }
 
   async getCheckpoint(

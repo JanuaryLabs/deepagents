@@ -582,6 +582,14 @@ All renderer classes extend `ContextRenderer`:
 - `TomlRenderer` - Renders as TOML
 - `ToonRenderer` - Token-efficient format
 
+### Errors
+
+Every `ContextStore` method that needs an existing chat (`updateChat`,
+`getMessages`, `addMessage`, `addMessages`, `createBranch`, `createCheckpoint`)
+rejects a missing chat with `ChatNotFoundError`, which carries the `chatId` and
+the code `DEEPAGENTS_CONTEXT_CHAT_NOT_FOUND`, so a caller can match it by class or,
+across two copies of the package, by `code`.
+
 ## Stream Persistence
 
 The package includes durable stream persistence utilities:
