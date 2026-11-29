@@ -18,6 +18,8 @@ import {
   useState,
 } from 'react';
 
+import { onStoredDraftsCleared } from '@deepagents/react-input/browser';
+
 import type { ComponentRegistry } from '../tools/registry.ts';
 import {
   type TurnAdmission,
@@ -185,6 +187,14 @@ export function AgentProvider({
   }, [manager]);
 
   useEffect(() => manager.initialize(chatId), [manager, chatId]);
+  useEffect(
+    () =>
+      onStoredDraftsCleared(() => {
+        manager.draftsCleared();
+        setRefusedTurn(null);
+      }),
+    [manager],
+  );
 
   const managerMethods = useMemo(
     () => ({

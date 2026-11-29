@@ -24,6 +24,7 @@ import {
   type ComposerState,
   type ComposerSubmission,
   type ComposerUploadedFile,
+  clearStoredDrafts,
   createComposerDraftSource,
   createComposerState,
   createDraftFromPersistedText,
@@ -3584,6 +3585,69 @@ describe('Composer history behavior', () => {
     expect(
       screen.queryByRole('list', { name: /attached files/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('Composer after clearStoredDrafts', () => {
+  it('recalls no prompt the previous user sent', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const { user, prompt, submissions } = renderRichInput();
+    await user.click(prompt);
+    await user.keyboard('previous user secret');
+    fireEditorKeyDown(prompt, { key: 'Enter', code: 'Enter' });
+    expect(submissions()).toHaveTextContent('Text: previous user secret');
+
+    act(() => clearStoredDrafts());
+    fireEditorKeyDown(prompt, { key: 'ArrowUp', code: 'ArrowUp' });
+    await user.keyboard('next');
+
+    expect(prompt.textContent).toBe('next');
+  });
+
+  it('yanks nothing the previous user killed', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const { user, prompt } = renderRichInput();
+    await user.click(prompt);
+    await user.keyboard('alpha secret');
+    placeCursorAfterText(prompt, 'alpha ');
+    fireEditorKeyDown(prompt, { key: 'k', code: 'KeyK', ctrlKey: true });
+    await waitFor(() => expect(prompt.textContent).toBe('alpha '));
+
+    act(() => clearStoredDrafts());
+    fireEditorKeyDown(prompt, { key: 'y', code: 'KeyY', ctrlKey: true });
+    await user.keyboard('next');
+
+    expect(prompt.textContent).toBe('next');
+  });
+
+  it('closes a reverse search that shows a prompt the previous user sent', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const { user, prompt } = renderRichInput();
+    await user.click(prompt);
+    await user.keyboard('previous database prompt');
+    fireEditorKeyDown(prompt, { key: 'Enter', code: 'Enter' });
+    await user.keyboard('working draft');
+    fireEditorKeyDown(prompt, { key: 'r', code: 'KeyR', ctrlKey: true });
+    for (const key of ['d', 'a', 't', 'a']) {
+      fireEditorKeyDown(prompt, { key, code: `Key${key.toUpperCase()}` });
+    }
+    await waitFor(() =>
+      expect(prompt.textContent).toBe('previous database prompt'),
+    );
+
+    act(() => clearStoredDrafts());
+    await user.keyboard('next');
+
+    expect({
+      search: screen.queryByText(/reverse-i-search:/i),
+      editor: prompt.textContent,
+    }).toEqual({ search: null, editor: 'next' });
   });
 });
 

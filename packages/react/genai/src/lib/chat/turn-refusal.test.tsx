@@ -1,5 +1,6 @@
 import { createClock } from '@sinonjs/fake-timers';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -25,8 +26,10 @@ import {
   useAgent,
   useAgentMessages,
   useAgentStatus,
+  useMessageQueue,
   writePrefill,
 } from '@deepagents/react-genai';
+import { clearStoredDrafts } from '@deepagents/react-input/browser';
 
 const msw = new Msw();
 const zukhrufApi = new URL('/zukhruf/v1/session', location.href).href;
@@ -1128,6 +1131,241 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
       resend: await postedUploads(posts[1]),
       uploadRequests: uploads.length,
     }).toEqual({ resend: [chartReceipt], uploadRequests: 1 });
+  });
+});
+
+describe('a refused turn after clearStoredDrafts() (#6577)', () => {
+  it('gives nothing back of a prefill sent before the clear, when the server refuses it after', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    stack.defer(clearPrefill);
+    const draftKey = `draft-${crypto.randomUUID()}`;
+    stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
+    const release = Promise.withResolvers<void>();
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, async () => {
+        await release.promise;
+        return HttpResponse.json(invalidMessage, { status: 400 });
+      }),
+    );
+    writePrefill({
+      prompt: 'previous user secret',
+      persistedPrompt: 'previous user secret',
+      targetChatId: chatId,
+    });
+    renderChat(<Chat draftKey={draftKey} />);
+    await vi.waitFor(() => expect(bubbles()).toEqual(['previous user secret']));
+
+    clearStoredDrafts();
+    release.resolve();
+    await vi.waitFor(() => expect(bubbles()).toEqual([]));
+    await act(async () => {});
+
+    expect({
+      composer: prompt().textContent,
+      alerts: screen.queryAllByRole('alert').map((alert) => alert.textContent),
+      stored: localStorage.getItem(`composer-draft:v1:${draftKey}`),
+    }).toEqual({ composer: '', alerts: [], stored: null });
+  });
+
+  it('gives nothing back of a queued follow-up sent before the clear, when the server refuses it after', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const draftKey = `draft-${crypto.randomUUID()}`;
+    stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
+    const firstEnds = Promise.withResolvers<void>();
+    const refusedPost = Promise.withResolvers<void>();
+    const refuse = Promise.withResolvers<void>();
+    let streams = 0;
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) => {
+        if ((await postedText(request)) !== 'previous user secret') {
+          return accepted(String(params.sessionId));
+        }
+        refusedPost.resolve();
+        await refuse.promise;
+        return HttpResponse.json(invalidMessage, { status: 400 });
+      }),
+      http.get(`${zukhrufApi}/:sessionId/stream`, async () => {
+        streams += 1;
+        if (streams === 1) await firstEnds.promise;
+        return answer('First answer.');
+      }),
+    );
+    renderChat(<Chat draftKey={draftKey} />);
+    const user = await ask('first');
+    await vi.waitFor(() => expect(streams).toBe(1));
+    await user.keyboard('previous user secret{Enter}');
+    await vi.waitFor(() => expect(prompt().textContent).toBe(''));
+
+    clearStoredDrafts();
+    firstEnds.resolve();
+    await refusedPost.promise;
+    await vi.waitFor(() =>
+      expect(
+        bubbles().some((text) => text?.includes('previous user secret')),
+      ).toBe(true),
+    );
+    refuse.resolve();
+    await vi.waitFor(() =>
+      expect(bubbles()).toEqual(['first', 'First answer.']),
+    );
+    await act(async () => {});
+
+    expect({
+      composer: prompt().textContent,
+      alerts: screen.queryAllByRole('alert').map((alert) => alert.textContent),
+      stored: localStorage.getItem(`composer-draft:v1:${draftKey}`),
+    }).toEqual({ composer: '', alerts: [], stored: null });
+  });
+
+  it('gives nothing back of a queued follow-up whose upload ran across the clear, when the server refuses it after', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const draftKey = `draft-${crypto.randomUUID()}`;
+    stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
+    const firstEnds = Promise.withResolvers<void>();
+    const uploadEnds = Promise.withResolvers<void>();
+    const refusedPost = Promise.withResolvers<void>();
+    const refuse = Promise.withResolvers<void>();
+    let streams = 0;
+    let uploads = 0;
+    await using _ = msw.intercept(
+      http.post(uploadsHref, async () => {
+        uploads += 1;
+        await uploadEnds.promise;
+        return HttpResponse.json(chartReceipt);
+      }),
+      http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) => {
+        if (!(await postedText(request)).includes('previous user secret')) {
+          return accepted(String(params.sessionId));
+        }
+        refusedPost.resolve();
+        await refuse.promise;
+        return HttpResponse.json(invalidMessage, { status: 400 });
+      }),
+      http.get(`${zukhrufApi}/:sessionId/stream`, async () => {
+        streams += 1;
+        if (streams === 1) await firstEnds.promise;
+        return answer('First answer.');
+      }),
+    );
+    function Queued() {
+      const { messages } = useMessageQueue();
+      return <output aria-label="queued">{messages.length}</output>;
+    }
+    renderChat(
+      <>
+        <Chat draftKey={draftKey} />
+        <Queued />
+      </>,
+    );
+    const user = await ask('first');
+    await vi.waitFor(() => expect(streams).toBe(1));
+    await attachChart(user);
+    await user.click(prompt());
+    await user.keyboard(' previous user secret{Enter}');
+    await vi.waitFor(() => expect(uploads).toBe(1));
+
+    clearStoredDrafts();
+    uploadEnds.resolve();
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText('queued').textContent).toBe('1'),
+    );
+    firstEnds.resolve();
+    await refusedPost.promise;
+    await vi.waitFor(() =>
+      expect(
+        bubbles().some((text) => text?.includes('previous user secret')),
+      ).toBe(true),
+    );
+    refuse.resolve();
+    await vi.waitFor(() =>
+      expect(bubbles()).toEqual(['first', 'First answer.']),
+    );
+    await act(async () => {});
+
+    expect({
+      composer: prompt().textContent,
+      alerts: screen.queryAllByRole('alert').map((alert) => alert.textContent),
+      stored: localStorage.getItem(`composer-draft:v1:${draftKey}`),
+    }).toEqual({ composer: '', alerts: [], stored: null });
+  });
+
+  it('gives nothing back of a refused prefill no composer took before the clear', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    stack.defer(clearPrefill);
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, () =>
+        HttpResponse.json(invalidMessage, { status: 400 }),
+      ),
+    );
+    writePrefill({
+      prompt: 'previous user secret',
+      persistedPrompt: 'previous user secret',
+      targetChatId: chatId,
+    });
+    function Toggled() {
+      const [composer, setComposer] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setComposer(!composer)}>
+            Toggle composer
+          </button>
+          <Chat composer={composer} />
+        </>
+      );
+    }
+    renderChat(<Toggled />);
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('alert')?.textContent).toBe(chatRefused),
+    );
+
+    clearStoredDrafts();
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Toggle composer' }));
+    await act(async () => {});
+
+    expect({
+      composer: prompt().textContent,
+      alert: composerAlert(),
+    }).toEqual({ composer: '', alert: null });
+  });
+
+  it('gives back a queued follow-up sent after the clear, when the server refuses it', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const firstEnds = Promise.withResolvers<void>();
+    let streams = 0;
+    await using _ = msw.intercept(
+      http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) =>
+        (await postedText(request)) === 'next user question'
+          ? HttpResponse.json(invalidMessage, { status: 400 })
+          : accepted(String(params.sessionId)),
+      ),
+      http.get(`${zukhrufApi}/:sessionId/stream`, async () => {
+        streams += 1;
+        if (streams === 1) await firstEnds.promise;
+        return answer('First answer.');
+      }),
+    );
+    renderChat(<Chat />);
+    const user = await ask('first');
+    await vi.waitFor(() => expect(streams).toBe(1));
+
+    clearStoredDrafts();
+    await user.keyboard('next user question{Enter}');
+    await vi.waitFor(() => expect(prompt().textContent).toBe(''));
+    firstEnds.resolve();
+
+    await vi.waitFor(() =>
+      expect({
+        composer: prompt().textContent,
+        alert: composerAlert(),
+      }).toEqual({ composer: 'next user question', alert: sendRefused }),
+    );
   });
 });
 
