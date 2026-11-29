@@ -22,12 +22,13 @@ export interface ChatData {
   metadata?: Record<string, unknown>;
 }
 
-/** Thrown by updateChat when no chat has the given id. */
+/** Thrown by every store method that needs an existing chat when no chat has the given id. */
 export class ChatNotFoundError extends Error {
+  readonly code = 'DEEPAGENTS_CONTEXT_CHAT_NOT_FOUND';
   readonly chatId: string;
 
-  constructor(chatId: string) {
-    super(`Chat "${chatId}" not found`);
+  constructor(chatId: string, options?: ErrorOptions) {
+    super(`Chat "${chatId}" not found`, options);
     this.name = 'ChatNotFoundError';
     this.chatId = chatId;
   }
@@ -266,6 +267,8 @@ export abstract class ContextStore {
   /**
    * Atomically read and update a chat while holding the store's write lock.
    * Return `undefined` from the updater to leave the chat unchanged.
+   *
+   * @throws ChatNotFoundError if chat doesn't exist
    */
   abstract updateChat(
     chatId: string,
@@ -293,6 +296,8 @@ export abstract class ContextStore {
 
   /**
    * Add a message to the graph.
+   *
+   * @throws ChatNotFoundError if chat doesn't exist
    */
   abstract addMessage(message: MessageData): Promise<void>;
 
@@ -302,6 +307,8 @@ export abstract class ContextStore {
    * Stores can override this for atomic/batched persistence. The default keeps
    * the single-message contract for implementations that do not need a custom
    * batch path.
+   *
+   * @throws ChatNotFoundError if chat doesn't exist
    */
   async addMessages(messages: MessageData[]): Promise<void> {
     for (const message of messages) {
@@ -324,7 +331,7 @@ export abstract class ContextStore {
    * Get all messages for a chat from the active branch.
    * Returns messages in chronological order (oldest first).
    *
-   * @throws Error if chat doesn't exist
+   * @throws ChatNotFoundError if chat doesn't exist
    * @returns Empty array if chat has no active branch or branch has no messages
    */
   abstract getMessages(chatId: string): Promise<MessageData[]>;
@@ -352,6 +359,8 @@ export abstract class ContextStore {
 
   /**
    * Create a new branch.
+   *
+   * @throws ChatNotFoundError if chat doesn't exist
    */
   abstract createBranch(branch: BranchData): Promise<void>;
 
@@ -400,6 +409,8 @@ export abstract class ContextStore {
 
   /**
    * Create a checkpoint.
+   *
+   * @throws ChatNotFoundError if chat doesn't exist
    */
   abstract createCheckpoint(checkpoint: CheckpointData): Promise<void>;
 

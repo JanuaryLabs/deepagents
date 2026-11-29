@@ -1,5 +1,10 @@
 import { Declaration } from '@zukhruf/sqlite-drift';
-import { SQLITE_ERROR, open, sqliteResultCode } from '@zukhruf/sqlite-open';
+import {
+  SQLITE_CONSTRAINT_FOREIGNKEY,
+  SQLITE_ERROR,
+  open,
+  sqliteResultCode,
+} from '@zukhruf/sqlite-open';
 import { transaction } from '@zukhruf/sqlite-transaction';
 import type { DatabaseSync, SQLInputValue, SQLTagStore } from 'node:sqlite';
 import { z } from 'zod';
@@ -303,6 +308,19 @@ export class SqliteContextStore extends ContextStore {
     return this.#getChat(chatId);
   }
 
+  #rethrowMissingChat(error: unknown, chatIds: Iterable<string>): never {
+    if (
+      sqliteResultCode(error)?.extendedCode === SQLITE_CONSTRAINT_FOREIGNKEY
+    ) {
+      for (const chatId of chatIds) {
+        if (!this.#getChat(chatId)) {
+          throw new ChatNotFoundError(chatId, { cause: error });
+        }
+      }
+    }
+    throw error;
+  }
+
   async updateChat(
     chatId: string,
     update: ChatUpdater,
@@ -480,21 +498,32 @@ export class SqliteContextStore extends ContextStore {
   }
 
   async addMessage(message: MessageData): Promise<void> {
-    this.#insertMessage(message);
+    try {
+      this.#insertMessage(message);
+    } catch (error) {
+      this.#rethrowMissingChat(error, [message.chatId]);
+    }
   }
 
   override async addMessages(messages: MessageData[]): Promise<void> {
     if (messages.length === 0) return;
 
-    transaction(
-      this.#db,
-      () => {
-        for (const message of messages) {
-          this.#insertMessage(message);
-        }
-      },
-      { mode: 'deferred' },
-    );
+    try {
+      transaction(
+        this.#db,
+        () => {
+          for (const message of messages) {
+            this.#insertMessage(message);
+          }
+        },
+        { mode: 'deferred' },
+      );
+    } catch (error) {
+      this.#rethrowMissingChat(
+        error,
+        messages.map((message) => message.chatId),
+      );
+    }
   }
 
   async setMessageParent(
@@ -545,9 +574,8 @@ export class SqliteContextStore extends ContextStore {
   }
 
   async getMessages(chatId: string): Promise<MessageData[]> {
-    const chat = await this.getChat(chatId);
-    if (!chat) {
-      throw new Error(`Chat "${chatId}" not found`);
+    if (!this.#getChat(chatId)) {
+      throw new ChatNotFoundError(chatId);
     }
 
     const activeBranch = await this.getActiveBranch(chatId);
@@ -563,19 +591,23 @@ export class SqliteContextStore extends ContextStore {
   // ==========================================================================
 
   async createBranch(branch: BranchData): Promise<void> {
-    this.#db
-      .prepare(
-        `INSERT INTO branches (id, chatId, name, headMessageId, isActive, createdAt)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        branch.id,
-        branch.chatId,
-        branch.name,
-        branch.headMessageId,
-        branch.isActive ? 1 : 0,
-        branch.createdAt,
-      );
+    try {
+      this.#db
+        .prepare(
+          `INSERT INTO branches (id, chatId, name, headMessageId, isActive, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          branch.id,
+          branch.chatId,
+          branch.name,
+          branch.headMessageId,
+          branch.isActive ? 1 : 0,
+          branch.createdAt,
+        );
+    } catch (error) {
+      this.#rethrowMissingChat(error, [branch.chatId]);
+    }
   }
 
   async getBranch(
@@ -662,21 +694,25 @@ export class SqliteContextStore extends ContextStore {
   // ==========================================================================
 
   async createCheckpoint(checkpoint: CheckpointData): Promise<void> {
-    this.#db
-      .prepare(
-        `INSERT INTO checkpoints (id, chatId, name, messageId, createdAt)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(chatId, name) DO UPDATE SET
-           messageId = excluded.messageId,
-           createdAt = excluded.createdAt`,
-      )
-      .run(
-        checkpoint.id,
-        checkpoint.chatId,
-        checkpoint.name,
-        checkpoint.messageId,
-        checkpoint.createdAt,
-      );
+    try {
+      this.#db
+        .prepare(
+          `INSERT INTO checkpoints (id, chatId, name, messageId, createdAt)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(chatId, name) DO UPDATE SET
+             messageId = excluded.messageId,
+             createdAt = excluded.createdAt`,
+        )
+        .run(
+          checkpoint.id,
+          checkpoint.chatId,
+          checkpoint.name,
+          checkpoint.messageId,
+          checkpoint.createdAt,
+        );
+    } catch (error) {
+      this.#rethrowMissingChat(error, [checkpoint.chatId]);
+    }
   }
 
   async getCheckpoint(

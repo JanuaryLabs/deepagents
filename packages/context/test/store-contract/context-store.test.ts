@@ -1,7 +1,7 @@
 import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert';
 
-import { ChatNotFoundError } from '@deepagents/context';
+import { ChatNotFoundError, type ContextStore } from '@deepagents/context';
 
 import { storeCases } from './store-cases.ts';
 
@@ -91,21 +91,6 @@ void describe.each(storeCases, (storeCase) =>
           );
         });
 
-        it('rejects an update of an unknown chat with ChatNotFoundError naming it', async () => {
-          await using opened = await storeCase.open();
-          const { store } = opened;
-          await store.createChat({ id: 'chat-known', userId: 'user-1' });
-
-          await assert.rejects(
-            store.updateChat('chat-unknown', () => ({ title: 'Renamed' })),
-            (error) => {
-              assert.ok(error instanceof ChatNotFoundError);
-              assert.strictEqual(error.chatId, 'chat-unknown');
-              return true;
-            },
-          );
-        });
-
         it('should list chats with pagination', async () => {
           await using opened = await storeCase.open();
           const { store } = opened;
@@ -192,6 +177,133 @@ void describe.each(storeCases, (storeCase) =>
             userId: 'owner',
           });
           assert.strictEqual(correctResult, true);
+        });
+      });
+
+      describe('Missing Chat', () => {
+        const missingChatCalls: readonly {
+          readonly method: string;
+          call(store: ContextStore, chatId: string): Promise<unknown>;
+        }[] = [
+          {
+            method: 'updateChat',
+            call: (store, chatId) =>
+              store.updateChat(chatId, () => ({ title: 'Renamed' })),
+          },
+          {
+            method: 'getMessages',
+            call: (store, chatId) => store.getMessages(chatId),
+          },
+          {
+            method: 'addMessage',
+            call: (store, chatId) =>
+              store.addMessage({
+                id: 'msg-of-unknown-chat',
+                chatId,
+                parentId: null,
+                name: 'user',
+                data: { text: 'hello' },
+                createdAt: Date.now(),
+              }),
+          },
+          {
+            method: 'addMessages',
+            call: (store, chatId) =>
+              store.addMessages([
+                {
+                  id: 'msg-of-unknown-chat',
+                  chatId,
+                  parentId: null,
+                  name: 'user',
+                  data: { text: 'hello' },
+                  createdAt: Date.now(),
+                },
+              ]),
+          },
+          {
+            method: 'createBranch',
+            call: (store, chatId) =>
+              store.createBranch({
+                id: 'branch-of-unknown-chat',
+                chatId,
+                name: 'alt',
+                headMessageId: null,
+                isActive: false,
+                createdAt: Date.now(),
+              }),
+          },
+          {
+            method: 'createCheckpoint',
+            call: (store, chatId) =>
+              store.createCheckpoint({
+                id: 'checkpoint-of-unknown-chat',
+                chatId,
+                name: 'cp',
+                messageId: 'msg-known',
+                createdAt: Date.now(),
+              }),
+          },
+        ];
+
+        void it.each(missingChatCalls, ({ method, call }) =>
+          it(`${method} rejects an unknown chat with ChatNotFoundError naming it`, async () => {
+            await using opened = await storeCase.open();
+            const { store } = opened;
+            await store.createChat({ id: 'chat-known', userId: 'user-1' });
+            await store.addMessage({
+              id: 'msg-known',
+              chatId: 'chat-known',
+              parentId: null,
+              name: 'user',
+              data: { text: 'known' },
+              createdAt: Date.now(),
+            });
+
+            await assert.rejects(call(store, 'chat-unknown'), (error) => {
+              assert.ok(error instanceof ChatNotFoundError);
+              assert.strictEqual(error.chatId, 'chat-unknown');
+              assert.strictEqual(
+                error.code,
+                'DEEPAGENTS_CONTEXT_CHAT_NOT_FOUND',
+              );
+              return true;
+            });
+          }),
+        );
+
+        it('addMessage on a known chat with an unknown parent rejects with an error other than ChatNotFoundError', async () => {
+          await using opened = await storeCase.open();
+          const { store } = opened;
+          await store.createChat({ id: 'chat-known', userId: 'user-1' });
+
+          await assert.rejects(
+            store.addMessage({
+              id: 'msg-orphan',
+              chatId: 'chat-known',
+              parentId: 'msg-unknown',
+              name: 'user',
+              data: { text: 'orphan' },
+              createdAt: Date.now(),
+            }),
+            (error) => !(error instanceof ChatNotFoundError),
+          );
+        });
+
+        it('createCheckpoint on a known chat with an unknown message rejects with an error other than ChatNotFoundError', async () => {
+          await using opened = await storeCase.open();
+          const { store } = opened;
+          await store.createChat({ id: 'chat-known', userId: 'user-1' });
+
+          await assert.rejects(
+            store.createCheckpoint({
+              id: 'checkpoint-orphan',
+              chatId: 'chat-known',
+              name: 'cp',
+              messageId: 'msg-unknown',
+              createdAt: Date.now(),
+            }),
+            (error) => !(error instanceof ChatNotFoundError),
+          );
         });
       });
 

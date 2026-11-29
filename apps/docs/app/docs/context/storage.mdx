@@ -817,8 +817,11 @@ class RedisContextStore extends ContextStore {
 Override it if your store supports transactional batch writes. See
 [Persistence](/docs/context/architecture-persistence) for the full interface and
 the concurrency requirements of `updateChat` and `updateBranchHead`.
-`updateChat` rejects a missing chat with `ChatNotFoundError`, whose `chatId`
-names it, so callers catch the class instead of reading the chat first.
+Every method that needs an existing chat (`updateChat`, `getMessages`,
+`addMessage`, `addMessages`, `createBranch` and `createCheckpoint`) rejects a
+missing chat with `ChatNotFoundError`, whose `chatId` names it and whose `code`
+is `DEEPAGENTS_CONTEXT_CHAT_NOT_FOUND`, so callers catch the class (or, across
+two copies of the package, the code) instead of reading the chat first.
 
 See the built-in implementations for reference:
 
