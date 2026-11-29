@@ -1,5 +1,4 @@
 import {
-  type InferUIMessageChunk,
   type LanguageModelUsage,
   type UIMessage,
   type UIMessageChunk,
@@ -16,7 +15,6 @@ import { describe, it } from 'node:test';
 
 import {
   type ChatAgentLike,
-  type ChatDataTypes,
   ContextEngine,
   InMemoryContextStore,
   agent,
@@ -41,36 +39,6 @@ function createMockModel(text = 'Hello from assistant') {
         chunks: [
           { type: 'text-start', id: 'text-1' },
           { type: 'text-delta', id: 'text-1', delta: text },
-          { type: 'text-end', id: 'text-1' },
-          {
-            type: 'finish',
-            finishReason: { unified: 'stop', raw: '' },
-            usage: testUsage,
-          },
-        ],
-      }),
-    }),
-  });
-}
-
-function createMockModelWithTitle(
-  streamText = 'Hello from assistant',
-  titleText = 'Generated Title',
-) {
-  return new MockLanguageModelV4({
-    doGenerate: {
-      content: [
-        { type: 'text' as const, text: JSON.stringify({ title: titleText }) },
-      ],
-      finishReason: { unified: 'stop' as const, raw: '' },
-      usage: testUsage,
-      warnings: [],
-    },
-    doStream: async () => ({
-      stream: simulateReadableStream({
-        chunks: [
-          { type: 'text-start', id: 'text-1' },
-          { type: 'text-delta', id: 'text-1', delta: streamText },
           { type: 'text-end', id: 'text-1' },
           {
             type: 'finish',
@@ -264,186 +232,15 @@ describe('context chat()', () => {
   });
 });
 
-describe('chat() title generation', () => {
-  it('generates and persists title on first message with a title model', async () => {
-    const store = new InMemoryContextStore();
-    const context = new ContextEngine({
-      store,
-      chatId: 'title-chat',
-      userId: 'test-user',
-    });
-    const model = createMockModelWithTitle('Response', 'Python Help');
-    const chatAgent = agent({
-      sandbox,
-      name: 'assistant',
-      context,
-      model,
-    });
-
-    await context.continue(userMessage('help with python'));
-    const stream = await chat(chatAgent, {
-      title: { model },
-    });
-    await drain(stream);
-
-    const chatData = await store.getChat('title-chat');
-    assert.strictEqual(chatData?.title, 'Python Help');
-  });
-
-  it('sets default title from user message without a title model', async () => {
-    const store = new InMemoryContextStore();
-    const context = new ContextEngine({
-      store,
-      chatId: 'no-title-chat',
-      userId: 'test-user',
-    });
-    const model = createMockModel('Response');
-    const chatAgent = agent({
-      sandbox,
-      name: 'assistant',
-      context,
-      model,
-    });
-
-    await context.continue(userMessage('hello'));
-    const stream = await chat(chatAgent);
-    await drain(stream);
-
-    const chatData = await store.getChat('no-title-chat');
-    assert.strictEqual(chatData?.title, 'hello');
-  });
-
-  it('truncates default title to 100 chars', async () => {
-    const store = new InMemoryContextStore();
-    const context = new ContextEngine({
-      store,
-      chatId: 'long-title-chat',
-      userId: 'test-user',
-    });
-    const model = createMockModel('Response');
-    const chatAgent = agent({
-      sandbox,
-      name: 'assistant',
-      context,
-      model,
-    });
-    const longMessage = 'a'.repeat(150);
-
-    await context.continue(userMessage(longMessage));
-    const stream = await chat(chatAgent);
-    await drain(stream);
-
-    const chatData = await store.getChat('long-title-chat');
-    assert.strictEqual(chatData?.title, 'a'.repeat(100) + '...');
-  });
-
-  it('does not regenerate title on subsequent messages', async () => {
-    const store = new InMemoryContextStore();
-    const context = new ContextEngine({
-      store,
-      chatId: 'multi-turn-chat',
-      userId: 'test-user',
-    });
-    const model = createMockModelWithTitle('Response', 'First Title');
-    const chatAgent = agent({
-      sandbox,
-      name: 'assistant',
-      context,
-      model,
-    });
-
-    await context.continue(userMessage('first question'));
-    const firstStream = await chat(chatAgent, {
-      title: { model },
-    });
-    await drain(firstStream);
-
-    const firstChat = await store.getChat('multi-turn-chat');
-    assert.strictEqual(firstChat?.title, 'First Title');
-
-    const branch = await store.getActiveBranch('multi-turn-chat');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
-    const assistantMsg = chain.find(
-      (m: { name: string }) => m.name === 'assistant',
-    );
-    assert.ok(assistantMsg);
-
-    const secondModel = createMockModelWithTitle(
-      'Second response',
-      'New Title',
-    );
-    const secondAgent = agent({
-      sandbox,
-      name: 'assistant',
-      context,
-      model: secondModel,
-    });
-
-    await context.continue(userMessage('second question'));
-    const secondStream = await chat(secondAgent, {
-      title: { model: secondModel },
-    });
-    await drain(secondStream);
-
-    const secondChat = await store.getChat('multi-turn-chat');
-    assert.strictEqual(secondChat?.title, 'First Title');
-  });
-
-  it('sends title via data stream event', async () => {
-    const store = new InMemoryContextStore();
-    const context = new ContextEngine({
-      store,
-      chatId: 'stream-title-chat',
-      userId: 'test-user',
-    });
-    const model = createMockModelWithTitle('Response', 'Stream Title');
-    const chatAgent = agent({
-      sandbox,
-      name: 'assistant',
-      context,
-      model,
-    });
-
-    await context.continue(userMessage('test'));
-    const stream = await chat(chatAgent, {
-      title: { model },
-    });
-
-    const parts = await drain(stream);
-    const titleParts = parts.filter(
-      (
-        part,
-      ): part is Extract<
-        InferUIMessageChunk<UIMessage<unknown, ChatDataTypes>>,
-        { type: 'data-chat-title' }
-      > => part.type === 'data-chat-title' && typeof part.data === 'string',
-    );
-    assert.deepStrictEqual(
-      titleParts.map((part) => ({ type: part.type, data: part.data })),
-      [
-        { type: 'data-chat-title', data: 'test' },
-        { type: 'data-chat-title', data: 'Stream Title' },
-      ],
-    );
-  });
-
-  it('does not leak a title-only assistant into the prompt when the first turn fails', async () => {
+describe('chat() failed turns', () => {
+  it('does not leak an assistant into the prompt when the first turn fails', async () => {
     const store = new InMemoryContextStore();
     const context = new ContextEngine({
       store,
       chatId: 'failed-first-turn-chat',
       userId: 'test-user',
     });
-    const model: MockLanguageModelV4 = new MockLanguageModelV4({
-      doGenerate: {
-        content: [
-          { type: 'text' as const, text: JSON.stringify({ title: 'Doomed' }) },
-        ],
-        finishReason: { unified: 'stop' as const, raw: '' },
-        usage: testUsage,
-        warnings: [],
-      },
+    const model = new MockLanguageModelV4({
       doStream: async () => {
         throw new Error('model unavailable');
       },
@@ -456,10 +253,7 @@ describe('chat() title generation', () => {
     });
 
     await context.continue(userMessage('hello?'));
-    const stream = await chat(chatAgent, {
-      title: { model },
-    });
-    await drain(stream);
+    await drain(await chat(chatAgent));
 
     const messages = await context.getMessages();
     assert.deepStrictEqual(
@@ -545,48 +339,6 @@ describe('chat() title generation', () => {
       ),
       ['summarizer failed'],
     );
-  });
-
-  it('delivers the title only on the stream, never into the persisted chain', async () => {
-    const store = new InMemoryContextStore();
-    const context = new ContextEngine({
-      store,
-      chatId: 'transient-title-chat',
-      userId: 'test-user',
-    });
-    const model = createMockModelWithTitle('Response', 'Transient Title');
-    const chatAgent = agent({
-      sandbox,
-      name: 'assistant',
-      context,
-      model,
-    });
-
-    await context.continue(userMessage('test'));
-    const stream = await chat(chatAgent, {
-      title: { model },
-    });
-    await drain(stream);
-
-    const branch = await store.getActiveBranch('transient-title-chat');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
-    const persistedAssistant = chain.find(
-      (entry: { name: string }) => entry.name === 'assistant',
-    );
-    assert.ok(persistedAssistant);
-    const { parts } = requireUIMessage(
-      persistedAssistant.data,
-      'persisted assistant',
-    );
-    assert.deepStrictEqual(
-      parts.filter((part) => part.type === 'data-chat-title'),
-      [],
-      `title must not persist into the chain: ${JSON.stringify(parts)}`,
-    );
-
-    const conversation = await store.getChat('transient-title-chat');
-    assert.strictEqual(conversation?.title, 'Transient Title');
   });
 });
 

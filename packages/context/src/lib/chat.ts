@@ -1,6 +1,5 @@
 import {
   APICallError,
-  type InferUIMessageChunk,
   InvalidToolInputError,
   type LanguageModelUsage,
   NoOutputGeneratedError,
@@ -19,18 +18,10 @@ import type { StreamOptions, ToolCallArguments } from './agent.ts';
 import type { ContextEngine, ReminderSession } from './engine.ts';
 import { isRecord } from './fragments/reminders/index.ts';
 import type { AgentSandbox } from './sandbox/types.ts';
-import { TitleGenerator, type TitleModelOptions } from './title.ts';
 
 type ChatConfig<TOOLS extends ToolSet> = StreamOptions<TOOLS> & {
   /** Native writer for data parts, available before the first model request. */
   onStream?: (writer: UIMessageStreamWriter) => void;
-  /**
-   * Generates the chat's title with this model. The first message titles the
-   * chat at once either way; the generated title replaces it only while no
-   * one has changed it. Give it the turn's call-level `providerOptions` to send
-   * the first message on the same route as the turn.
-   */
-  title?: TitleModelOptions;
   onError?: (error: unknown) => string;
   messageMetadata?: ChatMessageMetadata;
   finalAssistantMetadata?: (
@@ -40,13 +31,6 @@ type ChatConfig<TOOLS extends ToolSet> = StreamOptions<TOOLS> & {
     | undefined
     | Promise<Record<string, unknown> | undefined>;
 };
-
-/**
- * The data parts `chat()` streams, keyed the AI SDK's way. A host types its
- * messages `UIMessage<unknown, ChatDataTypes>` and reads `data-chat-title` in
- * `onData`: the part is transient, so it never lands in a message.
- */
-export type ChatDataTypes = { 'chat-title': string };
 
 /** The part of an agent's stream result that `chat()` consumes. */
 export interface ChatStreamResult {
@@ -200,16 +184,6 @@ export async function chat<const TOOLS extends ToolSet>(
     execute: async ({ writer }) => {
       writer.write({ type: 'start', messageId: initialAssistantMsgId });
       options?.onStream?.(writer);
-      const writeTitle = (title: string) =>
-        writer.write({
-          type: 'data-chat-title',
-          data: title,
-          transient: true,
-        } satisfies InferUIMessageChunk<UIMessage<unknown, ChatDataTypes>>);
-      const titler = new TitleGenerator({ context });
-      const placed = await titler.ensureStatic();
-      // A chat list can show the first-message title before the model answers.
-      if (placed) writeTitle(placed.title);
       result = await agent.stream(...args);
       writer.merge(
         result.toUIMessageStream({
@@ -226,17 +200,6 @@ export async function chat<const TOOLS extends ToolSet>(
             options?.messageMetadata ?? defaultChatMessageMetadata,
         }),
       );
-      // The answer streams while the title model runs.
-      const titled = options?.title
-        ? await titler.ensure({
-            ...options.title,
-            abortSignal: options.abortSignal,
-          })
-        : null;
-      // A failed title model keeps the first-message title this turn already sent.
-      if (titled && (titled.source === 'llm' || !placed)) {
-        writeTitle(titled.title);
-      }
     },
   });
 }

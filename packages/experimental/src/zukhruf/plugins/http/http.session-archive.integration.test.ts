@@ -495,7 +495,6 @@ void describe.each(storages, ({ name, open }) =>
             item: {
               chatId: sessionId,
               userId: 'user-1',
-              title: 'Hello',
               preview: 'Hello',
               createdAt: 'number',
               updatedAt: 'number',

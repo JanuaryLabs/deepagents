@@ -609,34 +609,6 @@ export class ContextEngine {
     return turn;
   }
 
-  public async firstUserMessage(): Promise<UIMessage | undefined> {
-    const open = await this.#open();
-
-    if (open.branch.headMessageId) {
-      const chain = await this.#store.getMessageChain(
-        open.branch.headMessageId,
-      );
-      for (const msg of chain) {
-        if (msg.name === 'user') {
-          return requireUIMessage(msg.data, `Stored user message "${msg.id}"`);
-        }
-      }
-    }
-
-    for (const fragment of this.#pendingMessages) {
-      if (fragment.name !== 'user') continue;
-      if (!fragment.codec) {
-        throw new Error(`Fragment "${fragment.name}" is missing codec.`);
-      }
-      return requireUIMessage(
-        fragment.codec.encode(),
-        `Pending fragment "${fragment.name}"`,
-      );
-    }
-
-    return undefined;
-  }
-
   /**
    * Return the head of the conversation — pending tail or persisted branch head.
    *

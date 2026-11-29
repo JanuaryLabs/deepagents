@@ -1359,20 +1359,33 @@ lifecycle}` per member.
   with `ConversationNotArchivedError` (409 `zukhruf/session-not-archived`). It starts no sandbox;
   the next turn's `resume()` does.
 
-## Session title _(Built, #5991)_
+## Session title _(Built, #5991, #6436)_
 
-- **The chat row owns the title.** `chat()` in `@deepagents/context` titles an untitled chat with
-  its first message as each turn starts, so every session, sub-agent chats included, has a title
-  from its first turn. The executor passes the root declaration's `title: { model }` to `chat()`
-  on root turns only; `chat()` then generates a title while the answer streams and writes it with
-  a conditional update under the store's lock, only while the stored title is still the
-  first-message one. No process keeps an "already titled" flag: a later turn, or a turn on another
-  host, finds the title changed and calls no model.
+- **The runtime titles a session (#6436).** `chat()` in `@deepagents/context` writes no title.
+  Without `title: { model }` on the root declaration a session has no title until it is renamed,
+  and a host lists its preview. With it, a root turn of a session that has a preview and no stored
+  title starts a title call beside the turn, after `chat()` returns its stream:
+  `generateText` with `Output.object({ title })`, the title prompt context's `role()` rendered
+  (`runtime/session-title.ts`), and the chain's first user message as `sessionText` normalizes it
+  (markers of attached uploads dropped, whitespace collapsed, not cut), with the turn's resolved
+  `providerOptions` and telemetry under `functionId: 'zukhruf.session-title'`. The turn never
+  waits for it, so the answer, its write and its usage end as they would without it (#6449). A
+  sub-agent's chat is never titled.
+- **One guard, the store's lock.** The call writes `{ title }` only while the stored title is
+  undefined, so the first title wins, a rename made meanwhile is kept, and a duplicate call (two
+  turns, or two hosts, before the first title lands) costs one small model call and writes
+  nothing. No process keeps an in-process map or lock. A written title is published as `titled`
+  (below). A failed call, or one that answers an empty title, writes nothing and emits a
+  `SessionTitleWarning` (`DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED`); the next turn calls again. A
+  session deleted during the call stays deleted; an archived one is still titled.
+- **The host owns the calls.** `SessionTitles` is built once per runtime host and disposed right
+  after its workers: Stop does not end a title call, and the host's dispose aborts every call and
+  waits for each to settle, before the stores and the status projector close.
 - **Rename (Codex `thread/name/set`).** `setSessionTitle(conversation, title)` takes a root chat
   this runtime owns, trims the title and rejects an empty one with `EmptySessionTitleError` (400
   `zukhruf/session-title-empty`); any other chat, and one being deleted, rejects with
-  `ConversationNotFoundError`. It writes under the same lock, so a title model still running for
-  the first turn keeps the rename. `POST /session/:sessionId/title` with `{ title }` answers 204.
+  `ConversationNotFoundError`. It writes under the same lock, so a title call still running keeps
+  the rename. `POST /session/:sessionId/title` with `{ title }` answers 204.
 - **A rename is announced (Codex `thread/name/updated`, #6436).** `setSessionTitle` stores the
   rename's time in the root's `metadata.zukhruf.titledAt` beside the title, strictly later than the
   last one, and resolves after it publishes the conversation's status. The projector reads the
@@ -1382,7 +1395,7 @@ lifecycle}` per member.
   So every rename is announced, one to the same title included, as Codex sends
   `thread/name/updated` on every set; only a root announces. A process that first projects a
   titled root (after a restart, or on an observer's first hint) announces its title once, and a
-  title that `chat()` writes is announced at the next projection. `GET /events` carries it as
+  generated title is published as soon as it is written. `GET /events` carries it as
   `{ type: 'change', resource: 'conversation', id, title }`.
 - **The preview is stored at admission (#6436).** `enqueue` creates a missing root with the same
   `loadOrCreateRoot` that `resolve()` uses, inside the admission, so a session is in `listHistory`

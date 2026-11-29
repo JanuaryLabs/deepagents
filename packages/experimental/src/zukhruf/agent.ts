@@ -111,10 +111,11 @@ export interface AgentDeclaration extends AgentControls<ZukhrufToolSet> {
   /** Automatic compaction before model steps, with a durable conversation checkpoint. */
   compaction?: AgentCompaction;
   /**
-   * Generates a session's title with this model when this declaration is the
-   * root agent; a sub-agent's chat never calls it. The first message titles
-   * every chat at once either way, and the generated title replaces it only
-   * while no one has renamed the session.
+   * Titles a session with this model when this declaration is the root agent;
+   * a sub-agent's chat never calls it. Each turn of an untitled session with a
+   * preview calls it beside the turn, from the first user message, until one
+   * call stores a title. Without it a session has no title until it is
+   * renamed, and a host lists its preview.
    */
   title?: { model: AgentModel };
 }

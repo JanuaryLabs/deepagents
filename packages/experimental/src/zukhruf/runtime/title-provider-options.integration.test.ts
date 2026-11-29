@@ -4,6 +4,7 @@ import type {
 } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { open } from '@zukhruf/sqlite-open';
+import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -74,7 +75,7 @@ const titleResult = (title: string) => ({
   warnings: [],
 });
 
-test('the title model call carries the providerOptions the turn computes', async () => {
+test('the title model call carries the providerOptions the turn computes', async (t) => {
   const titleModel = new MockLanguageModelV4({
     doGenerate: async () => titleResult('Apixaban renal dosing'),
   });
@@ -99,18 +100,22 @@ test('the title model call carries the providerOptions the turn computes', async
     userTurn('first', 'Apixaban dose in renal impairment?'),
   );
   await Array.fromAsync(turn.stream);
+  await waitFor(
+    async () =>
+      assert.deepStrictEqual(
+        (await host.listHistory('doctor-1')).map(({ title }) => title),
+        ['Apixaban renal dosing'],
+      ),
+    { interval: 50, signal: t.signal },
+  );
 
   assert.deepStrictEqual(
     titleModel.doGenerateCalls.map((call) => call.providerOptions),
     [{ openrouter: { user: 'doctor-1', provider: { zdr: true } } }],
   );
-  assert.deepStrictEqual(
-    (await host.listHistory('doctor-1')).map(({ title }) => title),
-    ['Apixaban renal dosing'],
-  );
 });
 
-test('a title model without declaration providerOptions is called with none', async () => {
+test('a title model without declaration providerOptions is called with none', async (t) => {
   const titleModel = new MockLanguageModelV4({
     doGenerate: async () => titleResult('Passport renewal'),
   });
@@ -129,6 +134,10 @@ test('a title model without declaration providerOptions is called with none', as
 
   const turn = await host.enqueue(conversation, userTurn('first', 'Hello.'));
   await Array.fromAsync(turn.stream);
+  await waitFor(() => assert.equal(titleModel.doGenerateCalls.length, 1), {
+    interval: 50,
+    signal: t.signal,
+  });
 
   assert.deepStrictEqual(
     titleModel.doGenerateCalls.map((call) => call.providerOptions),

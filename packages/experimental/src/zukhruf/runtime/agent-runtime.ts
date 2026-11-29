@@ -52,6 +52,7 @@ import {
 import { PluginManager } from './plugin/plugin-manager.ts';
 import { SandboxIdleStop } from './sandbox-idle-stop.ts';
 import { type SessionRead, projectSession } from './session-read.ts';
+import { SessionTitles } from './session-title.ts';
 import {
   SHUTDOWN_TIMEOUT_MS,
   type TurnCancellation,
@@ -627,6 +628,14 @@ class RuntimeHost implements AsyncDisposable {
       residency,
       conversationStatus,
     });
+    // Registered before the workers, so its calls stop after the last turn
+    // that could start one, and before the stores and the status projector.
+    const titles = resources.use(
+      new SessionTitles({
+        store: storage.store,
+        publish: (conversation) => conversationStatus.publish(conversation),
+      }),
+    );
     this.#executor = new AgentTurnExecutor({
       store: storage.store,
       streams,
@@ -648,6 +657,7 @@ class RuntimeHost implements AsyncDisposable {
       inArchivedTree: async (thread) =>
         (await directory.rootOf(thread))?.archivedAt !== undefined,
       interruption: this.#interruption,
+      titles,
     });
     this.#pluginHost = {
       info: this.info,
@@ -959,8 +969,8 @@ class RuntimeHost implements AsyncDisposable {
   /**
    * Renames a root chat this runtime owns, as Codex's thread/name/set does.
    * The title is trimmed; an empty one rejects with EmptySessionTitleError.
-   * The write holds the store's lock, so a title model still running for the
-   * session's first turn finds the title changed and keeps this one. Any
+   * The write holds the store's lock, so a title call still running for the
+   * session finds the title set and keeps this one. Any
    * other chat, and one being deleted, rejects with ConversationNotFoundError.
    * It resolves after the rename is published as a `titled` status event,
    * which every rename emits, one to the same title included.

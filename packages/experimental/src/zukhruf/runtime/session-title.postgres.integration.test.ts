@@ -3,7 +3,9 @@ import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { suite, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 
 import {
@@ -74,13 +76,19 @@ async function host(
 }
 
 suite('session titles on Postgres', () => {
-  test('a rename made while the title model runs survives the generated title', async (t) => {
+  test('a rename made while the title call runs survives the generated title', async (t) => {
     await using resources = new AsyncDisposableStack();
     const database = resources.use(await testPostgres.database());
     const release = Promise.withResolvers<void>();
+    let settled = false;
     const titleModel = new MockLanguageModelV4({
-      doGenerate: async () => {
+      doGenerate: async ({ abortSignal }) => {
+        assert.ok(abortSignal, 'the title call carries an abort signal');
         await release.promise;
+        // The call outlasts the host's dispose unless the dispose waits for it.
+        if (!abortSignal.aborted) await once(abortSignal, 'abort');
+        await delay(250);
+        settled = true;
         return titleResult('Passport renewal');
       },
     });
@@ -92,20 +100,23 @@ suite('session titles on Postgres', () => {
       conversation,
       userTurn('first', QUESTION),
     );
+    await untilAborted(Array.fromAsync(turn.stream), t.signal);
     await waitFor(() => assert.equal(titleModel.doGenerateCalls.length, 1), {
       interval: 50,
       signal: t.signal,
     });
     await runtime.setSessionTitle(conversation, 'My passport');
     release.resolve();
-    await untilAborted(Array.fromAsync(turn.stream), t.signal);
-
-    assert.equal(
-      (await runtime.observe(conversation).status(turn.id))?.status,
-      'completed',
+    await runtime[Symbol.asyncDispose]();
+    assert.equal(settled, true, 'disposing the host waits for its title call');
+    const reader = await host(
+      resources,
+      database,
+      clerk(new MockLanguageModelV4()),
     );
+
     assert.deepStrictEqual(
-      (await runtime.listHistory('owner')).map(({ title }) => title),
+      (await reader.listHistory('owner')).map(({ title }) => title),
       ['My passport'],
     );
   });
@@ -130,6 +141,14 @@ suite('session titles on Postgres', () => {
         userTurn('first', QUESTION),
       );
       await untilAborted(Array.fromAsync(turn.stream), t.signal);
+      await waitFor(
+        async () =>
+          assert.deepStrictEqual(
+            (await first.listHistory('owner')).map(({ title }) => title),
+            ['Passport renewal'],
+          ),
+        { interval: 50, signal: t.signal },
+      );
     }
     resources.use(await second.work());
     const next = await second.enqueue(
