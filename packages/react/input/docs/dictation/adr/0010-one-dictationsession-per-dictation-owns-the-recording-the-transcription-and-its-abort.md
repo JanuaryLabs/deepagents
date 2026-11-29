@@ -2,6 +2,8 @@
 
 Status: ruled by Ezz on 2026-11-25 (deepagents #5658). It replaces [ADR 0005](./0005-the-composer-owns-the-pending-request-through-useactionstate.md).
 
+Amended by Ezz on 2026-11-29 (deepagents #6519, #6520): the consequence "The composer keeps its end (`insert` or `send`) in its own state, and its `onTranscript` reads the newest one through the effect event" no longer holds. The end now lives in the shared `DictationSession`: `stop(end)` takes it, `onTranscript(text, end)` gets it, and every `finishing` state carries it, for the composer and a plain field alike ([ADR 0009](./0009-dictation-is-its-own-primitive-and-the-composer-is-one-consumer.md), its status paragraph). The text below is kept as it was ruled.
+
 ## Context
 
 The first composer split one dictation across four owners. A `Recording` class held the stream and the recorder. `useActionState` held the transcription and its failure. An `abortRef` held the transcription's `AbortController`. A `latestRef` held the newest `transcribe`, `insertTranscript` and `submitDraft`, and an `attempt` counter kept the failure of an old attempt from showing on a new one. `currentState()` merged the recording's snapshot, the action's `isPending` and its result into one state.
