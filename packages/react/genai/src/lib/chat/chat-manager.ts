@@ -59,6 +59,14 @@ export interface ChatManagerOptions {
    * the hold (docs/aisdk-parity.md G3).
    */
   onQueueInterrupted: (interrupted: boolean) => void;
+  /**
+   * Hears whether the submissions runner holds a job: a Stop whose cancel the
+   * server has not answered, or a submit, prefill or resume not yet handed to
+   * the chat. The chat runs meanwhile, though the AI SDK's status may read
+   * `ready`; the AI SDK keeps the same fact private (`isRequestInProgress`,
+   * `activeStopCount`; docs/aisdk-parity.md G4).
+   */
+  onRunningWork: (busy: boolean) => void;
   /** Hears a refused turn no submit is waiting on; the chat error stays until it is taken. */
   onTurnRefused: (refusal: TurnRefusal) => void;
 }
@@ -87,9 +95,13 @@ export class ChatManager {
   /**
    * Runs submissions and stops one at a time, in order, so a text-only message
    * never overtakes an image that is uploading, and a question asked after
-   * Stop is sent once the server has answered the cancel.
+   * Stop is sent once the server has answered the cancel. The chat reads as
+   * running while it holds a job; jobs go through `run`, which reports that.
    */
   private readonly submissions = new SerialJobExecutor();
+  /** The jobs `run` gave the runner that have not ended, the running one included. */
+  private jobs = 0;
+  private readonly onRunningWork: (busy: boolean) => void;
   /** Only the latest Stop resumes a refused turn, and `settled` waits for it. */
   private stopsPressed = 0;
   /** One per submission not yet handed to the chat: Stop aborts each, so none of them is sent. */
@@ -116,11 +128,20 @@ export class ChatManager {
     this.cancel = options.cancel;
     this.onResetChat = options.onResetChat;
     this.onQueueInterrupted = options.onQueueInterrupted;
+    this.onRunningWork = options.onRunningWork;
     this.onTurnRefused = options.onTurnRefused;
   }
 
   bind(chat: BoundChat): void {
     this.chat = chat;
+  }
+
+  /** Gives the runner a job, and reports it busy from now until its last job ends. */
+  private run(job: () => Promise<void>): Promise<void> {
+    if (this.jobs++ === 0) this.onRunningWork(true);
+    return this.submissions.run(job).finally(() => {
+      if (--this.jobs === 0) this.onRunningWork(false);
+    });
   }
 
   /** The chat's `onFinish`: a turn that ends interrupted or aborted holds the queue, as the AI SDK does. */
@@ -184,7 +205,7 @@ export class ChatManager {
 
   /** Sends the first queued message, which releases the queue's hold; the rest follow it in order. */
   resumeQueue(): Promise<void> {
-    return this.submissions.run(async () => {
+    return this.run(async () => {
       const [first] = this.chat.experimental_queuedMessages;
       this.onQueueInterrupted(false);
       if (first) void this.chat.experimental_sendQueuedMessageNow(first.id);
@@ -239,7 +260,7 @@ export class ChatManager {
     const handed = Promise.withResolvers<{ sent: Promise<void> }>();
     this.unsent.add(submitted);
     // The admission is awaited outside the job, so a later submission does not wait for this POST's answer.
-    await this.submissions.run(async () => {
+    await this.run(async () => {
       try {
         const stored = await Promise.all(
           files.map(async (file) => ({
@@ -328,7 +349,8 @@ export class ChatManager {
    * turn to end. A submission not yet handed to the chat is not sent: it is
    * aborted, its uploads too. Messages already queued stay, held until
    * Resume or the next send. A prefill still pending is cleared: the user
-   * chose not to send it.
+   * chose not to send it. The chat reads as running until the server answers,
+   * or until the turn a refused cancel resumed ends.
    */
   stop(): Promise<void> {
     const prefill = readPrefill();
@@ -346,7 +368,7 @@ export class ChatManager {
       this.cancel(this.chat.id),
     ]);
     const cancelled = Promise.withResolvers<void>();
-    void this.submissions.run(async () => {
+    void this.run(async () => {
       const [stopped, cancel] = await outcome;
       if (stopped.status === 'rejected') {
         cancelled.reject(stopped.reason);
@@ -370,6 +392,7 @@ export class ChatManager {
   /**
    * Resolves once every stop and submission asked so far has run, the turn a
    * refused cancel resumed included, and so has every Stop pressed meanwhile.
+   * Its own empty job is no work, so the chat does not read as running for it.
    */
   async settled(): Promise<void> {
     let stopsPressed: number;
@@ -402,7 +425,7 @@ export class ChatManager {
     if (!prefill || prefill.targetChatId !== chatId) return;
     const currentChatId = this.chat.id;
     const { messageId, prompt, persistedPrompt, uploads, metadata } = prefill;
-    void this.submissions.run(async () => {
+    void this.run(async () => {
       this.assertCurrentChat(currentChatId);
       void this.send({
         id: messageId,

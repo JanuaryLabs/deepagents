@@ -102,7 +102,6 @@ function ChatComposerProvider({
   const submitErrorMessage = (error: Error) =>
     hostSubmitErrorMessage?.(error) ?? catalogSubmitErrorMessage(error);
   const queue = useMessageQueue();
-  const { running } = useAgentStatus();
   const [pausedSubmit, setPausedSubmit] = useState<{
     count: number;
     choice: PromiseWithResolvers<PausedSubmitChoice>;
@@ -110,7 +109,7 @@ function ChatComposerProvider({
   }>();
   const manager = useChatManager();
   const send = (...submission: Parameters<NonNullable<typeof onSubmit>>) => {
-    if (!queue.paused || running) return onSubmit?.(...submission);
+    if (!queue.paused) return onSubmit?.(...submission);
     const choice = Promise.withResolvers<PausedSubmitChoice>();
     setPausedSubmit({ count: queue.messages.length, choice, open: true });
     return choice.promise.then((chosen) => {

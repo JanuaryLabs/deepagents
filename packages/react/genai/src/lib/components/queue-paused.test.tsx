@@ -519,4 +519,29 @@ describe('A send while the queue is held (#6395)', () => {
       header: true,
     });
   });
+
+  it('asks before sending while the Stop that held the queue still waits for the cancel (#6587)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const posted: string[] = [];
+    const answer = Promise.withResolvers<void>();
+    stack.defer(answer.resolve);
+    await using _ = msw.intercept(
+      acceptTurns(posted),
+      turnStreams(),
+      http.post(`${zukhrufApi}/:sessionId/cancel`, async () => {
+        await answer.promise;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const chat = await stopWithQueuedMessage();
+    await chat.send('third');
+    const dialog = await screen.findByRole('alertdialog', {}, { timeout: 500 });
+
+    expect({
+      title: within(dialog).getByRole('heading').textContent,
+      posted,
+    }).toEqual({ title: 'Send message?', posted: ['first'] });
+  });
 });

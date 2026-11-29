@@ -27,7 +27,7 @@ import {
 import { isToolAborted } from '../../tool-abort.ts';
 import { useUploadReceipts } from '../../use-upload-receipts.ts';
 import type { MessagesContextValue } from '../messages-context.ts';
-import { useMessageItem } from '../messages-context.ts';
+import { useMessageItem, useMessagesStatus } from '../messages-context.ts';
 import { resolveToolLabel } from '../resolve-tool-label.ts';
 import { ToolLabelBlock } from '../tool-label.tsx';
 import type { MessageTrajectorySegment } from '../trajectory-segments.ts';
@@ -91,6 +91,7 @@ function SegmentReasoning({
   segment: Extract<MessageTrajectorySegment, { kind: 'reasoning' }>;
 }) {
   const { running } = useMessageItem();
+  const { status } = useMessagesStatus();
   const { part } = segment;
   if (part.type !== 'reasoning') return null;
 
@@ -98,7 +99,9 @@ function SegmentReasoning({
     <div className="text-muted-foreground text-xs">
       <Response
         animated={SLIDE_UP_ANIMATED}
-        isAnimating={running && part.state === 'streaming'}
+        isAnimating={
+          running && status === 'streaming' && part.state === 'streaming'
+        }
       >
         {part.text}
       </Response>

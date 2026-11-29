@@ -24,6 +24,7 @@ import {
   type MessagesContextValue,
   useMessageItem,
   useMessagesContext,
+  useMessagesStatus,
 } from './trajectory/messages-context.ts';
 
 export const SLIDE_UP_ANIMATED = { animation: 'slideUp' } as const;
@@ -303,6 +304,7 @@ export function AssistantTextPart({
   className?: string;
 }) {
   const { running } = useMessageItem();
+  const { status } = useMessagesStatus();
   const { citation: HostCitation, imageUrlCheck } = useMessagesContext();
 
   const cited = useMemo<TextCitations>(
@@ -335,7 +337,9 @@ export function AssistantTextPart({
           remarkPlugins={remarkPlugins}
           imageUrlCheck={imageUrlCheck}
           animated={SLIDE_UP_ANIMATED}
-          isAnimating={running && state === 'streaming'}
+          isAnimating={
+            running && status === 'streaming' && state === 'streaming'
+          }
         >
           {markCitations(
             text,
