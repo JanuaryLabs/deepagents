@@ -1,9 +1,9 @@
 import type { UseChatHelpers } from '@ai-sdk/react';
+import type { UIMessage } from 'ai';
 
 import type { ComponentRegistry } from '../tools/registry.ts';
-import type { AgentUIMessage } from './agent-ui-message.ts';
 
-type ChatHelpers = UseChatHelpers<AgentUIMessage>;
+type ChatHelpers = UseChatHelpers<UIMessage>;
 
 interface ToolCall {
   toolCallId: string;

@@ -9,6 +9,7 @@ import {
   type ChatOnDataCallback,
   type ChatOnFinishCallback,
   type ChatTransport,
+  type UIMessage,
   lastAssistantMessageIsCompleteWithApprovalResponses,
   lastAssistantMessageIsCompleteWithToolCalls,
 } from 'ai';
@@ -20,23 +21,22 @@ import * as React from 'react';
 import { useGenaiMessages } from '../i18n/provider.tsx';
 import type { ComponentRegistry } from '../tools/registry.ts';
 import { useAgentMeta } from './agent-context.tsx';
-import type { AgentUIMessage } from './agent-ui-message.ts';
 import { ChatBotScrollerContext } from './chat-bot-scroller.ts';
 import { completeRenderedClientTool } from './client-tool-output.ts';
 
 interface AgentChatSetupProps {
   chatId: string;
-  transport: ChatTransport<AgentUIMessage>;
-  initialMessages?: AgentUIMessage[];
+  transport: ChatTransport<UIMessage>;
+  initialMessages?: UIMessage[];
   registry?: ComponentRegistry;
   /** Enable the AI SDK's automatic stream resumption. */
   resume?: boolean;
-  onData?: ChatOnDataCallback<AgentUIMessage>;
-  onFinish?: ChatOnFinishCallback<AgentUIMessage>;
+  onData?: ChatOnDataCallback<UIMessage>;
+  onFinish?: ChatOnFinishCallback<UIMessage>;
 }
 
 export function useAgentChatSetup(props: AgentChatSetupProps) {
-  const helpers = useChat<AgentUIMessage>({
+  const helpers = useChat<UIMessage>({
     id: props.chatId,
     messages: props.initialMessages,
     transport: props.transport,

@@ -4,6 +4,7 @@ import type {
   ChatOnFinishCallback,
   ChatStatus,
   ChatTransport,
+  UIMessage,
 } from 'ai';
 import { omit } from 'lodash-es';
 import {
@@ -18,7 +19,6 @@ import {
 } from 'react';
 
 import type { ComponentRegistry } from '../tools/registry.ts';
-import type { AgentUIMessage } from './agent-ui-message.ts';
 import { ChatManager, type ChatSubmission } from './chat-manager.ts';
 import { useAgentChatSetup } from './chat.tsx';
 import { prefillTransport } from './prefill-transport.ts';
@@ -36,8 +36,8 @@ export interface AgentConfigContextValue {
   ) => void;
   /** Settles once the submission is queued or sent; rejects when a file upload fails. */
   submit: (submission: ChatSubmission) => Promise<void>;
-  setChat: (messages: AgentUIMessage[]) => void;
-  getTriggeringUserMessage: (toolCallId: string) => AgentUIMessage | null;
+  setChat: (messages: UIMessage[]) => void;
+  getTriggeringUserMessage: (toolCallId: string) => UIMessage | null;
   getLastUserMessageId: () => string | null;
   /**
    * Stops the answer at once and resolves once the server has cancelled its
@@ -50,7 +50,7 @@ export interface AgentConfigContextValue {
 }
 
 type AgentMessagesContextValue = Omit<
-  UseChatHelpers<AgentUIMessage>,
+  UseChatHelpers<UIMessage>,
   | 'experimental_queuedMessages'
   | 'experimental_removeQueuedMessage'
   | 'experimental_sendQueuedMessageNow'
@@ -58,7 +58,7 @@ type AgentMessagesContextValue = Omit<
 
 export interface MessageQueueValue {
   /** Messages that wait to be sent, in the order they will be sent. */
-  messages: AgentUIMessage[];
+  messages: UIMessage[];
   /** Stop or an interrupted answer holds the queue: it waits for `resume` or the next send. */
   paused: boolean;
   /** Sends the first queued message; the rest follow it in order. */
@@ -100,15 +100,15 @@ export function AgentProvider({
   skipInitialView?: boolean;
   debugMode?: boolean;
   registry?: ComponentRegistry;
-  initialMessages?: AgentUIMessage[];
-  transport: ChatTransport<AgentUIMessage> &
+  initialMessages?: UIMessage[];
+  transport: ChatTransport<UIMessage> &
     Pick<ZukhrufChatTransport, 'uploadFile' | 'cancel'>;
   /** Enable the AI SDK's automatic stream resumption. */
   resume?: boolean;
   /** Observes every streamed data part, transient ones included. */
-  onData?: ChatOnDataCallback<AgentUIMessage>;
+  onData?: ChatOnDataCallback<UIMessage>;
   /** Observes response termination; inspect isAbort, isDisconnect, and isError. */
-  onFinish?: ChatOnFinishCallback<AgentUIMessage>;
+  onFinish?: ChatOnFinishCallback<UIMessage>;
   onResetChat: (chatId: string) => void;
 }) {
   const sendingTransport = useMemo(
@@ -161,7 +161,7 @@ export function AgentProvider({
         submission?: Pick<ChatSubmission, 'prompt' | 'persistedPrompt'>,
       ) => manager.resetChat(submission),
       submit: (submission: ChatSubmission) => manager.submit(submission),
-      setChat: (messages: AgentUIMessage[]) => manager.setChat(messages),
+      setChat: (messages: UIMessage[]) => manager.setChat(messages),
       getTriggeringUserMessage: (id: string) =>
         manager.getTriggeringUserMessage(id),
       getLastUserMessageId: () => manager.getLastUserMessageId(),
