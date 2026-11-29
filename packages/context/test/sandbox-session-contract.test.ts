@@ -16,14 +16,15 @@ import {
   createAppleContainerSandbox,
   createDaytonaSandbox,
   createDockerSandbox,
+  createHostSandbox,
   createMicrosandboxSandbox,
-  createMxcSandbox,
   createVirtualSandbox,
+  mxc,
 } from '@deepagents/context';
 
 import { appleContainerUnavailable } from './helpers/apple-container.ts';
 import { execEvents, execsOf } from './helpers/exec-events.ts';
-import { mxcUnavailable } from './helpers/mxc.ts';
+import { hostSandboxUnavailable } from './helpers/host-sandbox.ts';
 import { readFirstChunk } from './helpers/read-first-chunk.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
@@ -220,12 +221,12 @@ const backends: Backend[] = [
   },
   {
     name: 'mxc',
-    unavailable: mxcUnavailable,
+    unavailable: () => hostSandboxUnavailable(mxc()),
     writableStdin: true,
     runAbort: 'rejects',
     stderrAfterStdoutCancel: 'flows',
     linkWrite: 'through',
-    open: () => createMxcSandbox(),
+    open: () => createHostSandbox({ sandbox: mxc() }),
     engine: {
       // A one-off's sandbox is the host folder it works in.
       nameOf: async (sandbox) =>

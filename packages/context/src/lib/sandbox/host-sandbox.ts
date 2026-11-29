@@ -1,0 +1,540 @@
+import type {
+  Experimental_SandboxDirectoryEntry,
+  Experimental_SandboxProcess,
+  Experimental_SandboxSpawnOptions,
+  Experimental_SandboxSpawnOptionsWithStdin,
+  Experimental_SandboxSpawnOptionsWithoutStdin,
+  Experimental_WritableSandboxProcess,
+} from '@ai-sdk/provider-utils';
+import { TemporaryFiles } from '@zukhruf/fs';
+import { randomUUID } from 'node:crypto';
+import type { Stats } from 'node:fs';
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { type Readable, Writable } from 'node:stream';
+import { finished } from 'node:stream/promises';
+
+import { errorCode, isMissing, realTarget } from './host-paths.ts';
+import {
+  HostSandboxError,
+  HostSandboxNotAvailableError,
+} from './host-sandbox-errors.ts';
+import {
+  chatSandboxHandle,
+  chatSandboxName,
+  collect,
+  controlProcess,
+  createByteReadable,
+  guardSession,
+  resolveIn,
+  streamCalls,
+  textCalls,
+} from './session.ts';
+import {
+  type ChatSandbox,
+  type DisposableSandbox,
+  type SandboxContext,
+  type SandboxEnvironment,
+  SandboxNotFoundError,
+  type SandboxReadinessOptions,
+  type SandboxSession,
+} from './types.ts';
+
+/** The exit code of a command that `commandTimeout` stopped, as `timeout(1)` reports it. */
+const COMMAND_TIMEOUT_EXIT_CODE = 124;
+
+/** A command the core asks a {@link HostConfinement} to start. */
+export interface HostCommand {
+  /** The shell command line; how a shell runs it is the sandboxer's choice. */
+  command: string;
+  /** The absolute directory it starts in. */
+  cwd: string;
+  /**
+   * The sandbox's own variables, `HOME` (the folder) and `TMPDIR` (the
+   * temporary folder). A sandboxer's environment policy may override them.
+   */
+  baseEnv: Record<string, string>;
+  /** The caller's variables, over the base and over any sandboxer policy. */
+  env: Record<string, string>;
+  /** Stops the command after this many milliseconds, which then reports `timedOut`. */
+  timeoutMs?: number;
+  /** Whether the caller writes to the command's stdin. */
+  stdin: boolean;
+}
+
+/** A started command, as a sandboxer hands it to the core. */
+export interface HostProcess {
+  readonly pid?: number;
+  readonly stdin: Writable | null;
+  readonly stdout: Readable | null;
+  readonly stderr: Readable | null;
+  wait(): Promise<{ exitCode: number; timedOut: boolean }>;
+  /** Ends the whole process tree. The core never calls it after `release()`. */
+  kill(): void;
+  /** Called once, after `wait()` settled and both outputs finished. */
+  release(): void;
+}
+
+/** What a sandboxer confines a sandbox's commands to, and its file calls with them. */
+export interface HostConfinement {
+  /** Its real limits in words, for the model: the Bash tool puts it in its description. */
+  readonly description: string;
+  spawn(command: HostCommand): Promise<HostProcess>;
+  /**
+   * Whether a command may read `realPath`. The core follows every link
+   * first, so a file call keeps to the paths its commands may reach.
+   */
+  canRead(realPath: string): boolean;
+  /** As {@link HostConfinement.canRead}, for a write. */
+  canWrite(realPath: string): boolean;
+}
+
+/**
+ * A way to confine a process on this host, such as `mxc()`. The core owns
+ * the folders, the session and the file calls; the sandboxer only starts
+ * confined commands and says which paths they reach.
+ */
+export interface HostSandboxer {
+  /** Names it in errors and in the one-off's temporary folder, such as `mxc`. */
+  readonly name: string;
+  /**
+   * What it needs to run, in words, for the error a host that cannot run it
+   * gets: only the sandboxer knows its own package, runtime and system needs.
+   */
+  readonly requirements: string;
+  /**
+   * The confinement of the sandbox over `folder`, where commands start and
+   * may write, and `temporary`, their `TMPDIR`: both exist and are real
+   * paths. `context` is the chat of an environment's sandbox; a one-off has
+   * none.
+   */
+  prepare(chat: {
+    folder: string;
+    temporary: string;
+    context?: SandboxContext;
+  }): Promise<HostConfinement>;
+}
+
+export interface HostSandboxOptions extends SandboxReadinessOptions {
+  sandbox: HostSandboxer;
+  /** Per-command timeout in milliseconds for `run` and `spawn`; a stopped command exits 124. */
+  commandTimeout?: number;
+}
+
+export interface HostSandboxEnvironmentOptions extends HostSandboxOptions {
+  /**
+   * With a chat's id, names that chat's folder. Two environments with the
+   * same namespace and root reach the same folders; give each app or
+   * deployment its own.
+   */
+  namespace: string;
+  /**
+   * The directory that holds each chat's folder, `<root>/<chat sandbox
+   * name>`, created when missing. The folder is the chat's sandbox: its
+   * files are its state. Workers on several hosts need one filesystem shared
+   * by all of them here; a process a command leaves running stays on the
+   * host that started it.
+   */
+  root: string;
+}
+
+/**
+ * Creates a sandbox whose commands run on this host, each in a new process
+ * that `sandbox` confines to a new temporary folder. A one-off: `dispose`
+ * deletes the folder. A folder that outlives the process, so that a chat's
+ * next turn finds its files, is a chat's, through
+ * {@link HostSandboxEnvironment}.
+ *
+ * @example
+ * ```typescript
+ * await using sandbox = await createHostSandbox({ sandbox: mxc() });
+ * const result = await sandbox.run({ command: 'echo hello' });
+ * ```
+ */
+export async function createHostSandbox(
+  options: HostSandboxOptions,
+): Promise<DisposableSandbox> {
+  await using onFailure = new AsyncDisposableStack();
+  const base = onFailure.use(
+    await new TemporaryFiles().directory(`deepagents-${options.sandbox.name}-`),
+  );
+  const folders = await realFolders(
+    join(base.path, 'workspace'),
+    join(base.path, 'tmp'),
+  );
+  const confinement = await options.sandbox.prepare(folders);
+  const guarded = guardSession(
+    hostSession(folders, confinement, options.commandTimeout),
+    {
+      release: base.cleanup,
+      releasedMessage: `The ${options.sandbox.name} sandbox is disposed.`,
+    },
+  );
+  const sandbox: DisposableSandbox = Object.assign(guarded.session, {
+    dispose: guarded.release,
+    [Symbol.asyncDispose]: guarded.release,
+  });
+  await assertRuns(options.sandbox, sandbox);
+  await options.readiness?.(sandbox);
+  onFailure.move();
+  return sandbox;
+}
+
+/**
+ * Chat sandboxes on this host over folders under `root`. A chat's folder is
+ * named from the namespace and the chat's id; it is the chat's sandbox, and
+ * its files are all of its state. Nothing runs between commands, so there is
+ * no `stop`: each command is a new confined process, and any handle on any
+ * host that reaches `root` serves the chat. `delete` removes the folder; a
+ * handle opened before it then rejects every operation with
+ * {@link SandboxNotFoundError}, also after the chat is opened again.
+ */
+export class HostSandboxEnvironment implements SandboxEnvironment {
+  readonly #options: HostSandboxEnvironmentOptions;
+
+  constructor(options: HostSandboxEnvironmentOptions) {
+    this.#options = options;
+  }
+
+  async open(chat: SandboxContext): Promise<ChatSandbox> {
+    const { namespace, sandbox: sandboxer, commandTimeout } = this.#options;
+    const paths = await this.#paths(chat);
+    const folders = await realFolders(paths.folder, paths.temporary);
+    const confinement = await sandboxer.prepare({ ...folders, context: chat });
+    const id = await claimIdentity(paths.identity);
+    const name = chatSandboxName(namespace, chat);
+    const assertCurrent = async () => {
+      if ((await currentIdentity(paths.identity)) !== id) {
+        throw new SandboxNotFoundError(name);
+      }
+    };
+    const sandbox = chatSandboxHandle(
+      chat.chatId,
+      hostSession(folders, confinement, commandTimeout),
+      {
+        resume: assertCurrent,
+        release: async () => {},
+        assertCurrent,
+        defaultWorkingDirectory: folders.folder,
+      },
+    );
+    await using onFailure = new AsyncDisposableStack();
+    onFailure.defer(() => sandbox.close());
+    await assertRuns(sandboxer, sandbox);
+    await this.#options.readiness?.(sandbox);
+    onFailure.move();
+    return sandbox;
+  }
+
+  async delete(chat: SandboxContext): Promise<void> {
+    const paths = await this.#paths(chat);
+    await rm(paths.identity, { force: true });
+    await rm(paths.folder, { recursive: true, force: true });
+    await rm(paths.temporary, { recursive: true, force: true });
+  }
+
+  async #paths(chat: SandboxContext) {
+    await mkdir(this.#options.root, { recursive: true });
+    const root = await realpath(this.#options.root);
+    const name = chatSandboxName(this.#options.namespace, chat);
+    return {
+      folder: join(root, name),
+      temporary: join(root, `${name}.tmp`),
+      identity: join(root, `${name}.id`),
+    };
+  }
+}
+
+interface HostFolders {
+  readonly folder: string;
+  readonly temporary: string;
+}
+
+async function realFolders(
+  folder: string,
+  temporary: string,
+): Promise<HostFolders> {
+  await mkdir(folder, { recursive: true });
+  await mkdir(temporary, { recursive: true });
+  const [realFolder, realTemporary] = await Promise.all([
+    realpath(folder),
+    realpath(temporary),
+  ]);
+  return { folder: realFolder, temporary: realTemporary };
+}
+
+/**
+ * A sandboxer's own platform check can report a host that refuses every
+ * command as supported, as MXC's does, so only a command that runs proves
+ * the host.
+ */
+async function assertRuns(
+  sandboxer: HostSandboxer,
+  sandbox: SandboxSession,
+): Promise<void> {
+  let result;
+  try {
+    result = await sandbox.run({ command: 'true' });
+  } catch (error) {
+    throw new HostSandboxNotAvailableError(
+      sandboxer,
+      Error.isError(error) ? error.message : String(error),
+      { cause: error },
+    );
+  }
+  if (result.exitCode !== 0) {
+    throw new HostSandboxNotAvailableError(
+      sandboxer,
+      result.stderr.trim() || `a probe command exited ${result.exitCode}`,
+    );
+  }
+}
+
+/** The id a chat's folder was created with; a new id means a new folder. */
+async function claimIdentity(path: string): Promise<string> {
+  const id = randomUUID();
+  try {
+    await writeFile(path, id, { flag: 'wx' });
+    return id;
+  } catch (error) {
+    if (errorCode(error) !== 'EEXIST') throw error;
+    const existing = await currentIdentity(path);
+    if (existing === undefined) return claimIdentity(path);
+    return existing;
+  }
+}
+
+async function currentIdentity(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+function hostSession(
+  { folder, temporary }: HostFolders,
+  confinement: HostConfinement,
+  commandTimeout: number | undefined,
+): SandboxSession {
+  function spawn(
+    options: Experimental_SandboxSpawnOptionsWithStdin,
+  ): Promise<Experimental_WritableSandboxProcess>;
+  function spawn(
+    options: Experimental_SandboxSpawnOptionsWithoutStdin,
+  ): Promise<Experimental_SandboxProcess>;
+  function spawn(
+    options: Experimental_SandboxSpawnOptions,
+  ): Promise<Experimental_SandboxProcess | Experimental_WritableSandboxProcess>;
+  async function spawn(
+    options: Experimental_SandboxSpawnOptions,
+  ): Promise<
+    Experimental_SandboxProcess | Experimental_WritableSandboxProcess
+  > {
+    options.abortSignal?.throwIfAborted();
+    const child = await confinement.spawn({
+      command: options.command,
+      cwd:
+        options.workingDirectory === undefined
+          ? folder
+          : resolveIn(folder, options.workingDirectory),
+      baseEnv: { HOME: folder, TMPDIR: temporary },
+      env: { ...options.env },
+      timeoutMs: commandTimeout,
+      stdin: options.stdin === true,
+    });
+    const outputs = [child.stdout, child.stderr];
+    const [stdout, stderr] = outputs.map(readableOf);
+    if (!options.stdin) child.stdin?.end();
+    // Releasing a process can close an output that has not ended yet, which
+    // drops its rest and leaves its reader waiting: wait() can resolve before
+    // stderr ends.
+    const outputsEnded = Promise.all(
+      outputs.map(
+        (output) =>
+          output &&
+          finished(output).catch((error: unknown) => {
+            // A kill ends an output without its end: that output is done too.
+            if (errorCode(error) !== 'ERR_STREAM_PREMATURE_CLOSE') throw error;
+          }),
+      ),
+    );
+    let settled = false;
+    const exitCode = child
+      .wait()
+      .then(({ exitCode, timedOut }) =>
+        timedOut ? COMMAND_TIMEOUT_EXIT_CODE : exitCode,
+      )
+      .finally(async () => {
+        await outputsEnded;
+        settled = true;
+        child.release();
+      });
+    const control = controlProcess({
+      exitCode,
+      kill: async () => {
+        if (!settled) child.kill();
+      },
+      abortSignal: options.abortSignal,
+    });
+    const process = {
+      ...(child.pid === undefined ? {} : { pid: child.pid }),
+      stdout,
+      stderr,
+      ...control,
+    };
+    if (!options.stdin) return process;
+    if (child.stdin === null) {
+      throw new HostSandboxError('This sandbox gives a command no stdin.');
+    }
+    return { ...process, stdin: Writable.toWeb(child.stdin) };
+  }
+
+  const confined = async (
+    path: string,
+    access: 'read' | 'write',
+    followLink = true,
+  ): Promise<string> => {
+    const absolute = resolveIn(folder, path);
+    // The file calls run in this process, outside the confinement, so they
+    // follow a link as the kernel would and keep to the paths a command
+    // reaches: no link leads a call out.
+    const target = followLink
+      ? await realTarget(absolute)
+      : join(await realTarget(dirname(absolute)), basename(absolute));
+    const allowed =
+      access === 'write'
+        ? confinement.canWrite(target)
+        : confinement.canRead(target);
+    if (!allowed) {
+      throw new HostSandboxError(
+        `${absolute} is outside the paths the sandbox may ${access}.`,
+      );
+    }
+    return target;
+  };
+
+  const readBinaryFile: SandboxSession['readBinaryFile'] = async ({
+    path,
+    abortSignal,
+  }) => {
+    abortSignal?.throwIfAborted();
+    const target = await confined(path, 'read');
+    try {
+      return new Uint8Array(await readFile(target, { signal: abortSignal }));
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  };
+
+  const writeBinaryFile: SandboxSession['writeBinaryFile'] = async ({
+    path,
+    content,
+    abortSignal,
+  }) => {
+    abortSignal?.throwIfAborted();
+    const target = await confined(path, 'write');
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, content, { signal: abortSignal });
+  };
+
+  return {
+    description: confinement.description,
+    spawn,
+    run: async ({ maxOutputLength, ...options }) =>
+      collect(await spawn(options), maxOutputLength),
+    readBinaryFile,
+    writeBinaryFile,
+    ...streamCalls({ readBinaryFile, writeBinaryFile }),
+    ...textCalls({ readBinaryFile, writeBinaryFile }),
+    stat: async ({ path, abortSignal }) => {
+      abortSignal?.throwIfAborted();
+      try {
+        const found = await stat(await confined(path, 'read'));
+        return { type: kindOf(found), size: found.size };
+      } catch (error) {
+        if (isMissing(error)) return null;
+        throw error;
+      }
+    },
+    listDirectory: async ({ path, abortSignal }) => {
+      abortSignal?.throwIfAborted();
+      const target = await confined(path, 'read');
+      try {
+        const entries = await readdir(target, { withFileTypes: true });
+        return entries.map((entry): Experimental_SandboxDirectoryEntry => ({
+          name: entry.name,
+          type: entry.isSymbolicLink() ? 'symlink' : kindOf(entry),
+        }));
+      } catch (error) {
+        // readdir says ENOTDIR both for a file, which is an error, and for a path under a file, which is missing.
+        if (errorCode(error) === 'ENOENT') return null;
+        if (errorCode(error) === 'ENOTDIR' && (await isAbsent(target))) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    deleteFile: async ({ path, abortSignal }) => {
+      abortSignal?.throwIfAborted();
+      const target = await confined(path, 'write', false);
+      try {
+        if ((await lstat(target)).isDirectory()) {
+          throw new HostSandboxError(`${path} is a directory.`);
+        }
+        await unlink(target);
+        return true;
+      } catch (error) {
+        if (isMissing(error)) return false;
+        throw error;
+      }
+    },
+  };
+}
+
+function kindOf(
+  entry: Pick<Stats, 'isFile' | 'isDirectory'>,
+): 'file' | 'directory' | 'other' {
+  if (entry.isFile()) return 'file';
+  if (entry.isDirectory()) return 'directory';
+  return 'other';
+}
+
+/**
+ * The web stream of a process output. A reader that cancels it drops the
+ * rest, and the output keeps draining, so the process runs on instead of
+ * dying of SIGPIPE, as the AI SDK's sandbox adapters behave.
+ */
+function readableOf(stream: Readable | null): ReadableStream<Uint8Array> {
+  const readable = createByteReadable();
+  if (stream === null) {
+    readable.close();
+    return readable.stream;
+  }
+  stream.on('data', (chunk: Buffer) => readable.enqueue(chunk));
+  stream.once('end', () => readable.close());
+  stream.once('error', (error) => readable.error(error));
+  return readable.stream;
+}
+
+async function isAbsent(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return false;
+  } catch (error) {
+    if (isMissing(error)) return true;
+    throw error;
+  }
+}

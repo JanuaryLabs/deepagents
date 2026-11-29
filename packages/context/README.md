@@ -29,7 +29,7 @@ The server-side package also ships the sandbox primitives used by
 `@deepagents/text2sql` and other tool-driven agents. Use `createBashTool()`
 with `createVirtualSandbox()`, `createDockerSandbox()`,
 `createAppleContainerSandbox()`, `createMicrosandboxSandbox()`,
-`createDaytonaSandbox(daytona.v2, options)`, or `createMxcSandbox()` depending
+`createDaytonaSandbox(daytona.v2, options)`, or `createHostSandbox({ sandbox: mxc() })` depending
 on whether commands should run in memory, Docker, Apple Container lightweight
 VMs, Microsandbox microVMs, managed Daytona sandboxes, or confined processes on
 the host itself.
@@ -52,22 +52,23 @@ SDK's own create options. It always creates its own sandbox, and `dispose()`
 deletes it. A chat's sandbox, which outlives the process, comes from
 `new DaytonaSandboxEnvironment(daytona.v2, { namespace, ...options }).open(chat)`.
 
-### MXC: no Docker and no virtualization
+### Host sandboxes: no Docker and no virtualization
 
-`createMxcSandbox()` and `MxcSandboxEnvironment` run each command as a new
-process on the host, confined by the operating system through Microsoft's
+`createHostSandbox({ sandbox })` and `HostSandboxEnvironment` run each command
+as a new process on the host, which the sandboxer `sandbox` confines. They
+need no Docker, image or hardware virtualization. There is no image either:
+commands use the host's own programs. `mxc()` confines through Microsoft's
 [MXC](https://github.com/microsoft/mxc) (`@microsoft/mxc-sdk`, an optional peer
 dependency, Node 24 or later): Seatbelt on macOS (Apple silicon), bubblewrap
-on Linux. They need no Docker, image or hardware virtualization. There is no
-image either: commands use the host's own programs.
+on Linux.
 
 ```ts
-import { MxcSandboxEnvironment } from '@deepagents/context';
+import { HostSandboxEnvironment, mxc } from '@deepagents/context';
 
-const environment = new MxcSandboxEnvironment({
+const environment = new HostSandboxEnvironment({
   namespace: 'my-app',
   root: '/srv/chats', // one filesystem shared by every worker host
-  policy: (chat) => ({ network: { egress: { default: 'allow' } } }),
+  sandbox: mxc((chat) => ({ network: { egress: { default: 'allow' } } })),
 });
 await using sandbox = await environment.open({ chatId, userId });
 sandbox.defaultWorkingDirectory; // <root>/<chat sandbox name>
@@ -76,14 +77,18 @@ sandbox.defaultWorkingDirectory; // <root>/<chat sandbox name>
 - A chat's sandbox is its folder under `root`; its files are all of its state.
   `delete` removes it. There is no `stop`: nothing runs between commands.
 - Commands may write only the chat's folder and a temporary folder beside it;
-  everything else stays denied unless `policy` opens it. `policy` is MXC's own
-  request (`filesystem`, `network`, `environment`, `containment`). The network
-  is denied unless the policy allows it.
-- The sandbox's file calls run in your process, outside MXC, so they keep to
-  the same paths, after resolving symbolic links.
-- `open` proves the host with a real command and rejects with
-  `MxcNotAvailableError` where MXC cannot run one: Linux without bubblewrap or
-  without user namespaces, as in a default-security Docker container or on
+  everything else stays denied unless the sandboxer's policy opens it. `mxc`
+  takes a function that gives each sandbox MXC's own request (`filesystem`,
+  `network`, `environment`, `containment`) with the chat it opens, or
+  `undefined` for a one-off. The network is denied unless the policy allows
+  it.
+- The sandbox's file calls run in your process, outside the confinement, so
+  they keep to the same paths, after resolving symbolic links, and reject
+  with `HostSandboxError` outside them.
+- `open` and `createHostSandbox` prove the host with a real command and
+  reject with `HostSandboxNotAvailableError`, whose `sandbox` names the
+  sandboxer, where it cannot run one. MXC cannot on Linux without bubblewrap
+  or without user namespaces, as in a default-security Docker container or on
   Ubuntu 24.04 without an AppArmor profile that allows them.
 
 ### File-change tracking
