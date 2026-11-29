@@ -58,6 +58,16 @@ export function AppLayout() {
         return;
       }
       if (!isConversationEvent(event)) return;
+      if ('title' in event) {
+        if (
+          !history.some(
+            ({ chatId, title }) => chatId === event.id && title === event.title,
+          )
+        ) {
+          void revalidate();
+        }
+        return;
+      }
       if (event.child) return;
       if (
         event.status.type !== 'active' ||

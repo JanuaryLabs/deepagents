@@ -29,6 +29,7 @@ export type HistoryRecord = {
   chatId: string;
   userId: string;
   title?: string;
+  preview?: string;
   createdAt: number;
   updatedAt: number;
   messageCount: number;
@@ -36,7 +37,7 @@ export type HistoryRecord = {
   children?: readonly ChildProgress[];
 };
 
-export type ConversationEvent = {
+export type ConversationStatusEvent = {
   type: 'change';
   resource: 'conversation';
   id: string;
@@ -44,7 +45,21 @@ export type ConversationEvent = {
   child?: ChildProgress;
 };
 
+export type ConversationTitleEvent = {
+  type: 'change';
+  resource: 'conversation';
+  id: string;
+  title: string;
+};
+
+export type ConversationEvent =
+  ConversationStatusEvent | ConversationTitleEvent;
+
 export type RuntimeEvent = OwnerEvent;
+
+export function conversationName(record: HistoryRecord) {
+  return record.title ?? record.preview ?? record.chatId;
+}
 
 export function conversationStatusLabel(status: ConversationStatus) {
   switch (status.type) {
@@ -59,7 +74,7 @@ export function conversationStatusLabel(status: ConversationStatus) {
   }
 }
 
-type LiveStatuses = ReadonlyMap<string, ConversationEvent>;
+type LiveStatuses = ReadonlyMap<string, ConversationStatusEvent>;
 
 const ConversationStatusContext = createContext<LiveStatuses | null>(null);
 const RuntimeHistoryContext = createContext<readonly HistoryRecord[]>([]);
@@ -85,7 +100,7 @@ export function RuntimeEventsProvider({
       if (!event) return;
       if (event.type === 'ready') {
         setStatuses(new Map());
-      } else if (isConversationEvent(event)) {
+      } else if (isConversationEvent(event) && 'status' in event) {
         setStatuses((previous) => new Map(previous).set(event.id, event));
       }
       notify(event);
@@ -192,9 +207,17 @@ export function ChildProgressList({
 export function isConversationEvent(
   event: RuntimeEvent,
 ): event is ConversationEvent {
+  if (event.type !== 'change' || event.resource !== 'conversation') {
+    return false;
+  }
+  if (event.title !== undefined) {
+    return (
+      typeof event.title === 'string' &&
+      event.status === undefined &&
+      event.child === undefined
+    );
+  }
   return (
-    event.type === 'change' &&
-    event.resource === 'conversation' &&
     isConversationStatus(event.status) &&
     (event.child === undefined ||
       (isChildProgress(event.child) && event.child.chatId === event.id))
@@ -208,6 +231,7 @@ export function isHistoryRecord(value: unknown): value is HistoryRecord {
     typeof value.chatId === 'string' &&
     typeof value.userId === 'string' &&
     (value.title === undefined || typeof value.title === 'string') &&
+    (value.preview === undefined || typeof value.preview === 'string') &&
     typeof value.createdAt === 'number' &&
     typeof value.updatedAt === 'number' &&
     typeof value.messageCount === 'number' &&
@@ -235,15 +259,16 @@ function parseRuntimeEvent(data: string): RuntimeEvent | undefined {
   ) {
     return undefined;
   }
-  if (
-    event.resource === 'conversation' &&
-    (!isConversationStatus(event.status) ||
-      (event.child !== undefined &&
-        (!isChildProgress(event.child) || event.child.chatId !== event.id)))
-  ) {
+  const change: RuntimeEvent = {
+    ...event,
+    type: 'change',
+    resource: event.resource,
+    id: event.id,
+  };
+  if (change.resource === 'conversation' && !isConversationEvent(change)) {
     return undefined;
   }
-  return { ...event, type: 'change', resource: event.resource, id: event.id };
+  return change;
 }
 
 function isConversationStatus(value: unknown): value is ConversationStatus {

@@ -4,6 +4,7 @@ import {
   ChildProgressList,
   type HistoryRecord,
   StatusBadge,
+  conversationName,
   conversationStatusLabel,
   formatTimestamp,
   useConversationStatus,
@@ -47,7 +48,7 @@ export function ConversationSummary({
             Conversation
           </p>
           <h2 className="truncate text-xl font-semibold tracking-tight">
-            {conversation.title ?? conversation.chatId}
+            {conversationName(conversation)}
           </h2>
         </div>
         <StatusBadge status={conversationStatusLabel(status)} />

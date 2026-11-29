@@ -21,6 +21,7 @@ import { z } from 'zod';
 import {
   type HistoryRecord,
   StatusBadge,
+  conversationName,
   conversationStatusLabel,
   formatTimestamp,
 } from '@deepagents/devtool-history';
@@ -169,7 +170,7 @@ export function TracesView({
       <div className="flex items-start justify-between gap-6 border-b px-6 py-4">
         <div className="min-w-0">
           <h2 className="truncate text-base font-semibold tracking-tight">
-            {conversation.title ?? conversation.chatId}
+            {conversationName(conversation)}
           </h2>
           <p className="text-muted-foreground mt-1 text-xs">
             Traces · {traces.length} {traces.length === 1 ? 'turn' : 'turns'}
