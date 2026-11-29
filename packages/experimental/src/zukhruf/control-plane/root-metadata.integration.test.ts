@@ -65,7 +65,7 @@ class ConcurrentRootMetadataStore extends InMemoryContextStore {
   }
 }
 
-test('enqueue only queues; worker execution initializes root metadata', async () => {
+test("enqueue initializes root metadata beside the host's, and worker execution records the turn", async () => {
   const store = new InMemoryContextStore();
   const streamStore = new SqliteStreamStore(':memory:');
   const mailboxStore = new SqliteMailboxStore(':memory:');
@@ -109,6 +109,13 @@ test('enqueue only queues; worker execution initializes root metadata', async ()
 
   assert.deepEqual((await store.getChat('root-chat'))?.metadata, {
     application: 'preserved',
+    zukhrufTreeId: 'root-chat',
+    zukhruf: {
+      path: '/root',
+      parentChatId: null,
+      declarationName: 'root',
+      preview: 'hello',
+    },
   });
 
   await using _worker = await runtime.work();
@@ -124,6 +131,7 @@ test('enqueue only queues; worker execution initializes root metadata', async ()
     parentChatId: null,
     declarationName: 'root',
     lastTurnId: enqueued.id,
+    preview: 'hello',
   });
 });
 

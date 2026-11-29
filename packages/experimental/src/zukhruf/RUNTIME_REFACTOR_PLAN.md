@@ -18,7 +18,7 @@ The runtime behavior that must remain invariant:
 - `TurnQueue` remains the durable execution scheduler and FIFO authority;
 - `MailboxStore` remains the durable pending-message authority;
 - mailbox payloads never move into `TurnQueue`;
-- root metadata is initialized by worker execution, not enqueue;
+- enqueue creates a missing root and stores its first user message's preview at admission; the worker execution still writes the turn state (`lastTurnId`);
 - root and child agents retain independent conversation and queue identities;
 - queue-only mail does not wake an idle target;
 - trigger-turn mail is stored before its payload-free wake is scheduled;

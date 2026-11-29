@@ -5,6 +5,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
+import { z } from 'zod';
 
 import {
   InMemoryContextStore,
@@ -12,6 +13,7 @@ import {
   SqliteStreamStore,
 } from '@deepagents/context';
 import {
+  type AgentHost,
   AgentRuntime,
   PgBossTurnQueue,
   SqliteMailboxStore,
@@ -347,4 +349,307 @@ test('setSessionTitle rejects with the store failure itself when the store fails
   await assert.rejects(host.setSessionTitle(conversation, 'Trip to Amman'), {
     code: 'ERR_INVALID_STATE',
   });
+});
+
+function receipt(
+  chatId: string,
+  fileId: string,
+  name: string,
+  mediaType: string,
+) {
+  return {
+    path: `/workspace/uploads/owner/${chatId}/${fileId}`,
+    name,
+    mediaType,
+    size: 1024,
+  };
+}
+
+function userMessage(id: string, text: string, uploads: readonly object[]) {
+  return {
+    message: {
+      id,
+      role: 'user' as const,
+      parts: [{ type: 'text' as const, text }],
+      metadata: { uploads },
+    },
+    trigger: 'submit-message' as const,
+  };
+}
+
+function clerk() {
+  return new AgentRuntime(
+    defineAgent({
+      name: 'clerk',
+      model: answeringModel(),
+      sandbox: buildSandbox(),
+      instructions: [],
+    }),
+  );
+}
+
+async function previews(host: AgentHost) {
+  return (await host.listHistory('owner'))
+    .map(({ chatId, preview }) => ({ chatId, preview }))
+    .toSorted((a, b) => a.chatId.localeCompare(b.chatId));
+}
+
+test('an admitted first message lists its session with the message as the preview before any worker runs', async () => {
+  await using host = await clerk().initialize(stack);
+
+  await host.enqueue(
+    { chatId: 'admitted', userId: 'owner' },
+    userTurn('first', QUESTION),
+  );
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'admitted', preview: QUESTION },
+  ]);
+});
+
+test('the preview drops the markers of attached uploads and collapses whitespace', async () => {
+  await using host = await clerk().initialize(stack);
+
+  await host.enqueue(
+    { chatId: 'attached', userId: 'owner' },
+    userMessage(
+      'first',
+      '[Image #1]\n\n  What does   this lab report\tshow? [Video #2]',
+      [
+        receipt('attached', 'a', 'lab.png', 'image/png'),
+        receipt('attached', 'b', 'scan.mp4', 'video/mp4'),
+      ],
+    ),
+  );
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'attached', preview: 'What does this lab report show?' },
+  ]);
+});
+
+test('a message that is only attachments previews as its receipt names', async () => {
+  await using host = await clerk().initialize(stack);
+
+  await host.enqueue(
+    { chatId: 'image-only', userId: 'owner' },
+    userMessage('first', '[Image #1] [Image #2]', [
+      receipt('image-only', 'a', 'potassium.png', 'image/png'),
+      receipt('image-only', 'b', 'ecg.jpg', 'image/jpeg'),
+    ]),
+  );
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'image-only', preview: 'potassium.png, ecg.jpg' },
+  ]);
+});
+
+test("a marker with no receipt is the user's own text and stays in the preview", async () => {
+  await using host = await clerk().initialize(stack);
+
+  await host.enqueue(
+    { chatId: 'typed', userId: 'owner' },
+    userTurn('first', 'What does [Image #1] mean?'),
+  );
+  await host.enqueue(
+    { chatId: 'partly', userId: 'owner' },
+    userMessage('first', '[Image #1] compare with [Image #2]', [
+      receipt('partly', 'a', 'before.png', 'image/png'),
+    ]),
+  );
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'partly', preview: 'compare with [Image #2]' },
+    { chatId: 'typed', preview: 'What does [Image #1] mean?' },
+  ]);
+});
+
+test("a marker numbered 0 is the user's own text, while a marker of an attached upload is dropped", async () => {
+  await using host = await clerk().initialize(stack);
+
+  await host.enqueue(
+    { chatId: 'zero', userId: 'owner' },
+    userMessage('first', 'see [Image #0] and [Image #1]', [
+      receipt('zero', 'a', 'before.png', 'image/png'),
+    ]),
+  );
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'zero', preview: 'see [Image #0] and' },
+  ]);
+});
+
+test('a preview longer than 60 characters is cut at 60 and ends with an ellipsis; one of exactly 60 is kept whole', async () => {
+  await using host = await clerk().initialize(stack);
+  const sixty = 'a'.repeat(59) + 'b';
+
+  await host.enqueue(
+    { chatId: 'long', userId: 'owner' },
+    userTurn('first', `${sixty}c and more words`),
+  );
+  await host.enqueue(
+    { chatId: 'exact', userId: 'owner' },
+    userTurn('first', `  ${sixty}  `),
+  );
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'exact', preview: sixty },
+    { chatId: 'long', preview: `${sixty}…` },
+  ]);
+});
+
+test('the 60-character cut counts graphemes, so it splits no emoji and no combining mark', async () => {
+  await using host = await clerk().initialize(stack);
+  const arabic = 'مَ'.repeat(59);
+
+  await host.enqueue(
+    { chatId: 'arabic', userId: 'owner' },
+    userTurn('first', `${arabic}👨‍👩‍👧 والمزيد`),
+  );
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'arabic', preview: `${arabic}👨‍👩‍👧…` },
+  ]);
+});
+
+test('a later user message does not change the preview, before or after the turns run', async () => {
+  await using host = await clerk().initialize(stack);
+  const conversation = { chatId: 'kept', userId: 'owner' };
+
+  const first = await host.enqueue(conversation, userTurn('first', QUESTION));
+  const second = await host.enqueue(
+    conversation,
+    userTurn('second', 'And the fee?'),
+  );
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'kept', preview: QUESTION },
+  ]);
+
+  await host.work();
+  await Array.fromAsync(first.stream);
+  await Array.fromAsync(second.stream);
+  const third = await host.enqueue(
+    conversation,
+    userTurn('third', 'Where is the office?'),
+  );
+  await Array.fromAsync(third.stream);
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'kept', preview: QUESTION },
+  ]);
+});
+
+test('a first message with no preview leaves the session without one, and a later message after its turn runs gives it none', async () => {
+  await using host = await clerk().initialize(stack);
+  await host.work();
+  const conversation = { chatId: 'blank', userId: 'owner' };
+
+  const first = await host.enqueue(
+    conversation,
+    userMessage('first', ' \n ', []),
+  );
+  await Array.fromAsync(first.stream);
+  const second = await host.enqueue(conversation, userTurn('second', QUESTION));
+  await Array.fromAsync(second.stream);
+
+  assert.deepStrictEqual(await previews(host), [
+    { chatId: 'blank', preview: undefined },
+  ]);
+});
+
+test('a sub-agent chat has no preview, while its root keeps the first message', async (t) => {
+  const store = new InMemoryContextStore();
+  const sandbox = buildSandbox();
+  const worker = defineAgent({
+    name: 'worker',
+    model: answeringModel(),
+    sandbox,
+    instructions: [],
+  });
+  const rootModel: MockLanguageModelV4 = new MockLanguageModelV4({
+    doStream: async () =>
+      rootModel.doStreamCalls.length === 1
+        ? toolCallResult({
+            toolCallId: 'spawn-1',
+            toolName: 'spawn_agent',
+            input: JSON.stringify({
+              agent_type: 'worker',
+              task_name: 'lookup',
+              message: 'Find the renewal fee',
+              fork_turns: 'none',
+            }),
+          })
+        : textResult('Spawned.'),
+  });
+  const runtime = new AgentRuntime(
+    defineAgent({
+      name: 'clerk',
+      model: rootModel,
+      sandbox,
+      instructions: [],
+      subagents: [worker],
+    }),
+  );
+  await using host = await runtime.initialize(
+    defineStack(async (resources) => {
+      const boss = resources.adopt(
+        new PgBoss({
+          db: fromPglite(resources.use(new PGlite())),
+          backend: 'pglite',
+        }),
+        (boss) => boss.stop({ graceful: false }),
+      );
+      boss.on('error', (error) => {
+        throw error;
+      });
+      await boss.start();
+      return {
+        storage: new ControlledAgentStorage({
+          queue: await PgBossTurnQueue.create(boss, {
+            pollingIntervalSeconds: 0.5,
+            schema: 'pgboss',
+          }),
+          store,
+          streams: streamsFor(
+            resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
+              store.close(),
+            ),
+          ),
+          mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+        }),
+      };
+    }),
+  );
+  await host.work();
+
+  const turn = await host.enqueue(
+    { chatId: 'tree', userId: 'owner' },
+    userTurn('first', QUESTION),
+  );
+  await Array.fromAsync(turn.stream);
+  await waitFor(
+    async () =>
+      assert.deepStrictEqual(
+        (await host.listHistory('owner')).flatMap(({ children }) =>
+          (children ?? []).map(({ state }) => state),
+        ),
+        ['completed'],
+      ),
+    { interval: 50, signal: t.signal },
+  );
+
+  const zukhrufSchema = z.looseObject({
+    zukhruf: z.looseObject({ preview: z.string().optional() }),
+  });
+  assert.deepStrictEqual(
+    (await store.listChats({ userId: 'owner' }))
+      .map(({ id, metadata }) => ({
+        root: id === 'tree',
+        preview: zukhrufSchema.parse(metadata).zukhruf.preview,
+      }))
+      .toSorted((a, b) => Number(b.root) - Number(a.root)),
+    [
+      { root: true, preview: QUESTION },
+      { root: false, preview: undefined },
+    ],
+  );
 });

@@ -27,7 +27,11 @@ const MOUNT = '/zukhruf/v1';
 
 const acceptedBodySchema = z.looseObject({ turnId: z.string() });
 const historySchema = z.array(
-  z.looseObject({ chatId: z.string(), title: z.string().optional() }),
+  z.looseObject({
+    chatId: z.string(),
+    title: z.string().optional(),
+    preview: z.string().optional(),
+  }),
 );
 const errorBodySchema = z.looseObject({
   error: z.string(),
@@ -166,4 +170,60 @@ test('POST /session/:sessionId/title renames the session with 204 for its owner,
   assert.deepStrictEqual(await titles(app), [
     { chatId: sessionId, title: 'Trip to Amman' },
   ]);
+});
+
+test('GET /history lists a session with its preview as soon as POST /session/:sessionId admits its first message, before any worker runs', async () => {
+  const runtime = new AgentRuntime(
+    defineAgent({
+      name: 'clerk',
+      model: new MockLanguageModelV4({
+        doStream: async () => textResult('Done.'),
+      }),
+      sandbox: buildSandbox(),
+      instructions: [],
+    }),
+  );
+  await using host = await runtime.initialize(stack);
+  const app = new Hono<HttpEnv>();
+  app.use(`${MOUNT}/*`, (context, next) => {
+    context.set('userId', 'user-1');
+    return next();
+  });
+  app.route(MOUNT, http(host));
+  const sessionId = randomUUID();
+
+  const started = await app.request(`${MOUNT}/session/${sessionId}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId,
+      message: {
+        id: `message-${randomUUID()}`,
+        role: 'user',
+        parts: [{ type: 'text', text: '[Image #1] What does this show?' }],
+        metadata: {
+          uploads: [
+            {
+              path: `/workspace/uploads/user-1/${sessionId}/a`,
+              name: 'lab.png',
+              mediaType: 'image/png',
+              size: 1024,
+            },
+          ],
+        },
+      },
+      trigger: 'submit-message',
+    }),
+  });
+  assert.equal(started.status, 202);
+  acceptedBodySchema.parse(await started.json());
+
+  const response = await app.request(`${MOUNT}/history`);
+  assert.equal(response.status, 200);
+  assert.deepStrictEqual(
+    historySchema
+      .parse(await response.json())
+      .map(({ chatId, title, preview }) => ({ chatId, title, preview })),
+    [{ chatId: sessionId, title: undefined, preview: 'What does this show?' }],
+  );
 });

@@ -260,8 +260,9 @@ class FailOnceDispatchClearStore extends InMemoryContextStore {
     return super.updateChat(chatId, (chat) => {
       const result = update(chat);
       if (
+        result?.metadata !== undefined &&
         dispatchingState(chat.metadata) !== undefined &&
-        dispatchingState(result?.metadata) === undefined
+        dispatchingState(result.metadata) === undefined
       ) {
         const fault = this.dispatchClearFaults.shift();
         if (fault) throw fault;

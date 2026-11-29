@@ -1,9 +1,9 @@
-import { type UIMessage, tool } from 'ai';
+import { tool } from 'ai';
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import z from 'zod';
 
-import { isRecord, reminder, shellQuote } from '@deepagents/context';
+import { reminder, shellQuote } from '@deepagents/context';
 
 import type { ZukhrufSandbox } from '../../agent.ts';
 import type {
@@ -12,6 +12,7 @@ import type {
   AgentPluginInitialization,
   AgentPluginToolContext,
 } from '../../runtime/agent-runtime.ts';
+import { attachedUploads } from '../../runtime/attached-uploads.ts';
 
 const extensionByMediaType = {
   'image/png': 'png',
@@ -78,14 +79,6 @@ export interface PublishedUpload extends WrittenUpload {
   href: string;
   /** Absolute URL when the plugin knows its public mount (`publicUrl`). */
   url?: string;
-}
-
-/** One entry of `message.metadata.uploads`: the upload receipt the composer sends back. */
-interface AttachedUpload {
-  path: string;
-  name: string;
-  mediaType: string;
-  size: number;
 }
 
 export interface UploadsOptions {
@@ -428,23 +421,6 @@ function assertPathSegment(name: string, value: string): void {
       `uploads: ${name} must be a single path segment, received "${value}"`,
     );
   }
-}
-
-function attachedUploads(message: UIMessage): AttachedUpload[] {
-  if (!isRecord(message.metadata) || !Array.isArray(message.metadata.uploads)) {
-    return [];
-  }
-  return message.metadata.uploads.filter(isAttachedUpload);
-}
-
-function isAttachedUpload(value: unknown): value is AttachedUpload {
-  return (
-    isRecord(value) &&
-    typeof value.path === 'string' &&
-    typeof value.name === 'string' &&
-    typeof value.mediaType === 'string' &&
-    typeof value.size === 'number'
-  );
 }
 
 /** `path` is already normalized (no `.`/`..` segments) and names something below `scope`. */

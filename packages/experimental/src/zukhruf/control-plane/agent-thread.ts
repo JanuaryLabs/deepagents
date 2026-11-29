@@ -14,6 +14,8 @@ export interface AgentThreadOptions {
   deletingAt?: number;
   /** When this agent's tree was archived; set on every member. */
   archivedAt?: number;
+  /** The session's first user message as one line; set only on a root. */
+  preview?: string;
 }
 
 /** Durable identity and persisted metadata for one agent instance. */
@@ -35,6 +37,8 @@ export class AgentThread {
    * it; the root's decides whether the tree is archived.
    */
   readonly archivedAt?: number;
+  /** The session's first user message as one line, for a list of sessions. */
+  readonly preview?: string;
 
   constructor(options: AgentThreadOptions) {
     AgentThread.#assertTopology(options);
@@ -49,6 +53,7 @@ export class AgentThread {
     this.lastTurnId = options.lastTurnId;
     this.deletingAt = options.deletingAt;
     this.archivedAt = options.archivedAt;
+    this.preview = options.preview;
   }
 
   static root(
@@ -95,6 +100,7 @@ export class AgentThread {
       lastTurnId,
       deletingAt,
       archivedAt,
+      preview,
     } = zukhruf;
     if (
       typeof path !== 'string' ||
@@ -102,7 +108,8 @@ export class AgentThread {
       typeof declarationName !== 'string' ||
       (lastTurnId !== undefined && typeof lastTurnId !== 'string') ||
       (deletingAt !== undefined && typeof deletingAt !== 'number') ||
-      (archivedAt !== undefined && typeof archivedAt !== 'number')
+      (archivedAt !== undefined && typeof archivedAt !== 'number') ||
+      (preview !== undefined && typeof preview !== 'string')
     ) {
       return undefined;
     }
@@ -125,6 +132,7 @@ export class AgentThread {
         ...(lastTurnId === undefined ? {} : { lastTurnId }),
         ...(deletingAt === undefined ? {} : { deletingAt }),
         ...(archivedAt === undefined ? {} : { archivedAt }),
+        ...(preview === undefined ? {} : { preview }),
       });
     } catch {
       return undefined;
@@ -133,6 +141,10 @@ export class AgentThread {
 
   withLatestTurn(lastTurnId: string): AgentThread {
     return new AgentThread({ ...this.#options(), lastTurnId });
+  }
+
+  withPreview(preview: string): AgentThread {
+    return new AgentThread({ ...this.#options(), preview });
   }
 
   /** This root, marked as being deleted since `deletingAt`. */
@@ -162,6 +174,7 @@ export class AgentThread {
       ...(this.lastTurnId === undefined ? {} : { lastTurnId: this.lastTurnId }),
       ...(this.deletingAt === undefined ? {} : { deletingAt: this.deletingAt }),
       ...(this.archivedAt === undefined ? {} : { archivedAt: this.archivedAt }),
+      ...(this.preview === undefined ? {} : { preview: this.preview }),
     };
   }
 
@@ -188,6 +201,7 @@ export class AgentThread {
         ...(this.archivedAt === undefined
           ? {}
           : { archivedAt: this.archivedAt }),
+        ...(this.preview === undefined ? {} : { preview: this.preview }),
       },
     };
   }
@@ -204,6 +218,9 @@ export class AgentThread {
     }
     if (options.deletingAt !== undefined) {
       throw new Error('only a root agent thread is deleted');
+    }
+    if (options.preview !== undefined) {
+      throw new Error('only a root agent thread has a preview');
     }
     if (options.parentChatId === null) {
       throw new Error('child agent thread requires a parent');

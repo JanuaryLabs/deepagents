@@ -517,6 +517,7 @@ void describe.each(storages, ({ name, open }) =>
               chatId: sessionId,
               userId: 'user-1',
               title: 'Hello',
+              preview: 'Hello',
               createdAt: 'number',
               updatedAt: 'number',
               messageCount: 2,

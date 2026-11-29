@@ -279,7 +279,9 @@ is the session's `ConversationStatus` and `archivedAt` is set while it is
 archived. The raw chain, model-only messages included, stays
 `observe(conversation).engine.getMessages()`.
 `GET /history` lists the sessions that are not archived, and
-`GET /history?archived=true` the archived ones. `GET /events` tells the owner
+`GET /history?archived=true` the archived ones. Each item's `preview` is the session's first user message as one line, without the markers of
+its attached uploads and cut at 60 graphemes, stored when the message is admitted, so a session is
+listed before any worker runs. `GET /events` tells the owner
 of each session and sub-agent chat that was deleted, archived or unarchived
 with `{ type: 'change', resource: 'conversation', id, lifecycle }`, where
 `lifecycle` is `deleted`, `archived` or `unarchived`. `GET /info` advertises mount-relative
