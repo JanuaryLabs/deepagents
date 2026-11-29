@@ -183,6 +183,30 @@ export function textCalls({
   };
 }
 
+/**
+ * The stream calls of a session that moves whole files, over its binary
+ * calls: each holds the file in memory.
+ */
+export function streamCalls({
+  readBinaryFile,
+  writeBinaryFile,
+}: Pick<DisposableSandbox, 'readBinaryFile' | 'writeBinaryFile'>): Pick<
+  DisposableSandbox,
+  'readFile' | 'writeFile'
+> {
+  return {
+    readFile: async (options) => {
+      const bytes = await readBinaryFile(options);
+      return bytes && ReadableStream.from([bytes]);
+    },
+    writeFile: async ({ content, ...options }) =>
+      writeBinaryFile({
+        ...options,
+        content: await new Response(content).bytes(),
+      }),
+  };
+}
+
 /** Killing a process on abort failed; the process runs on until it exits. */
 class AbortKillWarning extends Error {
   readonly code = 'DEEPAGENTS_CONTEXT_ABORT_KILL_FAILED';
