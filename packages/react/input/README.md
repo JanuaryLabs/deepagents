@@ -103,6 +103,19 @@ A host that stores a sent file before its send fails, such as an upload made bef
 
 A send that fails after its `onSubmit` settled, such as a turn the server refuses once its queued turn comes, is given back with `useComposer().actions.restoreSubmittedDraft(source, { error })`: `source` is a `ComposerDraftSource`, as `onSubmit`'s `editableSource` is. It replaces the content, and with a `draftKey` writes the stored draft, only while the composer is untouched, the same rule a rejected send follows, and shows `error` worded by `submitErrorMessage` either way.
 
+A draft stored with a `draftKey` stays on the device until it is sent or emptied. Call `clearStoredDrafts()` from `@deepagents/react-input/browser` when the user signs out, as the Codex desktop app wipes its composer drafts at logout. It needs no composer in reach, so a sign-out route action can call it:
+
+```ts
+import { clearStoredDrafts } from '@deepagents/react-input/browser';
+
+export async function signOutAction() {
+  await authClient.signOut();
+  clearStoredDrafts();
+}
+```
+
+It removes every stored draft, of every `draftKey`, and no other `localStorage` key. Every composer mounted at that moment is emptied, and `Composer.Reset` then goes back to an empty draft. A send already in flight gives nothing back: when it settles, it neither stores its draft nor restores it into the composer, and a success does not remove a draft typed since. Sends made after the call follow the usual rules. When several accounts share a device, put the user id in `draftKey`.
+
 A `ComposerUploadedFile` is a file the host already stores, such as an upload a refused send gives back. It comes in only through `source.uploadedFiles` and `context.uploaded`. `Composer.Attachments` draws it as the same tile as an attached file, with a remove button. It is numbered after the remote images and before the text's attachments. A submission lists it in `uploadedFiles` and as an `uploaded_file` item, and carries no `File` for it: the host sends it again by reference and does not upload it again. The stored draft keeps it. The prompt history does not: a recall can land in another chat, where the host's file is not the chat's.
 
 ## Features

@@ -2,6 +2,33 @@ import type { ComposerDraftSource } from './ComposerTypes.ts';
 
 const STORAGE_KEY_PREFIX = 'composer-draft:v1:';
 
+// Module scope, as localStorage is: the host clears from outside any composer, and a send settling after its composer unmounted must still hear the clear.
+const draftClearListeners = new Set<() => void>();
+
+/**
+ * Removes every draft a `Composer.Root` with a `draftKey` stored on this
+ * device, empties every mounted composer, and drops the draft of a send that
+ * settles afterwards, as the Codex desktop app wipes its composer drafts at
+ * logout. Call it when the user signs out.
+ */
+export function clearStoredDrafts() {
+  for (const storageKey of Object.keys(localStorage)) {
+    if (storageKey.startsWith(STORAGE_KEY_PREFIX)) {
+      localStorage.removeItem(storageKey);
+    }
+  }
+  for (const listener of draftClearListeners) {
+    listener();
+  }
+}
+
+export function onStoredDraftsCleared(listener: () => void) {
+  draftClearListeners.add(listener);
+  return () => {
+    draftClearListeners.delete(listener);
+  };
+}
+
 export function readStoredDraft(key: string): ComposerDraftSource | null {
   const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${key}`);
   if (!raw) {
