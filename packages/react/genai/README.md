@@ -200,11 +200,11 @@ Under `ChatBot`, the `List` of `CompactMessages` is the content of the scroller,
 
 ## Running
 
-`useAgentStatus()` gives `{ status, running }`: `status` is the AI SDK's `ChatStatus`, and `running` is true while the chat's run is active, that is while `status` is `submitted` or `streaming`. `useMessagesStatus()` gives the same shape for the `status` given to `CompactMessages.Root`, or the agent's when none is given.
+`useAgentStatus()` gives `{ status, running }`: `status` is the AI SDK's `ChatStatus`, and `running` is true from a submit until the server ends the turn. That is while `status` is `submitted` or `streaming`, while a submit waits to be sent (its images still upload, or it waits behind a Stop), and while a Stop waits for the server's cancel. Stop closes the stream at once, so `status` reads `ready` seconds before the server answers the cancel; `running` stays true until it does. Gate input on `running`: a composer with no queue writes `<ChatComposer.Provider disabled={running}>`, and nothing typed while the cancel settles is sent later. `useMessagesStatus()` gives the agent's `{ status, running }`, or, for a `status` given to `CompactMessages.Root`, that status and `running` read from it alone.
 
 Inside a `CompactMessages.Item`, `useMessageItem()` gives `{ message, index, running }`. There `running` is true only for the message the run is writing: the last message, an assistant message, while the chat runs. An earlier answer never runs, so its tool calls with no output read as cancelled while a newer answer streams.
 
-Only a text or reasoning part the run is still writing animates: its message runs and the AI SDK's `part.state` is `streaming`. A finished part, and every earlier answer, stays as it is.
+Only a text or reasoning part the stream is still writing animates: its message runs, `status` is `streaming` and the AI SDK's `part.state` is `streaming`. A stopped answer stays still while the cancel settles. A finished part, and every earlier answer, stays as it is.
 
 ```tsx
 function AnswerActions() {
@@ -403,7 +403,7 @@ The host and this package must use the same copy of `@zukhruf/ui`. Each copy has
 
 ## Move from 7.87.1
 
-- `useAgentStatus()` and `useMessagesStatus()` give `{ status, running }`. `useMessagesStatus()` gave a bare `ChatStatus`: read `.status`. Replace `status === 'submitted' || status === 'streaming'` with `running`.
+- `useAgentStatus()` and `useMessagesStatus()` give `{ status, running }`. `useMessagesStatus()` gave a bare `ChatStatus`: read `.status`. Replace `status === 'submitted' || status === 'streaming'` with `running`, also where `useAgentMessages().status` was read: `running` stays true while a Stop waits for the server's cancel and while a submit waits to be sent.
 - Inside a message, read `useMessageItem().running` in place of `index === messages.length - 1 && running`.
 - `isToolAborted(part, running)` and `isToolStateAborted(state, running)` take the message's `running` from `useMessageItem()`, not a `ChatStatus`.
 - `useIsToolAborted` is gone. Call `isToolAborted(part, useMessageItem().running)`.

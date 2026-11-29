@@ -41,13 +41,18 @@ export function useMessagesContext() {
   return ctx;
 }
 
+/**
+ * The agent's `{ status, running }`, or, when `<CompactMessages.Root>` was given
+ * `status=`, that status and `running` read from it alone: a host's status is
+ * not the agent's, so ChatManager's runner is not in it.
+ */
 export function useMessagesStatus() {
   const ctx = use(MessagesContext);
   const agent = useAgentStatus();
   // Soft fallback: status is derivable from agent context, so we don't
   // force callers to wrap in <CompactMessages.Root> or pass status= just to read it.
-  const status = ctx?.status ?? agent.status;
-  return { status, running: isRunning(status) };
+  if (ctx?.status === undefined) return agent;
+  return { status: ctx.status, running: isRunning(ctx.status, false) };
 }
 
 export function useMessageItem() {

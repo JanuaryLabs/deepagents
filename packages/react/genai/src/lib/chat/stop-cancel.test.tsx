@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { Toaster } from '@zukhruf/shadcn';
 import { Msw } from '@zukhruf/testing/msw';
 import { ClockProvider } from '@zukhruf/ui';
+import type { ChatStatus } from 'ai';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AgentProvider,
   ChatComposer,
+  CompactMessages,
   ZukhrufChatTransport,
   useAgent,
   useAgentMessages,
@@ -134,10 +136,12 @@ function acceptTurns() {
 function Chat() {
   const { submit, stop } = useAgent();
   const { status, messages } = useAgentMessages();
+  const { running } = useAgentStatus();
   const [stopError, setStopError] = useState<unknown>();
   return (
     <>
       <output aria-label="status">{status}</output>
+      <output aria-label="running">{String(running)}</output>
       {stopError ? <p role="alert">{String(stopError)}</p> : null}
       <ol aria-label="messages">
         {messages.map((message) => (
@@ -292,8 +296,13 @@ describe('Stop on a streaming Zukhruf turn whose cancel fails (#6222)', () => {
       await user.click(screen.getByRole('button', { name: 'Ask second' }));
       await new Promise((resolve) => setTimeout(resolve, 100));
 
-      expect({ status: status(), turnPosts: turnPosts() }).toEqual({
+      expect({
+        status: status(),
+        running: screen.getByLabelText('running').textContent,
+        turnPosts: turnPosts(),
+      }).toEqual({
         status: 'ready',
+        running: 'true',
         turnPosts: 1,
       });
     } finally {
@@ -772,6 +781,371 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
       image: false,
       alert: null,
       rejections: [],
+    });
+  });
+});
+
+type StatusSample = { status: ChatStatus; running: boolean };
+
+/** Records `useAgentStatus()` on every render. */
+function StatusSamples({ samples }: { samples: StatusSample[] }) {
+  const { status, running } = useAgentStatus();
+  samples.push({ status, running });
+  return null;
+}
+
+/** A cancel the server answers with 204 once `answered` resolves. */
+function heldCancel(answered: Promise<void>) {
+  return http.post(`${zukhrufApi}/:sessionId/cancel`, async () => {
+    await answered;
+    return new HttpResponse(null, { status: 204 });
+  });
+}
+
+function AskWithImage() {
+  const { submit } = useAgent();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        void submit({
+          prompt: 'What is in this picture?',
+          persistedPrompt: 'What is in this picture?',
+          files: [
+            new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'photo.png', {
+              type: 'image/png',
+            }),
+          ],
+        })
+      }
+    >
+      Ask with image
+    </button>
+  );
+}
+
+function AnswerMessages() {
+  const { messages } = useAgentMessages();
+  return (
+    <CompactMessages.Root messages={messages}>
+      {messages.map((message, index) => (
+        <CompactMessages.Item key={message.id} message={message} index={index}>
+          <section aria-label={`${message.role} ${index}`}>
+            {message.role === 'user' ? (
+              <CompactMessages.UserBubble />
+            ) : (
+              <CompactMessages.AssistantContent />
+            )}
+          </section>
+        </CompactMessages.Item>
+      ))}
+    </CompactMessages.Root>
+  );
+}
+
+function renderSampledChat(samples: StatusSample[]) {
+  const user = userEvent.setup();
+  render(
+    <AgentProvider
+      chatId="11111111-1111-4111-8111-111111111111"
+      transport={new ZukhrufChatTransport({ capabilities })}
+      onResetChat={() => {}}
+    >
+      <StatusSamples samples={samples} />
+      <Chat />
+      <AskWithImage />
+      <AnswerMessages />
+    </AgentProvider>,
+  );
+  return user;
+}
+
+const cancelAsked = (requests: readonly Request[]) =>
+  requests.some((request) => request.url.endsWith('/cancel'));
+const settle = (ms = 100) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('running holds until the server ends the turn (#6587)', () => {
+  it('reads running from Stop until the server answers the cancel, then not', async () => {
+    using stack = new DisposableStack();
+    const answer = Promise.withResolvers<void>();
+    stack.defer(answer.resolve);
+    stack.defer(cleanup);
+    await using interception = msw.intercept(
+      acceptTurns(),
+      turnStreams(),
+      heldCancel(answer.promise),
+    );
+    const samples: StatusSample[] = [];
+    const user = renderSampledChat(samples);
+    await user.click(screen.getByRole('button', { name: 'Ask first' }));
+    await vi.waitFor(() => expect(status()).toBe('streaming'));
+
+    const stoppedAt = samples.length;
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await vi.waitFor(() =>
+      expect(cancelAsked(interception.requests)).toBe(true),
+    );
+    await settle();
+    const whileHeld = samples.slice(stoppedAt);
+    answer.resolve();
+    await vi.waitFor(() =>
+      expect(samples.at(-1)).toEqual({ status: 'ready', running: false }),
+    );
+
+    expect({
+      last: whileHeld.at(-1),
+      notRunning: whileHeld.filter((sample) => !sample.running),
+    }).toEqual({
+      last: { status: 'ready', running: true },
+      notRunning: [],
+    });
+  });
+
+  it('reads running while a question waits in the runner for its image, with no render that reads not running before its turn streams', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const release = Promise.withResolvers<void>();
+    stack.defer(release.resolve);
+    await using interception = msw.intercept(
+      acceptTurns(),
+      turnStreams(),
+      http.post(`${zukhrufApi}/:sessionId/uploads`, async () => {
+        await release.promise;
+        return HttpResponse.json(
+          {
+            path: '/workspace/uploads/photo.png',
+            name: 'photo.png',
+            mediaType: 'image/png',
+            size: 4,
+            url: 'https://files.example/photo.png',
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const samples: StatusSample[] = [];
+    const user = renderSampledChat(samples);
+
+    const askedAt = samples.length;
+    await user.click(screen.getByRole('button', { name: 'Ask with image' }));
+    await vi.waitFor(() =>
+      expect(
+        interception.requests.some((request) =>
+          request.url.endsWith('/uploads'),
+        ),
+      ).toBe(true),
+    );
+    await settle();
+    const whileUploading = samples.at(-1);
+    release.resolve();
+    await vi.waitFor(() => expect(status()).toBe('streaming'));
+    const asked = samples.slice(askedAt);
+    const streamedAt = asked.findIndex(
+      (sample) => sample.status === 'streaming',
+    );
+
+    expect({
+      whileUploading,
+      notRunning: asked
+        .slice(0, streamedAt)
+        .filter((sample) => !sample.running),
+    }).toEqual({
+      whileUploading: { status: 'ready', running: true },
+      notRunning: [],
+    });
+  });
+
+  it('reads not running once a cancel lost at the network rejects', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    using rejections = unhandledRejections();
+    await using _ = msw.intercept(
+      acceptTurns(),
+      turnStreams(),
+      http.post(`${zukhrufApi}/:sessionId/cancel`, () => HttpResponse.error()),
+    );
+    const samples: StatusSample[] = [];
+    const user = renderSampledChat(samples);
+    await user.click(screen.getByRole('button', { name: 'Ask first' }));
+    await vi.waitFor(() => expect(status()).toBe('streaming'));
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await screen.findByRole('alert');
+    await settle();
+
+    expect({
+      last: samples.at(-1),
+      rejections: rejections.reasons,
+    }).toEqual({
+      last: { status: 'ready', running: false },
+      rejections: [],
+    });
+  });
+
+  it("stops animating the stopped answer's words while the cancel settles", async () => {
+    using stack = new DisposableStack();
+    const answer = Promise.withResolvers<void>();
+    stack.defer(answer.resolve);
+    stack.defer(cleanup);
+    await using interception = msw.intercept(
+      acceptTurns(),
+      turnStreams(),
+      heldCancel(answer.promise),
+    );
+    const user = renderSampledChat([]);
+    await user.click(screen.getByRole('button', { name: 'Ask first' }));
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole('region', { name: 'assistant 1' }),
+      ).toHaveTextContent('Thinking'),
+    );
+    const animatedWords = () =>
+      screen
+        .getByRole('region', { name: 'assistant 1' })
+        .querySelectorAll('[data-sd-animate]').length;
+    const whileStreaming = animatedWords();
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await vi.waitFor(() =>
+      expect(cancelAsked(interception.requests)).toBe(true),
+    );
+    await settle();
+
+    expect({
+      streamingAnimated: whileStreaming > 0,
+      heldAnimated: animatedWords(),
+    }).toEqual({ streamingAnimated: true, heldAnimated: 0 });
+  });
+});
+
+/** Meddit's composer (#6570): it has no queue, so it refuses input while the chat runs. */
+function GatedComposerChat() {
+  const { submit } = useAgent();
+  const { running } = useAgentStatus();
+  const { messages } = useAgentMessages();
+  return (
+    <>
+      <ol aria-label="messages">
+        {messages.map((message) => (
+          <li key={message.id}>
+            {message.parts
+              .map((part) => (part.type === 'text' ? part.text : ''))
+              .join('')}
+          </li>
+        ))}
+      </ol>
+      <ChatComposer.Provider
+        disabled={running}
+        onSubmit={({ prompt, persistedPrompt }) =>
+          submit({ prompt, persistedPrompt })
+        }
+      >
+        <ChatComposer.Root>
+          <ChatComposer.Content>
+            <ChatComposer.Editor />
+          </ChatComposer.Content>
+          <ChatComposer.Toolbar>
+            {running ? <ChatComposer.Stop /> : null}
+          </ChatComposer.Toolbar>
+        </ChatComposer.Root>
+      </ChatComposer.Provider>
+    </>
+  );
+}
+
+/** Sends 'first' in the gated composer, presses Stop while it streams, then types 'early' and Enter while the cancel is held. */
+async function sendWhileCancelSettles() {
+  const user = userEvent.setup();
+  render(
+    <ClockProvider clock={createClock()}>
+      <Toaster>
+        <AgentProvider
+          chatId="11111111-1111-4111-8111-111111111111"
+          transport={new ZukhrufChatTransport({ capabilities })}
+          onResetChat={() => {}}
+        >
+          <GatedComposerChat />
+        </AgentProvider>
+      </Toaster>
+    </ClockProvider>,
+  );
+  const editor = screen.getByRole('textbox', { name: 'Rich prompt composer' });
+  await user.click(editor);
+  await user.keyboard('first{Enter}');
+  await user.click(
+    await screen.findByRole('button', { name: 'Stop streaming' }),
+  );
+  await settle();
+  await user.click(editor);
+  await user.keyboard('early{Enter}');
+  await settle();
+  return { user, editor };
+}
+
+const turnPostsOf = (requests: readonly Request[]) =>
+  requests.filter(
+    (request) => request.method === 'POST' && !request.url.endsWith('/cancel'),
+  ).length;
+const listed = () =>
+  within(screen.getByRole('list', { name: 'messages' }))
+    .queryAllByRole('listitem')
+    .map((item) => item.textContent);
+
+describe('A host composer gated on running (#6587, Meddit #6570)', () => {
+  it('refuses input while the cancel settles', async () => {
+    using stack = new DisposableStack();
+    const answer = Promise.withResolvers<void>();
+    stack.defer(answer.resolve);
+    stack.defer(cleanup);
+    await using interception = msw.intercept(
+      acceptTurns(),
+      turnStreams(),
+      heldCancel(answer.promise),
+    );
+
+    try {
+      const { editor } = await sendWhileCancelSettles();
+
+      expect({
+        disabled: editor.getAttribute('aria-disabled'),
+        stop: screen.queryByRole('button', { name: 'Stop streaming' }) !== null,
+        draft: editor.textContent,
+        turnPosts: turnPostsOf(interception.requests),
+      }).toEqual({ disabled: 'true', stop: true, draft: '', turnPosts: 1 });
+    } finally {
+      // Whatever the window let through is sent now, under this test's handlers.
+      answer.resolve();
+      await settle(300);
+    }
+  });
+
+  it('sends nothing typed in the window, and answers the follow-up sent once the cancel has answered', async () => {
+    using stack = new DisposableStack();
+    const answer = Promise.withResolvers<void>();
+    stack.defer(answer.resolve);
+    stack.defer(cleanup);
+    await using interception = msw.intercept(
+      acceptTurns(),
+      turnStreams(),
+      heldCancel(answer.promise),
+    );
+
+    const { user, editor } = await sendWhileCancelSettles();
+    answer.resolve();
+    await vi.waitFor(() =>
+      expect(editor.getAttribute('aria-disabled')).toBe('false'),
+    );
+    await user.click(editor);
+    await user.keyboard('follow up{Enter}');
+    await vi.waitFor(() => expect(listed()).toContain('Second answer.'));
+    await settle(300);
+
+    expect({
+      messages: listed(),
+      turnPosts: turnPostsOf(interception.requests),
+    }).toEqual({
+      messages: ['first', 'Thinking', 'follow up', 'Second answer.'],
+      turnPosts: 2,
     });
   });
 });

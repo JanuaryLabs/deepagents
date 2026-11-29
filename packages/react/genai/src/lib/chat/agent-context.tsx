@@ -90,7 +90,10 @@ export interface MessageQueueValue {
 const AgentConfigContext = createContext<AgentConfigContextValue | undefined>(
   undefined,
 );
-const AgentStatusContext = createContext<ChatStatus>('ready');
+const AgentStatusContext = createContext<{
+  status: ChatStatus;
+  running: boolean;
+}>({ status: 'ready', running: false });
 const AgentMessagesContext = createContext<
   AgentMessagesContextValue | undefined
 >(undefined);
@@ -162,6 +165,7 @@ export function AgentProvider({
   }, []);
 
   const [queueInterrupted, setQueueInterrupted] = useState(false);
+  const [runnerBusy, setRunnerBusy] = useState(false);
   const [refusedTurn, setRefusedTurn] = useState<TurnRefusal | null>(null);
   const [manager] = useState(
     () =>
@@ -171,6 +175,7 @@ export function AgentProvider({
         cancel: transport.cancel.bind(transport),
         onResetChat: forwardResetChat,
         onQueueInterrupted: setQueueInterrupted,
+        onRunningWork: setRunnerBusy,
         onTurnRefused: setRefusedTurn,
       }),
   );
@@ -245,13 +250,19 @@ export function AgentProvider({
     [manager, queuedMessages, queueInterrupted],
   );
 
+  const running = isRunning(agent.status, runnerBusy);
+  const statusValue = useMemo(
+    () => ({ status: agent.status, running }),
+    [agent.status, running],
+  );
+
   const hasSubmitted = !!skipInitialView || agent.messages.length > 0;
   const metaValue = useMemo(() => ({ hasSubmitted }), [hasSubmitted]);
 
   return (
     <ChatManagerContext value={manager}>
       <AgentConfigContext value={configValue}>
-        <AgentStatusContext value={agent.status}>
+        <AgentStatusContext value={statusValue}>
           <AgentMessagesContext value={messagesValue}>
             <MessageQueueContext value={queueValue}>
               <AgentMetaContext value={metaValue}>{children}</AgentMetaContext>
@@ -271,9 +282,13 @@ export function useAgent() {
   return context;
 }
 
+/**
+ * The AI SDK's `status`, and whether the chat runs: from a submit until the
+ * server ends the turn, also while a Stop waits for the server's cancel and
+ * `status` already reads `ready`. Gate input on `running`.
+ */
 export function useAgentStatus() {
-  const status = use(AgentStatusContext);
-  return { status, running: isRunning(status) };
+  return use(AgentStatusContext);
 }
 
 export function useAgentMeta() {
