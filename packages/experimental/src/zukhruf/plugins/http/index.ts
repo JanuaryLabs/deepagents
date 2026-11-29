@@ -711,8 +711,7 @@ export function http(
     const requestSignal = context.req.raw.signal;
     const abortRequest = () => abort.abort();
     requestSignal.addEventListener('abort', abortRequest, { once: true });
-    context.header('cache-control', 'no-store');
-    return streamSSE(context, async (stream) => {
+    const response = streamSSE(context, async (stream) => {
       stream.onAbort(abortRequest);
       const write = (event: OwnerEvent) =>
         stream.writeSSE({ data: JSON.stringify(event) });
@@ -741,6 +740,9 @@ export function http(
         requestSignal.removeEventListener('abort', abortRequest);
       }
     });
+    // streamSSE always writes cache-control: no-cache, so the stream's own response carries no-store.
+    response.headers.set('cache-control', 'no-store');
+    return response;
   });
   app.all(EVENTS_ROUTE_PATH, (context) => methodNotAllowed(context, 'GET'));
 

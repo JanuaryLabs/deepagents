@@ -1214,6 +1214,23 @@ test('GET /zukhruf/v1/events publishes ready again after a source reconnects', a
   assert.deepEqual(events, [{ type: 'ready' }, { type: 'ready' }]);
 });
 
+test('GET /zukhruf/v1/events tells every cache not to store the owner event stream (#6542)', async () => {
+  const runtime = createRuntime({
+    async subscribeConversationStatus() {
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield { type: 'reset' as const };
+        },
+      };
+    },
+  });
+
+  const response = await createApp(runtime).request(mounted('/events'));
+  await response.text();
+
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+});
+
 test('GET /zukhruf/v1/events keeps concurrent source frames and heartbeats whole and in source order', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const count = 200;
