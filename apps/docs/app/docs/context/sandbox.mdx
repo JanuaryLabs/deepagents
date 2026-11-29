@@ -7,8 +7,9 @@ The sandbox system lets AI agents execute real commands in isolated
 environments. Choose between Docker containers for portable full binary
 execution, Apple Container lightweight VMs for stronger local isolation on
 Apple silicon, Microsandbox microVMs for local hardware-isolated OCI images,
-Daytona v2 sandboxes for managed remote workspaces, MXC for confined
-processes on the host itself where there is no Docker and no virtualization,
+Daytona v2 sandboxes for managed remote workspaces, host sandboxes (MXC)
+for confined processes on the host itself where there is no Docker and no
+virtualization,
 virtual file systems for simulation, custom `DisposableSandbox` implementations for specialized
 policy, or binary bridges to combine approaches.
 
@@ -129,7 +130,7 @@ The handle, a `ChatSandbox`, is the sandbox session plus two methods:
 | `MicrosandboxSandboxEnvironment`   | Stops the microVM and keeps its root filesystem    | The SDK's `destroy`                       |
 | `DaytonaSandboxEnvironment`        | None: use the `lifecyclePolicy` create option      | Deletes the sandbox found by name         |
 | `VirtualSandboxEnvironment`        | None: nothing runs between commands                | Drops the chat's in-memory filesystem     |
-| `MxcSandboxEnvironment`            | None: nothing runs between commands                | Removes the chat's folder under `root`    |
+| `HostSandboxEnvironment`           | None: nothing runs between commands                | Removes the chat's folder under `root`    |
 
 A chat's sandbox takes no installers: a second worker could reach it before
 they finish, so what it needs belongs in its image. Its durable files, such
@@ -137,8 +138,9 @@ as uploads and what the agent creates, belong in volumes, because the rest is
 lost when the sandbox is deleted. The Docker, Apple Container and Microsandbox
 environments take `volumes: (chat) => [...]`, with bind mounts and external
 volumes only. The Daytona environment takes no volumes yet. The virtual
-environment keeps each chat's files in this process only. The MXC
-environment has no image and no volumes: a chat's sandbox is its folder
+environment keeps each chat's files in this process only. The host
+environment, whose sandboxer (such as `mxc()`) confines each command, has no
+image and no volumes: a chat's sandbox is its folder
 `<root>/<chat sandbox name>`, which holds all of its state, and its commands
 use the host's own programs; workers on several hosts need one filesystem
 shared by all of them at `root`.

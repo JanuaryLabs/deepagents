@@ -24,7 +24,8 @@ The buffered stream calls, `streamCalls` (`readFile` wraps the bytes of
 `readBinaryFile` in `ReadableStream.from([bytes])`; `writeFile` reads the
 stream with `new Response(content).bytes()` and calls `writeBinaryFile`), were
 extracted at their third place: the container and Daytona sessions held two
-identical copies, and the MXC session (#6568) a third (#4623). Microsandbox
+identical copies, and the MXC session (#6568, now the host sandbox session of
+`host-sandbox.ts`, #6569) a third (#4623). Microsandbox
 streams both natively through `fs.readStream` and `fs.writeStream`, so it
 never held a copy.
 

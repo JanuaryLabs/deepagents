@@ -9,6 +9,8 @@ export * from './daytona-sandbox.ts';
 export * from './docker-sandbox.ts';
 export * from './strace/file-changes.ts';
 export * from './gcs.ts';
+export * from './host-sandbox.ts';
+export * from './host-sandbox-errors.ts';
 export * from './installers/index.ts';
 export * from './microsandbox-sandbox.ts';
 export * from './mxc-sandbox.ts';
