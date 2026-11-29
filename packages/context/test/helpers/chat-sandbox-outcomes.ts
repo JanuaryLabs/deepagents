@@ -13,10 +13,9 @@ const sessionOperations = {
       abortSignal: new AbortController().signal,
     }),
   spawn: (sandbox) => sandbox.spawn({ command: 'true' }),
-  readFile: (sandbox) => sandbox.readFile({ path: '/etc/hostname' }),
-  readBinaryFile: (sandbox) =>
-    sandbox.readBinaryFile({ path: '/etc/hostname' }),
-  readTextFile: (sandbox) => sandbox.readTextFile({ path: '/etc/hostname' }),
+  readFile: (sandbox) => sandbox.readFile({ path: 'note.txt' }),
+  readBinaryFile: (sandbox) => sandbox.readBinaryFile({ path: 'note.txt' }),
+  readTextFile: (sandbox) => sandbox.readTextFile({ path: 'note.txt' }),
   writeFile: (sandbox) =>
     sandbox.writeFile({
       path: 'note.txt',
@@ -29,8 +28,8 @@ const sessionOperations = {
     }),
   writeTextFile: (sandbox) =>
     sandbox.writeTextFile({ path: 'note.txt', content: 'note' }),
-  stat: (sandbox) => sandbox.stat({ path: '/etc/hostname' }),
-  listDirectory: (sandbox) => sandbox.listDirectory({ path: '/' }),
+  stat: (sandbox) => sandbox.stat({ path: 'note.txt' }),
+  listDirectory: (sandbox) => sandbox.listDirectory({ path: '.' }),
   deleteFile: (sandbox) => sandbox.deleteFile({ path: 'missing.txt' }),
 } satisfies Record<string, (sandbox: SandboxSession) => PromiseLike<unknown>>;
 

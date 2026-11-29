@@ -5,6 +5,7 @@ import { DockerTestbed } from '@zukhruf/testing/docker';
 import { InMemoryFs } from 'just-bash';
 import spawn, { SubprocessError } from 'nano-spawn';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { text } from 'node:stream/consumers';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -16,11 +17,13 @@ import {
   createDaytonaSandbox,
   createDockerSandbox,
   createMicrosandboxSandbox,
+  createMxcSandbox,
   createVirtualSandbox,
 } from '@deepagents/context';
 
 import { appleContainerUnavailable } from './helpers/apple-container.ts';
 import { execEvents, execsOf } from './helpers/exec-events.ts';
+import { mxcUnavailable } from './helpers/mxc.ts';
 import { readFirstChunk } from './helpers/read-first-chunk.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
@@ -213,6 +216,21 @@ const backends: Backend[] = [
         const sandbox = await (await daytonaClient()).get(id);
         return sandbox.state === 'started';
       },
+    },
+  },
+  {
+    name: 'mxc',
+    unavailable: mxcUnavailable,
+    writableStdin: true,
+    runAbort: 'rejects',
+    stderrAfterStdoutCancel: 'flows',
+    linkWrite: 'through',
+    open: () => createMxcSandbox(),
+    engine: {
+      // A one-off's sandbox is the host folder it works in.
+      nameOf: async (sandbox) =>
+        (await sandbox.run({ command: 'pwd' })).stdout.trimEnd(),
+      holds: async (folder) => existsSync(folder),
     },
   },
 ];
@@ -725,12 +743,15 @@ void describe.each(
         it('runs a command in an absolute workingDirectory', async () => {
           await using sandbox = await open();
 
+          const base = (await sandbox.run({ command: 'pwd' })).stdout.trimEnd();
+          await sandbox.run({ command: 'mkdir absolute' });
+
           const { stdout } = await sandbox.run({
             command: 'pwd',
-            workingDirectory: '/tmp',
+            workingDirectory: `${base}/absolute`,
           });
 
-          assert.equal(stdout, '/tmp\n');
+          assert.equal(stdout, `${base}/absolute\n`);
         });
 
         it('applies per-call env without leaking it into the next command', async () => {
@@ -1027,14 +1048,15 @@ void describe.each(
       describe('official tool and lifecycle', { skip }, () => {
         it('lets the official bash tool run a real command through the session', async () => {
           await using sandbox = await open();
+          const official = `${(await sandbox.run({ command: 'pwd' })).stdout.trimEnd()}/official`;
           await sandbox.writeTextFile({
-            path: '/tmp/official/notes.txt',
+            path: `${official}/notes.txt`,
             content: 'from the session',
           });
 
           const bash = await experimental_createBashTool({
             sandbox,
-            workingDirectory: '/tmp/official',
+            workingDirectory: official,
           });
           const result = await bash.execute(
             { command: 'pwd; cat notes.txt; echo written > out.txt' },
@@ -1042,12 +1064,12 @@ void describe.each(
           );
 
           assert.deepEqual(result, {
-            stdout: '/tmp/official\nfrom the session',
+            stdout: `${official}\nfrom the session`,
             stderr: '',
             exitCode: 0,
           });
           assert.equal(
-            await sandbox.readTextFile({ path: '/tmp/official/out.txt' }),
+            await sandbox.readTextFile({ path: `${official}/out.txt` }),
             'written\n',
           );
           assert.ok(sandbox.description.length > 0);

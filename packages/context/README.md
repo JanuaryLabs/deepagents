@@ -28,10 +28,11 @@ like store implementations, sandbox tooling, and filesystem-based skill loading.
 The server-side package also ships the sandbox primitives used by
 `@deepagents/text2sql` and other tool-driven agents. Use `createBashTool()`
 with `createVirtualSandbox()`, `createDockerSandbox()`,
-`createAppleContainerSandbox()`, `createMicrosandboxSandbox()`, or
-`createDaytonaSandbox(daytona.v2, options)` depending on whether commands should
-run in memory, Docker, Apple Container lightweight VMs, Microsandbox microVMs,
-or managed Daytona sandboxes.
+`createAppleContainerSandbox()`, `createMicrosandboxSandbox()`,
+`createDaytonaSandbox(daytona.v2, options)`, or `createMxcSandbox()` depending
+on whether commands should run in memory, Docker, Apple Container lightweight
+VMs, Microsandbox microVMs, managed Daytona sandboxes, or confined processes on
+the host itself.
 Virtual sandboxes can opt into in-process JavaScript execution with
 `createVirtualSandbox({ javascript: true, ... })`.
 
@@ -50,6 +51,40 @@ cloud wiring in the daemon/plugin layer and attach the resulting named volume.
 SDK's own create options. It always creates its own sandbox, and `dispose()`
 deletes it. A chat's sandbox, which outlives the process, comes from
 `new DaytonaSandboxEnvironment(daytona.v2, { namespace, ...options }).open(chat)`.
+
+### MXC: no Docker and no virtualization
+
+`createMxcSandbox()` and `MxcSandboxEnvironment` run each command as a new
+process on the host, confined by the operating system through Microsoft's
+[MXC](https://github.com/microsoft/mxc) (`@microsoft/mxc-sdk`, an optional peer
+dependency, Node 24 or later): Seatbelt on macOS (Apple silicon), bubblewrap
+on Linux. They need no Docker, image or hardware virtualization. There is no
+image either: commands use the host's own programs.
+
+```ts
+import { MxcSandboxEnvironment } from '@deepagents/context';
+
+const environment = new MxcSandboxEnvironment({
+  namespace: 'my-app',
+  root: '/srv/chats', // one filesystem shared by every worker host
+  policy: (chat) => ({ network: { egress: { default: 'allow' } } }),
+});
+await using sandbox = await environment.open({ chatId, userId });
+sandbox.defaultWorkingDirectory; // <root>/<chat sandbox name>
+```
+
+- A chat's sandbox is its folder under `root`; its files are all of its state.
+  `delete` removes it. There is no `stop`: nothing runs between commands.
+- Commands may write only the chat's folder and a temporary folder beside it;
+  everything else stays denied unless `policy` opens it. `policy` is MXC's own
+  request (`filesystem`, `network`, `environment`, `containment`). The network
+  is denied unless the policy allows it.
+- The sandbox's file calls run in your process, outside MXC, so they keep to
+  the same paths, after resolving symbolic links.
+- `open` proves the host with a real command and rejects with
+  `MxcNotAvailableError` where MXC cannot run one: Linux without bubblewrap or
+  without user namespaces, as in a default-security Docker container or on
+  Ubuntu 24.04 without an AppArmor profile that allows them.
 
 ### File-change tracking
 
