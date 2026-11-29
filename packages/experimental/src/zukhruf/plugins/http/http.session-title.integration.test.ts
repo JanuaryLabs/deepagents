@@ -30,6 +30,7 @@ import {
   toolCallResult,
 } from '../../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../../testing/streams-for.fixture.ts';
+import { usage } from '../../../testing/usage.fixture.ts';
 
 const MOUNT = '/zukhruf/v1';
 
@@ -115,6 +116,29 @@ function clerk() {
       }),
       sandbox: buildSandbox(),
       instructions: [],
+    }),
+  );
+}
+
+function titleResult(title: string) {
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify({ title }) }],
+    finishReason: { unified: 'stop' as const, raw: '' },
+    usage,
+    warnings: [],
+  };
+}
+
+function titledClerk(titleModel: MockLanguageModelV4) {
+  return new AgentRuntime(
+    defineAgent({
+      name: 'clerk',
+      model: new MockLanguageModelV4({
+        doStream: async () => textResult('Done.'),
+      }),
+      sandbox: buildSandbox(),
+      instructions: [],
+      title: { model: titleModel },
     }),
   );
 }
@@ -494,5 +518,89 @@ test("GET /events never carries a sub-agent chat's title, while the root's renam
       childEvents: [{ title: undefined, lifecycle: 'archived' }],
       rename: titled(sessionId, 'Trip to Amman'),
     },
+  );
+});
+
+test('a title generated after the turn ended is announced on GET /events as a conversation change and listed by GET /history', async (t) => {
+  const release = Promise.withResolvers<void>();
+  const titleModel = new MockLanguageModelV4({
+    doGenerate: async () => {
+      await release.promise;
+      return titleResult('Passport renewal');
+    },
+  });
+  await using host = await titledClerk(titleModel).initialize(stack());
+  await host.work();
+  const app = serve(host);
+  // The stream ends when the test ends.
+  const events = ownerEvents(
+    await app.request(`${MOUNT}/events`, { signal: t.signal }),
+  );
+  const ready = (await events.next()).value;
+  const sessionId = randomUUID();
+
+  await startSession(app, sessionId);
+  await waitFor(
+    async () =>
+      assert.equal(
+        (await host.observe({ chatId: sessionId, userId: 'user-1' }).status())
+          ?.status,
+        'completed',
+      ),
+    { interval: 50, signal: t.signal },
+  );
+  release.resolve();
+  const event = await nextTitle(events);
+
+  assert.deepStrictEqual(
+    { ready, event, listed: await titles(app) },
+    {
+      ready: { type: 'ready' },
+      event: titled(sessionId, 'Passport renewal'),
+      listed: [{ chatId: sessionId, title: 'Passport renewal' }],
+    },
+  );
+});
+
+test('the turn stream a client reads carries no data-chat-title part', async (t) => {
+  await using host = await titledClerk(
+    new MockLanguageModelV4({
+      doGenerate: async () => titleResult('Passport renewal'),
+    }),
+  ).initialize(stack());
+  await host.work();
+  const app = serve(host);
+  const sessionId = randomUUID();
+
+  await startSession(app, sessionId);
+  await waitFor(
+    async () =>
+      assert.deepStrictEqual(await titles(app), [
+        { chatId: sessionId, title: 'Passport renewal' },
+      ]),
+    { interval: 50, signal: t.signal },
+  );
+  const replay = await app.request(`${MOUNT}/session/${sessionId}/stream`, {
+    signal: t.signal,
+  });
+  const types = (await replay.text())
+    .trim()
+    .split('\n\n')
+    .flatMap((frame) =>
+      frame.startsWith('data: {')
+        ? [
+            z
+              .looseObject({ type: z.string() })
+              .parse(JSON.parse(frame.slice('data: '.length))).type,
+          ]
+        : [],
+    );
+
+  assert.deepStrictEqual(
+    {
+      answered: types.includes('text-delta'),
+      titleParts: types.filter((type) => type === 'data-chat-title'),
+    },
+    { answered: true, titleParts: [] },
   );
 });

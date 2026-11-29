@@ -19,6 +19,7 @@ import {
   collectExplicitSkillMentions,
   isRecord,
   role,
+  stripReminders,
   user,
   verbatim,
 } from '@deepagents/context';
@@ -53,6 +54,8 @@ import {
 } from './plugin/agent-skills.ts';
 import type { PluginManager } from './plugin/plugin-manager.ts';
 import type { SandboxIdleStop } from './sandbox-idle-stop.ts';
+import { sessionText } from './session-preview.ts';
+import type { SessionTitles } from './session-title.ts';
 import { recordTurnAborted } from './turn-aborted.ts';
 import type { TurnInterruption } from './turn-interruption.ts';
 import type { TurnSettlement } from './turn-settlement.ts';
@@ -82,6 +85,8 @@ export interface AgentTurnExecutorOptions {
   inArchivedTree: (thread: AgentThread) => Promise<boolean>;
   /** Ends a queued message turn of an archived tree that this worker holds. */
   interruption: Pick<TurnInterruption, 'interruptHeld'>;
+  /** Titles a root session beside its turn. */
+  titles: Pick<SessionTitles, 'start'>;
 }
 
 /** How a delivery that did not park ends: a mailbox wake that found no mail completes its stream itself. */
@@ -106,6 +111,7 @@ export class AgentTurnExecutor {
   readonly #publishConversationStatus: AgentTurnExecutorOptions['publishConversationStatus'];
   readonly #inArchivedTree: AgentTurnExecutorOptions['inArchivedTree'];
   readonly #interruption: AgentTurnExecutorOptions['interruption'];
+  readonly #titles: AgentTurnExecutorOptions['titles'];
 
   constructor(options: AgentTurnExecutorOptions) {
     this.#store = options.store;
@@ -121,6 +127,7 @@ export class AgentTurnExecutor {
     this.#publishConversationStatus = options.publishConversationStatus;
     this.#inArchivedTree = options.inArchivedTree;
     this.#interruption = options.interruption;
+    this.#titles = options.titles;
   }
 
   /**
@@ -266,6 +273,21 @@ export class AgentTurnExecutor {
       typeof declaration.providerOptions === 'function'
         ? await declaration.providerOptions(pluginContext)
         : declaration.providerOptions;
+    const telemetry = this.#plugins.configureTelemetry(
+      pluginContext,
+      declaration.telemetry,
+    );
+    const titleModel = thread.path.isRoot
+      ? declaration.title?.model
+      : undefined;
+    // Skips a model call for a titled session; the title's conditional write
+    // is what keeps the first title and a rename.
+    const titleText =
+      titleModel !== undefined &&
+      thread.preview !== undefined &&
+      engine.chat?.title === undefined
+        ? await this.#firstUserText(engine)
+        : undefined;
     const mailboxState: SamplingMailboxState = { firstRequest: true };
     const agentOptions = {
       name: declaration.name,
@@ -280,10 +302,7 @@ export class AgentTurnExecutor {
       sandbox,
       context: engine,
       providerOptions,
-      telemetry: this.#plugins.configureTelemetry(
-        pluginContext,
-        declaration.telemetry,
-      ),
+      telemetry,
       runtimeContext: {
         ...this.#plugins.runtimeContext,
         zukhruf: {
@@ -357,10 +376,6 @@ export class AgentTurnExecutor {
           }
         },
         abortSignal: turnSignal,
-        title:
-          thread.path.isRoot && declaration.title
-            ? { ...declaration.title, providerOptions }
-            : undefined,
         onStart: compaction?.onStart,
         onStepStart: compaction?.onStepStart,
         onStepEnd: compaction?.onStepEnd,
@@ -371,6 +386,12 @@ export class AgentTurnExecutor {
           : {}),
       },
     );
+    if (titleModel !== undefined && titleText !== undefined) {
+      this.#titles.start(
+        { chatId: turn.chatId, userId: turn.userId },
+        { model: titleModel, text: titleText, providerOptions, telemetry },
+      );
+    }
     await this.#streams.persist(stream, turn.streamId, {
       preclaimed: true,
       onCancelDetected: () => abort.abort(),
@@ -389,6 +410,14 @@ export class AgentTurnExecutor {
     }
     await this.#controlPlane.projectTerminal(turn, thread);
     return 'settled';
+  }
+
+  /** The text of the chain's first user message, as the session's preview reads it but uncut. */
+  async #firstUserText(engine: ContextEngine): Promise<string | undefined> {
+    const first = (await engine.getMessages()).find(
+      (message) => message.role === 'user',
+    );
+    return first === undefined ? undefined : sessionText(stripReminders(first));
   }
 
   async #projectSkippedTerminalTurn(turn: TurnRef): Promise<boolean> {

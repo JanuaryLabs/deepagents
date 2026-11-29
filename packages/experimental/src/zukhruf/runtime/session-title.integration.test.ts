@@ -1,13 +1,17 @@
+import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
+import { untilAborted } from '@zukhruf/async';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
 import {
+  type ContextStore,
   InMemoryContextStore,
   SqliteContextStore,
   SqliteStreamStore,
@@ -33,32 +37,39 @@ import { userTurn } from '../../testing/user-turn.fixture.ts';
 
 const QUESTION = 'How do I renew my passport in Jordan?';
 
-const stack = defineStack(async (resources) => {
-  const database = resources.use(new PGlite());
-  const boss = resources.adopt(
-    new PgBoss({ db: fromPglite(database), backend: 'pglite' }),
-    (boss) => boss.stop({ graceful: false }),
-  );
-  boss.on('error', (error) => {
-    throw error;
-  });
-  await boss.start();
-  return {
-    storage: new ControlledAgentStorage({
-      queue: await PgBossTurnQueue.create(boss, {
-        pollingIntervalSeconds: 0.5,
-        schema: 'pgboss',
-      }),
-      store: new InMemoryContextStore(),
-      streams: streamsFor(
-        resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
-          store.close(),
+/** The test's stack over `store`, for a test that reads the store after its host is disposed. */
+function stackOver(store: ContextStore) {
+  return defineStack(async (resources) => {
+    const database = resources.use(new PGlite());
+    const boss = resources.adopt(
+      new PgBoss({ db: fromPglite(database), backend: 'pglite' }),
+      (boss) => boss.stop({ graceful: false }),
+    );
+    boss.on('error', (error) => {
+      throw error;
+    });
+    await boss.start();
+    return {
+      storage: new ControlledAgentStorage({
+        queue: await PgBossTurnQueue.create(boss, {
+          pollingIntervalSeconds: 0.5,
+          schema: 'pgboss',
+        }),
+        store,
+        streams: streamsFor(
+          resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
+            store.close(),
+          ),
         ),
-      ),
-      mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
-    }),
-  };
-});
+        mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+      }),
+    };
+  });
+}
+
+const stack = defineStack((resources) =>
+  stackOver(new InMemoryContextStore())(resources),
+);
 
 function titleResult(title: string) {
   return {
@@ -73,47 +84,110 @@ function answeringModel() {
   return new MockLanguageModelV4({ doStream: async () => textResult('Done.') });
 }
 
-test('without a title model the first message titles the session', async () => {
-  const runtime = new AgentRuntime(
+/** The title prompt the title model sees: today's role() prompt as context's XmlRenderer rendered it. */
+const TITLE_PROMPT =
+  '<role>\n  Generate a short chat title (2-5 words) summarizing the user&apos;s message.\n  \n  Examples:\n  - &quot;what&apos;s the weather in nyc&quot; -&gt; Weather in NYC\n  - &quot;help me write an essay about space&quot; -&gt; Space Essay Help\n  - &quot;hi&quot; -&gt; New Conversation\n  - &quot;debug my python code&quot; -&gt; Python Debugging\n</role>';
+
+async function listed(host: AgentHost) {
+  return (await host.listHistory('owner')).map(({ title, preview }) => ({
+    title,
+    preview,
+  }));
+}
+
+/** A title model that answers `title` once released, and honours its call's abort. */
+function heldTitleModel(title: string) {
+  const release = Promise.withResolvers<void>();
+  const signals: AbortSignal[] = [];
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ abortSignal }) => {
+      assert.ok(abortSignal, 'the title call carries an abort signal');
+      signals.push(abortSignal);
+      await untilAborted(release.promise, abortSignal);
+      return titleResult(title);
+    },
+  });
+  return { model, signals, release: () => release.resolve() };
+}
+
+function clerkWith(titleModel?: MockLanguageModelV4) {
+  return new AgentRuntime(
     defineAgent({
       name: 'clerk',
       model: answeringModel(),
       sandbox: buildSandbox(),
       instructions: [],
+      ...(titleModel === undefined ? {} : { title: { model: titleModel } }),
     }),
   );
-  await using host = await runtime.initialize(stack);
-  await host.work();
-  const conversation = { chatId: 'static', userId: 'owner' };
+}
 
-  const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
-  await Array.fromAsync(turn.stream);
-
-  assert.deepStrictEqual(
-    (await host.listHistory('owner')).map(({ title }) => title),
-    [QUESTION],
+function promptText(prompt: LanguageModelV4Prompt) {
+  return prompt.map((message) =>
+    message.role === 'system'
+      ? { role: message.role, text: message.content }
+      : {
+          role: message.role,
+          text: message.content
+            .map((part) => ('text' in part ? part.text : `<${part.type}>`))
+            .join(''),
+        },
   );
+}
+
+test('without a title model a session gets no title, and lists its preview', async () => {
+  const model = answeringModel();
+  const runtime = new AgentRuntime(
+    defineAgent({
+      name: 'clerk',
+      model,
+      sandbox: buildSandbox(),
+      instructions: [],
+    }),
+  );
+  const warnings: string[] = [];
+  const record = (warning: Error) => warnings.push(warning.name);
+  process.on('warning', record);
+  try {
+    await using host = await runtime.initialize(stack);
+    await host.work();
+    const conversation = { chatId: 'untitled', userId: 'owner' };
+
+    const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
+    await Array.fromAsync(turn.stream);
+
+    assert.deepStrictEqual(await listed(host), [
+      { title: undefined, preview: QUESTION },
+    ]);
+    // Disposing the host waits for a title call; its warning comes a tick later.
+    await host[Symbol.asyncDispose]();
+    await setImmediate();
+  } finally {
+    process.off('warning', record);
+  }
+
+  assert.deepStrictEqual(warnings, []);
+  assert.deepStrictEqual(model.doGenerateCalls, []);
 });
 
-test('a declared title model titles the session once, and a later turn calls it no more', async () => {
+test('a declared title model titles the session once, and a later turn calls it no more', async (t) => {
   const titleModel = new MockLanguageModelV4({
     doGenerate: async () => titleResult('Passport renewal'),
   });
-  const runtime = new AgentRuntime(
-    defineAgent({
-      name: 'clerk',
-      model: answeringModel(),
-      sandbox: buildSandbox(),
-      instructions: [],
-      title: { model: titleModel },
-    }),
-  );
-  await using host = await runtime.initialize(stack);
+  await using host = await clerkWith(titleModel).initialize(stack);
   await host.work();
   const conversation = { chatId: 'generated', userId: 'owner' };
 
   const first = await host.enqueue(conversation, userTurn('first', QUESTION));
   await Array.fromAsync(first.stream);
+  await waitFor(
+    async () =>
+      assert.deepStrictEqual(
+        (await host.listHistory('owner')).map(({ title }) => title),
+        ['Passport renewal'],
+      ),
+    { interval: 50, signal: t.signal },
+  );
   const second = await host.enqueue(
     conversation,
     userTurn('second', 'And the fee?'),
@@ -127,47 +201,286 @@ test('a declared title model titles the session once, and a later turn calls it 
   assert.equal(titleModel.doGenerateCalls.length, 1);
 });
 
-test('a title model that fails leaves the first message as the title and the turn completes', async () => {
-  const titleModel = new MockLanguageModelV4({
+test('a failed title call writes nothing and warns, and the next turn calls the title model again', async (t) => {
+  const titleModel: MockLanguageModelV4 = new MockLanguageModelV4({
     doGenerate: async () => {
-      throw new Error('the title model is down');
-    },
-  });
-  const runtime = new AgentRuntime(
-    defineAgent({
-      name: 'clerk',
-      model: answeringModel(),
-      sandbox: buildSandbox(),
-      instructions: [],
-      title: { model: titleModel },
-    }),
-  );
-  await using host = await runtime.initialize(stack);
-  await host.work();
-  const conversation = { chatId: 'failing', userId: 'owner' };
-
-  const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
-  await Array.fromAsync(turn.stream);
-
-  assert.equal(titleModel.doGenerateCalls.length, 1);
-  assert.equal(
-    (await host.observe(conversation).status(turn.id))?.status,
-    'completed',
-  );
-  assert.deepStrictEqual(
-    (await host.listHistory('owner')).map(({ title }) => title),
-    [QUESTION],
-  );
-});
-
-test('the answer reaches the client while the title model is still running', async (t) => {
-  const release = Promise.withResolvers<void>();
-  const titleModel = new MockLanguageModelV4({
-    doGenerate: async () => {
-      await release.promise;
+      if (titleModel.doGenerateCalls.length === 1) {
+        throw new Error('the title model is down');
+      }
       return titleResult('Passport renewal');
     },
   });
+  await using host = await clerkWith(titleModel).initialize(stack);
+  await host.work();
+  const conversation = { chatId: 'retried', userId: 'owner' };
+  const warnings: { name: string; code: unknown }[] = [];
+  const record = (warning: Error) =>
+    warnings.push({
+      name: warning.name,
+      code: 'code' in warning ? warning.code : undefined,
+    });
+  process.on('warning', record);
+  try {
+    const first = await host.enqueue(conversation, userTurn('first', QUESTION));
+    await Array.fromAsync(first.stream);
+    await waitFor(
+      () =>
+        assert.deepStrictEqual(warnings, [
+          {
+            name: 'SessionTitleWarning',
+            code: 'DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED',
+          },
+        ]),
+      { interval: 50, signal: t.signal },
+    );
+    assert.deepStrictEqual(await listed(host), [
+      { title: undefined, preview: QUESTION },
+    ]);
+
+    const second = await host.enqueue(
+      conversation,
+      userTurn('second', 'And the fee?'),
+    );
+    await Array.fromAsync(second.stream);
+    await waitFor(
+      async () =>
+        assert.deepStrictEqual(await listed(host), [
+          { title: 'Passport renewal', preview: QUESTION },
+        ]),
+      { interval: 50, signal: t.signal },
+    );
+  } finally {
+    process.off('warning', record);
+  }
+
+  assert.equal(titleModel.doGenerateCalls.length, 2);
+});
+
+test('an empty title counts as a failed title call: nothing is written and it warns', async (t) => {
+  const titleModel = new MockLanguageModelV4({
+    doGenerate: async () => titleResult(' \n '),
+  });
+  await using host = await clerkWith(titleModel).initialize(stack);
+  await host.work();
+  const conversation = { chatId: 'blank-title', userId: 'owner' };
+  const warnings: string[] = [];
+  const record = (warning: Error) => warnings.push(warning.name);
+  process.on('warning', record);
+  try {
+    const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
+    await Array.fromAsync(turn.stream);
+    await waitFor(
+      () => assert.deepStrictEqual(warnings, ['SessionTitleWarning']),
+      { interval: 50, signal: t.signal },
+    );
+  } finally {
+    process.off('warning', record);
+  }
+
+  assert.deepStrictEqual(await listed(host), [
+    { title: undefined, preview: QUESTION },
+  ]);
+});
+
+test('the turn ends, with its answer stored, while the title model is still held', async (t) => {
+  const title = heldTitleModel('Passport renewal');
+  await using host = await clerkWith(title.model).initialize(stack);
+  await host.work();
+  const conversation = { chatId: 'held', userId: 'owner' };
+
+  const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
+  const chunks = await untilAborted(Array.fromAsync(turn.stream), t.signal);
+  await waitFor(() => assert.equal(title.model.doGenerateCalls.length, 1), {
+    interval: 50,
+    signal: t.signal,
+  });
+
+  assert.deepStrictEqual(
+    {
+      answered: chunks.some((chunk) => chunk.type === 'text-delta'),
+      status: (await host.observe(conversation).status(turn.id))?.status,
+      roles: (await host.observe(conversation).engine.getMessages()).map(
+        ({ role }) => role,
+      ),
+      listed: await listed(host),
+      held: title.signals.map(({ aborted }) => aborted),
+    },
+    {
+      answered: true,
+      status: 'completed',
+      roles: ['user', 'assistant'],
+      listed: [{ title: undefined, preview: QUESTION }],
+      held: [false],
+    },
+  );
+  title.release();
+  await waitFor(
+    async () =>
+      assert.deepStrictEqual(await listed(host), [
+        { title: 'Passport renewal', preview: QUESTION },
+      ]),
+    { interval: 50, signal: t.signal },
+  );
+});
+
+test('the title model is asked with the title prompt and the whole first message, without its upload markers', async (t) => {
+  const titleModel = new MockLanguageModelV4({
+    doGenerate: async () => titleResult('Potassium lab report'),
+  });
+  await using host = await clerkWith(titleModel).initialize(stack);
+  await host.work();
+  const conversation = { chatId: 'attached', userId: 'owner' };
+  const question = `[Image #1] What does this lab report show? ${'The potassium is high. '.repeat(4)}`;
+
+  const turn = await host.enqueue(
+    conversation,
+    userMessage('first', question, [
+      receipt('attached', 'a', 'lab.png', 'image/png'),
+    ]),
+  );
+  await Array.fromAsync(turn.stream);
+  await waitFor(() => assert.equal(titleModel.doGenerateCalls.length, 1), {
+    interval: 50,
+    signal: t.signal,
+  });
+
+  assert.deepStrictEqual(
+    titleModel.doGenerateCalls.map(({ prompt, responseFormat }) => ({
+      format: responseFormat?.type,
+      prompt: promptText(prompt),
+    })),
+    [
+      {
+        format: 'json',
+        prompt: [
+          { role: 'system', text: TITLE_PROMPT },
+          {
+            role: 'user',
+            text: `What does this lab report show? ${'The potassium is high. '.repeat(4).trim()}`,
+          },
+        ],
+      },
+    ],
+  );
+});
+
+test('Stop ends the turn but not its title call, and disposing the host aborts the call', async (t) => {
+  const title = heldTitleModel('Passport renewal');
+  const runtime = new AgentRuntime(
+    defineAgent({
+      name: 'clerk',
+      // Answers until its call is aborted, so Stop finds the turn running.
+      model: new MockLanguageModelV4({
+        doStream: async ({ abortSignal }) => ({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: 'text-start', id: 'text-1' });
+              abortSignal?.addEventListener(
+                'abort',
+                () => controller.error(abortSignal.reason),
+                { once: true },
+              );
+            },
+          }),
+        }),
+      }),
+      sandbox: buildSandbox(),
+      instructions: [],
+      title: { model: title.model },
+    }),
+  );
+  const store = new InMemoryContextStore();
+  await using host = await runtime.initialize(stackOver(store));
+  await host.work();
+  const conversation = { chatId: 'stopped', userId: 'owner' };
+
+  const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
+  await waitFor(() => assert.equal(title.model.doGenerateCalls.length, 1), {
+    interval: 50,
+    signal: t.signal,
+  });
+  await host.observe(conversation).cancel(turn.id);
+  await untilAborted(Array.fromAsync(turn.stream), t.signal);
+  const afterStop = title.signals.map(({ aborted }) => aborted);
+  await host[Symbol.asyncDispose]();
+
+  title.release();
+
+  assert.deepStrictEqual(
+    {
+      afterStop,
+      afterShutdown: title.signals.map(({ aborted }) => aborted),
+      title: (await store.getChat('stopped'))?.title,
+    },
+    { afterStop: [false], afterShutdown: [true], title: undefined },
+  );
+});
+
+test('a second title call does not overwrite the title the first one wrote', async (t) => {
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const titleModel: MockLanguageModelV4 = new MockLanguageModelV4({
+    doGenerate: async () => {
+      if (titleModel.doGenerateCalls.length === 1) {
+        await first.promise;
+        return titleResult('Passport renewal');
+      }
+      await second.promise;
+      return titleResult('Renewal fee');
+    },
+  });
+  const store = new InMemoryContextStore();
+  await using host = await clerkWith(titleModel).initialize(stackOver(store));
+  await host.work();
+  const conversation = { chatId: 'raced', userId: 'owner' };
+
+  const firstTurn = await host.enqueue(
+    conversation,
+    userTurn('first', QUESTION),
+  );
+  await untilAborted(Array.fromAsync(firstTurn.stream), t.signal);
+  const secondTurn = await host.enqueue(
+    conversation,
+    userTurn('second', 'And the fee?'),
+  );
+  await untilAborted(Array.fromAsync(secondTurn.stream), t.signal);
+  await waitFor(() => assert.equal(titleModel.doGenerateCalls.length, 2), {
+    interval: 50,
+    signal: t.signal,
+  });
+  first.resolve();
+  await waitFor(
+    async () =>
+      assert.deepStrictEqual(await listed(host), [
+        { title: 'Passport renewal', preview: QUESTION },
+      ]),
+    { interval: 50, signal: t.signal },
+  );
+  second.resolve();
+  await host[Symbol.asyncDispose]();
+
+  assert.deepStrictEqual(
+    {
+      title: (await store.getChat('raced'))?.title,
+      asked: titleModel.doGenerateCalls.map(({ prompt }) =>
+        promptText(prompt).at(-1),
+      ),
+    },
+    {
+      title: 'Passport renewal',
+      asked: [
+        { role: 'user', text: QUESTION },
+        { role: 'user', text: QUESTION },
+      ],
+    },
+  );
+});
+
+test("the title call reports to the turn's telemetry under its own functionId", async (t) => {
+  const starts: { operationId: unknown; functionId: unknown }[] = [];
+  const titleModel = new MockLanguageModelV4({
+    doGenerate: async () => titleResult('Passport renewal'),
+  });
   const runtime = new AgentRuntime(
     defineAgent({
       name: 'clerk',
@@ -175,26 +488,31 @@ test('the answer reaches the client while the title model is still running', asy
       sandbox: buildSandbox(),
       instructions: [],
       title: { model: titleModel },
+      telemetry: { functionId: 'clerk.turn' },
+      plugins: [
+        {
+          name: 'recorder',
+          create: () => ({
+            telemetry: () => ({
+              onStart(event) {
+                starts.push({
+                  operationId: event.operationId,
+                  functionId:
+                    'functionId' in event ? event.functionId : undefined,
+                });
+              },
+            }),
+          }),
+        },
+      ],
     }),
   );
   await using host = await runtime.initialize(stack);
   await host.work();
-  const conversation = { chatId: 'streaming', userId: 'owner' };
+  const conversation = { chatId: 'traced', userId: 'owner' };
 
   const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
-  const deltas: string[] = [];
-  for await (const chunk of turn.stream) {
-    if (chunk.type === 'text-delta') deltas.push(chunk.delta);
-    if (deltas.length > 0) break;
-  }
-
-  assert.deepStrictEqual(deltas, ['Done.']);
-  assert.equal(titleModel.doGenerateCalls.length, 1);
-  assert.deepStrictEqual(
-    (await host.listHistory('owner')).map(({ title }) => title),
-    [QUESTION],
-  );
-  release.resolve();
+  await Array.fromAsync(turn.stream);
   await waitFor(
     async () =>
       assert.deepStrictEqual(
@@ -202,6 +520,16 @@ test('the answer reaches the client while the title model is still running', asy
         ['Passport renewal'],
       ),
     { interval: 50, signal: t.signal },
+  );
+
+  assert.deepStrictEqual(
+    starts.toSorted((a, b) =>
+      String(a.operationId).localeCompare(String(b.operationId)),
+    ),
+    [
+      { operationId: 'ai.generateText', functionId: 'zukhruf.session-title' },
+      { operationId: 'ai.streamText', functionId: 'clerk.turn' },
+    ],
   );
 });
 
@@ -259,11 +587,15 @@ test('a sub-agent chat never calls the title model, even when its declaration na
     { interval: 50, signal: t.signal },
   );
 
-  assert.equal(titleModel.doGenerateCalls.length, 1);
-  assert.deepStrictEqual(
-    (await host.listHistory('owner')).map(({ title }) => title),
-    ['Passport renewal'],
+  await waitFor(
+    async () =>
+      assert.deepStrictEqual(
+        (await host.listHistory('owner')).map(({ title }) => title),
+        ['Passport renewal'],
+      ),
+    { interval: 50, signal: t.signal },
   );
+  assert.equal(titleModel.doGenerateCalls.length, 1);
 });
 
 test('setSessionTitle stores the trimmed title, and refuses an empty title and a session the caller does not own', async () => {
@@ -311,34 +643,7 @@ test('setSessionTitle rejects with the store failure itself when the store fails
     }),
   );
   await using host = await runtime.initialize(
-    defineStack(async (resources) => {
-      const boss = resources.adopt(
-        new PgBoss({
-          db: fromPglite(resources.use(new PGlite())),
-          backend: 'pglite',
-        }),
-        (boss) => boss.stop({ graceful: false }),
-      );
-      boss.on('error', (error) => {
-        throw error;
-      });
-      await boss.start();
-      return {
-        storage: new ControlledAgentStorage({
-          queue: await PgBossTurnQueue.create(boss, {
-            pollingIntervalSeconds: 0.5,
-            schema: 'pgboss',
-          }),
-          store: new SqliteContextStore(database),
-          streams: streamsFor(
-            resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
-              store.close(),
-            ),
-          ),
-          mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
-        }),
-      };
-    }),
+    stackOver(new SqliteContextStore(database)),
   );
   await host.work();
   const conversation = { chatId: 'renamed', userId: 'owner' };
@@ -589,36 +894,7 @@ test('a sub-agent chat has no preview, while its root keeps the first message', 
       subagents: [worker],
     }),
   );
-  await using host = await runtime.initialize(
-    defineStack(async (resources) => {
-      const boss = resources.adopt(
-        new PgBoss({
-          db: fromPglite(resources.use(new PGlite())),
-          backend: 'pglite',
-        }),
-        (boss) => boss.stop({ graceful: false }),
-      );
-      boss.on('error', (error) => {
-        throw error;
-      });
-      await boss.start();
-      return {
-        storage: new ControlledAgentStorage({
-          queue: await PgBossTurnQueue.create(boss, {
-            pollingIntervalSeconds: 0.5,
-            schema: 'pgboss',
-          }),
-          store,
-          streams: streamsFor(
-            resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
-              store.close(),
-            ),
-          ),
-          mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
-        }),
-      };
-    }),
-  );
+  await using host = await runtime.initialize(stackOver(store));
   await host.work();
 
   const turn = await host.enqueue(

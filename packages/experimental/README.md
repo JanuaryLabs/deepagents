@@ -66,13 +66,16 @@ after six completed steps, whichever happens first. A step can execute several
 tool calls before the condition is checked. The default is `isStepCount(200)`,
 inherited from `agent()` in `@deepagents/context`.
 
-Every session is titled with its first message, cut at 100 characters, as soon
-as its first turn starts. `title: { model }` on the root declaration also
-generates a short title with that model while the answer streams, and replaces
-the first-message title only while nobody has renamed the session, so a rename
-made meanwhile wins. A failed title call keeps the first-message title. A
-sub-agent's chat never calls the title model. Pick a small, fast model; the
-agent's own model is used only if you pass it.
+A session has no title until it is renamed or titled, and `listHistory` gives
+its preview, the first message cut at 60 characters. `title: { model }` on the
+root declaration titles a session with that model: each turn of an untitled
+session starts a title call beside the turn, from its first message, and the
+turn never waits for it. The title is written only while the session has none,
+so the first title wins and a rename made meanwhile is kept, and `GET /events`
+announces it. A failed call writes nothing and emits a `SessionTitleWarning`;
+the next turn tries again. Stop leaves a title call running; disposing the
+runtime host aborts it. A sub-agent's chat is never titled. Pick a small, fast
+model.
 
 If the provider interrupts a response, the runtime retains partial output
 and marks the turn `failed` without automatically retrying it. Compaction

@@ -111,63 +111,11 @@ await context.updateChat((chat) =>
 );
 ```
 
-## Automatic Title Generation
+## Titles
 
-The `chat()` streaming function can automatically generate a title for new chats. When a chat has no title, the first user message is used to derive one through a two-phase approach.
-
-### Static Title
-
-`staticChatTitle()` extracts the text content from a `UIMessage` and truncates it to 100 characters. This is applied immediately so the chat has a readable title without waiting for an LLM call.
-
-```typescript
-import { staticChatTitle } from '@deepagents/context';
-
-const title = staticChatTitle(userMessage);
-// "help me write an essay about space exploration and..."
-
-await context.updateChat(() => ({ title }));
-```
-
-### AI-Generated Title
-
-`generateChatTitle()` uses an LLM to produce a short 2-5 word title. It falls back to `staticChatTitle()` if the LLM call fails.
-
-```typescript
-import { generateChatTitle } from '@deepagents/context';
-
-const title = await generateChatTitle({
-  message: userMessage,
-  model: myModel,
-  abortSignal: controller.signal, // optional
-});
-// "Space Essay Help"
-```
-
-### GenerateChatTitleOptions
-
-| Option        | Type          | Required | Description                          |
-| ------------- | ------------- | -------- | ------------------------------------ |
-| `message`     | `UIMessage`   | Yes      | The user message to summarize        |
-| `model`       | `AgentModel`  | Yes      | The model used to generate the title |
-| `abortSignal` | `AbortSignal` | No       | Signal to cancel the generation      |
-
-### How `chat()` Uses Titles
-
-When you call `chat()`, titles are handled automatically:
-
-1. An untitled chat gets `staticChatTitle()` of its first user message before the model request starts.
-2. With `title: { model }`, the title model runs while the answer streams, and its 2-5 word title replaces the static one only while the stored title is still the static one, so a rename made meanwhile is kept. If the title model fails, the static title stays.
-3. Each title the turn stores is emitted as a `{ type: 'data-chat-title', data: title }` event on the UI stream, so the part can arrive twice: the first-message title before the model request starts, then the generated title when the title model returns. A failed title model sends only the first.
-
-```typescript
-import { chat } from '@deepagents/context';
-
-const stream = await chat(agent, {
-  title: { model: titleModel }, // [!code highlight]
-});
-```
-
-The `title` option is part of `ChatOptions`, which also accepts `transform`, `abortSignal`, `onError`, `messageMetadata`, and `finalAssistantMetadata`. `toolsContext` is required only when an agent tool declares context.
+`chat()` writes no title. Set one with `context.updateChat()`, as above. The
+Zukhruf runtime in `@deepagents/experimental` titles its sessions itself with
+its root agent's `title: { model }`.
 
 ## Listing Chats
 
@@ -365,11 +313,9 @@ async function deleteChat(chatId: string, userId: string) {
 }
 ```
 
-When using the `chat()` streaming function instead of `generateText()`, title generation is handled automatically -- pass `title: { model }` to enable AI-powered titles.
-
 ## Next Steps
 
-- [chat()](/docs/context/chat-function) - Streaming orchestration with automatic persistence, titles, and usage tracking
+- [chat()](/docs/context/chat-function) - Streaming orchestration with automatic persistence and usage tracking
 - [Context Engine](/docs/context/context-engine) - Full API reference
 - [Checkpoints](/docs/context/checkpoints) - Named restore points
 - [Branching](/docs/context/branching) - Explore multiple conversation paths

@@ -566,9 +566,8 @@ describe('steer reminders integration (chat flow)', () => {
 
     // Parity: the model's last prompt is exactly the stored chain minus the
     // assistant turn it then generated. We drop the system message (added by the
-    // agent, not stored as a chain node) and pre-existing data-* UI parts (e.g.
-    // the chat-title data part, unrelated to steer) which are not part of the
-    // model conversation.
+    // agent, not stored as a chain node) and data-* UI parts, which are not part
+    // of the model conversation.
     const stripData = (m: UIMessage): UIMessage => ({
       ...m,
       parts: m.parts.filter((p) => !p.type.startsWith('data-')),
@@ -935,10 +934,10 @@ describe('steer reminders integration (chat flow)', () => {
       'stripped synthetic steer must not leak the reminder text',
     );
 
-    // The title derives from the real first user, never the synthetic steer.
-    const first = await context.firstUserMessage();
-    assert.ok(first && textOf(first).includes('first real message'));
-    assert.ok(!(first && isSyntheticReminderMessage(first)));
+    // The chain's first user message is the real one, never the synthetic steer.
+    const first = chain.find((e) => e.name === 'user');
+    assert.ok(first && textOf(messageOf(first)).includes('first real message'));
+    assert.ok(!(first && isSyntheticReminderMessage(messageOf(first))));
   });
 
   it('reminder({ target: "steer" }) without a when predicate throws a steer-specific error', () => {
