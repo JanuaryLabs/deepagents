@@ -209,8 +209,9 @@ function ChatComposerProvider({
 /**
  * The composer's Stop button. Stop freezes the answer at once; when the server
  * refuses the cancel, the chat keeps showing the turn, and a toast in the
- * host's @zukhruf/shadcn `<Toaster>` says the answer may still run, until the
- * turn ends. A cancel lost at the network shows nothing.
+ * host's @zukhruf/shadcn `<Toaster>` says the answer may still run, for the
+ * kit's toast lifetime or until the turn ends. A cancel lost at the network
+ * shows nothing.
  */
 function ChatComposerStop(
   props: Omit<ComponentProps<typeof SubmitButton>, 'variant' | 'onClick'>,
@@ -229,7 +230,6 @@ function ChatComposerStop(
             id: `chat-composer-stop-failed:${chatId}`,
             type: 'error',
             title: t('composer.stopFailed'),
-            timeout: 0,
           });
           await manager.settled();
           toast.close(id);

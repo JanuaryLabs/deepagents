@@ -30,6 +30,8 @@ export type GenaiMessages = {
   'message.copied': string;
   'message.regenerate': string;
   'message.copyDebugJson': string;
+  /** The error toast a copy button raises when the browser refuses the clipboard write. */
+  'clipboard.copyFailed': string;
   'steps.working': string;
   'steps.reasoning': Message<{ detail: string | undefined }>;
   'steps.reasoned': Message<{ detail: string | undefined }>;
@@ -177,6 +179,7 @@ export const en: GenaiMessages = {
   'message.copied': 'Copied',
   'message.regenerate': 'Regenerate response',
   'message.copyDebugJson': 'Copy debug JSON',
+  'clipboard.copyFailed': 'Couldn’t copy to clipboard',
   'steps.working': 'Working...',
   'steps.reasoning': ({ detail }) =>
     detail ? `Reasoning ${detail}` : 'Reasoning',

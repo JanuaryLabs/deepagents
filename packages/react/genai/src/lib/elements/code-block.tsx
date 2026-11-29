@@ -67,17 +67,9 @@ export const CodeBlockCopyButton = ({
   const { code } = use(CodeBlockContext);
 
   const copyToClipboard = async () => {
-    if (typeof window === 'undefined' || !navigator.clipboard.writeText) {
-      onError?.(new Error('Clipboard API not available'));
-      return;
-    }
-
-    try {
-      await copy(code);
-      onCopy?.();
-    } catch (error) {
-      onError?.(error instanceof Error ? error : new Error(String(error)));
-    }
+    const error = await copy(code);
+    if (error) onError?.(error);
+    else onCopy?.();
   };
 
   const Icon = isCopied ? CheckIcon : CopyIcon;

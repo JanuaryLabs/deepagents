@@ -465,7 +465,42 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
     });
   });
 
-  it('keeps showing the answer and the toast after the server refuses the cancel, and closes the toast when the turn ends', async () => {
+  it('keeps showing the answer after the server refuses the cancel, and closes the toast after 5 s while the answer still streams (#6373)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    using rejections = unhandledRejections();
+    await using _ = msw.intercept(
+      acceptTurns(),
+      resumableTurn(new Promise(() => {})),
+      http.post(`${zukhrufApi}/:sessionId/cancel`, () =>
+        HttpResponse.json({ error: 'Internal Server Error' }, { status: 500 }),
+      ),
+    );
+
+    await stopInComposer();
+    expect(await toasts().findByText(stopFailed)).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.getByText('Thinking it through.')).toBeInTheDocument(),
+    );
+    // Past Base UI's 5-second default lifetime, with the turn still running.
+    await new Promise((resolve) => setTimeout(resolve, 5500));
+
+    expect({
+      toast: toasts().queryByText(stopFailed),
+      messages: within(screen.getByRole('list', { name: 'messages' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+      stop: screen.queryByRole('button', { name: 'Stop streaming' }) !== null,
+      rejections: rejections.reasons,
+    }).toEqual({
+      toast: null,
+      messages: ['first', 'Thinking it through.'],
+      stop: true,
+      rejections: [],
+    });
+  }, 15_000);
+
+  it('closes the refused-Stop toast when the turn ends before its 5 s', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     using rejections = unhandledRejections();
@@ -480,16 +515,17 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
     );
 
     await stopInComposer();
+    expect(await toasts().findByText(stopFailed)).toBeInTheDocument();
     await vi.waitFor(() =>
       expect(screen.getByText('Thinking it through.')).toBeInTheDocument(),
     );
-    // Past Base UI's 5-second default lifetime.
-    await new Promise((resolve) => setTimeout(resolve, 5500));
-    expect(toasts().queryByText(stopFailed)).toBeInTheDocument();
 
     turnEnds.resolve();
 
-    await vi.waitFor(() => expect(toasts().queryByText(stopFailed)).toBeNull());
+    await vi.waitFor(
+      () => expect(toasts().queryByText(stopFailed)).toBeNull(),
+      { timeout: 2000 },
+    );
     expect({
       messages: within(screen.getByRole('list', { name: 'messages' }))
         .getAllByRole('listitem')
@@ -499,7 +535,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
       messages: ['first', 'Thinking it through. Done.'],
       rejections: [],
     });
-  }, 15_000);
+  });
 
   it('shows no toast and no alert once the cancel answers', async () => {
     using stack = new DisposableStack();
