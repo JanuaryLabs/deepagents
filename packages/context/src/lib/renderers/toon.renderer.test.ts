@@ -449,7 +449,7 @@ describe('ToonRenderer', () => {
       const result = renderer.render(fragments);
       assert.deepStrictEqual(result.split('\n'), [
         'level1[1]:',
-        '  - level2:',
+        '  - level2[1]:',
         '      - level3: deep value',
       ]);
     });

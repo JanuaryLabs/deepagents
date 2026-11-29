@@ -8,6 +8,8 @@ import {
   ToonRenderer,
   XmlRenderer,
   fragment,
+  hint,
+  socraticPlan,
   verbatim,
 } from '@deepagents/context';
 
@@ -279,5 +281,279 @@ style:
     assert.throws(() => verbatim(''), {
       message: 'verbatim() needs non-empty text',
     });
+  });
+});
+
+describe('fragment data: one value or a list the caller wrote', () => {
+  const t = (name: string) => fragment('t', { name });
+
+  it('refuses several loose values at compile time', () => {
+    // @ts-expect-error several values must be written as one list
+    const loose = () => fragment('x', 'a', 'b');
+    assert.strictEqual(typeof loose, 'function');
+  });
+
+  it('XmlRenderer renders a list of one fragment as that fragment', () => {
+    assert.strictEqual(
+      new XmlRenderer().render([fragment('x', [t('a')])]),
+      `<x>
+  <t>
+    <name>a</name>
+  </t>
+</x>`,
+    );
+  });
+
+  it('XmlRenderer wraps each fragment child once', () => {
+    assert.strictEqual(
+      new XmlRenderer().render([fragment('x', t('a'), t('b'))]),
+      `<x>
+  <t>
+    <name>a</name>
+  </t>
+  <t>
+    <name>b</name>
+  </t>
+</x>`,
+    );
+  });
+
+  it('XmlRenderer renders a nested list of one fragment as that fragment', () => {
+    assert.strictEqual(
+      new XmlRenderer().render([fragment('root', fragment('x', [t('a')]))]),
+      `<root>
+  <x>
+    <t>
+      <name>a</name>
+    </t>
+  </x>
+</root>`,
+    );
+  });
+
+  it('XmlRenderer wraps each nested fragment child once', () => {
+    assert.strictEqual(
+      new XmlRenderer().render([
+        fragment('root', fragment('x', t('a'), t('b'))),
+      ]),
+      `<root>
+  <x>
+    <t>
+      <name>a</name>
+    </t>
+    <t>
+      <name>b</name>
+    </t>
+  </x>
+</root>`,
+    );
+  });
+
+  it('XmlRenderer keeps a mixed list in its written order', () => {
+    assert.strictEqual(
+      new XmlRenderer().render([
+        { name: 'plan_instructions', data: ['A', hint('h'), 'B'] },
+      ]),
+      `<plan_instructions>
+  <plan_instruction>A</plan_instruction>
+  <hint>h</hint>
+  <plan_instruction>B</plan_instruction>
+</plan_instructions>`,
+    );
+  });
+
+  it('socraticPlan instructions render in their written order', () => {
+    const rendered = new XmlRenderer().render([socraticPlan.instructions()]);
+    const children = [...rendered.matchAll(/^ {2}<(\w+)>/gm)].map(
+      ([, tag]) => tag,
+    );
+    assert.deepStrictEqual(children, [
+      'plan_instruction',
+      'socratic_inquiry',
+      'plan_instruction',
+      'plan_instruction',
+    ]);
+  });
+
+  it('XmlRenderer keeps the item tag of a one-item list at the top level', () => {
+    assert.strictEqual(
+      new XmlRenderer().render([
+        { name: 'values', data: ['a'] },
+        { name: 'tables', data: [{ name: 'a' }] },
+      ]),
+      `<values>
+  <value>a</value>
+</values>
+<tables>
+  <table>
+    <name>a</name>
+  </table>
+</tables>`,
+    );
+  });
+
+  it('XmlRenderer and MarkdownRenderer render a list of lists as nested items', () => {
+    const rows: ContextFragment[] = [
+      {
+        name: 'rows',
+        data: [
+          [1, 2],
+          [3, 4],
+        ],
+      },
+    ];
+    assert.strictEqual(
+      new XmlRenderer().render(rows),
+      `<rows>
+  <row>
+    <row>1</row>
+    <row>2</row>
+  </row>
+  <row>
+    <row>3</row>
+    <row>4</row>
+  </row>
+</rows>`,
+    );
+    assert.strictEqual(
+      new MarkdownRenderer().render(rows),
+      `## Rows
+- **row**:
+  - 1
+  - 2
+- **row**:
+  - 3
+  - 4`,
+    );
+  });
+
+  it('MarkdownRenderer renders a list of one fragment as that fragment', () => {
+    assert.strictEqual(
+      new MarkdownRenderer().render([fragment('x', [t('a')])]),
+      `## X
+- **t**:
+  - **name**: a`,
+    );
+  });
+
+  it('MarkdownRenderer renders an object child as its entries', () => {
+    assert.strictEqual(
+      new MarkdownRenderer().render([fragment('x', { name: 'a' })]),
+      `## X
+- **name**: a`,
+    );
+  });
+
+  it('MarkdownRenderer renders objects in a list under the singular key', () => {
+    assert.strictEqual(
+      new MarkdownRenderer().render([
+        { name: 'tables', data: [{ name: 'a' }, { name: 'b' }] },
+      ]),
+      `## Tables
+- **table**:
+  - **name**: a
+- **table**:
+  - **name**: b`,
+    );
+  });
+
+  it('TomlRenderer renders a list of one fragment as an array of tables', () => {
+    assert.strictEqual(
+      new TomlRenderer().render([fragment('x', [t('a')])]),
+      `[[x]]
+
+[x.t]
+name = "a"`,
+    );
+  });
+
+  it('TomlRenderer renders each fragment child as one table of the array', () => {
+    assert.strictEqual(
+      new TomlRenderer().render([fragment('x', t('a'), t('b'))]),
+      `[[x]]
+
+[x.t]
+name = "a"
+
+[[x]]
+
+[x.t]
+name = "b"`,
+    );
+  });
+
+  it('TomlRenderer renders an object child as a table', () => {
+    assert.strictEqual(
+      new TomlRenderer().render([fragment('x', { name: 'a' })]),
+      `[x]
+name = "a"`,
+    );
+  });
+
+  it('TomlRenderer keeps the plain values of a list that also holds fragments', () => {
+    assert.strictEqual(
+      new TomlRenderer().render([
+        { name: 'plan_instructions', data: ['A', hint('h'), 'B'] },
+      ]),
+      `[[plan_instructions]]
+plan_instruction = "A"
+
+[[plan_instructions]]
+hint = "h"
+
+[[plan_instructions]]
+plan_instruction = "B"`,
+    );
+  });
+
+  it('TomlRenderer renders a list of objects as an array of tables', () => {
+    assert.strictEqual(
+      new TomlRenderer().render([
+        { name: 'tables', data: [{ name: 'a' }, { name: 'b' }] },
+      ]),
+      `[[tables]]
+name = "a"
+
+[[tables]]
+name = "b"`,
+    );
+  });
+
+  it('ToonRenderer renders a list of one fragment as that fragment', () => {
+    assert.strictEqual(
+      new ToonRenderer().render([fragment('x', [t('a')])]),
+      `x[1]:
+  - t:
+      name: a`,
+    );
+  });
+
+  it('ToonRenderer renders each fragment child once', () => {
+    assert.strictEqual(
+      new ToonRenderer().render([fragment('x', t('a'), t('b'))]),
+      `x[2]:
+  - t:
+      name: a
+  - t:
+      name: b`,
+    );
+  });
+
+  it('ToonRenderer renders an object child as its entries', () => {
+    assert.strictEqual(
+      new ToonRenderer().render([fragment('x', { name: 'a' })]),
+      `x:
+  name: a`,
+    );
+  });
+
+  it('ToonRenderer keeps the values of a list fragment inside a list', () => {
+    assert.strictEqual(
+      new ToonRenderer().render([
+        { name: 'root', data: [{ name: 'task', data: ['Do it.'] }] },
+      ]),
+      `root[1]:
+  - task[1]: Do it.`,
+    );
   });
 });

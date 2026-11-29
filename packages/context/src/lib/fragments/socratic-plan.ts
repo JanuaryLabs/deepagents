@@ -277,13 +277,12 @@ function formatSocraticPlanReview({
 }
 
 function instructions(): ContextFragment {
-  return fragment(
-    'plan_instructions',
+  return fragment('plan_instructions', [
     PLAN_FOUNDATION_INSTRUCTIONS,
     socraticInquiry(),
     SOCRATIC_PLAN_INSTRUCTIONS,
     PLAN_REVIEW_INSTRUCTIONS,
-  );
+  ]);
 }
 
 function review(options: { when: WhenPredicate }): ContextFragment {

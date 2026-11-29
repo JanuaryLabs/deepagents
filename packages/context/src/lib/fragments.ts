@@ -162,14 +162,19 @@ export function getFragmentData(fragment: ContextFragment): FragmentData {
   throw new Error(`Fragment "${fragment.name}" is missing data and codec`);
 }
 
+/**
+ * Create a fragment from fragment children, stored as a list, or from one
+ * value, stored as it is. A list value is an array the caller writes:
+ * `fragment('steps', ['a', 'b'])`.
+ */
 export function fragment(
   name: string,
-  ...children: FragmentData[]
+  ...data: [value: FragmentData] | ContextFragment[]
 ): ContextFragment {
-  return {
-    name,
-    data: children,
-  };
+  if (data.length === 1 && !isFragment(data[0])) {
+    return { name, data: data[0] };
+  }
+  return { name, data };
 }
 
 /**

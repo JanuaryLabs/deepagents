@@ -296,11 +296,12 @@ Builder functions for user-specific context:
 
 ### Core Utilities
 
-| Function                      | Description                                    |
-| ----------------------------- | ---------------------------------------------- |
-| `fragment(name, ...children)` | Create a wrapper fragment with nested children |
-| `role(content)`               | System role/instructions fragment              |
-| `verbatim(text)`              | Literal text every renderer emits as-is        |
+| Function                      | Description                                                   |
+| ----------------------------- | ------------------------------------------------------------- |
+| `fragment(name, ...children)` | Create a wrapper fragment with nested children                |
+| `fragment(name, value)`       | Create a fragment holding one value; a list value is an array |
+| `role(content)`               | System role/instructions fragment                             |
+| `verbatim(text)`              | Literal text every renderer emits as-is                       |
 
 `verbatim(text)` emits its text unescaped, unindented and without a tag, heading
 or key, at its position among the top-level fragments. It renders only at the

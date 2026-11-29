@@ -41,6 +41,29 @@ describe('engine + resolver chain integration', () => {
     );
   });
 
+  it('renders each fragment an async loader returns once, under the loader fragment', async () => {
+    const engine = newEngine();
+    engine.set(
+      fragment('record_schema', async () => [
+        fragment('meddit', { name: 'database', data: 'meddit' }),
+      ]),
+    );
+
+    const { systemPrompt } = await engine.resolve({
+      renderer: new XmlRenderer(),
+      sandbox: await buildSandbox(),
+    });
+
+    assert.strictEqual(
+      systemPrompt,
+      `<record_schema>
+  <meddit>
+    <database>meddit</database>
+  </meddit>
+</record_schema>`,
+    );
+  });
+
   it('caches resolved values across resolve() calls', async (t) => {
     const engine = newEngine();
     const sandbox = await buildSandbox();

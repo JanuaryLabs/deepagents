@@ -102,11 +102,10 @@ export async function generateQuestions(
         'Generate diverse, realistic natural language questions that match the specified complexity level',
     }),
     fragment('database_schema', introspection || ''),
-    fragment(
-      'complexity',
+    fragment('complexity', [
       { level: complexity },
       complexityInstructions[complexity],
-    ),
+    ]),
     fragment(
       'task',
       dedent`
