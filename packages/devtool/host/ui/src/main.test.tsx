@@ -39,4 +39,5 @@ it('shows the devtool’s toasts at the top center, and a flick up dismisses one
   } finally {
     root.remove();
   }
-});
+  // The test loads the whole app cold: on CI that import alone passed the 5 s default.
+}, 15_000);
