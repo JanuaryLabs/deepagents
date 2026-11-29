@@ -156,7 +156,9 @@ function AgentHeaderRoot(props: {
         layout: { type: 'tween', ease: [0.4, 0, 0.2, 1], duration: 0.4 },
       }}
     >
-      <div className={cn(hasSubmitted ? 'text-left' : 'space-y-3 text-center')}>
+      <div
+        className={cn(hasSubmitted ? 'text-start' : 'space-y-3 text-center')}
+      >
         {props.children}
       </div>
     </motion.div>

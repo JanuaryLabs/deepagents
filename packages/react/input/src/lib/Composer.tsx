@@ -2285,7 +2285,7 @@ function ComposerShortcuts({
                   <kbd className="border-border bg-muted text-foreground rounded border px-1.5 py-0.5 font-[inherit]">
                     {key}
                   </kbd>
-                  <span className="text-muted-foreground text-right">
+                  <span className="text-muted-foreground text-end">
                     {descriptions[action]}
                   </span>
                 </div>

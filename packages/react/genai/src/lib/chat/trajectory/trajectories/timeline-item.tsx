@@ -11,7 +11,7 @@ export function TimelineItem({
   className?: string;
 }) {
   return (
-    <div className={cn('relative z-0 flex gap-3 pl-5', className)}>
+    <div className={cn('relative z-0 flex gap-3 ps-5', className)}>
       {marker}
       {children}
     </div>
