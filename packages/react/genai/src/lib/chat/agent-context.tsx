@@ -29,6 +29,7 @@ import {
   type TurnRefusal,
 } from './chat-manager.ts';
 import { useAgentChatSetup } from './chat.tsx';
+import { isRunning } from './running.ts';
 import type { ZukhrufChatTransport } from './zukhruf-chat-transport.ts';
 
 export interface AgentConfigContextValue {
@@ -272,7 +273,7 @@ export function useAgent() {
 
 export function useAgentStatus() {
   const status = use(AgentStatusContext);
-  return { status };
+  return { status, running: isRunning(status) };
 }
 
 export function useAgentMeta() {

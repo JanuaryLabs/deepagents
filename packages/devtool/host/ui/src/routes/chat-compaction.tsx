@@ -12,7 +12,6 @@ import {
   Separator,
   Spinner,
 } from '@zukhruf/shadcn';
-import type { UIMessage } from 'ai';
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -20,6 +19,8 @@ import {
   MinusIcon,
 } from 'lucide-react';
 import { z } from 'zod';
+
+import { useMessageItem } from '@deepagents/react-genai';
 
 /**
  * The `data-compaction` payloads Zukhruf streams (`CompactionEvent`), as far as
@@ -64,13 +65,8 @@ const compactionEventSchema = z.discriminatedUnion('status', [
 
 type CompactionEvent = z.infer<typeof compactionEventSchema>;
 
-export function ChatCompaction({
-  message,
-  running,
-}: {
-  message: UIMessage;
-  running: boolean;
-}) {
+export function ChatCompaction() {
+  const { message, running } = useMessageItem();
   const events = message.parts.flatMap((part) => {
     if (part.type !== 'data-compaction') return [];
     const event = compactionEventSchema.safeParse(part.data);

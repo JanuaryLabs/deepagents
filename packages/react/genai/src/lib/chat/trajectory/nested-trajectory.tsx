@@ -88,6 +88,7 @@ const NestedTrajectorySegment = memo(function NestedTrajectorySegment({
           text: segment.parts.map(({ part }) => part.text).join(''),
           citations: [],
         }}
+        state={segment.parts.at(-1)?.part.state}
         className="text-xs"
       />
     );

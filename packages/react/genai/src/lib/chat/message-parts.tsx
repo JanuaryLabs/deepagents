@@ -1,5 +1,5 @@
 import { Attachment } from '@zukhruf/shadcn';
-import type { ToolUIPart } from 'ai';
+import type { TextUIPart, ToolUIPart } from 'ai';
 import { cn } from 'cn';
 import type { Nodes, PhrasingContent, Root } from 'mdast';
 import { createContext, use, useMemo } from 'react';
@@ -14,7 +14,7 @@ import {
 import { ToolDebug } from '../components/tool-debug.tsx';
 import { useGenaiMessages } from '../i18n/provider.tsx';
 import { RenderPart } from '../renderers/render-part.tsx';
-import { useAgent, useAgentStatus } from './agent-context.tsx';
+import { useAgent } from './agent-context.tsx';
 import {
   type AnswerText,
   type PlacedCitation,
@@ -22,6 +22,7 @@ import {
 } from './citations.ts';
 import {
   type MessagesContextValue,
+  useMessageItem,
   useMessagesContext,
 } from './trajectory/messages-context.ts';
 
@@ -291,14 +292,17 @@ const CITATION_GROUP_ELEMENT: GenAIInteractiveElement = {
 
 export function AssistantTextPart({
   text,
+  state,
   elements,
   className,
 }: {
   text: AnswerText;
+  /** The AI SDK's state of the text's last part: only a part still streaming animates. */
+  state: TextUIPart['state'];
   elements?: GenAIInteractiveElement[];
   className?: string;
 }) {
-  const { status } = useAgentStatus();
+  const { running } = useMessageItem();
   const { citation: HostCitation, imageUrlCheck } = useMessagesContext();
 
   const cited = useMemo<TextCitations>(
@@ -331,7 +335,7 @@ export function AssistantTextPart({
           remarkPlugins={remarkPlugins}
           imageUrlCheck={imageUrlCheck}
           animated={SLIDE_UP_ANIMATED}
-          isAnimating={status === 'streaming'}
+          isAnimating={running && state === 'streaming'}
         >
           {markCitations(
             text,

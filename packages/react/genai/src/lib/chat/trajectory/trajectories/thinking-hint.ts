@@ -1,4 +1,4 @@
-import type { ChatStatus, UIMessage } from 'ai';
+import type { UIMessage } from 'ai';
 import { isReasoningUIPart, isTextUIPart, isToolUIPart } from 'ai';
 
 import { isRecord } from '@deepagents/context/browser';
@@ -7,11 +7,11 @@ import { isCommentaryTextPart } from '../trajectory-segments.ts';
 
 /** The line of a turn in flight; `placeholder` when nothing in it says more. */
 export function thinking(
-  status: ChatStatus,
+  running: boolean,
   message: UIMessage | undefined,
   placeholder: string,
 ) {
-  if (status === 'error' || status === 'ready') {
+  if (!running) {
     return null;
   }
   if (!message) {

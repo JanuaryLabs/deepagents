@@ -102,7 +102,7 @@ function ChatComposerProvider({
   const submitErrorMessage = (error: Error) =>
     hostSubmitErrorMessage?.(error) ?? catalogSubmitErrorMessage(error);
   const queue = useMessageQueue();
-  const { status } = useAgentStatus();
+  const { running } = useAgentStatus();
   const [pausedSubmit, setPausedSubmit] = useState<{
     count: number;
     choice: PromiseWithResolvers<PausedSubmitChoice>;
@@ -110,8 +110,7 @@ function ChatComposerProvider({
   }>();
   const manager = useChatManager();
   const send = (...submission: Parameters<NonNullable<typeof onSubmit>>) => {
-    const idle = status !== 'submitted' && status !== 'streaming';
-    if (!queue.paused || !idle) return onSubmit?.(...submission);
+    if (!queue.paused || running) return onSubmit?.(...submission);
     const choice = Promise.withResolvers<PausedSubmitChoice>();
     setPausedSubmit({ count: queue.messages.length, choice, open: true });
     return choice.promise.then((chosen) => {
@@ -451,7 +450,7 @@ function dictationIcon(state: DictationState) {
 }
 
 function ChatComposerDictate() {
-  const { status } = useAgentStatus();
+  const { running } = useAgentStatus();
   const { state, shortcut } = useComposerDictation('ChatComposer.Dictate');
   const t = useGenaiMessages();
   const label = dictationLabel(state, t);
@@ -467,7 +466,7 @@ function ChatComposerDictate() {
   return (
     <>
       <Composer.Dictate
-        disabled={status === 'streaming' || status === 'submitted'}
+        disabled={running}
         render={
           <ChatActionButton
             icon={dictationIcon(state)}

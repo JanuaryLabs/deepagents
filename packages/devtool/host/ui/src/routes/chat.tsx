@@ -198,13 +198,7 @@ function ChatMessages() {
               <CompactMessages.UserBubble />
             ) : (
               <>
-                <ChatCompaction
-                  message={message}
-                  running={
-                    index === messages.length - 1 &&
-                    (status === 'submitted' || status === 'streaming')
-                  }
-                />
+                <ChatCompaction />
                 <CompactMessages.AssistantContent />
               </>
             )}
@@ -228,8 +222,7 @@ function ChatInput({
 }) {
   const { submit } = useAgent();
   const { hasSubmitted } = useAgentMeta();
-  const { status } = useAgentStatus();
-  const isRunning = status === 'submitted' || status === 'streaming';
+  const { running } = useAgentStatus();
   return (
     <div
       className={cn(
@@ -242,7 +235,7 @@ function ChatInput({
         <ChatComposer.Provider
           acceptedMediaTypes={acceptedMediaTypes}
           maxUploadBytes={maxUploadBytes}
-          isTaskRunning={isRunning}
+          isTaskRunning={running}
           onSubmit={(submission) => {
             if (!supportsUploads && submission.files.length > 0) {
               return Promise.reject(
@@ -296,11 +289,10 @@ function QueuedMessagesStrip() {
 
 function ChatSubmitButton() {
   const { state } = useComposer('ChatSubmitButton');
-  const { status } = useAgentStatus();
+  const { running } = useAgentStatus();
   const hasDraft = state.text.trim().length > 0;
-  const isRunning = status === 'submitted' || status === 'streaming';
 
-  if (isRunning && !hasDraft) {
+  if (running && !hasDraft) {
     return <ChatComposer.Stop className="ml-auto" />;
   }
   return (

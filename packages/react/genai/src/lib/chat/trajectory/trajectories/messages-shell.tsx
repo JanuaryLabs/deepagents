@@ -9,6 +9,8 @@ import {
   MessageItemContext,
   MessagesContext,
   type MessagesContextValue,
+  useMessagesContext,
+  useMessagesStatus,
 } from '../messages-context.ts';
 
 export function MessagesRoot({
@@ -73,7 +75,16 @@ export function MessagesItem({
   className?: string;
   children: React.ReactNode;
 }) {
-  const value = useMemo(() => ({ message, index }), [message, index]);
+  const { messages } = useMessagesContext();
+  const chat = useMessagesStatus();
+  const running =
+    chat.running &&
+    index === messages.length - 1 &&
+    message.role === 'assistant';
+  const value = useMemo(
+    () => ({ message, index, running }),
+    [message, index, running],
+  );
   const inChatBot = use(ChatBotScrollerContext);
 
   return (
