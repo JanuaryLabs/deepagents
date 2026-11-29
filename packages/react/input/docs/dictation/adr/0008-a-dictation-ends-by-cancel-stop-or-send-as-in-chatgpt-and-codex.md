@@ -2,6 +2,8 @@
 
 Status: ruled by Ezz on 2026-11-20 ("we need to follow chatgpt/codex app"; shipped).
 
+Amended by Ezz on 2026-11-29 (deepagents #6519, #6520): these ends are now every dictation's ends, not the composer's only; a plain field ends with `send` too ([ADR 0009](./0009-dictation-is-its-own-primitive-and-the-composer-is-one-consumer.md), its status paragraph). Esc's "stops dictation and keeps the text" is now wired, with ⌃⇧D on macOS ([ADR 0011](./0011-keys-ctrl-shift-d-on-macos-and-esc-stops-and-keeps-the-text-as-in-the-codex-desktop-browser-build.md)). The text below is kept as it was ruled.
+
 ## Context
 
 The copies end a dictation one way: the second click stops the recording, and the text goes into the composer. A send during the transcription sends the draft without the words, and the words then land in the next draft: at once in text2sql, whose composers are never disabled, and after the post in blackboard, whose composer is disabled while it posts (`apps/web/src/routes/ChatBot/ChatComposer.tsx:64`) and holds the transcript until then.

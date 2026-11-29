@@ -88,6 +88,10 @@ import {
 } from './dictation/ComposerDictationParts.tsx';
 import { useComposerDictationController } from './dictation/useComposerDictationController.ts';
 import {
+  stopDictationOnEscape,
+  toggleDictationOnShortcut,
+} from './dictation/useDictation.ts';
+import {
   type ComposerAttachImageFile,
   type ComposerTiptapKillBuffer,
   activeEditorToken,
@@ -1810,6 +1814,22 @@ function ComposerRootInner({
     : handleRemoteImageKeyDown;
   attachImageFileRef.current = attachImageFile;
 
+  function onComposerKeyDownCapture(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (dictationController) {
+      toggleDictationOnShortcut(event, dictationController.api);
+      if (event.defaultPrevented) {
+        return;
+      }
+    }
+    onEditorKeyDown(event);
+  }
+
+  function onComposerKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (dictationController) {
+      stopDictationOnEscape(event, dictationController.api);
+    }
+  }
+
   function onEditorKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (
       !(event.target instanceof Element) ||
@@ -2107,7 +2127,8 @@ function ComposerRootInner({
           )}
         >
           <div
-            onKeyDownCapture={onEditorKeyDown}
+            onKeyDownCapture={onComposerKeyDownCapture}
+            onKeyDown={onComposerKeyDown}
             onMouseDownCapture={onComposerMouseDown}
           >
             {children}

@@ -2,6 +2,8 @@
 
 Status: ruled by Ezz on 2026-11-25 (deepagents #5658). It supersedes [ADR 0002](./0002-dictation-is-a-capability-of-composer-root-and-the-host-passes-the-transport-there.md), which made dictation a capability of `Composer.Root` only.
 
+Amended by Ezz on 2026-11-29 (deepagents #6519, #6520). The last consequence, "`send` stays a composer end: a plain field has no draft to submit", is overruled, and so is "Its `DictationState` has no end". The Codex desktop app lets every dictation surface end with send: its shared dictation hook takes `onTranscriptInsert` and `onTranscriptSend` for every field, and its comment editor, a plain field, stops a recording with `send` when the user submits and submits after the transcript. The end therefore moves into the shared session: `stop(end)` takes it, `onTranscript(text, end)` gets it, and every `finishing` state carries it. `ComposerDictationState` and `ComposerDictationApi` are deleted; the composer gives `DictationApi`. A plain field's host calls `stop('send')` from its own submit. The text below is kept as it was ruled.
+
 ## Context
 
 Meddit's New patient form has a plain textarea, "Anything else relevant?" (Meddit #4936). Its doctors dictate there. The field is not a composer: it has no editor, no submit and no draft. ADR 0002 put the dictation state, the recording and the transcription inside `Composer.Root`, so the only way to dictate was to render a whole composer.

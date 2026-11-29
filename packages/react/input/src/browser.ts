@@ -10,12 +10,7 @@ export type {
 } from './lib/ComposerContext.ts';
 export type { ComposerAttachmentsProps } from './lib/ComposerAttachments.tsx';
 export { useComposerDictation } from './lib/dictation/ComposerDictationContext.ts';
-export type {
-  ComposerDictation,
-  ComposerDictationApi,
-  ComposerDictationState,
-  DictationEnd,
-} from './lib/dictation/ComposerDictationContext.ts';
+export type { ComposerDictation } from './lib/dictation/ComposerDictationContext.ts';
 export type {
   ComposerCancelDictationProps,
   ComposerDictateProps,
@@ -31,7 +26,9 @@ export { insertTranscript } from './lib/dictation/insertTranscript.ts';
 export {
   useDictation,
   type DictationApi,
+  type DictationEnd,
   type DictationOptions,
+  type DictationShortcut,
   type DictationState,
 } from './lib/dictation/useDictation.ts';
 export {

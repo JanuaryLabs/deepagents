@@ -1,49 +1,41 @@
 import { Button } from '@base-ui/react/button';
 import type { ReactElement } from 'react';
 
-import type { DictationState } from './useDictation.ts';
+import type { DictationApi, DictationState } from './useDictation.ts';
 
 type ButtonRender = NonNullable<Button.Props['render']>;
 type ButtonRenderProps = Parameters<
   Extract<ButtonRender, (...args: never[]) => unknown>
 >[0];
 
-export type DictationRender<State> =
-  ReactElement | ((props: ButtonRenderProps, state: State) => ReactElement);
+export type DictationRender =
+  | ReactElement
+  | ((props: ButtonRenderProps, state: DictationState) => ReactElement);
 
-export type DictationButtonProps<State> = Omit<
-  Button.Props,
-  'render' | 'onClick'
-> & {
-  render?: DictationRender<State>;
+export type DictationButtonProps = Omit<Button.Props, 'render' | 'onClick'> & {
+  render?: DictationRender;
 };
 
-type Controls<State> = {
-  state: State;
-  start: () => void;
-  stop: () => void;
-  cancel: () => void;
-};
-
-function withState<State>(
-  render: DictationRender<State> | undefined,
-  state: State,
+function withState(
+  render: DictationRender | undefined,
+  state: DictationState,
 ): Button.Props['render'] {
   return typeof render === 'function'
     ? (props: ButtonRenderProps) => render(props, state)
     : render;
 }
 
-/** Starts a dictation (idle or failed) and stops one while it records. */
-export function DictationToggleButton<
-  State extends Pick<DictationState, 'status'>,
->({
-  dictation: { state, start, stop },
+/**
+ * Starts a dictation (idle or failed) and stops one with `insert` while it
+ * records. A finishing dictation shows its end as `data-end`.
+ */
+export function DictationToggleButton({
+  dictation: { state, shortcut, start, stop },
   refusesStart,
   render,
   ...props
-}: Omit<DictationButtonProps<State>, 'disabled'> & {
-  dictation: Controls<State>;
+}: Omit<DictationButtonProps, 'disabled'> & {
+  dictation: DictationApi;
   refusesStart: boolean;
 }) {
   const recording = state.status === 'recording';
@@ -53,23 +45,23 @@ export function DictationToggleButton<
     <Button
       {...props}
       data-status={state.status}
+      data-end={state.status === 'finishing' ? state.end : undefined}
       aria-pressed={recording}
+      aria-keyshortcuts={shortcut === null ? undefined : 'Control+Shift+D'}
       disabled={!recording && !canStart}
-      onClick={recording ? stop : start}
+      onClick={recording ? () => stop('insert') : start}
       render={withState(render, state)}
     />
   );
 }
 
 /** Ends an active dictation with abort. */
-export function DictationCancelButton<
-  State extends Pick<DictationState, 'status'>,
->({
+export function DictationCancelButton({
   dictation: { state, cancel },
   render,
   disabled,
   ...props
-}: DictationButtonProps<State> & { dictation: Controls<State> }) {
+}: DictationButtonProps & { dictation: DictationApi }) {
   const active =
     state.status === 'starting' ||
     state.status === 'recording' ||

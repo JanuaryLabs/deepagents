@@ -1,13 +1,19 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import {
   Composer,
+  type DictationApi,
   useComposerDictation,
 } from '@deepagents/react-input/browser';
 
-import { editorWords, rootWords } from '../testing/english-words.ts';
+import {
+  editorWords,
+  popupWords,
+  rootWords,
+  shortcutsWords,
+} from '../testing/english-words.ts';
 import { FakeClock } from '../testing/fake-clock.tsx';
 
 function ReadsDictation() {
@@ -114,5 +120,76 @@ describe('Composer dictation', () => {
         { wrapper: FakeClock },
       ),
     ).toThrow(`${name} needs the dictation prop of Composer.Root.`);
+  });
+
+  it('gives the same dictation api as a plain field', () => {
+    expectTypeOf<
+      ReturnType<typeof useComposerDictation>
+    >().toEqualTypeOf<DictationApi>();
+  });
+
+  it('closes its popups on Esc before dictation, and lets Esc through when nothing is open', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    using _platform = vi
+      .spyOn(navigator, 'platform', 'get')
+      .mockReturnValue('MacIntel');
+    const user = userEvent.setup();
+    const reached: boolean[] = [];
+
+    render(
+      <div
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            reached.push(event.defaultPrevented);
+          }
+        }}
+      >
+        <Composer.Root
+          {...rootWords}
+          dictation={{ transcribe: async () => ({ text: 'never heard' }) }}
+        >
+          <Composer.Trigger trigger="/">
+            <Composer.Command
+              id="cmd-review"
+              value="review"
+              label="Review"
+              detail="Review the current prompt"
+            />
+          </Composer.Trigger>
+          <Composer.Popup {...popupWords} />
+          <Composer.Editor {...editorWords} />
+          <Composer.Shortcuts {...shortcutsWords} />
+        </Composer.Root>
+      </div>,
+      { wrapper: FakeClock },
+    );
+    const prompt = screen.getByRole('textbox', {
+      name: rootWords.editorAriaLabel,
+    });
+
+    await user.click(prompt);
+    await user.keyboard('/rev');
+    await waitFor(() => {
+      expect(
+        screen.getByRole('listbox', { name: popupWords.listboxLabel }),
+      ).toBeInTheDocument();
+    });
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByRole('listbox', { name: popupWords.listboxLabel }),
+    ).not.toBeInTheDocument();
+
+    await user.keyboard('{Control>}a{/Control}{Backspace}?');
+    expect(
+      screen.getByRole('dialog', { name: shortcutsWords.heading }),
+    ).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByRole('dialog', { name: shortcutsWords.heading }),
+    ).not.toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(reached).toEqual([true, true, false]);
   });
 });
