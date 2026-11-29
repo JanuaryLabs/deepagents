@@ -828,6 +828,11 @@ test('a provider that unmounts before its deferred send sends nothing and keeps 
 const msw = new Msw();
 /** Same origin as the page, as a host mounts Zukhruf: a cross-origin POST would add a CORS preflight. */
 const zukhrufApi = new URL('/zukhruf/v1/session', location.href).href;
+const capabilities = {
+  chat: { href: zukhrufApi },
+  history: { href: '/zukhruf/v1/history' },
+  events: { href: '/zukhruf/v1/events' },
+};
 
 /** The questions the chat POSTed to start a turn, in order. */
 async function postedQuestions(requests: readonly Request[]) {
@@ -851,7 +856,7 @@ function ZukhrufPage({ chatId }: { chatId: string }) {
   return (
     <AgentProvider
       chatId={chatId}
-      transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+      transport={new ZukhrufChatTransport({ capabilities })}
       onResetChat={() => {}}
     >
       <StatusProbe />
@@ -1088,7 +1093,7 @@ test('a prefill the user stops before Zukhruf answers is cleared and not sent af
     const first = render(
       <AgentProvider
         chatId={chatId}
-        transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <StatusProbe />
@@ -1195,7 +1200,7 @@ test('a prefill whose failed POST is retried and accepted is not sent again afte
     const first = render(
       <AgentProvider
         chatId={chatId}
-        transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <StatusProbe />
@@ -1281,7 +1286,7 @@ test('a prefill accepted after the user starts a new chat with a question leaves
     render(
       <AgentProvider
         chatId={chatId}
-        transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <StatusProbe />
@@ -1335,7 +1340,7 @@ test('a prefill whose POST failed is cleared once a newer question in the chat i
     const first = render(
       <AgentProvider
         chatId={chatId}
-        transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <StatusProbe />
@@ -1403,7 +1408,7 @@ test('a prefill sent into a chat that already has history is not sent again afte
       <AgentProvider
         chatId={chatId}
         initialMessages={history}
-        transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <MessagesProbe />
@@ -1453,7 +1458,7 @@ function uploadRoute() {
 
 /** What a host's entry page does: upload under the minted chat id, then write the prefill with the receipts. */
 async function writePrefillWithImage(chatId: string) {
-  const transport = new ZukhrufChatTransport({ api: zukhrufApi });
+  const transport = new ZukhrufChatTransport({ capabilities });
   const file = new File(['lab'], 'lab.png', { type: 'image/png' });
   const receipt = await transport.uploadFile(chatId, file);
   writePrefill({
@@ -1592,7 +1597,7 @@ test('a prefill with uploads the user stops before Zukhruf answers is cleared an
     const first = render(
       <AgentProvider
         chatId={chatId}
-        transport={new ZukhrufChatTransport({ api: zukhrufApi })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <StatusProbe />

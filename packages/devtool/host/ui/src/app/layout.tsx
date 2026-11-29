@@ -35,7 +35,7 @@ function getSidebarStateFromCookie() {
 
 export function AppLayout() {
   const [sidebarOpen] = useState(getSidebarStateFromCookie);
-  const { discovery, history } = useLoaderData<typeof loader>();
+  const { transport, history } = useLoaderData<typeof loader>();
   const { revalidate } = useRevalidator();
   const refreshRuntime = useCallback(
     (event: RuntimeEvent) => {
@@ -81,7 +81,7 @@ export function AppLayout() {
 
   return (
     <RuntimeEventsProvider
-      href={discovery?.capabilities.events.href}
+      href={transport?.capabilities.events.href}
       onEvent={refreshRuntime}
       history={history}
     >

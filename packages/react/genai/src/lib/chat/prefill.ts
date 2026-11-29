@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { uploadReceiptSchema } from './zukhruf-chat-transport.ts';
+import { uploadReceiptSchema } from './zukhruf-protocol.ts';
 
 const pendingPrefillSchema = z.strictObject({
   /** The text the model reads, such as react-input's `submission.prompt`. */

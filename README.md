@@ -62,8 +62,9 @@ the end of the queue, and the held messages send first. Label a queued message
 with `persistedPromptOf(message)`, the prompt as the user typed it, and remove
 one with `useMessageQueue().remove(id)`.
 
-Set `resume` to enable automatic stream resumption when opening an existing
-conversation and when a page becomes visible after a network disconnect.
+Set `resume` from `transport.open(chatId)`: it is true while a turn of the
+conversation runs on the server, so the chat reconnects to its stream when it
+opens, and when a page becomes visible after a network disconnect.
 Use `useAgentMessages().resumeStream()` to reconnect manually.
 `ZukhrufChatTransport` replays the response from the beginning; the AI SDK
 replaces partial assistant output so replayed text is not duplicated.

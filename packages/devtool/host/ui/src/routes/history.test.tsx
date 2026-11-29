@@ -5,6 +5,10 @@ import { RouterProvider, createMemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 
 import type { HistoryRecord } from '@deepagents/devtool-history';
+import {
+  type ZukhrufCapabilities,
+  ZukhrufChatTransport,
+} from '@deepagents/react-genai';
 
 import { AppLayout, loader as layoutLoader } from '../app/layout.tsx';
 import { queryClient } from '../app/runtime-data.ts';
@@ -50,7 +54,7 @@ const record: HistoryRecord = {
 };
 
 function renderHistory(
-  capabilities: Record<string, { href: string }>,
+  capabilities: ZukhrufCapabilities,
   historyRecord: HistoryRecord = record,
 ) {
   let layoutLoads = 0;
@@ -62,7 +66,7 @@ function renderHistory(
         loader: () => {
           layoutLoads++;
           return {
-            discovery: { capabilities },
+            transport: new ZukhrufChatTransport({ capabilities }),
             history: [historyRecord],
             historyError: false,
           };

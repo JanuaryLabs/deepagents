@@ -8,9 +8,18 @@ import { RouterProvider, createMemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 
 import type { CompactionEvent } from '@deepagents/experimental/zukhruf';
+import { ZukhrufChatTransport } from '@deepagents/react-genai';
 
 import { FakeClock } from '../testing/fake-clock.tsx';
 import { Component as ChatRoute } from './chat.tsx';
+
+const transport = new ZukhrufChatTransport({
+  capabilities: {
+    chat: { href: '/api/chat' },
+    history: { href: '/api/history' },
+    events: { href: '/api/events' },
+  },
+});
 
 const messages = [
   {
@@ -57,7 +66,7 @@ it('renders the Devtool transcript through the compact trajectory', async () => 
           Component: ChatRoute,
           loader: () => ({
             chatId: 'chat-1',
-            discovery: { capabilities: { chat: { href: '/api/chat' } } },
+            transport,
             history: [],
             historyError: false,
             initialMessages: messages,
@@ -134,7 +143,7 @@ function renderConversation(
         Component: ChatRoute,
         loader: () => ({
           chatId: 'chat-compaction',
-          discovery: { capabilities: { chat: { href: '/api/chat' } } },
+          transport,
           initialMessages,
           sessionExists,
           sessionError: false,

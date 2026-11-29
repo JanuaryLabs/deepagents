@@ -11,10 +11,21 @@ export * from './lib/chat/tools-schema.ts';
 export * from './lib/chat/trajectory/index.ts';
 export * from './lib/chat/usage.ts';
 export {
-  type UploadReceipt,
   ZukhrufChatTransport,
   type ZukhrufChatTransportOptions,
 } from './lib/chat/zukhruf-chat-transport.ts';
+export type {
+  UploadReceipt,
+  ZukhrufCapabilities,
+  ZukhrufCapability,
+  ZukhrufChildActivity,
+  ZukhrufChildProgress,
+  ZukhrufConversationStatus,
+  ZukhrufHistoryItem,
+  ZukhrufSession,
+  ZukhrufTurn,
+  ZukhrufUploadsCapability,
+} from './lib/chat/zukhruf-protocol.ts';
 export * from './lib/components/ChatAction.tsx';
 export * from './lib/components/ChatComposer.tsx';
 export * from './lib/components/ChatTextarea.tsx';

@@ -1,6 +1,5 @@
 import { type UIMessage, validateUIMessages } from 'ai';
 import { cn } from 'cn';
-import { useState } from 'react';
 import {
   type LoaderFunctionArgs,
   type ShouldRevalidateFunctionArgs,
@@ -21,9 +20,8 @@ import {
   MessageQueue,
   PendingToolInput,
   SubmitButton,
-  ZukhrufChatTransport,
+  type ZukhrufChatTransport,
   persistedPromptOf,
-  serializeToolsRegistry,
   useAgent,
   useAgentMessages,
   useAgentMeta,
@@ -53,7 +51,7 @@ export async function loader(args: LoaderFunctionArgs) {
   }
   const runtime = await loadRuntime(request.signal);
   const conversation = runtime.history.find((entry) => entry.chatId === chatId);
-  const api = runtime.discovery?.capabilities.chat.href;
+  const api = runtime.transport?.capabilities.chat.href;
   if (!api || (!params.sessionId && !conversation && !runtime.historyError)) {
     return {
       ...runtime,
@@ -130,11 +128,10 @@ export function Component() {
 }
 
 function ChatSessionBoundary({ chatId }: { chatId: string }) {
-  const { discovery, initialMessages, sessionError, sessionExists } =
+  const { transport, initialMessages, sessionError, sessionExists } =
     useLoaderData<typeof loader>();
-  const api = discovery?.capabilities.chat.href;
 
-  if (!api) {
+  if (!transport) {
     return <ChatStatus>Development runtime unavailable.</ChatStatus>;
   }
   if (sessionError) {
@@ -143,19 +140,19 @@ function ChatSessionBoundary({ chatId }: { chatId: string }) {
 
   return (
     <ChatSession
-      api={api}
+      transport={transport}
       chatId={chatId}
       initialMessages={initialMessages}
       sessionExists={sessionExists}
-      supportsUploads={discovery.capabilities.uploads !== undefined}
-      acceptedMediaTypes={discovery.capabilities.uploads?.mediaTypes}
-      maxUploadBytes={discovery.capabilities.uploads?.maxBytes}
+      supportsUploads={transport.capabilities.uploads !== undefined}
+      acceptedMediaTypes={transport.capabilities.uploads?.mediaTypes}
+      maxUploadBytes={transport.capabilities.uploads?.maxBytes}
     />
   );
 }
 
 function ChatSession({
-  api,
+  transport,
   chatId,
   initialMessages,
   sessionExists,
@@ -163,7 +160,7 @@ function ChatSession({
   acceptedMediaTypes,
   maxUploadBytes,
 }: {
-  api: string;
+  transport: ZukhrufChatTransport;
   chatId: string;
   initialMessages?: UIMessage[];
   sessionExists: boolean;
@@ -174,14 +171,6 @@ function ChatSession({
   const navigate = useNavigate();
   const { revalidate } = useRevalidator();
   const runtime = useLoaderData<typeof loader>();
-  const [transport] = useState(
-    () =>
-      new ZukhrufChatTransport({
-        api,
-        tools: serializeToolsRegistry(TOOL_REGISTRY),
-        elements: INTERACTIVE_ELEMENTS,
-      }),
-  );
 
   return (
     <AgentProvider

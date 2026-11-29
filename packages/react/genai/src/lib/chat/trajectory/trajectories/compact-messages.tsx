@@ -35,7 +35,7 @@ import type {
 import { useAgent } from '../../agent-context.tsx';
 import { isToolStateAborted } from '../../tool-abort.ts';
 import { useUploadReceipts } from '../../upload-receipts.ts';
-import type { UploadReceipt } from '../../zukhruf-chat-transport.ts';
+import type { UploadReceipt } from '../../zukhruf-protocol.ts';
 import {
   CompactDisclosureChevron,
   compactDisclosureTriggerClass,

@@ -4,10 +4,7 @@ import { useMemo } from 'react';
 import { isRecord } from '@deepagents/context/browser';
 
 import { useAgentMessages } from './agent-context.tsx';
-import {
-  type UploadReceipt,
-  uploadReceiptSchema,
-} from './zukhruf-chat-transport.ts';
+import { type UploadReceipt, uploadReceiptSchema } from './zukhruf-protocol.ts';
 
 /** The upload receipts a submit stored in the message's `metadata.uploads`. */
 export function extractUploads(message: UIMessage): UploadReceipt[] {

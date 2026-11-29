@@ -16,6 +16,11 @@ import {
 
 const msw = new Msw();
 const sessions = new URL('/sessions', location.href).href;
+const capabilities = {
+  chat: { href: sessions },
+  history: { href: '/zukhruf/v1/history' },
+  events: { href: '/zukhruf/v1/events' },
+};
 const session = `${sessions}/chat-1`;
 const uploads = `${session}/uploads`;
 
@@ -61,7 +66,7 @@ function renderChat(onError: (error: unknown) => void) {
     <ClockProvider clock={createClock()}>
       <AgentProvider
         chatId="chat-1"
-        transport={new ZukhrufChatTransport({ api: sessions })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <HostComposer onError={onError} />

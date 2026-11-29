@@ -60,6 +60,33 @@ render(
 );
 ```
 
+## The transport
+
+`ZukhrufChatTransport` is the client of the Zukhruf session protocol, `http()` of `@deepagents/experimental/zukhruf/http`. Build it once per page load from the server's `GET /info`, and give it to `AgentProvider`:
+
+```ts
+const transport = await ZukhrufChatTransport.discover('/api/zukhruf/info', {
+  tools: serializeToolsRegistry(TOOL_REGISTRY),
+  elements: INTERACTIVE_ELEMENTS,
+});
+```
+
+`transport.capabilities` is what `/info` served: the `chat`, `history` and `events` hrefs; the session actions `archive`, `unarchive`, `delete` and `title`, each at the session collection's href (POST `{href}/:id/archive`, `{href}/:id/unarchive` or `{href}/:id/title`, DELETE `{href}/:id`); `uploads` with its `mediaTypes` and `maxBytes` when the server takes files; and each plugin's entry. A host that already holds the capabilities calls `new ZukhrufChatTransport({ capabilities })`. Pass `fetch` to add a header to every request.
+
+`transport.history({ archived, signal })` lists the user's conversations in the server's order, or only the archived ones with `archived: true`. `transport.open(chatId, { signal })` reads one conversation: its validated `messages`, its `turns`, `archivedAt` when it is archived, and `resume`, which is true while a turn is queued, running or waits on the user. It resolves `undefined` when the server has no such session for this user, such as a new chat's id. Any other refused request of the transport throws the AI SDK's `APICallError` with the response's `statusCode`, `url` and `responseBody`.
+
+```tsx
+const session = await transport.open(chatId, { signal });
+
+<AgentProvider
+  chatId={chatId}
+  transport={transport}
+  initialMessages={session?.messages}
+  resume={session?.resume ?? false}
+  onResetChat={startChat}
+/>;
+```
+
 ## Words and languages
 
 Every word the chat draws comes from one typed catalog, `GenaiMessages`. The package ships English (`en`). A host gives its own words on `GenaiMessagesProvider`, above the chat:
@@ -132,7 +159,7 @@ const registry: ComponentRegistry = {
 };
 ```
 
-`ChatComposer.Provider` refuses what the server would: `maxExpandedTextChars` refuses a send whose prompt, its pasted content expanded, is longer, with `composer.promptTooLong({ chars, maxChars })`, and `maxUploadBytes` refuses a picked, pasted or dropped file of more bytes, with `composer.fileTooLarge({ name, maxBytes })`, and uploads nothing. Pass the runtime's discovery, `capabilities.uploads.maxBytes`, as `maxUploadBytes`, beside its `mediaTypes` as `acceptedMediaTypes`.
+`ChatComposer.Provider` refuses what the server would: `maxExpandedTextChars` refuses a send whose prompt, its pasted content expanded, is longer, with `composer.promptTooLong({ chars, maxChars })`, and `maxUploadBytes` refuses a picked, pasted or dropped file of more bytes, with `composer.fileTooLarge({ name, maxBytes })`, and uploads nothing. Pass `transport.capabilities.uploads.maxBytes` as `maxUploadBytes`, beside its `mediaTypes` as `acceptedMediaTypes`.
 
 ## Scrolling
 

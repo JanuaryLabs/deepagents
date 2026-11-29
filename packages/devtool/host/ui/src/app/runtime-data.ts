@@ -1,39 +1,16 @@
 import { QueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 
 import {
   type HistoryRecord,
   isHistoryRecord,
 } from '@deepagents/devtool-history';
+import {
+  ZukhrufChatTransport,
+  serializeToolsRegistry,
+} from '@deepagents/react-genai';
 
-const capabilitySchema = z.object({ href: z.string() });
-
-/** The runtime's `/info` response, as far as the DevTool reads it. */
-const discoverySchema = z.object({
-  capabilities: z.object({
-    chat: capabilitySchema,
-    history: capabilitySchema,
-    events: capabilitySchema,
-    traces: capabilitySchema.optional(),
-    schedules: capabilitySchema.optional(),
-    uploads: capabilitySchema
-      .extend({
-        mediaTypes: z
-          .array(
-            z.templateLiteral([
-              z.enum(['image', 'video', 'audio']),
-              '/',
-              z.string(),
-            ]),
-          )
-          .optional(),
-        maxBytes: z.number().int().positive(),
-      })
-      .optional(),
-  }),
-});
-
-export type Discovery = z.infer<typeof discoverySchema>;
+import { INTERACTIVE_ELEMENTS } from './elements.tsx';
+import { TOOL_REGISTRY } from './tools.tsx';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -51,28 +28,27 @@ export async function loadRuntime(signal: AbortSignal) {
   if (!infoPath) {
     throw new Error('DevTool host did not configure the Zukhruf protocol path');
   }
-  let discovery: Discovery | undefined;
+  let transport: ZukhrufChatTransport | undefined;
   try {
-    const loadedDiscovery = await queryClient.fetchQuery({
-      queryKey: ['runtime', 'discovery', infoPath],
-      queryFn: async () => discoverySchema.parse(await read(infoPath, signal)),
+    const discovered = await queryClient.fetchQuery({
+      queryKey: ['runtime', 'transport', infoPath],
+      queryFn: () =>
+        ZukhrufChatTransport.discover(infoPath, {
+          signal,
+          tools: serializeToolsRegistry(TOOL_REGISTRY),
+          elements: INTERACTIVE_ELEMENTS,
+        }),
       staleTime: Infinity,
     });
-    discovery = loadedDiscovery;
+    transport = discovered;
     const history = await queryClient.fetchQuery({
-      queryKey: [
-        'runtime',
-        'history',
-        loadedDiscovery.capabilities.history.href,
-      ],
+      queryKey: ['runtime', 'history', discovered.capabilities.history.href],
       queryFn: async () =>
-        parseHistory(
-          await read(loadedDiscovery.capabilities.history.href, signal),
-        ),
+        parseHistory(await read(discovered.capabilities.history.href, signal)),
     });
-    return { discovery, history, historyError: false };
+    return { transport, history, historyError: false };
   } catch {
-    return { discovery, history: [], historyError: true };
+    return { transport, history: [], historyError: true };
   }
 }
 

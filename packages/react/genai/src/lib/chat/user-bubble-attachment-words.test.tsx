@@ -23,6 +23,11 @@ import { Composer } from '@deepagents/react-input/browser';
 
 const msw = new Msw();
 const sessions = new URL('/sessions', location.href).href;
+const capabilities = {
+  chat: { href: sessions },
+  history: { href: '/zukhruf/v1/history' },
+  events: { href: '/zukhruf/v1/events' },
+};
 
 const ar = {
   'composer.attachFiles': 'أرفق ملفات',
@@ -172,7 +177,7 @@ function renderChat(
     <ClockProvider clock={createClock()}>
       <AgentProvider
         chatId={chatId}
-        transport={new ZukhrufChatTransport({ api: sessions })}
+        transport={new ZukhrufChatTransport({ capabilities })}
         onResetChat={() => {}}
       >
         <HostChat commands={commands} />
@@ -253,7 +258,7 @@ describe.each(languages)(
       const chatId = `chat-prefill-${locale ?? 'en'}`;
       await using interception = msw.intercept(...zukhruf());
       const receipt = await new ZukhrufChatTransport({
-        api: sessions,
+        capabilities,
       }).uploadFile(
         chatId,
         new File(['lab'], 'lab.png', { type: 'image/png' }),

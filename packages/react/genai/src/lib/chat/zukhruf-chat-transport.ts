@@ -1,41 +1,36 @@
-import { createJsonResponseHandler } from '@ai-sdk/provider-utils';
-import { APICallError, DefaultChatTransport, type UIMessage } from 'ai';
-import { z } from 'zod';
+import {
+  type FlexibleSchema,
+  createJsonResponseHandler,
+  safeParseJSON,
+} from '@ai-sdk/provider-utils';
+import {
+  APICallError,
+  DefaultChatTransport,
+  type UIMessage,
+  validateUIMessages,
+} from 'ai';
 
 import { type ElementDescriptor, toDescriptor } from '@deepagents/elements';
 
 import type { GenAIInteractiveElement } from '../elements/interactive-element.ts';
 import type { SerializedToolRegistry } from './tools-schema.ts';
+import {
+  type ZukhrufCapabilities,
+  type ZukhrufHistoryItem,
+  type ZukhrufSession,
+  historySchema,
+  infoSchema,
+  sessionBodySchema,
+  sessionNotFoundSchema,
+  uploadReceiptSchema,
+} from './zukhruf-protocol.ts';
 
 /** Carries the URI-encoded original filename alongside the raw upload body. */
 const UPLOAD_FILENAME_HEADER = 'x-upload-filename';
 
-export const uploadReceiptSchema = z.strictObject({
-  path: z.string().startsWith('/'),
-  name: z.string().min(1),
-  mediaType: z.enum([
-    'image/png',
-    'image/jpeg',
-    'image/webp',
-    'image/gif',
-    'image/heic',
-    'image/heif',
-    'video/mp4',
-    'video/quicktime',
-    'audio/mpeg',
-    'audio/mp4',
-    'audio/wav',
-  ]),
-  size: z.int().nonnegative(),
-  url: z.url(),
-});
-
-/** A file the user attached, as the upload route stored it in the sandbox. */
-export type UploadReceipt = z.infer<typeof uploadReceiptSchema>;
-
 export interface ZukhrufChatTransportOptions {
-  /** Session collection URL discovered from Zukhruf. */
-  api: string;
+  /** `GET /info`'s capabilities; `ZukhrufChatTransport.discover` reads them. */
+  capabilities: ZukhrufCapabilities;
   fetch?: typeof globalThis.fetch;
   tools?: SerializedToolRegistry;
   /**
@@ -52,16 +47,39 @@ type AcceptedTurn = {
 };
 
 export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
+  /**
+   * Read the server's `GET /info` once and build the transport from its
+   * capabilities. A refused read throws the AI SDK's `APICallError`.
+   */
+  static async discover(
+    info: string,
+    {
+      signal,
+      ...options
+    }: Omit<ZukhrufChatTransportOptions, 'capabilities'> & {
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<ZukhrufChatTransport> {
+    const { capabilities } = await read(
+      options.fetch ?? defaultFetch,
+      info,
+      infoSchema,
+      signal,
+    );
+    return new ZukhrufChatTransport({ ...options, capabilities });
+  }
+
+  readonly capabilities: ZukhrufCapabilities;
   private readonly sessionsApi: string;
   private readonly request: typeof globalThis.fetch;
 
   constructor({
-    api,
-    fetch: request = (input, init) => globalThis.fetch(input, init),
+    capabilities,
+    fetch: request = defaultFetch,
     tools = {},
     elements = [],
   }: ZukhrufChatTransportOptions) {
-    const sessionsApi = trimTrailingSlash(api);
+    const sessionsApi = trimTrailingSlash(capabilities.chat.href);
     const descriptors: ElementDescriptor[] = elements.map(toDescriptor);
     super({
       api: sessionsApi,
@@ -108,8 +126,70 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
         headers,
       }),
     });
+    this.capabilities = capabilities;
     this.sessionsApi = sessionsApi;
     this.request = request;
+  }
+
+  /**
+   * The user's conversations in the server's order; `archived` lists only the
+   * archived ones. A refused read throws the AI SDK's `APICallError`.
+   */
+  history(
+    options: { archived?: boolean; signal?: AbortSignal } = {},
+  ): Promise<ZukhrufHistoryItem[]> {
+    const href = this.capabilities.history.href;
+    return read(
+      this.request,
+      options.archived ? `${href}?archived=true` : href,
+      historySchema,
+      options.signal,
+    );
+  }
+
+  /**
+   * Read a conversation to start a chat from. Resolves `undefined` when the
+   * server has no such session for this user, such as a new chat's id; any
+   * other refusal throws the AI SDK's `APICallError`.
+   */
+  async open(
+    chatId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ZukhrufSession | undefined> {
+    const url = sessionApi(this.sessionsApi, chatId);
+    const response = await this.request(url, { signal: options.signal });
+    if (!response.ok) {
+      const error = await refusal(response, url, 'Failed to open the session.');
+      if (
+        response.status === 404 &&
+        (
+          await safeParseJSON({
+            text: error.responseBody ?? '',
+            schema: sessionNotFoundSchema,
+          })
+        ).success
+      ) {
+        return undefined;
+      }
+      throw error;
+    }
+    const { value } = await createJsonResponseHandler(sessionBodySchema)({
+      url,
+      requestBodyValues: undefined,
+      response,
+    });
+    return {
+      // The AI SDK rejects an empty list, and a session's read is empty until its first visible message.
+      messages:
+        value.messages.length === 0
+          ? []
+          : await validateUIMessages<UIMessage>({ messages: value.messages }),
+      resume: value.status.type === 'active',
+      turns: value.turns,
+      ...(value.archivedAt === undefined
+        ? {}
+        : { archivedAt: value.archivedAt }),
+    };
   }
 
   /**
@@ -136,14 +216,7 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
       body: file,
     });
     if (!response.ok) {
-      const responseBody = await response.text();
-      throw new APICallError({
-        message: responseBody || 'Failed to upload the file.',
-        url,
-        requestBodyValues: undefined,
-        statusCode: response.status,
-        responseBody,
-      });
+      throw await refusal(response, url, 'Failed to upload the file.');
     }
     const { value } = await createJsonResponseHandler(uploadReceiptSchema)({
       url,
@@ -163,16 +236,43 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
     const url = `${sessionApi(this.sessionsApi, sessionId)}/cancel`;
     const response = await this.request(url, { method: 'POST' });
     if (!response.ok) {
-      const responseBody = await response.text();
-      throw new APICallError({
-        message: responseBody || 'Failed to cancel the turn.',
-        url,
-        requestBodyValues: undefined,
-        statusCode: response.status,
-        responseBody,
-      });
+      throw await refusal(response, url, 'Failed to cancel the turn.');
     }
   }
+}
+
+function defaultFetch(input: RequestInfo | URL, init?: RequestInit) {
+  return globalThis.fetch(input, init);
+}
+
+async function read<T>(
+  request: typeof globalThis.fetch,
+  url: string,
+  schema: FlexibleSchema<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  const response = await request(url, { signal });
+  if (!response.ok) {
+    throw await refusal(response, url, `Failed to read ${url}.`);
+  }
+  const { value } = await createJsonResponseHandler(schema)({
+    url,
+    requestBodyValues: undefined,
+    response,
+  });
+  return value;
+}
+
+/** A refused Zukhruf request as the AI SDK's `APICallError`, as `createUIApiCallError` reads a refused send. */
+async function refusal(response: Response, url: string, summary: string) {
+  const responseBody = await response.text();
+  return new APICallError({
+    message: responseBody || summary,
+    url,
+    requestBodyValues: undefined,
+    statusCode: response.status,
+    responseBody,
+  });
 }
 
 function sessionApi(sessionsApi: string, sessionId: string) {

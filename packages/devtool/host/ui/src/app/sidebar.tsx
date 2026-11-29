@@ -90,7 +90,7 @@ export function NewChatButton({ iconOnly = false }: { iconOnly?: boolean }) {
 }
 
 function PrimaryNavigation() {
-  const { discovery } = useLoaderData<typeof loader>();
+  const { transport } = useLoaderData<typeof loader>();
   return (
     <nav aria-label="Devtool views">
       <SidebarGroup>
@@ -103,7 +103,7 @@ function PrimaryNavigation() {
                 <span>History</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            {discovery?.capabilities.schedules ? (
+            {transport?.capabilities.schedules ? (
               <SidebarMenuItem>
                 <SidebarMenuButton render={<NavLink to="/scheduled/tasks" />}>
                   <CalendarClockIcon />
@@ -120,7 +120,7 @@ function PrimaryNavigation() {
 
 function RunsNavigation() {
   const navigate = useNavigate();
-  const { discovery, history, historyError } = useLoaderData<typeof loader>();
+  const { transport, history, historyError } = useLoaderData<typeof loader>();
   const selectedChatId = selectedChatIdOf(useMatches().at(-1)?.loaderData);
   const select = useCallback(
     (entry: HistoryRecord) => {
@@ -167,7 +167,7 @@ function RunsNavigation() {
                       {name}
                     </span>
                   </History.ItemTrigger>
-                  {discovery?.capabilities.traces ? (
+                  {transport?.capabilities.traces ? (
                     <NavLink
                       aria-label={`View traces for ${name}`}
                       title="View traces"

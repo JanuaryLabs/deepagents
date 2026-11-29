@@ -86,7 +86,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 export function ScheduledRoute() {
   const href =
-    useLoaderData<typeof loader>().discovery?.capabilities.schedules?.href;
+    useLoaderData<typeof loader>().transport?.capabilities.schedules?.href;
   if (!href) return null;
   return <ScheduledWorkspace href={href} />;
 }

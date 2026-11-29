@@ -11,6 +11,8 @@ import {
 import { expect, it, vi } from 'vitest';
 
 import { RuntimeEventsProvider } from '@deepagents/devtool-history';
+import { ZukhrufChatTransport } from '@deepagents/react-genai';
+import type { ComposerMediaType } from '@deepagents/react-input/browser';
 
 import { queryClient } from '../app/runtime-data.ts';
 import { DevtoolSidebar, NewChatButton } from '../app/sidebar.tsx';
@@ -149,7 +151,7 @@ it('highlights a query chat as soon as it appears in Runs', async () => {
             </RuntimeEventsProvider>
           ),
           loader: () => ({
-            discovery: { capabilities },
+            transport: new ZukhrufChatTransport({ capabilities }),
             history: [history],
             historyError: false,
           }),
@@ -179,13 +181,10 @@ it('highlights a query chat as soon as it appears in Runs', async () => {
 });
 
 it('only offers file attachments when the runtime advertises uploads, accepting what it lists up to its size limit', async () => {
-  const runtimeCapabilities = {
-    chat: { href: api },
-    history: { href: '/zukhruf/v1/history' },
-  };
   const renderChat = (
     uploads:
-      { href: string; mediaTypes?: string[]; maxBytes: number } | undefined,
+      | { href: string; mediaTypes: ComposerMediaType[]; maxBytes: number }
+      | undefined,
   ) => {
     const router = createMemoryRouter(
       [
@@ -194,12 +193,9 @@ it('only offers file attachments when the runtime advertises uploads, accepting 
           Component,
           loader: () => ({
             chatId: sessionId,
-            discovery: {
-              capabilities: {
-                ...runtimeCapabilities,
-                ...(uploads && { uploads }),
-              },
-            },
+            transport: new ZukhrufChatTransport({
+              capabilities: { ...capabilities, ...(uploads && { uploads }) },
+            }),
             initialMessages: undefined,
             sessionError: false,
             sessionExists: false,
@@ -217,7 +213,11 @@ it('only offers file attachments when the runtime advertises uploads, accepting 
     expect(screen.queryByRole('button', { name: 'Attach files' })).toBeNull();
     withoutUploads.unmount();
 
-    const withUploads = renderChat({ href: api, maxBytes: 5_000_000 });
+    const withUploads = renderChat({
+      href: api,
+      mediaTypes: ['image/*', 'video/*', 'audio/*'],
+      maxBytes: 5_000_000,
+    });
     expect(
       await screen.findByRole('button', { name: 'Attach files' }),
     ).toBeTruthy();

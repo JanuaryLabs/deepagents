@@ -1,4 +1,9 @@
-import { APICallError, type UIMessage, type UIMessageChunk } from 'ai';
+import {
+  APICallError,
+  TypeValidationError,
+  type UIMessage,
+  type UIMessageChunk,
+} from 'ai';
 import { expect, it, vi } from 'vitest';
 
 import {
@@ -7,6 +12,11 @@ import {
 } from '@deepagents/react-genai';
 
 const api = '/zukhruf/v1/session';
+const capabilities = {
+  chat: { href: api },
+  history: { href: '/zukhruf/v1/history' },
+  events: { href: '/zukhruf/v1/events' },
+};
 const sessionId = '9d1f5c40-f250-5aa9-8979-2e0ef4fc2c15';
 const tools = {
   ask_user_question: {
@@ -54,7 +64,7 @@ it('creates, continues, streams, and cancels a session', async () => {
     );
   };
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: request,
     tools,
   });
@@ -155,14 +165,14 @@ it('reconnects the AgentProvider chat ID without transport session state', async
       },
     });
   };
-  const transport = new ZukhrufChatTransport({ api, fetch: request });
+  const transport = new ZukhrufChatTransport({ capabilities, fetch: request });
   await transport.reconnectToStream({ chatId: sessionId });
   expect(requests).toEqual([`${api}/${sessionId}/stream`]);
 });
 
 it('rejects a response for a different session ID', async () => {
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: async () =>
       Response.json(
         {
@@ -209,7 +219,7 @@ it('serializes element descriptors into the request body without client fields',
     });
   };
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: request,
     elements: [
       {
@@ -255,7 +265,7 @@ it('serializes element descriptors into the request body without client fields',
 });
 
 it('resolves the default fetch implementation at request time', async () => {
-  const transport = new ZukhrufChatTransport({ api });
+  const transport = new ZukhrufChatTransport({ capabilities });
   const request = vi.fn<typeof fetch>(async (input, init) => {
     if (init?.method === 'POST') {
       return Response.json(
@@ -300,7 +310,7 @@ it('uploads a file to the session uploads endpoint and returns the receipt', asy
     url: `https://api.test${api}/${sessionId}/uploads/f1`,
   };
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: async (input, init) => {
       requests.push({ url: String(input), init });
       return Response.json(receipt, { status: 201 });
@@ -336,7 +346,7 @@ it('accepts video and audio upload receipts', async () => {
     url: `https://api.test${api}/${sessionId}/uploads/f1.mov`,
   };
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: async () => Response.json(receipt, { status: 201 }),
   });
 
@@ -359,7 +369,7 @@ it("rejects a semantically invalid upload receipt with the AI SDK's APICallError
     url: 'not a URL',
   };
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: async () => Response.json(receipt, { status: 201 }),
   });
 
@@ -381,7 +391,7 @@ it("rejects a semantically invalid upload receipt with the AI SDK's APICallError
 
 it("rejects an upload receipt that is not JSON with the AI SDK's APICallError", async () => {
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: async () =>
       new Response('<html>proxy error</html>', { status: 201 }),
   });
@@ -411,7 +421,7 @@ it("rejects a refused upload with the AI SDK's APICallError, carrying the status
     },
   };
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: async () => Response.json(body, { status: 415 }),
   });
 
@@ -433,7 +443,7 @@ it("rejects a refused upload with the AI SDK's APICallError, carrying the status
 it("rejects a refused cancel with the AI SDK's APICallError, carrying the status and the server's body", async () => {
   const body = { error: 'Internal Server Error' };
   const transport = new ZukhrufChatTransport({
-    api,
+    capabilities,
     fetch: async () => Response.json(body, { status: 500 }),
   });
 
@@ -447,4 +457,89 @@ it("rejects a refused cancel with the AI SDK's APICallError, carrying the status
     url: `${api}/${sessionId}/cancel`,
     responseBody: JSON.stringify(body),
   });
+});
+
+it("rejects an opened session whose messages are malformed with the AI SDK's TypeValidationError", async () => {
+  const transport = new ZukhrufChatTransport({
+    capabilities,
+    fetch: async () =>
+      Response.json({
+        messages: [{ id: 'message-1', role: 'user' }],
+        turns: [],
+        status: { type: 'idle' },
+      }),
+  });
+
+  const error = await transport
+    .open(sessionId)
+    .catch((error: unknown) => error);
+
+  expect(TypeValidationError.isInstance(error)).toBe(true);
+});
+
+it('reads history at the href GET /info serves, not one derived from the chat href', async () => {
+  const requests: string[] = [];
+  const request: typeof fetch = async (input) => {
+    requests.push(String(input));
+    if (String(input) === '/info') {
+      return Response.json({
+        capabilities: {
+          chat: { href: '/a/s' },
+          history: { href: '/b/h' },
+          events: { href: '/c/e' },
+        },
+      });
+    }
+    return Response.json([]);
+  };
+  const transport = await ZukhrufChatTransport.discover('/info', {
+    fetch: request,
+  });
+
+  await transport.history();
+  await transport.history({ archived: true });
+
+  expect(requests).toEqual(['/info', '/b/h', '/b/h?archived=true']);
+});
+
+it("rejects a history item or a session whose preview or archivedAt has the wrong type with the AI SDK's APICallError", async () => {
+  const item = {
+    chatId: sessionId,
+    userId: 'user-1',
+    createdAt: 1,
+    updatedAt: 1,
+    messageCount: 0,
+    status: { type: 'idle' },
+  };
+  const body = (value: unknown) => ({
+    capabilities,
+    fetch: async () => Response.json(value),
+  });
+
+  const errors = await Promise.all([
+    new ZukhrufChatTransport(body([{ ...item, preview: 42 }]))
+      .history()
+      .catch((error: unknown) => error),
+    new ZukhrufChatTransport(body([{ ...item, archivedAt: 'x' }]))
+      .history()
+      .catch((error: unknown) => error),
+    new ZukhrufChatTransport(
+      body({
+        messages: [],
+        turns: [],
+        status: { type: 'idle' },
+        archivedAt: 'x',
+      }),
+    )
+      .open(sessionId)
+      .catch((error: unknown) => error),
+  ]);
+
+  expect(
+    errors.map(
+      (error) =>
+        APICallError.isInstance(error) &&
+        TypeValidationError.isInstance(error.cause),
+    ),
+  ).toEqual([true, true, true]);
 });

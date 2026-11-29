@@ -11,6 +11,7 @@ import { RouterProvider, createMemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 
 import type { HistoryRecord } from '@deepagents/devtool-history';
+import { ZukhrufChatTransport } from '@deepagents/react-genai';
 
 import { queryClient } from '../app/runtime-data.ts';
 import type {
@@ -71,14 +72,14 @@ function renderScheduled(
   history: HistoryRecord[] = [conversation],
 ) {
   const loaderData = {
-    discovery: {
+    transport: new ZukhrufChatTransport({
       capabilities: {
         chat: { href: '/zukhruf/v1/session' },
         history: { href: '/zukhruf/v1/history' },
         events: { href: '/zukhruf/v1/events' },
         schedules: { href: SCHEDULES },
       },
-    },
+    }),
     history,
     historyError: false,
     conversation: history[0],
