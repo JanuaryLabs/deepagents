@@ -38,6 +38,7 @@ import {
   schedulesCapabilities,
 } from '@deepagents/experimental/zukhruf/schedules';
 
+import { ownerEvents } from '../../../testing/owner-events.fixture.ts';
 import {
   textResult,
   toolCallResult,
@@ -342,28 +343,6 @@ function idleChild(
 async function storedArchivedAt(storage: AgentStorage, chatId: string) {
   return archivedAtSchema.parse((await storage.store.getChat(chatId))?.metadata)
     .zukhruf.archivedAt;
-}
-
-/** The owner events of a GET /events response, one per SSE data frame, until the stream ends. */
-async function* ownerEvents(
-  response: Response,
-): AsyncGenerator<Record<string, unknown>> {
-  assert.ok(response.body);
-  let buffered = '';
-  for await (const chunk of response.body.pipeThrough(
-    new TextDecoderStream(),
-  )) {
-    buffered += chunk;
-    const frames = buffered.split('\n\n');
-    buffered = frames.pop() ?? '';
-    for (const frame of frames) {
-      if (frame.startsWith('data: ')) {
-        yield z
-          .record(z.string(), z.unknown())
-          .parse(JSON.parse(frame.slice('data: '.length)));
-      }
-    }
-  }
 }
 
 /** The next `count` lifecycle changes of the owner events, sorted by id. */
