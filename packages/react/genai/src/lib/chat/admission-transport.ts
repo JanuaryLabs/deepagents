@@ -54,6 +54,7 @@ export function admissionTransport<M extends UIMessage>(
         }
         const withdrawn = new TurnRefusedError(error.cause, {
           withdrawn: true,
+          uploaded: [],
         });
         admit({ messageId: sent.id, outcome: 'refused', error: withdrawn });
         throw withdrawn;

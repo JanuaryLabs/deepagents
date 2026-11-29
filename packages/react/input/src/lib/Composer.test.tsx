@@ -7045,7 +7045,7 @@ function UploadedFilesScenario({
 }: {
   draftKey?: string;
   restores: { label: string; source: ComposerDraftSource }[];
-  send: (submission: ComposerSubmission) => Promise<unknown> | void;
+  send: NonNullable<ComposerRootProps['onSubmit']>;
 }) {
   return (
     <Composer.Root {...rootWords} draftKey={draftKey} onSubmit={send}>
@@ -7291,6 +7291,95 @@ describe('Composer uploaded files (#6509)', () => {
       text: '',
       tiles: [{ name: '[Audio #1]', title: 'note.m4a', src: null }],
     });
+  });
+
+  it('gives a sent file the host stored back as an uploaded file, matched by the File itself, and keeps the other as its atom (#6553)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const sent: ComposerSubmission[] = [];
+    const { user, prompt, tiles } = renderUploadedFiles({
+      restores: [],
+      send: (submission, context) => {
+        sent.push(submission);
+        if (sent.length > 1) return;
+        context.uploaded(submission.files[1], uploadedImage);
+        return Promise.reject(new Error('Refused'));
+      },
+    });
+    await user.upload(screen.getByLabelText('Attach media files'), [
+      new File(['aa'], 'shot.png', { type: 'image/png' }),
+      new File(['bbbb'], 'shot.png', { type: 'image/png' }),
+    ]);
+    await waitFor(() => expect(prompt().textContent).toContain('[Image #2]'));
+    await user.click(prompt());
+    await user.keyboard('compare');
+
+    fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Refused'),
+    );
+    expect({
+      text: prompt().textContent,
+      tiles: tiles().map(({ name, title, src }) => ({
+        name,
+        title,
+        receipt: src === uploadedImage.url,
+      })),
+    }).toEqual({
+      text: '[Image #2]  compare',
+      tiles: [
+        { name: '[Image #1]', title: 'photo.png', receipt: true },
+        { name: '[Image #2]', title: 'shot.png', receipt: false },
+      ],
+    });
+    fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
+    expect(
+      sent.map(({ uploadedFiles, files, prompt }) => ({
+        uploadedFiles,
+        files: files.map((file) => file.size),
+        prompt,
+      })),
+    ).toEqual([
+      {
+        uploadedFiles: [],
+        files: [2, 4],
+        prompt: '[Image #1] [Image #2] compare',
+      },
+      {
+        uploadedFiles: [uploadedImage],
+        files: [2],
+        prompt: '[Image #2]  compare',
+      },
+    ]);
+  });
+
+  it('refuses to take a File the send did not attach as uploaded (#6553)', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const refusals: unknown[] = [];
+    const { user, prompt } = renderUploadedFiles({
+      restores: [],
+      send: (_submission, context) => {
+        try {
+          context.uploaded(
+            new File(['x'], 'other.png', { type: 'image/png' }),
+            uploadedImage,
+          );
+        } catch (error) {
+          refusals.push(error instanceof Error ? error.message : error);
+        }
+      },
+    });
+    await user.upload(
+      screen.getByLabelText('Attach media files'),
+      new File(['aa'], 'shot.png', { type: 'image/png' }),
+    );
+    await waitFor(() => expect(prompt().textContent).toContain('[Image #1]'));
+
+    fireEvent.keyDown(prompt(), { key: 'Enter', code: 'Enter' });
+
+    expect(refusals).toEqual(['other.png was not attached to this send.']);
   });
 
   it('keeps uploaded files out of the prompt history', async () => {
