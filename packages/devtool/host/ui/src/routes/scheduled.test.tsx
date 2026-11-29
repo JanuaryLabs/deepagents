@@ -10,8 +10,10 @@ import {
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 
-import type { HistoryRecord } from '@deepagents/devtool-history';
-import { ZukhrufChatTransport } from '@deepagents/react-genai';
+import {
+  ZukhrufChatTransport,
+  type ZukhrufHistoryItem,
+} from '@deepagents/react-genai';
 
 import { queryClient } from '../app/runtime-data.ts';
 import type {
@@ -22,7 +24,7 @@ import { ScheduledRoute } from './scheduled.tsx';
 
 const SCHEDULES = '/zukhruf/v1/schedules';
 
-const conversation: HistoryRecord = {
+const conversation: ZukhrufHistoryItem = {
   chatId: '9d1f5c40-f250-4aa9-8979-2e0ef4fc2c15',
   userId: 'user-1',
   title: 'Research market',
@@ -69,7 +71,7 @@ function schedulesApi(
 
 function renderScheduled(
   path: string,
-  history: HistoryRecord[] = [conversation],
+  history: ZukhrufHistoryItem[] = [conversation],
 ) {
   const loaderData = {
     transport: new ZukhrufChatTransport({
@@ -350,7 +352,7 @@ it.each(Object.entries(unreadableRuns))(
 
 const preview = 'What does the lab report say about potassium?';
 
-const untitled: HistoryRecord = {
+const untitled: ZukhrufHistoryItem = {
   chatId: conversation.chatId,
   userId: conversation.userId,
   preview,

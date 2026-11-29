@@ -41,8 +41,8 @@ Ownership:
   and [`../host/ui/src/app/schedules-data.ts`](../host/ui/src/app/schedules-data.ts)
   own the capability-gated Scheduled workspace and its data access.
 - [`../history/src/index.tsx`](../history/src/index.tsx) owns `History.Root`,
-  `History.Item`, `History.ItemTrigger`, `History.Empty`, `ChatStatusIcon`,
-  `RuntimeEventsProvider`, and the `HistoryRecord` model.
+  `History.Item`, `History.ItemTrigger`, `History.Empty`, `ChatStatusIcon`
+  and `RuntimeEventsProvider`, typed with experimental's `AgentHistoryItem`.
 - [`../host/src/traces/index.ts`](../host/src/traces/index.ts) exports trace
   integration through `@deepagents/devtool/traces`, including telemetry
   recording, the trace reader, and HTTP routes.

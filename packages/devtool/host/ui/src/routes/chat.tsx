@@ -1,4 +1,4 @@
-import { type UIMessage, validateUIMessages } from 'ai';
+import type { UIMessage } from 'ai';
 import { cn } from 'cn';
 import {
   type LoaderFunctionArgs,
@@ -8,7 +8,6 @@ import {
   useNavigate,
   useRevalidator,
 } from 'react-router';
-import { z } from 'zod';
 
 import { ChildProgressList } from '@deepagents/devtool-history';
 import {
@@ -39,9 +38,6 @@ import { loadRuntime } from '../app/runtime-data.ts';
 import { TOOL_REGISTRY } from '../app/tools.tsx';
 import { ChatCompaction } from './chat-compaction.tsx';
 
-/** The session read; `validateUIMessages` checks each message. */
-const sessionSchema = z.object({ messages: z.array(z.unknown()) });
-
 export async function loader(args: LoaderFunctionArgs) {
   const { params, request } = args;
   const chatId =
@@ -51,52 +47,30 @@ export async function loader(args: LoaderFunctionArgs) {
   }
   const runtime = await loadRuntime(request.signal);
   const conversation = runtime.history.find((entry) => entry.chatId === chatId);
-  const api = runtime.transport?.capabilities.chat.href;
-  if (!api || (!params.sessionId && !conversation && !runtime.historyError)) {
+  if (
+    !runtime.transport ||
+    (!params.sessionId && !conversation && !runtime.historyError)
+  ) {
     return {
       ...runtime,
       chatId,
       conversation,
       initialMessages: undefined,
-      sessionExists: false,
+      resume: false,
       sessionError: false,
     };
   }
   try {
-    const response = await fetch(`${api}/${encodeURIComponent(chatId)}`, {
+    const session = await runtime.transport.open(chatId, {
       signal: request.signal,
     });
-    if (response.status === 404 && !params.sessionId) {
-      return {
-        ...runtime,
-        chatId,
-        conversation,
-        initialMessages: undefined,
-        sessionExists: false,
-        sessionError: false,
-      };
-    }
-    if (!response.ok) {
-      throw new Error(`Session request failed: ${response.status}`);
-    }
-    const body = sessionSchema.safeParse(await response.json());
-    if (!body.success) {
-      throw new Error('Session response did not include messages');
-    }
     return {
       ...runtime,
       chatId,
       conversation,
-      // The AI SDK rejects an empty list, and a session's read is empty until
-      // its first visible message.
-      initialMessages:
-        body.data.messages.length === 0
-          ? []
-          : await validateUIMessages<UIMessage>({
-              messages: body.data.messages,
-            }),
-      sessionExists: true,
-      sessionError: false,
+      initialMessages: session?.messages,
+      resume: session?.resume ?? false,
+      sessionError: params.sessionId !== undefined && session === undefined,
     };
   } catch {
     return {
@@ -104,7 +78,7 @@ export async function loader(args: LoaderFunctionArgs) {
       chatId,
       conversation,
       initialMessages: undefined,
-      sessionExists: false,
+      resume: false,
       sessionError: true,
     };
   }
@@ -128,7 +102,7 @@ export function Component() {
 }
 
 function ChatSessionBoundary({ chatId }: { chatId: string }) {
-  const { transport, initialMessages, sessionError, sessionExists } =
+  const { transport, initialMessages, sessionError, resume } =
     useLoaderData<typeof loader>();
 
   if (!transport) {
@@ -143,7 +117,7 @@ function ChatSessionBoundary({ chatId }: { chatId: string }) {
       transport={transport}
       chatId={chatId}
       initialMessages={initialMessages}
-      sessionExists={sessionExists}
+      resume={resume}
       supportsUploads={transport.capabilities.uploads !== undefined}
       acceptedMediaTypes={transport.capabilities.uploads?.mediaTypes}
       maxUploadBytes={transport.capabilities.uploads?.maxBytes}
@@ -155,7 +129,7 @@ function ChatSession({
   transport,
   chatId,
   initialMessages,
-  sessionExists,
+  resume,
   supportsUploads,
   acceptedMediaTypes,
   maxUploadBytes,
@@ -163,7 +137,7 @@ function ChatSession({
   transport: ZukhrufChatTransport;
   chatId: string;
   initialMessages?: UIMessage[];
-  sessionExists: boolean;
+  resume: boolean;
   supportsUploads: boolean;
   acceptedMediaTypes?: readonly ComposerMediaType[];
   maxUploadBytes?: number;
@@ -180,7 +154,7 @@ function ChatSession({
       onResetChat={(nextChatId) => {
         void navigate(`/chat?chatId=${encodeURIComponent(nextChatId)}`);
       }}
-      resume={sessionExists}
+      resume={resume}
       registry={TOOL_REGISTRY}
       transport={transport}
     >

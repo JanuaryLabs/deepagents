@@ -85,9 +85,14 @@ it('loads the same query chat ID before creation and after reload', async () => 
     .fn<() => (typeof history)[]>()
     .mockReturnValueOnce([])
     .mockReturnValueOnce([history]);
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValue(Response.json({ sessionId, messages }));
+  const request = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      sessionId,
+      messages,
+      turns: [],
+      status: { type: 'idle' },
+    }),
+  );
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     if (input === infoHref) {
       return Promise.resolve(Response.json({ capabilities }));
@@ -102,7 +107,7 @@ it('loads the same query chat ID before creation and after reload', async () => 
       chatId: sessionId,
       conversation: undefined,
       initialMessages: undefined,
-      sessionExists: false,
+      resume: false,
       sessionError: false,
     });
 
@@ -111,7 +116,7 @@ it('loads the same query chat ID before creation and after reload', async () => 
       chatId: sessionId,
       conversation: history,
       initialMessages: messages,
-      sessionExists: true,
+      resume: false,
       sessionError: false,
     });
     expect(request).toHaveBeenCalledOnce();
@@ -198,7 +203,7 @@ it('only offers file attachments when the runtime advertises uploads, accepting 
             }),
             initialMessages: undefined,
             sessionError: false,
-            sessionExists: false,
+            resume: false,
           }),
         },
       ],

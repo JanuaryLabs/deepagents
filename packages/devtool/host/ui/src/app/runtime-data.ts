@@ -1,10 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 
 import {
-  type HistoryRecord,
-  isHistoryRecord,
-} from '@deepagents/devtool-history';
-import {
   ZukhrufChatTransport,
   serializeToolsRegistry,
 } from '@deepagents/react-genai';
@@ -43,24 +39,10 @@ export async function loadRuntime(signal: AbortSignal) {
     transport = discovered;
     const history = await queryClient.fetchQuery({
       queryKey: ['runtime', 'history', discovered.capabilities.history.href],
-      queryFn: async () =>
-        parseHistory(await read(discovered.capabilities.history.href, signal)),
+      queryFn: () => discovered.history({ signal }),
     });
     return { transport, history, historyError: false };
   } catch {
     return { transport, history: [], historyError: true };
   }
-}
-
-async function read(url: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
-  return response.json();
-}
-
-function parseHistory(body: unknown): HistoryRecord[] {
-  if (!Array.isArray(body) || !body.every(isHistoryRecord)) {
-    throw new Error('History response is not a list of conversations');
-  }
-  return body;
 }

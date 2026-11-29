@@ -3,7 +3,7 @@ import { Msw } from '@zukhruf/testing/msw';
 import { HttpResponse, http } from 'msw';
 import { expect, it } from 'vitest';
 
-import type { HistoryRecord } from '@deepagents/devtool-history';
+import type { ZukhrufHistoryItem } from '@deepagents/react-genai';
 
 import { TracesView } from './view.tsx';
 
@@ -11,7 +11,7 @@ const msw = new Msw();
 const tracesHref = '/zukhruf/v1/traces';
 
 it('heads the traces of a conversation with no title by its preview', async () => {
-  const conversation: HistoryRecord = {
+  const conversation: ZukhrufHistoryItem = {
     chatId: '9d1f5c40-f250-4aa9-8979-2e0ef4fc2c15',
     userId: 'user-1',
     preview: 'What does the lab report say about potassium?',
