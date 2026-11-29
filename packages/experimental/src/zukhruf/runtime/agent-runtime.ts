@@ -962,6 +962,8 @@ class RuntimeHost implements AsyncDisposable {
    * The write holds the store's lock, so a title model still running for the
    * session's first turn finds the title changed and keeps this one. Any
    * other chat, and one being deleted, rejects with ConversationNotFoundError.
+   * It resolves after the rename is published as a `titled` status event,
+   * which every rename emits, one to the same title included.
    */
   async setSessionTitle(
     conversation: ConversationId,
@@ -976,12 +978,19 @@ class RuntimeHost implements AsyncDisposable {
         if (!root || !this.#ownsRoot(root) || root.deletingAt !== undefined) {
           throw new ConversationNotFoundError(conversation.chatId);
         }
-        return { title: trimmed };
+        // Strictly later than the last rename, so two renames to the same
+        // title within one millisecond still read as two.
+        const titledAt = Math.max(Date.now(), (root.titledAt ?? 0) + 1);
+        return {
+          title: trimmed,
+          metadata: root.titled(titledAt).toMetadata(chat.metadata),
+        };
       });
     } catch (error) {
       if (!(error instanceof ChatNotFoundError)) throw error;
       throw new ConversationNotFoundError(conversation.chatId);
     }
+    await this.#conversationStatus.publish(conversation);
   }
 
   /**

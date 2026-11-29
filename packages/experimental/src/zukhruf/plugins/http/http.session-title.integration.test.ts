@@ -8,7 +8,11 @@ import { test } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import {
+  type ContextStore,
+  InMemoryContextStore,
+  SqliteStreamStore,
+} from '@deepagents/context';
 import {
   AgentRuntime,
   PgBossTurnQueue,
@@ -20,7 +24,11 @@ import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
 
 import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../../../testing/controlled-agent-storage.fixture.ts';
-import { textResult } from '../../../testing/stream-results.fixture.ts';
+import { ownerEvents } from '../../../testing/owner-events.fixture.ts';
+import {
+  textResult,
+  toolCallResult,
+} from '../../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../../testing/streams-for.fixture.ts';
 
 const MOUNT = '/zukhruf/v1';
@@ -38,32 +46,35 @@ const errorBodySchema = z.looseObject({
   cause: z.looseObject({ code: z.string() }),
 });
 
-const stack = defineStack(async (resources) => {
-  const database = resources.use(new PGlite());
-  const boss = resources.adopt(
-    new PgBoss({ db: fromPglite(database), backend: 'pglite' }),
-    (boss) => boss.stop({ graceful: false }),
-  );
-  boss.on('error', (error) => {
-    throw error;
-  });
-  await boss.start();
-  return {
-    storage: new ControlledAgentStorage({
-      queue: await PgBossTurnQueue.create(boss, {
-        pollingIntervalSeconds: 0.5,
-        schema: 'pgboss',
-      }),
-      store: new InMemoryContextStore(),
-      streams: streamsFor(
-        resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
-          store.close(),
+/** The test's stack over `store`, a fresh one unless the test reads it. */
+function stack(store: ContextStore = new InMemoryContextStore()) {
+  return defineStack(async (resources) => {
+    const database = resources.use(new PGlite());
+    const boss = resources.adopt(
+      new PgBoss({ db: fromPglite(database), backend: 'pglite' }),
+      (boss) => boss.stop({ graceful: false }),
+    );
+    boss.on('error', (error) => {
+      throw error;
+    });
+    await boss.start();
+    return {
+      storage: new ControlledAgentStorage({
+        queue: await PgBossTurnQueue.create(boss, {
+          pollingIntervalSeconds: 0.5,
+          schema: 'pgboss',
+        }),
+        store,
+        streams: streamsFor(
+          resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
+            store.close(),
+          ),
         ),
-      ),
-      mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
-    }),
-  };
-});
+        mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+      }),
+    };
+  });
+}
 
 function setTitle(
   app: Hono<HttpEnv>,
@@ -95,6 +106,65 @@ async function errorCode(response: Response) {
   };
 }
 
+function clerk() {
+  return new AgentRuntime(
+    defineAgent({
+      name: 'clerk',
+      model: new MockLanguageModelV4({
+        doStream: async () => textResult('Done.'),
+      }),
+      sandbox: buildSandbox(),
+      instructions: [],
+    }),
+  );
+}
+
+/** http(host) behind the x-user-id header, user-1 when it is absent. */
+function serve(host: Parameters<typeof http>[0]) {
+  const app = new Hono<HttpEnv>();
+  app.use(`${MOUNT}/*`, (context, next) => {
+    context.set('userId', context.req.header('x-user-id') ?? 'user-1');
+    return next();
+  });
+  app.route(MOUNT, http(host));
+  return app;
+}
+
+/** Admits the session's first message; no worker runs it. */
+async function startSession(
+  app: Hono<HttpEnv>,
+  sessionId: string,
+  userId = 'user-1',
+) {
+  const response = await app.request(`${MOUNT}/session/${sessionId}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-user-id': userId },
+    body: JSON.stringify({
+      sessionId,
+      message: {
+        id: `message-${randomUUID()}`,
+        role: 'user',
+        parts: [{ type: 'text', text: 'Renew my passport' }],
+      },
+      trigger: 'submit-message',
+    }),
+  });
+  assert.equal(response.status, 202);
+}
+
+/** The next owner event that carries a title. */
+async function nextTitle(events: AsyncGenerator<Record<string, unknown>>) {
+  for (;;) {
+    const { value, done } = await events.next();
+    assert.ok(!done);
+    if (value.title !== undefined) return value;
+  }
+}
+
+function titled(id: string, title: string) {
+  return { type: 'change', resource: 'conversation', id, title };
+}
+
 test('POST /session/:sessionId/title renames the session with 204 for its owner, answers 400 for an empty title, 404 for another user or an unknown session, and 405 for other methods', async (t) => {
   const runtime = new AgentRuntime(
     defineAgent({
@@ -106,7 +176,7 @@ test('POST /session/:sessionId/title renames the session with 204 for its owner,
       instructions: [],
     }),
   );
-  await using host = await runtime.initialize(stack);
+  await using host = await runtime.initialize(stack());
   await host.work();
   const app = new Hono<HttpEnv>();
   app.use(`${MOUNT}/*`, (context, next) => {
@@ -183,7 +253,7 @@ test('GET /history lists a session with its preview as soon as POST /session/:se
       instructions: [],
     }),
   );
-  await using host = await runtime.initialize(stack);
+  await using host = await runtime.initialize(stack());
   const app = new Hono<HttpEnv>();
   app.use(`${MOUNT}/*`, (context, next) => {
     context.set('userId', 'user-1');
@@ -225,5 +295,204 @@ test('GET /history lists a session with its preview as soon as POST /session/:se
       .parse(await response.json())
       .map(({ chatId, title, preview }) => ({ chatId, title, preview })),
     [{ chatId: sessionId, title: undefined, preview: 'What does this show?' }],
+  );
+});
+
+test('GET /events tells the owner of each POST /session/:sessionId/title with one change that carries the trimmed title and nothing else', async (t) => {
+  await using host = await clerk().initialize(stack());
+  const app = serve(host);
+  const sessionId = randomUUID();
+  await startSession(app, sessionId);
+  // The stream ends when the test ends.
+  const events = ownerEvents(
+    await app.request(`${MOUNT}/events`, { signal: t.signal }),
+  );
+  const ready = (await events.next()).value;
+
+  const first = (await setTitle(app, sessionId, { title: '  Trip to Amman ' }))
+    .status;
+  const firstEvent = await nextTitle(events);
+  const second = (await setTitle(app, sessionId, { title: 'Amman, May' }))
+    .status;
+  const secondEvent = await nextTitle(events);
+
+  assert.deepStrictEqual(
+    { ready, first, firstEvent, second, secondEvent },
+    {
+      ready: { type: 'ready' },
+      first: 204,
+      firstEvent: titled(sessionId, 'Trip to Amman'),
+      second: 204,
+      secondEvent: titled(sessionId, 'Amman, May'),
+    },
+  );
+});
+
+test('GET /events tells the owner of every rename, a rename to the title the session already has included', async (t) => {
+  await using host = await clerk().initialize(stack());
+  const app = serve(host);
+  const sessionId = randomUUID();
+  await startSession(app, sessionId);
+  // The stream ends when the test ends.
+  const events = ownerEvents(
+    await app.request(`${MOUNT}/events`, { signal: t.signal }),
+  );
+  const ready = (await events.next()).value;
+
+  const first = (await setTitle(app, sessionId, { title: 'Trip to Amman' }))
+    .status;
+  const firstEvent = await nextTitle(events);
+  const second = (await setTitle(app, sessionId, { title: ' Trip to Amman' }))
+    .status;
+  const secondEvent = await nextTitle(events);
+
+  assert.deepStrictEqual(
+    { ready, first, firstEvent, second, secondEvent },
+    {
+      ready: { type: 'ready' },
+      first: 204,
+      firstEvent: titled(sessionId, 'Trip to Amman'),
+      second: 204,
+      secondEvent: titled(sessionId, 'Trip to Amman'),
+    },
+  );
+});
+
+test("GET /events tells another user nothing of the owner's rename", async (t) => {
+  await using host = await clerk().initialize(stack());
+  const app = serve(host);
+  const owned = randomUUID();
+  const theirs = randomUUID();
+  await startSession(app, owned);
+  await startSession(app, theirs, 'user-2');
+  // The stream ends when the test ends.
+  const events = ownerEvents(
+    await app.request(`${MOUNT}/events`, {
+      headers: { 'x-user-id': 'user-2' },
+      signal: t.signal,
+    }),
+  );
+  const ready = (await events.next()).value;
+
+  const ownerRenamed = (await setTitle(app, owned, { title: 'Trip to Amman' }))
+    .status;
+  const otherRenamed = (
+    await setTitle(app, theirs, { title: 'Tax return' }, 'user-2')
+  ).status;
+  const event = await nextTitle(events);
+
+  assert.deepStrictEqual(
+    { ready, ownerRenamed, otherRenamed, event },
+    {
+      ready: { type: 'ready' },
+      ownerRenamed: 204,
+      otherRenamed: 204,
+      event: titled(theirs, 'Tax return'),
+    },
+  );
+});
+
+test("GET /events never carries a sub-agent chat's title, while the root's rename still arrives", async (t) => {
+  const store = new InMemoryContextStore();
+  const sandbox = buildSandbox();
+  const rootModel: MockLanguageModelV4 = new MockLanguageModelV4({
+    doStream: async () =>
+      rootModel.doStreamCalls.length === 1
+        ? toolCallResult({
+            toolCallId: 'spawn-1',
+            toolName: 'spawn_agent',
+            input: JSON.stringify({
+              agent_type: 'worker',
+              task_name: 'lookup',
+              message: 'Find the renewal fee',
+              fork_turns: 'none',
+            }),
+          })
+        : textResult('Spawned.'),
+  });
+  const runtime = new AgentRuntime(
+    defineAgent({
+      name: 'clerk',
+      model: rootModel,
+      sandbox,
+      instructions: [],
+      subagents: [
+        defineAgent({
+          name: 'worker',
+          model: new MockLanguageModelV4({
+            doStream: async () => textResult('Done.'),
+          }),
+          sandbox,
+          instructions: [],
+        }),
+      ],
+    }),
+  );
+  await using host = await runtime.initialize(stack(store));
+  await host.work();
+  const app = serve(host);
+  const sessionId = randomUUID();
+  await startSession(app, sessionId);
+  const childId = await waitFor(
+    async () => {
+      const response = await app.request(`${MOUNT}/history`);
+      const [session] = z
+        .array(
+          z.looseObject({
+            children: z.array(
+              z.looseObject({ chatId: z.string(), state: z.string() }),
+            ),
+          }),
+        )
+        .parse(await response.json());
+      assert.deepStrictEqual(
+        session?.children.map(({ state }) => state),
+        ['completed'],
+      );
+      return session.children[0].chatId;
+    },
+    { interval: 50, signal: t.signal },
+  );
+  // No public surface renames a sub-agent's chat, so the test writes its title.
+  await store.updateChat(childId, () => ({ title: 'Renewal fee' }));
+  // The stream ends when the test ends.
+  const events = ownerEvents(
+    await app.request(`${MOUNT}/events`, { signal: t.signal }),
+  );
+  const ready = (await events.next()).value;
+
+  // Archiving publishes the root, then its sub-agent's chat.
+  const archived = (
+    await app.request(`${MOUNT}/session/${sessionId}/archive`, {
+      method: 'POST',
+    })
+  ).status;
+  const renamed = (await setTitle(app, sessionId, { title: 'Trip to Amman' }))
+    .status;
+  const seen: Record<string, unknown>[] = [];
+  for (;;) {
+    const { value, done } = await events.next();
+    assert.ok(!done);
+    seen.push(value);
+    if (value.title === 'Trip to Amman') break;
+  }
+
+  assert.deepStrictEqual(
+    {
+      ready,
+      archived,
+      renamed,
+      childEvents: seen
+        .filter(({ id }) => id === childId)
+        .map(({ title, lifecycle }) => ({ title, lifecycle })),
+      rename: seen.at(-1),
+    },
+    {
+      ready: { type: 'ready' },
+      archived: 204,
+      renamed: 204,
+      childEvents: [{ title: undefined, lifecycle: 'archived' }],
+      rename: titled(sessionId, 'Trip to Amman'),
+    },
   );
 });

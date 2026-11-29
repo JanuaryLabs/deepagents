@@ -1373,7 +1373,17 @@ lifecycle}` per member.
   `zukhruf/session-title-empty`); any other chat, and one being deleted, rejects with
   `ConversationNotFoundError`. It writes under the same lock, so a title model still running for
   the first turn keeps the rename. `POST /session/:sessionId/title` with `{ title }` answers 204.
-  Nothing is published on `GET /events` for a rename yet (Codex sends `thread/name/updated`).
+- **A rename is announced (Codex `thread/name/updated`, #6436).** `setSessionTitle` stores the
+  rename's time in the root's `metadata.zukhruf.titledAt` beside the title, strictly later than the
+  last one, and resolves after it publishes the conversation's status. The projector reads the
+  root's stored title and `titledAt` and compares the pair with the one this process last saw, as
+  it does `archivedAt`: a pair it has not seen emits `{ type: 'titled', conversation, title }`, and
+  a projection whose status is unchanged still hints other processes, which re-read the same pair.
+  So every rename is announced, one to the same title included, as Codex sends
+  `thread/name/updated` on every set; only a root announces. A process that first projects a
+  titled root (after a restart, or on an observer's first hint) announces its title once, and a
+  title that `chat()` writes is announced at the next projection. `GET /events` carries it as
+  `{ type: 'change', resource: 'conversation', id, title }`.
 - **The preview is stored at admission (#6436).** `enqueue` creates a missing root with the same
   `loadOrCreateRoot` that `resolve()` uses, inside the admission, so a session is in `listHistory`
   as soon as its first message is admitted, by HTTP, `AgentRuntime.enqueue` or a schedule alike. A

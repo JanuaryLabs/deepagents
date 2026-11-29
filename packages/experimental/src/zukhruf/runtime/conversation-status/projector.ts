@@ -13,7 +13,7 @@ import {
 } from '@deepagents/context';
 
 import type { AgentDirectory } from '../../control-plane/agent-directory.ts';
-import type { AgentThread } from '../../control-plane/agent-thread.ts';
+import { AgentThread } from '../../control-plane/agent-thread.ts';
 import { AgentTurnId } from '../../control-plane/agent-turn-id.ts';
 import type { ConversationId } from '../../mailbox/types.ts';
 import type {
@@ -69,12 +69,26 @@ export interface ConversationUnarchived {
   conversation: ConversationId;
 }
 
+/** Codex's `thread/name/updated`: the root conversation was renamed to `title`. */
+export interface ConversationTitled {
+  type: 'titled';
+  conversation: ConversationId;
+  title: string;
+}
+
 export type ConversationStatusEvent =
   | ConversationStatusChange
   | ConversationDeleted
   | ConversationArchived
   | ConversationUnarchived
+  | ConversationTitled
   | { type: 'reset' };
+
+/** A root's title and the time it was last renamed. */
+interface RootTitle {
+  title: string;
+  titledAt?: number;
+}
 
 type ProjectorEvent =
   ConversationStatusEvent | { type: 'error'; error: unknown };
@@ -156,6 +170,8 @@ export class ConversationStatusProjector {
   >();
   /** The archivedAt each conversation had when this process last projected it. */
   readonly #archivedAt = new Map<string, number | undefined>();
+  /** The title and rename time each root had when this process last projected it. */
+  readonly #titled = new Map<string, RootTitle>();
   readonly #publishing = new Mutex(new MemoryStore());
   readonly #closing = new AbortController();
   #subscribers = 0;
@@ -337,6 +353,7 @@ export class ConversationStatusProjector {
     let change: ConversationStatusChange | ConversationDeleted;
     let archivedAt: number | undefined;
     let archiving = false;
+    let title: RootTitle | undefined;
     const id = { chatId: conversation.chatId, userId: conversation.userId };
     try {
       if (await this.#isGone(conversation)) {
@@ -348,6 +365,7 @@ export class ConversationStatusProjector {
         // A mark this process has not seen yet is an archive; a mark it
         // saw that is gone is an unarchive.
         archiving = archivedAt !== this.#archivedAt.get(key);
+        if (thread?.path.isRoot) title = await this.#title(conversation);
         const child = thread ? await this.#child(thread) : undefined;
         change = {
           type: 'change',
@@ -368,10 +386,37 @@ export class ConversationStatusProjector {
         conversation: id,
       });
     }
-    if (isDeepStrictEqual(this.#last.get(key), change)) return archiving;
+    let titling = false;
+    if (title === undefined) {
+      this.#titled.delete(key);
+    } else {
+      // A title or rename time this process has not seen yet is a rename.
+      titling = !isDeepStrictEqual(this.#titled.get(key), title);
+      this.#titled.set(key, title);
+      if (titling) {
+        this.#emit({ type: 'titled', conversation: id, title: title.title });
+      }
+    }
+    if (isDeepStrictEqual(this.#last.get(key), change)) {
+      return archiving || titling;
+    }
     this.#last.set(key, change);
     this.#emit(change);
     return true;
+  }
+
+  /** The root's title and rename time, read from one chat row so they agree. */
+  async #title(conversation: ConversationId): Promise<RootTitle | undefined> {
+    const chat = await this.#store.getChat(conversation.chatId);
+    if (chat?.title === undefined) return undefined;
+    const titledAt = AgentThread.fromMetadata(
+      conversation,
+      chat.metadata,
+    )?.titledAt;
+    return {
+      title: chat.title,
+      ...(titledAt === undefined ? {} : { titledAt }),
+    };
   }
 
   /**

@@ -284,7 +284,9 @@ its attached uploads and cut at 60 graphemes, stored when the message is admitte
 listed before any worker runs. `GET /events` tells the owner
 of each session and sub-agent chat that was deleted, archived or unarchived
 with `{ type: 'change', resource: 'conversation', id, lifecycle }`, where
-`lifecycle` is `deleted`, `archived` or `unarchived`. `GET /info` advertises mount-relative
+`lifecycle` is `deleted`, `archived` or `unarchived`, and of each rename of a
+session, one to the same title included, with
+`{ type: 'change', resource: 'conversation', id, title }`. `GET /info` advertises mount-relative
 `capabilities.history.href` and `capabilities.chat.href`. A runtime plugin's
 `initialize(host)` returns its typed transport-neutral running phase, which
 `host.plugin(definition)` returns. Transport packages bind those exact running

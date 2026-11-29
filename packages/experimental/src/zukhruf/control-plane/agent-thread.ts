@@ -16,6 +16,8 @@ export interface AgentThreadOptions {
   archivedAt?: number;
   /** The session's first user message as one line; set only on a root. */
   preview?: string;
+  /** When the session was last renamed; set only on a root. */
+  titledAt?: number;
 }
 
 /** Durable identity and persisted metadata for one agent instance. */
@@ -39,6 +41,8 @@ export class AgentThread {
   readonly archivedAt?: number;
   /** The session's first user message as one line, for a list of sessions. */
   readonly preview?: string;
+  /** When the session was last renamed, so a rename to the same title still reads as a rename. */
+  readonly titledAt?: number;
 
   constructor(options: AgentThreadOptions) {
     AgentThread.#assertTopology(options);
@@ -54,6 +58,7 @@ export class AgentThread {
     this.deletingAt = options.deletingAt;
     this.archivedAt = options.archivedAt;
     this.preview = options.preview;
+    this.titledAt = options.titledAt;
   }
 
   static root(
@@ -101,6 +106,7 @@ export class AgentThread {
       deletingAt,
       archivedAt,
       preview,
+      titledAt,
     } = zukhruf;
     if (
       typeof path !== 'string' ||
@@ -109,7 +115,8 @@ export class AgentThread {
       (lastTurnId !== undefined && typeof lastTurnId !== 'string') ||
       (deletingAt !== undefined && typeof deletingAt !== 'number') ||
       (archivedAt !== undefined && typeof archivedAt !== 'number') ||
-      (preview !== undefined && typeof preview !== 'string')
+      (preview !== undefined && typeof preview !== 'string') ||
+      (titledAt !== undefined && typeof titledAt !== 'number')
     ) {
       return undefined;
     }
@@ -133,6 +140,7 @@ export class AgentThread {
         ...(deletingAt === undefined ? {} : { deletingAt }),
         ...(archivedAt === undefined ? {} : { archivedAt }),
         ...(preview === undefined ? {} : { preview }),
+        ...(titledAt === undefined ? {} : { titledAt }),
       });
     } catch {
       return undefined;
@@ -145,6 +153,11 @@ export class AgentThread {
 
   withPreview(preview: string): AgentThread {
     return new AgentThread({ ...this.#options(), preview });
+  }
+
+  /** This root, renamed at `titledAt`. */
+  titled(titledAt: number): AgentThread {
+    return new AgentThread({ ...this.#options(), titledAt });
   }
 
   /** This root, marked as being deleted since `deletingAt`. */
@@ -175,6 +188,7 @@ export class AgentThread {
       ...(this.deletingAt === undefined ? {} : { deletingAt: this.deletingAt }),
       ...(this.archivedAt === undefined ? {} : { archivedAt: this.archivedAt }),
       ...(this.preview === undefined ? {} : { preview: this.preview }),
+      ...(this.titledAt === undefined ? {} : { titledAt: this.titledAt }),
     };
   }
 
@@ -202,6 +216,7 @@ export class AgentThread {
           ? {}
           : { archivedAt: this.archivedAt }),
         ...(this.preview === undefined ? {} : { preview: this.preview }),
+        ...(this.titledAt === undefined ? {} : { titledAt: this.titledAt }),
       },
     };
   }
@@ -221,6 +236,9 @@ export class AgentThread {
     }
     if (options.preview !== undefined) {
       throw new Error('only a root agent thread has a preview');
+    }
+    if (options.titledAt !== undefined) {
+      throw new Error('only a root agent thread is renamed');
     }
     if (options.parentChatId === null) {
       throw new Error('child agent thread requires a parent');
