@@ -106,7 +106,7 @@ function UserMessageReminders({
       contentClassName="mt-1.5"
       chevronClassName="size-3.5"
     >
-      <ul className="border-ink-12 text-muted-foreground space-y-1 border-s ps-3 text-xs">
+      <ul className="border-border text-muted-foreground space-y-1 border-s ps-3 text-xs">
         {reminders.map((r) => (
           <ReminderItem key={r.id} text={r.text} />
         ))}
@@ -199,7 +199,7 @@ function UserBubbleShell({
   metadata?: UIMessage['metadata'];
 }) {
   return (
-    <div className="bg-secondary flex max-w-[80%] flex-col gap-3 rounded-lg p-3">
+    <div className="bg-secondary flex max-w-[80%] flex-col gap-3 rounded-lg p-3 break-words">
       <div className="flex-1 space-y-3">{body}</div>
       <UserMessageReminders reminders={reminders} />
       {metadata !== undefined && <MessageMetadata metadata={metadata} />}
