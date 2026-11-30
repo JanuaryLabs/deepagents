@@ -1058,37 +1058,126 @@ test.each([
   },
 );
 
-test('events throws the APICallError of a refused connect, and does not reconnect', async ({
-  signal,
-}) => {
+test('events reopens after a temporary status such as a proxy 502, yields ready, and keeps delivering', async () => {
   await using resources = new AsyncDisposableStack();
   const { app } = await serve(resources, answering());
-  const { transport } = await discover(app);
+  const { transport, request } = await discover(app);
   const href = transport.capabilities.events.href;
-  const anonymous = counting(
-    (input, init) => Promise.resolve(app.request(input, init)),
-    href,
-  );
-  const refused = new ZukhrufChatTransport({
+  let restarting = true;
+  const opened = counting((input, init) => {
+    if (String(input) !== href || !restarting) return request(input, init);
+    restarting = false;
+    return Promise.resolve(new Response('Bad Gateway', { status: 502 }));
+  }, href);
+  const proxied = new ZukhrufChatTransport({
     capabilities: transport.capabilities,
-    fetch: anonymous.fetch,
+    fetch: opened.fetch,
   });
+  const chatId = crypto.randomUUID();
+  await drain(await ask(transport, chatId, 'Hello'));
+  await using events = subscribe(proxied);
+  assert.deepStrictEqual(await events.next(), { type: 'ready' });
 
-  const error = await Array.fromAsync(refused.events({ signal })).then(
-    () => undefined,
-    (reason: unknown) => reason,
+  await rename(
+    request,
+    `${transport.capabilities.chat.href}/${chatId}/title`,
+    'After the restart',
   );
 
-  assert.ok(APICallError.isInstance(error), String(error));
-  assert.deepStrictEqual(
+  assert.deepStrictEqual(await events.until((event) => 'title' in event), [
     {
-      statusCode: error.statusCode,
-      url: error.url,
-      connects: anonymous.calls.count,
+      type: 'change',
+      resource: 'conversation',
+      id: chatId,
+      title: 'After the restart',
     },
-    { statusCode: 401, url: href, connects: 1 },
+  ]);
+  assert.equal(opened.calls.count, 2);
+});
+
+test('events reopens as soon as a temporary status says retry-after: 0', async () => {
+  await using resources = new AsyncDisposableStack();
+  const { app } = await serve(resources, answering());
+  const { transport, request } = await discover(app);
+  const href = transport.capabilities.events.href;
+  const opens: number[] = [];
+  const unavailable = new ZukhrufChatTransport({
+    capabilities: transport.capabilities,
+    fetch: (input, init) => {
+      if (String(input) !== href) return request(input, init);
+      opens.push(performance.now());
+      return opens.length > 1
+        ? request(input, init)
+        : Promise.resolve(
+            new Response('Service Unavailable', {
+              status: 503,
+              headers: { 'retry-after': '0' },
+            }),
+          );
+    },
+  });
+  await using events = subscribe(unavailable);
+
+  assert.deepStrictEqual(await events.next(), { type: 'ready' });
+
+  const [refused, reopened] = opens;
+  assert.ok(refused !== undefined && reopened !== undefined, String(opens));
+  // The shortest computed wait is 1 s, so a reopen this soon took its wait from Retry-After.
+  assert.ok(
+    reopened - refused < 500,
+    `reopened after ${reopened - refused} ms`,
   );
 });
+
+test.for<{
+  statusCode: number;
+  refusing: (app: Hono<HttpEnv>, href: string) => Fetch;
+}>([
+  {
+    statusCode: 401,
+    refusing: (app) => (input, init) =>
+      Promise.resolve(app.request(input, init)),
+  },
+  {
+    statusCode: 403,
+    refusing: (app, href) => (input, init) =>
+      String(input) === href
+        ? Promise.resolve(
+            new Response('Two-factor authentication is required.', {
+              status: 403,
+            }),
+          )
+        : Promise.resolve(app.request(input, init)),
+  },
+])(
+  'events throws the APICallError of a $statusCode refused connect, and does not reconnect',
+  async ({ statusCode, refusing }, { signal }) => {
+    await using resources = new AsyncDisposableStack();
+    const { app } = await serve(resources, answering());
+    const { transport } = await discover(app);
+    const href = transport.capabilities.events.href;
+    const anonymous = counting(refusing(app, href), href);
+    const refused = new ZukhrufChatTransport({
+      capabilities: transport.capabilities,
+      fetch: anonymous.fetch,
+    });
+
+    const error = await Array.fromAsync(refused.events({ signal })).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+
+    assert.ok(APICallError.isInstance(error), String(error));
+    assert.deepStrictEqual(
+      {
+        statusCode: error.statusCode,
+        url: error.url,
+        connects: anonymous.calls.count,
+      },
+      { statusCode, url: href, connects: 1 },
+    );
+  },
+);
 
 test('events ends when its signal aborts, and makes no further request', async () => {
   await using resources = new AsyncDisposableStack();
