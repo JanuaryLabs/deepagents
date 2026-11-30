@@ -1,5 +1,6 @@
 import { Button } from '@base-ui/react/button';
 import type { JSONContent } from '@tiptap/core';
+import { EditorState } from '@tiptap/pm/state';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useClock } from '@zukhruf/ui';
 import { cn } from 'cn';
@@ -550,7 +551,7 @@ function ComposerRootInner({
 
   // Reset goes back to an empty draft too: its baseline may be the stored draft read at mount.
   // Like the Codex desktop app's logout, which forgets its prompt history, the
-  // clear forgets the previous user's prompts: history, kill buffer and an open reverse search.
+  // clear forgets the previous user's prompts: history, kill buffer, undo history and an open reverse search.
   const emptyAfterDraftsCleared = useEffectEvent(() => {
     for (const attached of attachedImagesRef.current.values()) {
       releaseAttachedFile(attached);
@@ -563,6 +564,15 @@ function ComposerRootInner({
     uploadedFilesRef.current = [];
     setActivePopup(null);
     replaceEditorContent(emptyDoc());
+    // setContent leaves the swap undoable, and neither Tiptap nor
+    // prosemirror-history can empty the undo stack: only a new state runs the
+    // history plugin's init again.
+    editor?.view.updateState(
+      EditorState.create({
+        doc: editor.state.doc,
+        plugins: editor.state.plugins,
+      }),
+    );
     setComposer((state) => ({
       ...state,
       text: '',

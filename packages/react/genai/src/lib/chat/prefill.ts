@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { onStoredDraftsCleared } from '@deepagents/react-input/browser';
+
 import { uploadReceiptSchema } from './zukhruf-protocol.ts';
 
 const pendingPrefillSchema = z.strictObject({
@@ -63,3 +65,7 @@ export function writePrefill({
 export function clearPrefill() {
   sessionStorage.removeItem(STORAGE_KEY);
 }
+
+// A pending prefill lives only while no AgentProvider for its chat is mounted,
+// so its owner, not the provider, hears the sign-out clear.
+onStoredDraftsCleared(clearPrefill);
