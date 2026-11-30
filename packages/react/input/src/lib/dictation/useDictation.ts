@@ -94,8 +94,11 @@ export function toggleDictationOnShortcut(
 
 /**
  * Esc stops a dictation and keeps its text, as in the Codex desktop app (ADR
- * 0008). It listens in the bubble phase, so a popup that closes on Esc first
- * prevents it. While the text is prepared Esc is used up and changes nothing.
+ * 0008). While the text is prepared Esc is used up and changes nothing. A used
+ * Esc stops propagating; any other Esc passes through. `Dictation.Root` calls
+ * it in the capture phase, so a popup inside the Root gets Esc only once the
+ * dictation is done with it (ADR 0012); `Composer.Root` calls it in the bubble
+ * phase, so its own popups close first (ADR 0011).
  */
 export function stopDictationOnEscape(
   event: KeyboardEvent,

@@ -1,4 +1,12 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Popover } from '@base-ui/react/popover';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import {
@@ -155,6 +163,40 @@ describe('Dictation ends and keys', () => {
       { key: 'Escape', defaultPrevented: false },
       { key: 'D', defaultPrevented: false },
     ]);
+  });
+
+  it('lets a popup inside it close on Esc while no dictation runs', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const user = userEvent.setup();
+
+    render(
+      <Dictation.Root
+        transcribe={async () => ({ text: 'never heard' })}
+        onTranscript={() => undefined}
+      >
+        <Popover.Root defaultOpen>
+          <Popover.Portal>
+            <Popover.Positioner>
+              <Popover.Popup aria-label="Add a note">
+                <textarea aria-label="Note" />
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      </Dictation.Root>,
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'Add a note' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('textbox', { name: 'Note' }));
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Add a note' }),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it('names the shortcut ⌃⇧D on its toggle on macOS', () => {

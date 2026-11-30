@@ -46,7 +46,6 @@ function DictationRoot({
   onTranscript,
   disabled,
   onKeyDownCapture,
-  onKeyDown,
   ...props
 }: DictationRootProps) {
   const dictation = useDictation({ transcribe, onTranscript, disabled });
@@ -58,9 +57,6 @@ function DictationRoot({
         onKeyDownCapture={(event) => {
           onKeyDownCapture?.(event);
           toggleDictationOnShortcut(event, dictation);
-        }}
-        onKeyDown={(event) => {
-          onKeyDown?.(event);
           stopDictationOnEscape(event, dictation);
         }}
       />
