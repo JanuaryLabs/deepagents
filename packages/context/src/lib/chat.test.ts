@@ -1,3 +1,5 @@
+import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { describe, it } from '@zukhruf/parameterized-test';
 import {
   type LanguageModelUsage,
   type UIMessage,
@@ -12,7 +14,6 @@ import {
   convertReadableStreamToArray as drain,
 } from 'ai/test';
 import assert from 'node:assert';
-import { describe, it } from 'node:test';
 import { z } from 'zod';
 
 import {
@@ -343,94 +344,98 @@ describe('chat() failed turns', () => {
     );
   });
 
-  for (const host of [
-    { name: 'the default onError', onError: undefined },
-    { name: "a host's onError", onError: () => 'host message' },
-  ]) {
-    it(`keeps a thrown tool error's text in the stream, the stored part and the model's next prompt, with ${host.name}`, async () => {
-      const context = new ContextEngine({
-        store: new InMemoryContextStore(),
-        chatId: 'thrown-tool-error-chat',
-        userId: 'test-user',
-      });
-      const model: MockLanguageModelV4 = new MockLanguageModelV4({
-        doStream: async () => ({
-          stream: simulateReadableStream({
-            chunks:
-              model.doStreamCalls.length === 1
-                ? [
-                    {
-                      type: 'tool-call',
-                      toolCallId: 'lookup-1',
-                      toolName: 'lookup',
-                      input: '{}',
-                    },
-                    {
-                      type: 'finish',
-                      finishReason: { unified: 'tool-calls', raw: '' },
-                      usage: testUsage,
-                    },
-                  ]
-                : [
-                    { type: 'text-start', id: 'text-1' },
-                    { type: 'text-delta', id: 'text-1', delta: 'Sorry.' },
-                    { type: 'text-end', id: 'text-1' },
-                    {
-                      type: 'finish',
-                      finishReason: { unified: 'stop', raw: '' },
-                      usage: testUsage,
-                    },
-                  ],
+  void it.each(
+    [
+      { name: 'the default onError', onError: undefined },
+      { name: "a host's onError", onError: () => 'host message' },
+    ],
+    (host) =>
+      it(`keeps a thrown tool error's text in the stream, the stored part and the model's next prompt, with ${host.name}`, async () => {
+        const context = new ContextEngine({
+          store: new InMemoryContextStore(),
+          chatId: 'thrown-tool-error-chat',
+          userId: 'test-user',
+        });
+        const model: MockLanguageModelV4 = new MockLanguageModelV4({
+          doStream: async () => ({
+            stream: simulateReadableStream<LanguageModelV4StreamPart>({
+              chunks:
+                model.doStreamCalls.length === 1
+                  ? [
+                      {
+                        type: 'tool-call',
+                        toolCallId: 'lookup-1',
+                        toolName: 'lookup',
+                        input: '{}',
+                      },
+                      {
+                        type: 'finish',
+                        finishReason: { unified: 'tool-calls', raw: '' },
+                        usage: testUsage,
+                      },
+                    ]
+                  : [
+                      { type: 'text-start', id: 'text-1' },
+                      { type: 'text-delta', id: 'text-1', delta: 'Sorry.' },
+                      { type: 'text-end', id: 'text-1' },
+                      {
+                        type: 'finish',
+                        finishReason: { unified: 'stop', raw: '' },
+                        usage: testUsage,
+                      },
+                    ],
+            }),
           }),
-        }),
-      });
-      const chatAgent = agent({
-        sandbox,
-        name: 'assistant',
-        context,
-        model,
-        tools: {
-          lookup: tool({
-            inputSchema: z.object({}),
-            execute: () => {
-              throw new Error('patient not in scope');
-            },
-          }),
-        },
-      });
-      await context.continue(userMessage('Look up the patient.'));
+        });
+        const chatAgent = agent({
+          sandbox,
+          name: 'assistant',
+          context,
+          model,
+          tools: {
+            lookup: tool({
+              inputSchema: z.object({}),
+              execute: (): string => {
+                throw new Error('patient not in scope');
+              },
+            }),
+          },
+        });
+        await context.continue(userMessage('Look up the patient.'));
 
-      const chunks = await drain(
-        await chat(chatAgent, host.onError ? { onError: host.onError } : {}),
-      );
+        const chunks = await drain(
+          await chat(chatAgent, host.onError ? { onError: host.onError } : {}),
+        );
 
-      assert.deepStrictEqual(
-        {
-          stream: chunks.flatMap((chunk) =>
-            chunk.type === 'tool-output-error' ? [chunk.errorText] : [],
-          ),
-          stored: (await context.getMessages())
-            .flatMap((message) => message.parts)
-            .filter(isToolUIPart)
-            .map((part) =>
-              part.state === 'output-error' ? part.errorText : part.state,
+        assert.deepStrictEqual(
+          {
+            stream: chunks.flatMap((chunk) =>
+              chunk.type === 'tool-output-error' ? [chunk.errorText] : [],
             ),
-          model: (model.doStreamCalls[1]?.prompt ?? [])
-            .flatMap((message) =>
-              message.role === 'tool' ? message.content : [],
-            )
-            .flatMap((part) =>
-              part.type === 'tool-result' ? [part.output] : [],
-            ),
-        },
-        {
-          stream: ['Error: patient not in scope'],
-          stored: ['Error: patient not in scope'],
-          model: [{ type: 'error-text', value: 'Error: patient not in scope' }],
-        },
-      );
-    });
-  }
+            stored: (await context.getMessages())
+              .flatMap((message) => message.parts)
+              .filter(isToolUIPart)
+              .map((part) =>
+                part.state === 'output-error' ? part.errorText : part.state,
+              ),
+            model: (model.doStreamCalls[1]?.prompt ?? [])
+              .flatMap((message) =>
+                message.role === 'tool' ? message.content : [],
+              )
+              .flatMap((part) =>
+                part.type === 'tool-result' ? [part.output] : [],
+              ),
+          },
+          {
+            stream: ['Error: patient not in scope'],
+            stored: ['Error: patient not in scope'],
+            model: [
+              { type: 'error-text', value: 'Error: patient not in scope' },
+            ],
+          },
+        );
+      }),
+  );
 });
 
 function createChunkedStream(
