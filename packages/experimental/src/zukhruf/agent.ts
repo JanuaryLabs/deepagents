@@ -1,5 +1,5 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
-import type { TelemetryOptions } from 'ai';
+import type { StreamTextTransform, TelemetryOptions, ToolSet } from 'ai';
 
 import type { CompactOptions, CompactionTrigger } from '@deepagents/compaction';
 import type {
@@ -62,6 +62,15 @@ export interface SessionSandboxDeclaration {
 export type ZukhrufSandboxDeclaration =
   StoppableSandboxDeclaration | SessionSandboxDeclaration;
 
+/**
+ * An AI SDK stream transform for any tool set, since a turn adds the team,
+ * sandbox and plugin tools to the declared ones; write it generic, as
+ * `elementsStreamTransform` is.
+ */
+export type ZukhrufStreamTransform = <TOOLS extends ToolSet>(
+  options: Parameters<StreamTextTransform<TOOLS>>[0],
+) => ReturnType<StreamTextTransform<TOOLS>>;
+
 /** Estimated input budget includes messages, instructions and tools; reserve output separately. */
 export type AgentCompaction = Omit<
   CompactOptions,
@@ -95,6 +104,11 @@ export interface AgentDeclaration extends AgentControls {
   stopWhen?: CreateAgent['stopWhen'];
   instructions: ContextFragment[];
   tools?: ZukhrufToolSet;
+  /**
+   * The AI SDK stream transforms applied to every turn of this agent, before
+   * the runtime's own; the chain stores what they emit.
+   */
+  transform?: ZukhrufStreamTransform[];
   /** Names of plugin-provided skills installed for this agent. */
   skills?: readonly string[];
   subagents?: AgentDeclaration[];
@@ -125,6 +139,7 @@ export interface AgentDeclaration extends AgentControls {
 
 export interface DefinedAgentDeclaration extends AgentDeclaration {
   tools: ZukhrufToolSet;
+  transform: ZukhrufStreamTransform[];
   subagents: AgentDeclaration[];
   plugins: readonly AgentPluginDefinition[];
 }
@@ -152,6 +167,7 @@ export function defineAgent(
   return {
     ...declaration,
     tools: declaration.tools ?? {},
+    transform: declaration.transform ? [...declaration.transform] : [],
     subagents: declaration.subagents ? [...declaration.subagents] : [],
     plugins: declaration.plugins ? [...declaration.plugins] : [],
   };

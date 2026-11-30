@@ -107,6 +107,35 @@ so text that differs from turn to turn changes the start of every request and
 breaks the provider's prompt cache. A reminder adds text to a message, and the
 earlier part of the prompt stays the same.
 
+`defineAgent()` also takes AI SDK stream transforms in `transform`. They run on
+every turn's model stream before the runtime's own (`smoothStream()`, or the
+elements transform), and the chain stores what they emit. For example, a
+transform can turn a tool's result into `source` parts, which reach the UI and
+the stored message as `source-url` parts:
+
+```ts
+const labelSource = <TOOLS extends ToolSet>() =>
+  new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      if (chunk.type === 'tool-result' && chunk.toolName === 'search') {
+        controller.enqueue({
+          type: 'source',
+          sourceType: 'url',
+          id: 'label-1',
+          url: 'https://example.org/label',
+          title: 'Drug label',
+        });
+      }
+    },
+  });
+
+defineAgent({ /* … */ tools: { search }, transform: [labelSource] });
+```
+
+Write a transform generic over the tool set, as above: a turn adds the team,
+sandbox and plugin tools to the declared ones.
+
 A session has no title until it is renamed or titled, and `listHistory` gives
 its preview, the first message cut at 60 characters. `title: { model }` on the
 root declaration titles a session with that model: each turn of an untitled
