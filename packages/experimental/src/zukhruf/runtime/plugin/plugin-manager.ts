@@ -5,13 +5,13 @@ import type { Team } from '../../collaboration/team.ts';
 import type { AgentDeclarationRegistry } from '../../control-plane/agent-declaration-registry.ts';
 import type { ConversationId } from '../../mailbox/types.ts';
 import type { ZukhrufToolSet } from '../../tool.ts';
+import type { TurnContext } from '../../turn-context.ts';
 import type {
   AgentPluginBinding,
   AgentPluginDefinition,
   AgentPluginHost,
   AgentPluginInitialization,
   AgentPluginInstance,
-  AgentPluginToolContext,
 } from '../agent-runtime.ts';
 import type { SettleFollowUp } from '../turn-settlement.ts';
 import { PluginSkillComposition, type PluginSkills } from './agent-skills.ts';
@@ -129,7 +129,7 @@ export class PluginManager implements AsyncDisposable {
   }
 
   configureTelemetry(
-    context: AgentPluginToolContext,
+    context: TurnContext,
     telemetry: AgentDeclaration['telemetry'],
   ): TelemetryOptions | undefined {
     const integrations: Telemetry[] = [];

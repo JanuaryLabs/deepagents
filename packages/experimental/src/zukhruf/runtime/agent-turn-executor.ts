@@ -40,7 +40,7 @@ import type {
   InterAgentCommunication,
 } from '../mailbox/types.ts';
 import type { ConsumeContext, TurnRef } from '../queue/turn-queue.ts';
-import type { AgentPluginToolContext } from './agent-runtime.ts';
+import type { TurnContext } from '../turn-context.ts';
 import type { ApprovalController } from './approval-controller.ts';
 import { createCompaction } from './compaction.ts';
 import { ModelOnlyContentKind, contentKindMetadata } from './content-kind.ts';
@@ -262,19 +262,19 @@ export class AgentTurnExecutor {
       controlPlane: this.#controlPlane,
       actor: { turn, thread, declaration },
     } satisfies AgentToolContext;
-    const pluginContext = {
+    const turnContext = {
       conversation: { chatId: turn.chatId, userId: turn.userId },
       treeId: thread.treeId,
       streamId: turn.streamId,
       agentName: declaration.name,
       agentPath: thread.path.toString(),
-    } satisfies AgentPluginToolContext;
+    } satisfies TurnContext;
     const providerOptions =
       typeof declaration.providerOptions === 'function'
-        ? await declaration.providerOptions(pluginContext)
+        ? await declaration.providerOptions(turnContext)
         : declaration.providerOptions;
     const telemetry = this.#plugins.configureTelemetry(
-      pluginContext,
+      turnContext,
       declaration.telemetry,
     );
     const titleModel = thread.path.isRoot
@@ -333,10 +333,10 @@ export class AgentTurnExecutor {
       ...this.#plugins.tools,
     };
     const toolsContext = {
-      ...this.#team.contextFor(agentContext),
       ...Object.fromEntries(
-        Object.keys(this.#plugins.tools).map((name) => [name, pluginContext]),
+        Object.keys(modelTools).map((name) => [name, turnContext]),
       ),
+      ...this.#team.contextFor(agentContext),
     };
 
     const abort = new AbortController();

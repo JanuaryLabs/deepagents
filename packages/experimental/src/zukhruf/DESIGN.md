@@ -704,6 +704,12 @@ declarationName}` in existing chat metadata. Runtime execution also records `las
 - Collaboration tools are internal direct `tool()` adapters. `chat(..., {toolsContext})`
   supplies only the `AgentControlPlane` and the current actor (turn, thread, declaration); tools
   receive no raw stores, queue callbacks, or `AsyncLocalStorage` state.
+- Every other tool, declared on the agent or contributed by a plugin, gets the turn's
+  `TurnContext` (`conversation`, `treeId`, `streamId`, `agentName`, `agentPath`) as its entry in
+  `toolsContext`. A tool reads it through the AI SDK's own `contextSchema`, such as
+  `turnContextSchema.pick({ conversation: true })`, and `ZukhrufToolSet` refuses at compile time a
+  tool whose context needs a field the turn context lacks or types differently, which would
+  otherwise fail the whole turn at runtime.
 - `spawn_agent` validates the selected direct subagent and derives deterministic child-chat and
   initial-turn IDs from the user, tree, and canonical path. Concurrent calls and queue retries
   therefore converge on one durable child and one initial message turn. It returns the Codex shape

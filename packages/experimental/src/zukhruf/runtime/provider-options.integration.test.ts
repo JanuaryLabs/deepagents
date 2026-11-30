@@ -19,10 +19,10 @@ import {
   VirtualSandboxEnvironment,
 } from '@deepagents/context';
 import {
-  type AgentPluginToolContext,
   AgentRuntime,
   PgBossTurnQueue,
   SqliteMailboxStore,
+  type TurnContext,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -102,7 +102,7 @@ test('a static providerOptions value reaches the model call', async () => {
 
 test('each conversation on one runtime sends the providerOptions its turn computes', async () => {
   const model = new MockLanguageModelV4({ doStream: async () => answer() });
-  const seen: AgentPluginToolContext[] = [];
+  const seen: TurnContext[] = [];
   const runtime = new AgentRuntime(
     defineAgent({
       name: 'clinician',

@@ -1,4 +1,12 @@
-import type { JSONSchema7, Tool, ToolExecuteFunction, ToolSet } from 'ai';
+import type {
+  JSONSchema7,
+  Tool,
+  ToolExecuteFunction,
+  ToolExecutionOptions,
+  ToolSet,
+} from 'ai';
+
+import type { TurnContext } from './turn-context.ts';
 
 export type ClientToolSet = Record<
   string,
@@ -16,8 +24,28 @@ export type ZukhrufTool<
   recovery?: ToolRecovery;
 };
 
-export type ZukhrufToolSet = ToolSet &
-  Record<string, { recovery?: ToolRecovery }>;
+/**
+ * Every tool gets the turn context, so a tool whose `contextSchema` needs a
+ * field the turn context lacks, or types one differently, does not compile.
+ * The callbacks take the context as a parameter, which TypeScript checks
+ * contravariantly; `contextSchema` itself is covariant and cannot say it.
+ */
+export type ZukhrufToolSet = Record<
+  string,
+  ToolSet[string] & {
+    execute?: ToolExecuteFunction<never, unknown, TurnContext>;
+    onInputStart?: (
+      options: ToolExecutionOptions<TurnContext>,
+    ) => void | PromiseLike<void>;
+    onInputDelta?: (
+      options: { inputTextDelta: string } & ToolExecutionOptions<TurnContext>,
+    ) => void | PromiseLike<void>;
+    onInputAvailable?: (
+      options: { input: never } & ToolExecutionOptions<TurnContext>,
+    ) => void | PromiseLike<void>;
+    recovery?: ToolRecovery;
+  }
+>;
 
 export function defineTool<
   INPUT,
