@@ -97,6 +97,12 @@ export interface HostConfinement {
   canRead(realPath: string): boolean;
   /** As {@link HostConfinement.canRead}, for a write. */
   canWrite(realPath: string): boolean;
+  /**
+   * Releases what the sandboxer holds for this sandbox. The core calls it
+   * once, when the sandbox is disposed or closed or its open fails, and
+   * starts no command of it afterwards.
+   */
+  release(): Promise<void>;
 }
 
 /**
@@ -178,10 +184,14 @@ export async function createHostSandbox(
     ...folders,
     root: await realpath(base.path),
   });
+  onFailure.defer(() => confinement.release());
   const guarded = guardSession(
     hostSession(folders, confinement, options.commandTimeout),
     {
-      release: base.cleanup,
+      release: async () => {
+        await confinement.release();
+        await base.cleanup();
+      },
       releasedMessage: `The ${options.sandbox.name} sandbox is disposed.`,
     },
   );
@@ -215,11 +225,13 @@ export class HostSandboxEnvironment implements SandboxEnvironment {
     const { namespace, sandbox: sandboxer, commandTimeout } = this.#options;
     const paths = await this.#paths(chat);
     const folders = await realFolders(paths.folder, paths.temporary);
+    await using prepared = new AsyncDisposableStack();
     const confinement = await sandboxer.prepare({
       ...folders,
       root: paths.root,
       context: chat,
     });
+    prepared.defer(() => confinement.release());
     const id = await claimIdentity(paths.identity);
     const name = chatSandboxName(namespace, chat);
     const assertCurrent = async () => {
@@ -227,12 +239,13 @@ export class HostSandboxEnvironment implements SandboxEnvironment {
         throw new SandboxNotFoundError(name);
       }
     };
+    const owned = prepared.move();
     const sandbox = chatSandboxHandle(
       chat.chatId,
       hostSession(folders, confinement, commandTimeout),
       {
         resume: assertCurrent,
-        release: async () => {},
+        release: () => owned.disposeAsync(),
         assertCurrent,
         defaultWorkingDirectory: folders.folder,
       },

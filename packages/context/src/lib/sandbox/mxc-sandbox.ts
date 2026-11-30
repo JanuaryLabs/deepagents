@@ -70,6 +70,8 @@ export function mxc(
           hostProcess(
             await sdk.spawn(request(command, folder, temporary, chatPolicy)),
           ),
+        // MXC holds nothing between commands.
+        release: async () => {},
       };
     },
   };
