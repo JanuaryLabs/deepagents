@@ -33,8 +33,8 @@ chat flows, and Text2SQL assistants.
 `react-dom` in the same range, and `@zukhruf/ui` as a peer dependency.
 
 `@deepagents/react-genai` declares `ai@^7.0.153` and
-`@ai-sdk/react@^4.0.157` as dependencies. DevTool declares
-`@ai-sdk/otel@^1.0.153`. These ranges allow dependency updates within each
+`@ai-sdk/react@^4.0.157` as dependencies. `@deepagents/experimental` declares
+`@ai-sdk/otel@^1.0.181` for its `zukhruf/opentelemetry` plugin. These ranges allow dependency updates within each
 package's major version.
 
 The message contexts are exported from `@deepagents/react-genai` as
