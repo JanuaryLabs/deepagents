@@ -449,67 +449,72 @@ export class StreamManager {
       ac.abort();
     };
 
-    return new ReadableStream<StreamPart>({
-      start: () => {
-        iterator = changeSource
-          .subscribe(streamId, ac.signal)
-          [Symbol.asyncIterator]();
-      },
-      pull: async (controller) => {
-        if (!iterator) return;
-        while (!ac.signal.aborted) {
-          let result: IteratorResult<StreamChange>;
-          try {
-            result = await iterator.next();
-          } catch (error) {
-            if (isAbortError(error)) return;
-            throw error;
-          }
+    return new ReadableStream<StreamPart>(
+      {
+        start: () => {
+          iterator = changeSource
+            .subscribe(streamId, ac.signal)
+            [Symbol.asyncIterator]();
+        },
+        pull: async (controller) => {
+          if (!iterator) return;
+          while (!ac.signal.aborted) {
+            let result: IteratorResult<StreamChange>;
+            try {
+              result = await iterator.next();
+            } catch (error) {
+              if (isAbortError(error)) return;
+              throw error;
+            }
 
-          if (result.done) {
-            await finalize(controller, 'source-ended');
-            return;
-          }
-
-          const change = result.value;
-
-          let delivered = 0;
-          if (change.kind !== 'status') {
-            delivered = await drainAvailable(
-              controller,
-              store,
-              streamId,
-              lastSeqRef,
-              pageSize,
-              emitPage,
-            );
-          }
-
-          if (change.kind !== 'chunks') {
-            const status = await store.getStreamStatus(streamId);
-            if (status === undefined) {
-              await finalize(controller, 'missing');
+            if (result.done) {
+              await finalize(controller, 'source-ended');
               return;
             }
-            if (isTerminal(status)) {
-              await finalize(controller, 'terminal', status);
-              return;
-            }
-          }
 
-          if (delivered > 0) return;
-        }
+            const change = result.value;
+
+            let delivered = 0;
+            if (change.kind !== 'status') {
+              delivered = await drainAvailable(
+                controller,
+                store,
+                streamId,
+                lastSeqRef,
+                pageSize,
+                emitPage,
+              );
+            }
+
+            if (change.kind !== 'chunks') {
+              const status = await store.getStreamStatus(streamId);
+              if (status === undefined) {
+                await finalize(controller, 'missing');
+                return;
+              }
+              if (isTerminal(status)) {
+                await finalize(controller, 'terminal', status);
+                return;
+              }
+            }
+
+            if (delivered > 0) return;
+          }
+        },
+        cancel: () => {
+          ac.abort();
+          return iterator?.return?.().then(
+            () => undefined,
+            (error: unknown) => {
+              process.emitWarning(new WatchUnsubscribeWarning(error, streamId));
+            },
+          );
+        },
       },
-      cancel: () => {
-        ac.abort();
-        return iterator?.return?.().then(
-          () => undefined,
-          (error: unknown) => {
-            process.emitWarning(new WatchUnsubscribeWarning(error, streamId));
-          },
-        );
-      },
-    });
+      // Pulls only when read: a watch its caller drops (as POST /session drops
+      // enqueue's) never subscribes, so it cannot read after its store closes.
+      { highWaterMark: 0 },
+    );
   }
 
   async reopen(
