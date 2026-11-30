@@ -496,6 +496,44 @@ error-flagged result, `timed out awaiting tools/call after 300s`, which the
 model reads while the turn goes on. Cancelling the turn still aborts a pending
 call at once.
 
+The optional `@deepagents/experimental/zukhruf/opentelemetry` plugin sends
+each turn's AI SDK OpenTelemetry spans to the tracer provider the host passes,
+so the host picks the resource, the span processors and the exporter.
+`fileTelemetry()` of `@deepagents/devtool/traces` is this plugin on a provider
+that appends Halo JSONL. Every span carries the turn's
+agent name, session id, user id, stream id and agent path, token usage, the
+call's recording policy (`deepagents.record.inputs`,
+`deepagents.record.outputs`), and `deepagents.span.status: 'cancelled'` when the
+turn was aborted.
+
+```ts
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+
+import { openTelemetry } from '@deepagents/experimental/zukhruf/opentelemetry';
+
+const tracerProvider = new TracerProvider({
+  spanProcessors: [
+    new BatchSpanProcessor({ exporter: new OTLPTraceExporter() }),
+  ],
+});
+const declaration = defineAgent({
+  ...agent,
+  plugins: [
+    openTelemetry({ tracerProvider, content: 'never', errorMessages: 'omit' }),
+  ],
+});
+// At exit. The plugin never flushes or shuts down a provider it does not own.
+await tracerProvider.shutdown();
+```
+
+| Option           | Values                            | Effect                                                                                                                                                                                                                                                                                 |
+| ---------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tracerProvider` | an OpenTelemetry `TracerProvider` | Where the spans go. The host owns its lifecycle.                                                                                                                                                                                                                                       |
+| `tracerName`     | string                            | Instrumentation scope. Default `@deepagents/experimental/zukhruf/opentelemetry`.                                                                                                                                                                                                       |
+| `content`        | `'per-call'` (default), `'never'` | `'never'` leaves prompts, messages, tool inputs and outputs, and answers off these spans; the agent's other integrations still receive them. The AI SDK filters every integration's events by the call-level `recordInputs`/`recordOutputs`, and `@ai-sdk/otel` has no record options. |
+| `errorMessages`  | `'keep'` (default), `'omit'`      | `'omit'` keeps the error status and `exception.type` and drops the message and stack, which can echo the values a provider or tool failed on.                                                                                                                                          |
+
 Runnable end-to-end showcases live in
 [`demo/zukhruf-simple`](../../demo/zukhruf-simple) (the smallest complete
 deployable unit),

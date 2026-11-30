@@ -99,3 +99,12 @@ protocol path as the discovery target. `protocolPath` defaults to
 beneath any UI path while runtime requests follow the configured protocol mount.
 For this example, `/devtool` and `/devtool/` load the shell, assets load beneath
 `/devtool/assets/`, and `/devtool` redirects to `/devtool/history`.
+
+## Spans to your own collector
+
+`fileTelemetry()` is the `openTelemetry()` plugin of
+`@deepagents/experimental/zukhruf/opentelemetry` on a tracer provider that
+appends Halo JSONL. To send the same spans to your own collector in production,
+use that plugin directly; its options are documented in the
+[Zukhruf section](../../experimental/README.md#deepagentsexperimentalzukhruf)
+of the experimental README.

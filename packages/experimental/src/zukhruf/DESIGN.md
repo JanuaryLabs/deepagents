@@ -1100,6 +1100,8 @@ const traceTelemetry: AgentPluginDefinition<TracePlugin> = {
   REST or RPC semantics from arbitrary TypeScript methods.
 - Each plugin may independently contribute one AI SDK telemetry integration per turn through
   `telemetry(context)`; agent declarations configure policy, not integrations.
+  `@deepagents/experimental/zukhruf/opentelemetry` is that plugin for a host-owned OpenTelemetry
+  `TracerProvider`; the DevTool's `fileTelemetry()` runs it on a provider that appends JSONL.
 - `PluginManager` owns plugin instances, ordered root configuration, lookup, telemetry, and
   lifecycle dispatch. It coordinates `PluginBindings` for capability validation and scoped
   access, `PluginToolComposition` for tools, `PluginContextComposition` for context namespaces,
