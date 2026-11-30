@@ -1,0 +1,175 @@
+---
+title: Host Sandboxes on Dokploy
+description: Run srt() or mxc() host sandboxes in a Dokploy Compose app, with Docker's default profiles changed only where bubblewrap needs it
+---
+
+Dokploy runs each app in Docker, and Docker's default seccomp and AppArmor
+profiles stop bubblewrap, which `srt()` and `mxc()` confine commands with on
+Linux. These steps install two profiles that are Docker's own defaults with
+only those rules changed, and run a
+[host sandbox](/docs/context/sandbox) in a Compose app that selects them.
+
+## 1. Build the two profiles
+
+On any machine with `curl`, `jq` and `perl`, from the
+[moby/profiles](https://github.com/moby/profiles) tags that your Docker pins
+(Docker 28.5.0 pins `seccomp/v0.1.0` and `apparmor/v0.1.0` in its
+`vendor.mod`):
+
+```bash
+BASE=https://raw.githubusercontent.com/moby/profiles/refs/tags
+curl -fsSL "$BASE/seccomp/v0.1.0/seccomp/default.json" -o default.json
+curl -fsSL "$BASE/apparmor/v0.1.0/apparmor/template.go" -o template.go
+
+# seccomp: allow the namespace calls without CAP_SYS_ADMIN; keep every other rule.
+jq '["clone", "clone3", "unshare", "setns", "mount", "umount", "umount2",
+     "mount_setattr", "move_mount", "open_tree", "fsopen", "fsmount",
+     "fsconfig", "fspick", "pivot_root"] as $namespaces
+  | def has_cap($set; $cap): (($set.caps // []) | index($cap)) != null;
+  .syscalls |= (
+    map(select((has_cap(.excludes; "CAP_SYS_ADMIN")
+                and ((.names - ["clone", "clone3"]) == [])) | not)
+        | if has_cap(.includes; "CAP_SYS_ADMIN") and (.names | index("unshare")) != null
+          then .names -= $namespaces else . end)
+    + [{names: $namespaces, action: "SCMP_ACT_ALLOW",
+        comment: "bubblewrap: user, PID and mount namespaces without CAP_SYS_ADMIN"}]
+  )' default.json > seccomp-default-userns.json
+
+# AppArmor: Docker's docker-default, with mounts and user namespaces allowed.
+perl -0777 -ne 'print "abi <abi/4.0>,\n$1" if /const baseTemplate = `(.*?)`/s' template.go \
+  | perl -0777 -pe '
+      s/\{\{range \$value := \.Imports\}\}\n\{\{\$value\}\}\n\{\{end\}\}/#include <tunables\/global>/;
+      s/\{\{range \$value := \.InnerImports\}\}\n  \{\{\$value\}\}\n\{\{end\}\}/  #include <abstractions\/base>/;
+      s/\{\{\.Name\}\}/docker-default-userns/g;
+      s/\{\{\.DaemonProfile\}\}/unconfined/;
+      s/  deny mount,\n/  # bubblewrap mounts inside the user and mount namespaces it creates.\n  mount,\n  pivot_root,\n  userns,\n/' \
+  > docker-default-userns
+```
+
+## 2. Install them on the Dokploy host
+
+The seccomp file goes under `/etc/dokploy`, because Dokploy runs
+`docker compose` in its own container, which mounts only that folder of the
+host. `kernel.apparmor_restrict_unprivileged_userns` stays at 1: the AppArmor
+profile's `userns` rule is what lets the container create user namespaces.
+
+```bash
+ssh root@dokploy-host 'install -D -m 0644 /dev/stdin /etc/dokploy/sandbox/seccomp-default-userns.json' < seccomp-default-userns.json
+ssh root@dokploy-host 'install -D -m 0644 /dev/stdin /etc/apparmor.d/docker-default-userns' < docker-default-userns
+ssh root@dokploy-host 'apparmor_parser -r /etc/apparmor.d/docker-default-userns && grep -x "docker-default-userns (enforce)" /sys/kernel/security/apparmor/profiles'
+```
+
+```
+docker-default-userns (enforce)
+```
+
+## 3. Write the app
+
+```json title="package.json"
+{
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "^0.0.83",
+    "@deepagents/context": "^7.91.3"
+  }
+}
+```
+
+```typescript title="check.mjs"
+import { HostSandboxEnvironment, srt } from '@deepagents/context';
+
+const environment = new HostSandboxEnvironment({
+  namespace: 'my-app',
+  root: '/data/chats',
+  sandbox: srt(() => ({ allowedDomains: ['registry.npmjs.org'] })),
+});
+
+try {
+  await using sandbox = await environment.open({
+    chatId: 'chat-1',
+    userId: 'user-1',
+  });
+  const { stdout } = await sandbox.run({
+    command: [
+      'echo "folder: $PWD"',
+      'echo "registry.npmjs.org: $(curl -s -o /dev/null -w "%{http_code}" https://registry.npmjs.org/)"',
+      'echo "example.com: $(curl -s -o /dev/null -w "%{http_code}" https://example.com)"',
+      'test -r /etc/os-release && echo "reads the host: yes"',
+      'echo hi > /etc/agent.txt 2>/dev/null || echo "writes outside its folder: refused"',
+    ].join('; '),
+  });
+  console.log(stdout);
+} catch (error) {
+  console.error(`${error.name}: ${error.message}`);
+  process.exitCode = 1;
+}
+```
+
+## 4. Build its image
+
+bubblewrap confines the commands; `srt()` also needs `socat` and `ripgrep`.
+
+```dockerfile title="Dockerfile"
+FROM node:24-bookworm-slim
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends bubblewrap socat ripgrep curl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /data/chats && chown node:node /data/chats
+WORKDIR /app
+COPY package.json check.mjs ./
+RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund
+CMD ["node", "check.mjs"]
+```
+
+## 5. Run it as a Compose app
+
+Create a Dokploy **Compose** app, not an Application: a Swarm service cannot
+unmask the system paths that bubblewrap's new `/proc` needs.
+
+```yaml title="compose.yaml"
+services:
+  agent:
+    build: .
+    init: true
+    user: '1000:1000'
+    security_opt:
+      - apparmor=docker-default-userns
+      - seccomp=/etc/dokploy/sandbox/seccomp-default-userns.json
+      - systempaths=unconfined
+    volumes:
+      - chats:/data/chats
+volumes:
+  chats:
+```
+
+```
+folder: /data/chats/sandbox-6db15a4334cf801cfb58267af3f0b6df
+registry.npmjs.org: 200
+example.com: 000
+reads the host: yes
+writes outside its folder: refused
+```
+
+## Things to know
+
+- **What the container gives up.** Its processes can create user namespaces,
+  which expose more kernel code, and Docker no longer masks
+  `/proc/interrupts`, `/proc/timer_list`, `/proc/sched_debug`, `/proc/keys`
+  and `/proc/latency_stats`. Every other rule of Docker's seccomp and
+  AppArmor profiles stays.
+- **Without the profiles**, `open` rejects at once instead of running
+  unconfined:
+
+  ```
+  HostSandboxNotAvailableError: The srt sandbox cannot run a sandboxed command on this host: bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap> or <file:///usr/share/doc/bubblewrap/README.Debian.gz>. It needs the package @anthropic-ai/sandbox-runtime with Node 22.12 or later, and on Linux bubblewrap with unprivileged user namespaces (refused by default Docker security), socat and ripgrep.
+  ```
+
+- **`root` is the chats' only state.** Each chat's sandbox is its folder under
+  `root`; workers on several hosts need one filesystem shared by all of them
+  there.
+- **`mxc()` runs in the same container.** Add `@microsoft/mxc-sdk` and use
+  `sandbox: mxc()`. MXC denies the network unless its policy allows egress, to
+  every host or by destination CIDR and port, with no domain names; on Linux
+  its egress also needs `slirp4netns`, `ip` and `iptables` in the image.
+- **Docker upgrades.** When your Docker pins new moby/profiles tags, build
+  both profiles again from them.

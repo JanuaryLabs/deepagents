@@ -61,14 +61,14 @@ need no Docker, image or hardware virtualization. There is no image either:
 commands use the host's own programs. Each sandboxer keeps its tool's own
 policy, so what it can do differs:
 
-|               | `mxc()` ([MXC](https://github.com/microsoft/mxc), `@microsoft/mxc-sdk`) | `srt()` ([SRT](https://github.com/anthropics/sandbox-runtime), `@anthropic-ai/sandbox-runtime`) |
-| ------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Confines with | Seatbelt on macOS (Apple silicon), bubblewrap on Linux                  | Seatbelt on macOS, bubblewrap on Linux (with `socat` and `ripgrep`)                             |
-| Commands read | only the chat's folders and the paths the policy lists                  | the host, except the user's home, the other chats' folders and what the policy denies           |
-| Network       | denied, or open to every host when the policy allows egress             | only the domains in the policy's `allowedDomains`, through SRT's proxy                          |
-| Variables     | MXC's own (`PATH=/usr/bin:/bin:/usr/sbin:/sbin`), `HOME`, `TMPDIR`      | the host's `PATH`, `HOME`, `TMPDIR`, SRT's proxy settings                                       |
-| Policy        | MXC's request: `filesystem`, `network`, `environment`, `containment`    | SRT's configuration: `filesystem`, `credentials`, its switches, and `allowedDomains`            |
-| Needs         | Node 24 or later                                                        | Node 22.12 or later; one SRT configuration per process                                          |
+|               | `mxc()` ([MXC](https://github.com/microsoft/mxc), `@microsoft/mxc-sdk`)                | `srt()` ([SRT](https://github.com/anthropics/sandbox-runtime), `@anthropic-ai/sandbox-runtime`) |
+| ------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Confines with | Seatbelt on macOS (Apple silicon), bubblewrap on Linux                                 | Seatbelt on macOS, bubblewrap on Linux (with `socat` and `ripgrep`)                             |
+| Commands read | the chat's folders, the system's own (`/etc`, `/usr`) and the paths the policy lists   | the host, except the user's home, the other chats' folders and what the policy denies           |
+| Network       | denied unless the policy allows egress: to every host, or by destination CIDR and port | only the domains in the policy's `allowedDomains`, through SRT's proxy                          |
+| Variables     | MXC's own (`PATH=/usr/bin:/bin:/usr/sbin:/sbin`), `HOME`, `TMPDIR`                     | the host's `PATH`, `HOME`, `TMPDIR`, SRT's proxy settings                                       |
+| Policy        | MXC's request: `filesystem`, `network`, `environment`, `containment`                   | SRT's configuration: `filesystem`, `credentials`, its switches, and `allowedDomains`            |
+| Needs         | Node 24 or later                                                                       | Node 22.12 or later; one SRT configuration per process                                          |
 
 ```ts
 import { HostSandboxEnvironment, srt } from '@deepagents/context';
