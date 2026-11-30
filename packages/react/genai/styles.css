@@ -34,6 +34,17 @@
   margin-top: 2.5rem;
 }
 
+/* After a table panel, which keeps its my-4: 16 + 8 + 24 = 48, as elsewhere. */
+[data-slot="response"]
+  > [data-streamdown="table-wrapper"]
+  + [data-streamdown="heading-2"],
+[data-slot="response"]
+  > :has(> [data-streamdown="table-wrapper"])
+  + div
+  > [data-streamdown="heading-2"] {
+  margin-top: 1.5rem;
+}
+
 /* A bold-only lead line after a block, outside lists and blockquotes. */
 [data-slot="response"] > * + p[data-strong-only],
 [data-slot="response"] > * + div > p[data-strong-only] {
