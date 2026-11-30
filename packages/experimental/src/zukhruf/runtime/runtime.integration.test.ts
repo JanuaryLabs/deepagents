@@ -726,7 +726,17 @@ describe('zukhruf runtime — host sessions', () => {
         {
           name: 'test-agent',
           model: { provider: model.provider, modelId: model.modelId },
-          tools: [],
+          tools: [
+            'bash',
+            'followup_task',
+            'interrupt_agent',
+            'list_agents',
+            'readFile',
+            'send_message',
+            'spawn_agent',
+            'wait_agent',
+            'writeFile',
+          ],
           subagents: [],
         },
       ],
