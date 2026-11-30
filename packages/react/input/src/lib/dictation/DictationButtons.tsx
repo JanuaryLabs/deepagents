@@ -26,30 +26,45 @@ function withState(
 }
 
 /**
- * Starts a dictation (idle or failed) and stops one with `insert` while it
- * records. A finishing dictation shows its end as `data-end`.
+ * Starts a dictation (idle or failed), cancels one with `abort` while it
+ * starts, and stops one with `insert` while it records, as the Codex desktop
+ * app's mic button does. It never loses focus while a dictation runs, so the
+ * keys of the root around it keep working: it stays enabled (`aria-busy`)
+ * while starting and is `aria-disabled` while finishing. A finishing
+ * dictation shows its end as `data-end`.
  */
 export function DictationToggleButton({
-  dictation: { state, shortcut, start, stop },
+  dictation: { state, shortcut, start, stop, cancel },
   refusesStart,
+  focusableWhenDisabled,
   render,
   ...props
 }: Omit<DictationButtonProps, 'disabled'> & {
   dictation: DictationApi;
   refusesStart: boolean;
 }) {
+  const starting = state.status === 'starting';
   const recording = state.status === 'recording';
+  const finishing = state.status === 'finishing';
   const canStart =
     (state.status === 'idle' || state.status === 'failed') && !refusesStart;
+  let onClick = start;
+  if (recording) {
+    onClick = () => stop('insert');
+  } else if (starting) {
+    onClick = cancel;
+  }
   return (
     <Button
       {...props}
       data-status={state.status}
-      data-end={state.status === 'finishing' ? state.end : undefined}
+      data-end={finishing ? state.end : undefined}
       aria-pressed={recording}
+      aria-busy={starting || undefined}
       aria-keyshortcuts={shortcut === null ? undefined : 'Control+Shift+D'}
-      disabled={!recording && !canStart}
-      onClick={recording ? () => stop('insert') : start}
+      disabled={!starting && !recording && !canStart}
+      focusableWhenDisabled={focusableWhenDisabled === true || finishing}
+      onClick={onClick}
       render={withState(render, state)}
     />
   );

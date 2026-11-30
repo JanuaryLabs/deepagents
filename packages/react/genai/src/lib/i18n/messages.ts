@@ -259,7 +259,7 @@ export const en: GenaiMessages = {
   'composer.fileTooLarge': ({ name, maxBytes }, { bytes }) =>
     `Files over ${bytes(maxBytes)} cannot be attached: ${name ?? 'unnamed file'}`,
   'dictation.start': 'Start dictation',
-  'dictation.starting': 'Starting dictation',
+  'dictation.starting': 'Starting dictation; click to cancel',
   'dictation.stop': 'Stop dictation',
   'dictation.transcribing': 'Transcribing…',
   'dictation.cancel': 'Cancel dictation',

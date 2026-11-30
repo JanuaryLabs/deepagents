@@ -151,7 +151,7 @@ const ar: GenaiMessages = {
       ? `لا يمكن إرفاق ملف أكبر من ${bytes(maxBytes)}، وهذا الملف بلا اسم`
       : `لا يمكن إرفاق ملف أكبر من ${bytes(maxBytes)}: ${name}`,
   'dictation.start': 'ابدأ الإملاء',
-  'dictation.starting': 'يبدأ الإملاء',
+  'dictation.starting': 'يبدأ الإملاء؛ انقر للإلغاء',
   'dictation.stop': 'أوقف الإملاء',
   'dictation.transcribing': 'يجري التفريغ…',
   'dictation.cancel': 'ألغِ الإملاء',

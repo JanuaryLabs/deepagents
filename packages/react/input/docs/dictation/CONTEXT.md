@@ -26,4 +26,4 @@
 
 **Insertion.** The transcribed text goes in at the cursor, with a space before it when the character before the cursor is not whitespace: the composer does it in its editor, and `insertTranscript` in a plain textarea or input.
 
-**Dictation shortcut.** The key that toggles dictation while focus is in the field: ⌃⇧D on macOS, matched on `event.code`; no key on other platforms. `DictationApi.shortcut` is it, or `null`. Esc stops a recording and keeps the text (ADR 0011).
+**Dictation shortcut.** The key that toggles dictation while focus is in the field: ⌃⇧D on macOS, matched on `event.code`; no key on other platforms. `DictationApi.shortcut` is it, or `null`. Esc stops a recording and keeps the text (ADR 0011, ADR 0012).

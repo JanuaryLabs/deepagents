@@ -72,6 +72,29 @@ describe('Dictation without a composer', () => {
     ).toBeDisabled();
   });
 
+  it("keeps a host's focusableWhenDisabled on the toggle it cannot use", async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    render(
+      <Dictation.Root
+        transcribe={async () => ({ text: 'never heard' })}
+        onTranscript={() => undefined}
+      >
+        <textarea aria-label="Anything else relevant?" />
+        <Dictation.Toggle
+          focusableWhenDisabled
+          render={<button>Dictate</button>}
+        />
+      </Dictation.Root>,
+    );
+
+    const toggle = await screen.findByRole('button', { name: 'Dictate' });
+    expect(toggle).toHaveAttribute('data-status', 'unavailable');
+    expect(toggle).not.toHaveAttribute('disabled');
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it.each([
     ['Dictation.Toggle', <Dictation.Toggle key="toggle" />],
     ['Dictation.Cancel', <Dictation.Cancel key="cancel" />],
