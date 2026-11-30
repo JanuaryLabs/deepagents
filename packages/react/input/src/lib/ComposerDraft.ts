@@ -7,10 +7,10 @@ const draftClearListeners = new Set<() => void>();
 
 /**
  * Removes every draft a `Composer.Root` with a `draftKey` stored on this
- * device, empties every mounted composer, its prompt history and its kill
- * buffer included, and drops the draft of a send that settles afterwards, as
- * the Codex desktop app wipes its composer drafts and prompt history at
- * logout. Call it when the user signs out.
+ * device, empties every mounted composer, its prompt history, kill buffer and
+ * undo history included, and drops the draft of a send that settles
+ * afterwards, as the Codex desktop app wipes its composer drafts and prompt
+ * history at logout. Call it when the user signs out.
  */
 export function clearStoredDrafts() {
   for (const storageKey of Object.keys(localStorage)) {

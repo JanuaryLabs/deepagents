@@ -310,7 +310,7 @@ A prefill takes both texts of react-input's submission: `prompt` is what the mod
 
 A prefill's optional `metadata` reaches the first message's metadata, as a submit's `metadata` does; it must be JSON, and the package's `uploads` and `persistedPrompt` keys win over the same keys in it.
 
-The prefill is in `sessionStorage`, so a reload keeps it. The provider sends it under one message id on every attempt, and clears it when the transport accepts the turn, when the user stops it, or when a newer question in the chat is accepted.
+The prefill is in `sessionStorage`, so a reload keeps it. The provider sends it under one message id on every attempt, and clears it when the transport accepts the turn, when the user stops it, when a newer question in the chat is accepted, or when the host calls react-input's `clearStoredDrafts()` at sign-out, even with no chat mounted.
 
 When the server refuses the prefill's turn (a `TurnRefusedError`, see below), the provider clears the prefill, so a reload does not send it again, and takes its message out of the chat. A `ChatComposer` gives its words and its uploads back into the composer with the error, while the composer is untouched; with no composer, the chat error shows it. A resend sends the same receipts and does not upload the files again.
 
