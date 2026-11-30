@@ -53,3 +53,4 @@ export * from './storage/embedded-agent-storage.ts';
 export { AdmissionScopeError } from './storage/sqlite-admission-gate.ts';
 export * from './storage/postgres-agent-storage.ts';
 export * from './tool.ts';
+export * from './turn-context.ts';

@@ -66,6 +66,25 @@ after six completed steps, whichever happens first. A step can execute several
 tool calls before the condition is checked. The default is `isStepCount(200)`,
 inherited from `agent()` in `@deepagents/context`.
 
+Every tool declared on the agent or contributed by a plugin gets the turn's
+`TurnContext` (`conversation: { chatId, userId }`, `treeId`, `streamId`,
+`agentName`, `agentPath`) as its AI SDK tool context. A tool names the part it
+reads as its `contextSchema`:
+
+```ts
+const patient = defineTool({
+  description: "Read this question's patient",
+  inputSchema: z.object({}),
+  contextSchema: turnContextSchema.pick({ conversation: true }),
+  execute: (_input, { context }) => readPatient(context.conversation),
+});
+```
+
+A tool whose `contextSchema` needs a field the turn context does not have, or
+types one differently, does not compile in `tools` or in a plugin's tools. The
+same `TurnContext` is what a `providerOptions` function and a plugin's
+`telemetry` get.
+
 A session has no title until it is renamed or titled, and `listHistory` gives
 its preview, the first message cut at 60 characters. `title: { model }` on the
 root declaration titles a session with that model: each turn of an untitled

@@ -3,7 +3,7 @@ import { tool } from 'ai';
 import cronstrue from 'cronstrue';
 import { z } from 'zod';
 
-import type { AgentPluginToolContext } from '../../runtime/agent-runtime.ts';
+import type { TurnContext } from '../../turn-context.ts';
 import type { ConversationScheduler } from './conversation-scheduler.ts';
 
 const nonBlank = z.string().refine((value) => value.trim().length > 0, {
@@ -100,7 +100,7 @@ export function createSchedulingTools(
     CronCreate: tool<
       z.infer<typeof cronCreateInput>,
       z.infer<typeof cronOutput>,
-      AgentPluginToolContext
+      TurnContext
     >({
       description: 'Create a durable fixed cron schedule in this conversation.',
       inputSchema: cronCreateInput,
@@ -127,7 +127,7 @@ export function createSchedulingTools(
     CronList: tool<
       Record<string, never>,
       z.infer<typeof cronListOutput>,
-      AgentPluginToolContext
+      TurnContext
     >({
       description: 'List durable cron schedules in this conversation.',
       inputSchema: z.object({}).strict(),
@@ -154,7 +154,7 @@ export function createSchedulingTools(
     CronDelete: tool<
       z.infer<typeof cronDeleteInput>,
       z.infer<typeof cronDeleteOutput>,
-      AgentPluginToolContext
+      TurnContext
     >({
       description: 'Delete a durable cron schedule in this conversation.',
       inputSchema: cronDeleteInput,
@@ -168,7 +168,7 @@ export function createSchedulingTools(
     ScheduleWakeup: tool<
       z.infer<typeof scheduleWakeupInput>,
       z.infer<typeof scheduleWakeupOutput>,
-      AgentPluginToolContext
+      TurnContext
     >({
       description:
         'Replace or stop the dynamic one-shot wakeup for this conversation.',

@@ -19,7 +19,7 @@ import { pathToFileURL } from 'node:url';
 import type { FileTelemetryOptions } from '@deepagents/context/telemetry/file';
 import type {
   AgentPluginDefinition,
-  AgentPluginToolContext,
+  TurnContext,
 } from '@deepagents/experimental/zukhruf';
 
 import { FileTraceAdapter } from './file-trace-adapter.ts';
@@ -76,7 +76,7 @@ export function fileTelemetry(
         ],
       });
       return {
-        telemetry: (context: AgentPluginToolContext) =>
+        telemetry: (context: TurnContext) =>
           openTelemetry(provider, context, calls),
         initialize: async () => ({
           traces: new FileTraceAdapter(pathToFileURL(path)),
@@ -135,7 +135,7 @@ function fileExporter(
 
 function openTelemetry(
   provider: BasicTracerProvider,
-  context: AgentPluginToolContext,
+  context: TurnContext,
   calls: Map<string, TraceCallState>,
 ) {
   const telemetry = new OpenTelemetry({

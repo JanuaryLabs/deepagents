@@ -15,11 +15,9 @@ import type {
   StoppableSandboxEnvironment,
 } from '@deepagents/context';
 
-import type {
-  AgentPluginDefinition,
-  AgentPluginToolContext,
-} from './runtime/agent-runtime.ts';
+import type { AgentPluginDefinition } from './runtime/agent-runtime.ts';
 import type { ZukhrufToolSet } from './tool.ts';
+import type { TurnContext } from './turn-context.ts';
 
 /**
  * Needs both file tools: the uploads plugin tells the model to read attached
@@ -73,7 +71,12 @@ export type AgentCompaction = Omit<
   triggers: readonly CompactionTrigger[];
 };
 
-export interface AgentDeclaration extends AgentControls<ZukhrufToolSet> {
+/**
+ * The controls see the turn's whole tool set, team and sandbox tools included,
+ * so `toolApproval` is typed by the AI SDK's `ToolSet`; `tools` is the part the
+ * declaration authors, and it gets the turn context.
+ */
+export interface AgentDeclaration extends AgentControls {
   /**
    * Stable declaration identity persisted in conversation metadata.
    * It must be unique in one declaration graph and must not be renamed while
@@ -106,7 +109,7 @@ export interface AgentDeclaration extends AgentControls<ZukhrufToolSet> {
   providerOptions?:
     | ProviderOptions
     | ((
-        context: AgentPluginToolContext,
+        context: TurnContext,
       ) => ProviderOptions | PromiseLike<ProviderOptions>);
   /** Automatic compaction before model steps, with a durable conversation checkpoint. */
   compaction?: AgentCompaction;

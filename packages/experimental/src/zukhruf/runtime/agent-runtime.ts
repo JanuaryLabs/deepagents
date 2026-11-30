@@ -39,6 +39,7 @@ import type {
 import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
 import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
 import type { ZukhrufToolSet } from '../tool.ts';
+import type { TurnContext } from '../turn-context.ts';
 import { AgentTurnExecutor } from './agent-turn-executor.ts';
 import { ApprovalController } from './approval-controller.ts';
 import { ConversationSandboxes } from './conversation-sandboxes.ts';
@@ -84,17 +85,6 @@ class OrphanResolveWarning extends Error {
     this.name = 'OrphanResolveWarning';
     this.detail = `turn: ${streamId}`;
   }
-}
-
-export interface AgentPluginToolContext extends Readonly<
-  Record<string, unknown>
-> {
-  readonly conversation: ConversationId;
-  /** Root conversation id of this agent tree, which is the session id per-conversation plugin state is scoped by. */
-  readonly treeId: string;
-  readonly streamId: string;
-  readonly agentName: string;
-  readonly agentPath: string;
 }
 
 export interface AgentPluginHost {
@@ -205,7 +195,7 @@ export interface AgentPluginInitialization extends Partial<AsyncDisposable> {
 export interface AgentPluginInstance<Running extends object = object> {
   readonly tools?: ZukhrufToolSet;
   /** Per-turn AI SDK telemetry integration contributed by this plugin. */
-  telemetry?(context: AgentPluginToolContext): Telemetry;
+  telemetry?(context: TurnContext): Telemetry;
   /** Directories whose immediate Markdown files declare plugin-scoped agents. */
   readonly agents?: readonly (string | URL)[];
   /** Skill directories available for agents to select by frontmatter name. */

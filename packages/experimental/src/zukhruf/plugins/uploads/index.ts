@@ -10,9 +10,9 @@ import type {
   AgentPluginDefinition,
   AgentPluginHost,
   AgentPluginInitialization,
-  AgentPluginToolContext,
 } from '../../runtime/agent-runtime.ts';
 import { attachedUploads } from '../../runtime/attached-uploads.ts';
+import type { TurnContext } from '../../turn-context.ts';
 
 const extensionByMediaType = {
   'image/png': 'png',
@@ -182,7 +182,7 @@ class RunningUploads implements Uploads {
     publish_upload: tool<
       z.infer<typeof publishInputSchema>,
       PublishedUpload,
-      AgentPluginToolContext
+      TurnContext
     >({
       description:
         "Publish a file you produced in the sandbox so the user can open or download it. The path must be inside this session's uploads directory; the file is renamed to a stable id and the returned url (or href relative to the API) is what the user opens.",
