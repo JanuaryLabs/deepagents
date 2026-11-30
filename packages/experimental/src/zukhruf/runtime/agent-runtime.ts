@@ -2,6 +2,7 @@ import { Latch } from '@zukhruf/async';
 import type { Telemetry } from 'ai';
 
 import {
+  type BashToolkitTools,
   type ChatInfo,
   ChatNotFoundError,
   ContextEngine,
@@ -189,8 +190,9 @@ export interface AgentPluginInitialization extends Partial<AsyncDisposable> {
 }
 
 /**
- * What a plugin contributes before the host exists, since `host.info` is built
- * from it, and the `initialize(host)` that builds its running phase.
+ * What a plugin contributes before the host exists, since the runtime composes
+ * the declarations from it, and the `initialize(host)` that builds its running
+ * phase.
  */
 export interface AgentPluginInstance<Running extends object = object> {
   readonly tools?: ZukhrufToolSet;
@@ -228,6 +230,7 @@ export interface AgentRuntimeInfo {
       readonly provider: string;
       readonly modelId: string;
     };
+    /** Every tool the model gets in this agent's turns: declared, sandbox, collaboration and plugin tools; a client's per-message tools are not listed. */
     readonly tools: readonly string[];
     readonly subagents: readonly string[];
   }[];
@@ -463,9 +466,16 @@ export class AgentRuntime {
   }
 }
 
+/** Every sandbox gives the model the Bash toolkit, as `ZukhrufSandbox` pins it. */
+const everySandboxTool: Record<keyof BashToolkitTools, true> = {
+  bash: true,
+  readFile: true,
+  writeFile: true,
+};
+const sandboxToolNames = Object.keys(everySandboxTool);
+
 /** Compiles an initialized adapter set and supplies the plugin host. */
 class RuntimeHost implements AsyncDisposable {
-  readonly info: AgentRuntimeInfo;
   readonly #resources: AsyncDisposableStack;
   readonly #workers = new AsyncDisposableStack();
 
@@ -482,6 +492,7 @@ class RuntimeHost implements AsyncDisposable {
   readonly #interruption: TurnInterruption;
   readonly #root: AgentDeclaration;
   readonly #plugins: PluginManager;
+  readonly #team: Team;
   readonly #pluginHost: AgentPluginHost;
   readonly #idleStop: SandboxIdleStop | undefined;
   /** Opened by `initialize`, once the plugins' follow-ups are known; AgentRuntime hands out a host only after that. */
@@ -582,24 +593,7 @@ class RuntimeHost implements AsyncDisposable {
     this.#conversationStatus = conversationStatus;
     this.#root = declarations.root;
     this.#plugins = plugins;
-    this.info = {
-      root: declarations.root.name,
-      agents: Array.from(declarations.values(), (declaration) => ({
-        name: declaration.name,
-        ...(declaration.description === undefined
-          ? {}
-          : { description: declaration.description }),
-        ...(plugins.agentOwners.has(declaration.name)
-          ? { plugin: plugins.agentOwners.get(declaration.name) }
-          : {}),
-        model: {
-          provider: declaration.model.provider,
-          modelId: declaration.model.modelId,
-        },
-        tools: Object.keys(declaration.tools ?? {}).sort(),
-        subagents: (declaration.subagents ?? []).map(({ name }) => name),
-      })),
-    };
+    this.#team = team;
     // Registered before the workers, so it is disposed after they stop.
     const sandboxes = resources.use(
       new ConversationSandboxes({
@@ -649,8 +643,11 @@ class RuntimeHost implements AsyncDisposable {
       interruption: this.#interruption,
       titles,
     });
+    const info = () => this.info;
     this.#pluginHost = {
-      info: this.info,
+      get info() {
+        return info();
+      },
       enqueue: (conversation, turn) => this.enqueue(conversation, turn),
       conversationExists: async (conversation) =>
         Boolean(await this.#directory.load(conversation)),
@@ -677,6 +674,42 @@ class RuntimeHost implements AsyncDisposable {
       },
     };
     resources.use(this.#workers);
+  }
+
+  /**
+   * Each agent's tools are every tool the model gets in its turns, except the
+   * tools a client declares with one message; plugin tools that `initialize`
+   * returns are listed once it has run.
+   */
+  get info(): AgentRuntimeInfo {
+    const runtimeTools = [
+      ...sandboxToolNames,
+      ...Object.keys(this.#team.surface.tools),
+      ...Object.keys(this.#plugins.tools),
+    ];
+    return {
+      root: this.#root.name,
+      agents: Array.from(this.#declarations.values(), (declaration) => ({
+        name: declaration.name,
+        ...(declaration.description === undefined
+          ? {}
+          : { description: declaration.description }),
+        ...(this.#plugins.agentOwners.has(declaration.name)
+          ? { plugin: this.#plugins.agentOwners.get(declaration.name) }
+          : {}),
+        model: {
+          provider: declaration.model.provider,
+          modelId: declaration.model.modelId,
+        },
+        tools: [
+          ...new Set([
+            ...Object.keys(declaration.tools ?? {}),
+            ...runtimeTools,
+          ]),
+        ].sort(),
+        subagents: (declaration.subagents ?? []).map(({ name }) => name),
+      })),
+    };
   }
 
   async initialize(): Promise<void> {
@@ -1024,7 +1057,7 @@ class RuntimeHost implements AsyncDisposable {
 
   /** A root thread this runtime's root declaration started. */
   #ownsRoot(thread: AgentThread): boolean {
-    return thread.path.isRoot && thread.declarationName === this.info.root;
+    return thread.path.isRoot && thread.declarationName === this.#root.name;
   }
 
   async enqueue(conversation: ConversationId, turn: TurnRequest) {

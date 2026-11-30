@@ -1110,8 +1110,9 @@ const traceTelemetry: AgentPluginDefinition<TracePlugin> = {
   initializing plugins. The returned `AgentHost` owns conversation execution and stack resources.
   Plugin workers join the queue worker's disposal scope, preserving cleanup and error order.
 - Plugin `create()` remains synchronous and returns only static contributions (tools, agents,
-  skills, runtime context, telemetry, `configure`), since `host.info` is built from them before the
-  host exists. Its asynchronous `initialize(host)` returns the running phase, an
+  skills, runtime context, telemetry, `configure`), since the runtime composes the declarations from
+  them before the host exists; `host.info` is computed on each read, so it also lists the tools
+  `initialize(host)` returns. Its asynchronous `initialize(host)` returns the running phase, an
   `AgentPluginInitialization`: discovered `tools`, `work()`,
   `conversationAvailable(conversation)`, `conversationDeleting(conversation)`, the plugin's
   control surface, and an optional
