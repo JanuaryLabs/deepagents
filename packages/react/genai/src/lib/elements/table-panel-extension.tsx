@@ -36,6 +36,7 @@ import {
   ImageUrlCheckContext,
   MarkdownImage,
 } from './markdown-image.tsx';
+import { MarkdownParagraph } from './markdown-paragraph.tsx';
 import { normalizeStreamdownChildren } from './normalize-streamdown-children.ts';
 
 export type TablePanelStreamdownProps = Omit<
@@ -474,6 +475,7 @@ export function TablePanelStreamdown({
   const tablePanelComponents = useMemo(
     () => ({
       img: MarkdownImage,
+      p: MarkdownParagraph,
       ...components,
       [tablePanelTag]: MarkdownTablePanel,
     }),
