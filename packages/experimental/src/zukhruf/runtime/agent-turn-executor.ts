@@ -2,6 +2,7 @@ import {
   type UIMessage,
   type UIMessageStreamWriter,
   jsonSchema,
+  smoothStream,
   tool,
 } from 'ai';
 import path from 'node:path';
@@ -381,9 +382,11 @@ export class AgentTurnExecutor {
         onStepEnd: compaction?.onStepEnd,
         include: compaction?.include,
         toolsContext,
-        ...(elements.length > 0
-          ? { transform: [elementsStreamTransform] }
-          : {}),
+        // Context drops its default smoothStream() once any transform is set.
+        transform: [
+          ...(declaration.transform ?? []),
+          elements.length > 0 ? elementsStreamTransform : smoothStream(),
+        ],
       },
     );
     if (titleModel !== undefined && titleText !== undefined) {
