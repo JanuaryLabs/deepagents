@@ -59,5 +59,7 @@ export default defineConfig(() => ({
     reporters: ['default', 'junit'],
     outputFile: { junit: './test-results/junit.xml' },
     coverage: { reportsDirectory: './test-results' },
+    attachmentsDir: './test-results/attachments',
+    browser: { screenshotDirectory: './test-results/screenshots' },
   },
 }));
