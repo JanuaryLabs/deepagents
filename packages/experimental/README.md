@@ -85,6 +85,28 @@ types one differently, does not compile in `tools` or in a plugin's tools. The
 same `TurnContext` is what a `providerOptions` function and a plugin's
 `telemetry` get.
 
+To give the model facts about one conversation, such as the patient a question
+is about, put a `reminder` from `@deepagents/context` in `instructions`. Its
+text can be an async function of the chat (`chat.id`, `chat.userId`), and
+`once` writes it into the conversation's first user message, which the chain
+stores:
+
+```ts
+instructions: [
+  role('You answer clinical questions.'),
+  reminder(
+    async ({ chat }) =>
+      chat ? patientCase(await profileAsOfQuestion(chat.id)) : '',
+    { when: once('patient') },
+  ),
+],
+```
+
+Keep such facts out of `role()` fragments. Those render into the system prompt,
+so text that differs from turn to turn changes the start of every request and
+breaks the provider's prompt cache. A reminder adds text to a message, and the
+earlier part of the prompt stays the same.
+
 A session has no title until it is renamed or titled, and `listHistory` gives
 its preview, the first message cut at 60 characters. `title: { model }` on the
 root declaration titles a session with that model: each turn of an untitled
