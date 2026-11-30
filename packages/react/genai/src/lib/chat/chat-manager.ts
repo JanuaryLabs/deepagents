@@ -174,13 +174,20 @@ export class ChatManager {
   };
 
   /**
-   * Hears `clearStoredDrafts()`. A refused turn whose submission started
-   * before it gives nothing back to the host, as nothing in flight at the
-   * Codex desktop app's logout survives it: the words were the previous
-   * user's.
+   * Hears `clearStoredDrafts()`. Nothing the previous user typed is sent
+   * after it, as the Codex desktop app drops queued follow-ups when the
+   * account changes: an unsent submission is aborted, its upload included,
+   * the queue is emptied, and a prefill not yet sent stays unsent. A refused
+   * turn whose submission started before it gives nothing back to the host.
+   * A turn already streaming goes on.
    */
   draftsCleared(): void {
     this.draftClears += 1;
+    for (const submitted of this.unsent) submitted.abort();
+    for (const { id } of this.chat.experimental_queuedMessages) {
+      this.draftClearsAtSubmit.delete(id);
+    }
+    this.clearQueue();
   }
 
   /**
@@ -269,10 +276,10 @@ export class ChatManager {
    * `TurnRefusedError` when the server refuses the turn: the message leaves
    * the chat, whose error shows the refusal until a composer takes it back,
    * as `ChatComposer` does with its own send's. Rejects,
-   * sending nothing, when a file cannot be prepared or uploaded. A Stop
-   * pressed before it is handed to the chat, while it waits behind another
-   * submission or while its files upload, aborts it, and it rejects with an
-   * `AbortError`, sending nothing.
+   * sending nothing, when a file cannot be prepared or uploaded. A Stop or a
+   * `clearStoredDrafts()` before it is handed to the chat, while it waits
+   * behind another submission or while its files upload, aborts it, and it
+   * rejects with an `AbortError`, sending nothing.
    */
   async submit(submission: ChatSubmission): Promise<void> {
     this.chat.clearError();
@@ -454,6 +461,7 @@ export class ChatManager {
     const draftClears = this.draftClears;
     void this.run(async () => {
       this.assertCurrentChat(currentChatId);
+      if (draftClears < this.draftClears) return;
       this.draftClearsAtSubmit.set(messageId, draftClears);
       void this.send({
         id: messageId,

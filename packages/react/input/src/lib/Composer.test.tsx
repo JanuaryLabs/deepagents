@@ -3624,6 +3624,48 @@ describe('Composer after clearStoredDrafts', () => {
     expect(prompt.textContent).toBe('next');
   });
 
+  it('undoes nothing the previous user typed', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const { user, prompt } = renderRichInput();
+    await user.click(prompt);
+    await user.keyboard('previous user secret');
+    // ProseMirror groups edits less than 500 ms apart into one undo step.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    act(() => clearStoredDrafts());
+    const undone: (string | null)[] = [];
+    for (let press = 0; press < 3; press += 1) {
+      await user.keyboard('{Control>}z{/Control}');
+      undone.push(prompt.textContent);
+    }
+
+    expect(undone).toEqual(['', '', '']);
+  });
+
+  it('undoes nothing the previous user typed over', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+
+    const { user, prompt } = renderRichInput();
+    await user.click(prompt);
+    await user.keyboard('previous user secret');
+    // ProseMirror groups edits less than 500 ms apart into one undo step.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await user.keyboard('{Control>}a{/Control}draft');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    act(() => clearStoredDrafts());
+    const undone: (string | null)[] = [];
+    for (let press = 0; press < 3; press += 1) {
+      await user.keyboard('{Control>}z{/Control}');
+      undone.push(prompt.textContent);
+    }
+
+    expect(undone).toEqual(['', '', '']);
+  });
+
   it('closes a reverse search that shows a prompt the previous user sent', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
