@@ -17,5 +17,7 @@ export default defineConfig({
     watch: false,
     environment: 'happy-dom',
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    attachmentsDir: './test-results/attachments',
+    browser: { screenshotDirectory: './test-results/screenshots' },
   },
 });
