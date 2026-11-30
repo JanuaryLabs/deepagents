@@ -3,7 +3,6 @@ import type { Components } from 'streamdown';
 
 import { assertNoReservedAttributes } from '@deepagents/elements';
 
-import { MarkdownParagraph } from '../chat/markdown-paragraph.tsx';
 import { Response, type ResponseProps } from '../elements/Response.tsx';
 import type { GenAIInteractiveElement } from '../elements/interactive-element.ts';
 
@@ -16,16 +15,8 @@ type InteractiveResponseProps = Omit<
   elements?: GenAIInteractiveElement[];
 };
 
-// Streamdown's Components types every entry, `p` included, as taking untyped
-// props, so only an inline component gets `children` typed from the context.
-const markdownComponents: Components = {
-  p: ({ children, dir }) => (
-    <MarkdownParagraph dir={dir}>{children}</MarkdownParagraph>
-  ),
-};
-
 function buildStreamdownRegistry(entries: GenAIInteractiveElement[]) {
-  const components: Components = { ...markdownComponents };
+  const components: Components = {};
   const allowedTags: Record<string, string[]> = {};
   for (const entry of entries) {
     assertNoReservedAttributes(entry);

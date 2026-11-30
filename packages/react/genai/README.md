@@ -398,6 +398,18 @@ const imageUrlCheck: ImageUrlCheck = async (url, signal) => {
 
 A host's own `components.img` wins over all of this.
 
+## Answer typography
+
+An answer's paragraphs, lists, headings and blockquotes are capped at a reading measure of `70ch` of the answer's font size, as Tailwind Typography's `prose` caps its text at `65ch`. Tables, code blocks, the column, the composer and the steps keep their width, and the text keeps to the start edge. The CSS variable `--answer-measure` sets the cap from any ancestor: `none` turns it off, and a length such as `60ch` or `40rem` replaces it:
+
+```tsx
+<ChatBot className="[--answer-measure:none]">…</ChatBot>
+```
+
+A `Response` the host renders on its own is not capped.
+
+Every `Response` sets `data-slot="response"` on its root, and the package's `styles.css` spaces the answer from there: `2.5rem` above a `##` heading, an opening heading flush with the top, and tighter list items. A paragraph whose only content is bold text, such as `**Dose adjustments**`, carries `data-strong-only` and gets extra space above it as a lead line, but none right under a heading. Only the parsed Markdown counts: `**Apixaban** (plain text)` and `**Dose**:` are not marked. These rules are unlayered, to win over Streamdown's utilities, so a host's override must be unlayered and at least as specific.
+
 ## One copy of @zukhruf/ui
 
 The host and this package must use the same copy of `@zukhruf/ui`. Each copy has its own React context. A `ClockProvider` of one copy does not reach a `TheButton` of the other copy, and the button throws `No clock set, use ClockProvider to set one`. For this reason `@zukhruf/ui` is a peer dependency. npm refuses an install when the version of the host is out of the range.

@@ -333,6 +333,7 @@ export function AssistantTextPart({
     <TextCitationsContext value={cited}>
       <div className={cn('text-sm', className)}>
         <InteractiveResponse
+          data-answer=""
           elements={withCitations}
           remarkPlugins={remarkPlugins}
           imageUrlCheck={imageUrlCheck}

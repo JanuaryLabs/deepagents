@@ -20,3 +20,66 @@
   margin-inline-start: 1.625em;
   padding-inline-start: 0.375em;
 }
+
+/*
+ * Answer typography, scoped to Response's root. Streamdown's streaming mode
+ * puts each block in a display:contents <div dir>, its static mode puts the
+ * blocks straight under the root, so each rule names both shapes. The root is
+ * a flex column with gap-2, so margins add to the 8px gap and never collapse.
+ * Unlayered, to win over Streamdown's utilities (mt-6, py-1).
+ */
+/* Only a top-level ##, not one inside a blockquote, list item or table panel. */
+[data-slot="response"] > [data-streamdown="heading-2"],
+[data-slot="response"] > div > [data-streamdown="heading-2"] {
+  margin-top: 2.5rem;
+}
+
+/* A bold-only lead line after a block, outside lists and blockquotes. */
+[data-slot="response"] > * + p[data-strong-only],
+[data-slot="response"] > * + div > p[data-strong-only] {
+  margin-top: 0.75rem;
+}
+
+/* Right under a heading the lead takes no extra space, as prose's h2 + *. */
+[data-slot="response"] > [data-streamdown^="heading-"] + p[data-strong-only],
+[data-slot="response"]
+  > :has(> [data-streamdown^="heading-"])
+  + div
+  > p[data-strong-only] {
+  margin-top: 0;
+}
+
+/* The first block starts flush, through the display:contents wrapper too. */
+[data-slot="response"] > :first-child,
+[data-slot="response"] > :first-child > :first-child {
+  margin-top: 0;
+}
+
+[data-slot="response"] [data-streamdown="list-item"] {
+  padding-block: 0.125rem;
+}
+
+/*
+ * An assistant answer (data-answer) caps its text blocks at a reading measure,
+ * 70ch as Tailwind Typography's prose caps at 65ch, and keeps tables, code
+ * blocks and table panels at the column's width. A host sets --answer-measure
+ * on any ancestor: none, or a length. The registered property resolves ch in
+ * the answer's own font size, so a heading's larger font keeps the same cap.
+ */
+@property --answer-text-width {
+  syntax: "<length> | none";
+  inherits: true;
+  initial-value: none;
+}
+
+[data-slot="response"][data-answer] {
+  --answer-text-width: var(--answer-measure, 70ch);
+}
+
+[data-slot="response"][data-answer]
+  > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6),
+[data-slot="response"][data-answer]
+  > div
+  > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+  max-width: var(--answer-text-width);
+}
