@@ -206,8 +206,22 @@ describe('only the part the run is writing animates (#6451)', () => {
       ...heldTurns([
         { type: 'start' },
         { type: 'text-start', id: 't1' },
-        { type: 'text-delta', id: 't1', delta: 'Let me look that up.' },
-        { type: 'text-end', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: 'The label gives a dose.' },
+        // A cited text is answer text, not narration of the tool call after it.
+        {
+          type: 'text-end',
+          id: 't1',
+          citations: [
+            {
+              source: {
+                type: 'source',
+                sourceType: 'url',
+                id: 'https://example.org/label',
+                url: 'https://example.org/label',
+              },
+            },
+          ],
+        },
         {
           type: 'tool-input-available',
           toolCallId: 'call-1',
@@ -230,7 +244,7 @@ describe('only the part the run is writing animates (#6451)', () => {
       Array.from(region.querySelectorAll('.text-sm'))
         .find((block) => text.test(block.textContent))
         ?.querySelectorAll('[data-sd-animate]').length;
-    expect(animatedIn(/Let me look that up/)).toBe(0);
+    expect(animatedIn(/The label gives a dose/)).toBe(0);
     expect(animatedIn(/Here is what I found/)).toBeGreaterThan(0);
   });
 

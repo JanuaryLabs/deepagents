@@ -3,7 +3,6 @@ import { isToolUIPart } from 'ai';
 import { cn } from 'cn';
 import { memo, useMemo } from 'react';
 
-import { AssistantTextPart } from '../message-parts.tsx';
 import { Segment } from './segments/index.tsx';
 import {
   buildMessageTrajectory,
@@ -14,7 +13,7 @@ import type { MessageTrajectorySegment } from './trajectory-segments.ts';
 function getSegmentCacheKey(segment: MessageTrajectorySegment, index: number) {
   const prefix = `${getSegmentKey(segment, index)}:${segment.kind}`;
 
-  if (segment.kind === 'text' || segment.kind === 'commentary') {
+  if (segment.kind === 'text' || segment.kind === 'preamble') {
     const text = segment.parts.map(({ part }) => part.text).join('\u001f');
     return `${prefix}:${text}`;
   }
@@ -81,17 +80,8 @@ const NestedTrajectorySegment = memo(function NestedTrajectorySegment({
   if (segment.kind === 'text') {
     return <Segment.Text segment={segment} className="text-xs" />;
   }
-  if (segment.kind === 'commentary') {
-    return (
-      <AssistantTextPart
-        text={{
-          text: segment.parts.map(({ part }) => part.text).join(''),
-          citations: [],
-        }}
-        state={segment.parts.at(-1)?.part.state}
-        className="text-xs"
-      />
-    );
+  if (segment.kind === 'preamble') {
+    return <Segment.Preamble segment={segment} className="text-xs" />;
   }
   if (segment.kind === 'file') {
     return <Segment.File segment={segment} />;

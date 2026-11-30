@@ -5,6 +5,7 @@ import {
 } from '@zukhruf/shadcn';
 import type { ToolUIPart } from 'ai';
 import { getStaticToolName, isStaticToolUIPart } from 'ai';
+import { cn } from 'cn';
 import { type ReactNode, createContext, use } from 'react';
 
 import { CitationPill } from '../../../components/CitationPill.tsx';
@@ -105,6 +106,35 @@ function SegmentReasoning({
       >
         {part.text}
       </Response>
+    </div>
+  );
+}
+
+/**
+ * The model's narration of its next tool call, muted beside the steps, in its
+ * own words. It renders as answer text does, with the host's elements and
+ * image check; a preamble never holds a citation.
+ */
+function SegmentPreamble({
+  segment,
+  elements,
+  className,
+}: {
+  segment: Extract<MessageTrajectorySegment, { kind: 'preamble' }>;
+  elements?: MessagesContextValue['elements'];
+  className?: string;
+}) {
+  return (
+    <div dir="auto">
+      <AssistantTextPart
+        text={{
+          text: segment.parts.map(({ part }) => part.text).join(''),
+          citations: [],
+        }}
+        state={segment.parts.at(-1)?.part.state}
+        elements={elements}
+        className={cn('text-muted-foreground', className)}
+      />
     </div>
   );
 }
@@ -219,6 +249,7 @@ export const Segment = {
   File: SegmentFile,
   Source: SegmentSource,
   Reasoning: SegmentReasoning,
+  Preamble: SegmentPreamble,
   DynamicTool: SegmentDynamicTool,
   Tool: SegmentTool,
   ToolDisclosure: SegmentToolDisclosure,
