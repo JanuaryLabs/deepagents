@@ -2,6 +2,8 @@
 
 Status: ruled by Ezz on 2026-11-29 (deepagents #6520, with #6519).
 
+Amended by Ezz on 2026-11-30 (deepagents #6630): `Dictation.Root` takes Esc in the capture phase, so a popup inside it closes only once the dictation is done ([ADR 0012](./0012-dictation-root-takes-esc-in-the-capture-phase-so-a-popup-inside-it-closes-only-once-the-dictation-is-done.md)). The text below is kept as it was ruled.
+
 ## Context
 
 Dictation had no keyboard control. The composer and `Dictation.Root` started and stopped only from their buttons, and Esc during a recording did nothing. Meddit's note editor bound Esc to cancel, which drops the recording.
