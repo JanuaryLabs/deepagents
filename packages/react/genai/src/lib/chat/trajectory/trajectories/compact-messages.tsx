@@ -83,22 +83,38 @@ type CompactRenderItem =
  * Subagent calls are deliberately excluded: everything a compact node touches
  * gets folded into the "Ran N tools" group, which collapses as soon as the
  * assistant produces text. A delegation to another agent stays in the message
- * flow as its own chip instead of disappearing into that group.
+ * flow as its own chip instead of disappearing into that group. A preamble,
+ * the model's narration of its next tool call, folds into the group with the
+ * steps around it.
  */
 function isCompactNodeSegment(segment: MessageTrajectorySegment) {
   if (segment.kind === 'tool') return !isSubagentPart(segment.part);
-  return segment.kind === 'dynamic-tool' || segment.kind === 'reasoning';
+  return (
+    segment.kind === 'dynamic-tool' ||
+    segment.kind === 'reasoning' ||
+    segment.kind === 'preamble'
+  );
 }
 
 function isVisibleCompactNode(
   segment: MessageTrajectorySegment,
   debugMode: boolean | undefined,
 ) {
-  if (segment.kind === 'tool') return true;
+  if (segment.kind === 'tool' || segment.kind === 'preamble') return true;
   if (segment.kind === 'reasoning' || segment.kind === 'dynamic-tool') {
     return !!debugMode;
   }
   return false;
+}
+
+/** The narration a preamble holds, on one line. */
+function getPreambleLine(segment: MessageTrajectorySegment) {
+  if (segment.kind !== 'preamble') return undefined;
+  return segment.parts
+    .map(({ part }) => part.text)
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function buildCompactRenderItems(
@@ -116,6 +132,7 @@ function buildCompactRenderItems(
     }
 
     const group: CompactNodeGroupItem[] = [];
+    const preambles: CompactRenderItem[] = [];
     const firstIndex = i;
 
     while (i < segments.length && isCompactNodeSegment(segments[i])) {
@@ -123,11 +140,19 @@ function buildCompactRenderItems(
       if (isVisibleCompactNode(nodeSegment, debugMode)) {
         group.push({ segment: nodeSegment });
       }
+      if (nodeSegment.kind === 'preamble') {
+        preambles.push({
+          kind: 'segment',
+          segment: nodeSegment,
+          segmentIndex: i,
+        });
+      }
       i++;
     }
     i--;
 
-    if (group.length > 0) {
+    // A group needs a step to show; narration with none stands on its own.
+    if (group.some(({ segment }) => segment.kind !== 'preamble')) {
       items.push({
         kind: 'group',
         items: group,
@@ -136,6 +161,8 @@ function buildCompactRenderItems(
           .some((next) => next.kind === 'text'),
         firstIndex,
       });
+    } else {
+      items.push(...preambles);
     }
   }
 
@@ -630,9 +657,9 @@ function CompactTrajectoryGroup({
   const t = useGenaiMessages();
   const receipts = useUploadReceipts();
   const [isOpen, setIsOpen] = useState(!group.hasLaterText);
-  const labels = group.items.map(({ segment }) =>
-    getSegmentLabel(segment, registry, receipts, t),
-  );
+  const labels = group.items
+    .filter(({ segment }) => segment.kind !== 'preamble')
+    .map(({ segment }) => getSegmentLabel(segment, registry, receipts, t));
   const groupStatus = getGroupStatus({
     items: group.items,
     labels,
@@ -680,6 +707,21 @@ function CompactTrajectoryGroupTrigger({ children }: { children: ReactNode }) {
 function useCompactGroupSummary() {
   const { items, labels, groupStatus, tone } = useCompactGroup();
   const t = useGenaiMessages();
+  // While the steps run, the line is the model's latest narration of them.
+  const narration =
+    groupStatus === 'running'
+      ? items.map(({ segment }) => getPreambleLine(segment)).findLast(Boolean)
+      : undefined;
+  if (narration) {
+    return {
+      title: narration,
+      more: undefined,
+      detail: undefined,
+      isSentence: true,
+      tone,
+      groupStatus,
+    };
+  }
   const sentence = getLatestSentenceLabel(labels);
   if (sentence) {
     const others = getFallbackToolCount(labels) - 1;
@@ -781,6 +823,7 @@ function CompactTrajectoryGroupDetail({
 
 function CompactTrajectoryGroupContent({ children }: { children?: ReactNode }) {
   const { items, messageId, groupStatus } = useCompactGroup();
+  const { elements } = useMessagesContext();
   const isRunning = groupStatus === 'running';
   const { scrollRef, contentRef } = useStickToBottom({
     initial: 'instant',
@@ -805,6 +848,15 @@ function CompactTrajectoryGroupContent({ children }: { children?: ReactNode }) {
             if (segment.kind === 'dynamic-tool') {
               return <Segment.DynamicTool key={key} segment={segment} />;
             }
+            if (segment.kind === 'preamble') {
+              return (
+                <Segment.Preamble
+                  key={key}
+                  segment={segment}
+                  elements={elements}
+                />
+              );
+            }
             return null;
           })}
       </div>
@@ -820,6 +872,7 @@ function CompactTrajectorySegment({
   textClassName?: string;
 }) {
   const { elements } = useMessagesContext();
+  const { message, running } = useMessageItem();
   const { segment } = item;
 
   if (segment.kind === 'text') {
@@ -839,6 +892,18 @@ function CompactTrajectorySegment({
   }
   if (segment.kind === 'dynamic-tool') {
     return <Segment.DynamicTool segment={segment} />;
+  }
+  if (segment.kind === 'preamble') {
+    // Narration that ends a running answer, with no step yet, is the
+    // thinking line until its step starts.
+    const held =
+      running &&
+      message.parts
+        .slice((segment.parts.at(-1)?.idx ?? 0) + 1)
+        .every(({ type }) => type === 'step-start');
+    return held ? null : (
+      <Segment.Preamble segment={segment} elements={elements} />
+    );
   }
   return null;
 }

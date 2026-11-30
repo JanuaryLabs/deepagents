@@ -358,7 +358,7 @@ const pill = useRef<HTMLButtonElement>(null);
 </Sheet>
 ```
 
-An answer's citations come from one walk over its parts, the walk that draws them. `extractAnswer(message)` gives its texts, one per run of consecutive text parts as the screen draws them, each with its citations in reading order, and its sources, numbered from 1 per answer in the order the answer shows them. A source holds the AI SDK `citations` and `source-url` `parts` behind it. A commentary part, which the chat shows only as its thinking line, is in neither. `markCitations(text, mark)` puts what `mark` returns where each citation sits. The copy action writes each citation as `[n]` with the numbered sources after the text; a host builds its own copy, such as a note, the same way:
+An answer's citations come from one walk over its parts, the walk that draws them. `extractAnswer(message)` gives its texts, one per run of consecutive text parts as the screen draws them, each with its citations in reading order, and its sources, numbered from 1 per answer in the order the answer shows them. A source holds the AI SDK `citations` and `source-url` `parts` behind it. A preamble (see [Narration](#narration)) is in neither. `markCitations(text, mark)` puts what `mark` returns where each citation sits. The copy action writes each citation as `[n]` with the numbered sources after the text; a host builds its own copy, such as a note, the same way:
 
 ```tsx
 const { texts, sources } = extractAnswer(message);
@@ -369,6 +369,15 @@ const references = sources.map(
   ({ number, title, url }) => `[${number}] ${title ?? url}`,
 );
 ```
+
+## Narration
+
+A model often writes a line before a tool call, such as "I'll search the label for…". That text is a preamble, and the chat folds it into the step group instead of drawing it as answer text. A run of text parts is a preamble when a tool call follows it before its step ends, and no citation or `source-url` sits in it or between it and that call. So the answer, which no tool call follows in its step, never folds, and every provider gets the same rule. OpenAI's `phase: 'commentary'` text follows it too.
+
+- While the steps run, the group's line is the latest preamble. Once they settle, the line is the steps' summary again.
+- The opened group shows each preamble, muted, before its own steps.
+- A streaming text reads as the answer until its tool call starts, then moves into the group's line. A trailing OpenAI commentary is the thinking line until its tool call starts.
+- Copy and `extractAnswer` leave preambles out. `useTrajectoryItems()` gives them as `kind: 'preamble'` to a host that draws its own trajectory.
 
 ## Images in answers
 

@@ -1,5 +1,5 @@
 import type { SourceUrlUIPart, TextUIPart, UIMessage } from 'ai';
-import { isStaticToolUIPart, isTextUIPart } from 'ai';
+import { isStaticToolUIPart, isTextUIPart, isToolUIPart } from 'ai';
 
 import { citationsInReadingOrder } from '../citation-order.ts';
 import type { AnswerSource, AnswerText, UrlCitation } from '../citations.ts';
@@ -11,7 +11,7 @@ type PartAt = { part: UIMessage['parts'][number]; idx: number };
 
 export type MessageTrajectorySegment =
   | { kind: 'text'; parts: TextPartAt[]; answer: AnswerText }
-  | { kind: 'commentary'; parts: TextPartAt[] }
+  | { kind: 'preamble'; parts: TextPartAt[] }
   | ({ kind: 'file' } & PartAt)
   | ({ kind: 'tool' } & PartAt)
   | ({ kind: 'dynamic-tool' } & PartAt)
@@ -25,14 +25,6 @@ type GroupedSegment =
   | Exclude<MessageTrajectorySegment, { kind: 'text' | 'source' }>
   | { kind: 'text'; parts: TextPartAt[] }
   | { kind: 'source'; parts: { part: SourceUrlUIPart; idx: number }[] };
-
-/** OpenAI's progress notes, which the chat shows only as its thinking line. */
-export function isCommentaryTextPart(part: UIMessage['parts'][number]) {
-  return (
-    part.type === 'text' &&
-    part.providerMetadata?.openai?.phase === 'commentary'
-  );
-}
 
 export function classifyPart(
   part: UIMessage['parts'][number],
@@ -51,15 +43,56 @@ function extractUrlCitations(part: TextUIPart): UrlCitation[] {
   );
 }
 
+function isCommentary(part: TextUIPart) {
+  return part.providerMetadata?.openai?.phase === 'commentary';
+}
+
+/**
+ * The indexes of the text parts that are preambles: the model's narration of
+ * a tool call it is about to make. A run of consecutive text parts is one
+ * preamble when a tool call follows it before its step ends, and no citation
+ * or source-url sits in it or between it and that call. The answer never is
+ * one, since no tool call follows it in its step. An OpenAI commentary run
+ * that ends the parts is one before its tool call arrives.
+ */
+function findPreambles(parts: UIMessage['parts']): Set<number> {
+  const preambles = new Set<number>();
+  let toolFollows = false;
+  let last = parts.length - 1;
+  while (last >= 0) {
+    const part = parts[last];
+    if (!isTextUIPart(part)) {
+      if (isToolUIPart(part)) toolFollows = true;
+      else if (part.type === 'step-start' || part.type === 'source-url')
+        toolFollows = false;
+      last--;
+      continue;
+    }
+    let first = last;
+    while (first > 0 && isTextUIPart(parts[first - 1])) first--;
+    const run = parts.slice(first, last + 1).filter(isTextUIPart);
+    const cited = run.some((text) => extractUrlCitations(text).length > 0);
+    const heldCommentary =
+      run.every(isCommentary) &&
+      parts.slice(last + 1).every(({ type }) => type === 'step-start');
+    if (!cited && (toolFollows || heldCommentary))
+      for (let idx = first; idx <= last; idx++) preambles.add(idx);
+    if (cited) toolFollows = false;
+    last = first - 1;
+  }
+  return preambles;
+}
+
 function groupParts(parts: UIMessage['parts']): GroupedSegment[] {
   // A source a text citation draws inline is not drawn again on its own.
   const citedInline = new Set(
     parts.flatMap((part) =>
-      isTextUIPart(part) && !isCommentaryTextPart(part)
+      isTextUIPart(part)
         ? extractUrlCitations(part).map(({ source }) => source.url)
         : [],
     ),
   );
+  const preambles = findPreambles(parts);
   const segments: GroupedSegment[] = [];
   parts.forEach((part, idx) => {
     const nodeKind = classifyPart(part);
@@ -67,7 +100,7 @@ function groupParts(parts: UIMessage['parts']): GroupedSegment[] {
     if (nodeKind) {
       segments.push({ kind: nodeKind, part, idx });
     } else if (isTextUIPart(part)) {
-      const kind = isCommentaryTextPart(part) ? 'commentary' : 'text';
+      const kind = preambles.has(idx) ? 'preamble' : 'text';
       if (last?.kind === kind) last.parts.push({ part, idx });
       else segments.push({ kind, parts: [{ part, idx }] });
     } else if (part.type === 'file') {

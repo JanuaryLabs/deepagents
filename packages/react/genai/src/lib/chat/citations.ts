@@ -49,7 +49,7 @@ export interface Answer {
 
 /**
  * An answer's texts and sources, numbered as the screen draws its pills. A
- * commentary part, which the screen hides, is not in it.
+ * preamble, the model's narration of its next tool call, is not in it.
  */
 export function extractAnswer(message: UIMessage): Answer {
   const { segments, sources } = buildMessageTrajectory(message.parts);

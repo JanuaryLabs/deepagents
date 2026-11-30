@@ -81,28 +81,33 @@ function stubClipboard(stack: DisposableStack) {
 }
 
 describe('an answer’s citations', () => {
-  it('a commentary part the screen hides is not copied and takes no number (#6384)', async () => {
+  it('an OpenAI commentary before its tool call is not copied, and the answer’s source is Source 1 (#6384, #6133)', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const copied = stubClipboard(stack);
 
-    // OpenAI's Responses API marks the model's progress notes with
-    // phase: 'commentary'; the chat shows them only as the thinking line.
-    const note = 'Let me look up the label.';
+    // OpenAI's Responses API marks the model's preamble before a tool call
+    // with phase: 'commentary'; the chat folds it into the step group.
     const answer = 'Apixaban needs no change in mild impairment.';
     renderAnswer({
       id: 'commentary',
       role: 'assistant',
       parts: [
+        { type: 'step-start' },
         {
           type: 'text',
-          text: note,
+          text: 'Let me look up the label.',
           state: 'done',
           providerMetadata: { openai: { phase: 'commentary' } },
-          citations: [
-            urlCitation('https://example.org/search', 'Search', note.length),
-          ],
         },
+        {
+          type: 'tool-search',
+          toolCallId: 'search-1',
+          state: 'output-available',
+          input: { query: 'apixaban renal' },
+          output: 'found',
+        },
+        { type: 'step-start' },
         {
           type: 'text',
           text: answer,

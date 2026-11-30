@@ -430,8 +430,22 @@ describe('consecutive text parts of one answer draw as one Markdown document (#6
     stack.defer(cleanup);
     const copied = stubClipboard(stack);
 
+    // The first text cites its source, so it is answer text, not the
+    // narration of the tool call after it.
+    const first = 'The guide gives a drying time.';
     renderStatic([
-      { type: 'text', text: 'Let me check the guide.', state: 'done' },
+      {
+        type: 'text',
+        text: first,
+        state: 'done',
+        citations: [
+          {
+            source: anthropicSource,
+            startIndex: 0,
+            endIndex: first.length,
+          },
+        ],
+      },
       {
         type: 'tool-search',
         toolCallId: 'search-1',
@@ -447,7 +461,12 @@ describe('consecutive text parts of one answer draw as one Markdown document (#6
       copied: await copyAnswer(copied),
     }).toEqual({
       documents: 2,
-      copied: 'Let me check the guide.\nWait 5 hours between coats.',
+      copied: [
+        `${first}[1]`,
+        'Wait 5 hours between coats.',
+        '',
+        '[1] Paint guide: drying times — https://example.org/paint-guide',
+      ].join('\n'),
     });
   });
 });

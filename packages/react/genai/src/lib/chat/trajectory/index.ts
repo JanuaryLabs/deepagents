@@ -40,4 +40,4 @@ export {
   MessagesUserBubble,
   UserMessageContent,
 } from './trajectories/user-message.tsx';
-export { getSegmentKey, isCommentaryTextPart } from './trajectory-segments.ts';
+export { getSegmentKey } from './trajectory-segments.ts';
