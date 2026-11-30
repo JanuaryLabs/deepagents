@@ -2,6 +2,7 @@ import {
   type FlexibleSchema,
   createJsonResponseHandler,
   delay,
+  extractResponseHeaders,
   isAbortError,
   parseJsonEventStream,
   safeParseJSON,
@@ -34,8 +35,16 @@ import {
 /** Carries the URI-encoded original filename alongside the raw upload body. */
 const UPLOAD_FILENAME_HEADER = 'x-upload-filename';
 
-/** The wait before `events()` reopens a dropped or ended `GET /events`. */
-const RECONNECT_MS = 3000;
+/**
+ * `events()` reopens as the Codex desktop app reconnects. The jitter keeps the
+ * tabs a deploy dropped from reopening at once.
+ */
+const RECONNECT = {
+  firstMs: 1000,
+  jitterMs: 4000,
+  growth: 1.5,
+  maxMs: 60_000,
+};
 
 export interface ZukhrufChatTransportOptions {
   /** `GET /info`'s capabilities; `ZukhrufChatTransport.discover` reads them. */
@@ -215,9 +224,15 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
    * The user's live changes from `GET /events`, read through the transport's
    * `fetch`. Every `ready` means "read `history()` again": the stream opened,
    * reopened, or a server source reset, and the server keeps no log to replay.
-   * A stream that drops or ends reopens after 3 s; a refused connect throws
-   * the AI SDK's `APICallError` and ends the iteration. An event this client
-   * does not know is skipped. Aborting `signal` ends the iteration.
+   * A stream that drops or ends, a network error, and a status the AI SDK's
+   * `APICallError` calls retryable (408, 409, 429, every 5xx: a proxy's 502
+   * while the server restarts) reopen after 1-5 s, 1.5 times longer per
+   * failure in a row up to 60 s, or after the response's `Retry-After` when it
+   * is 0-60 s; an open that answers 200 starts the count again. It never gives
+   * up while `signal` is live. Any other refused connect (401, 403, other 4xx,
+   * a 200 without a body) throws the `APICallError` and ends the iteration.
+   * An event this client does not know is skipped. Aborting `signal` ends the
+   * iteration.
    */
   async *events({
     signal,
@@ -225,31 +240,44 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
     signal: AbortSignal;
   }): AsyncGenerator<ZukhrufEvent, void> {
     const url = this.capabilities.events.href;
+    const firstWait = RECONNECT.firstMs + Math.random() * RECONNECT.jitterMs;
+    let failures = 0;
     while (!signal.aborted) {
+      let retryAfter: number | undefined;
       try {
         const response = await this.request(url, {
           signal,
           headers: { accept: 'text/event-stream' },
         });
         if (!response.ok || !response.body) {
-          throw await refusal(response, url, 'Failed to read the events.');
-        }
-        for await (const event of parseJsonEventStream({
-          stream: response.body,
-          schema: eventSchema,
-        })) {
-          if (event.success) yield event.value;
+          const error = await refusal(
+            response,
+            url,
+            'Failed to read the events.',
+          );
+          if (!error.isRetryable) throw error;
+          retryAfter = retryAfterMs(error.responseHeaders);
+        } else {
+          failures = 0;
+          for await (const event of parseJsonEventStream({
+            stream: response.body,
+            schema: eventSchema,
+          })) {
+            if (event.success) yield event.value;
+          }
         }
       } catch (error) {
         if (signal.aborted) return;
         // Fetch reports a network error, before or during the body, as a TypeError.
         if (!(error instanceof TypeError)) throw error;
       }
-      await delay(RECONNECT_MS, { abortSignal: signal }).catch(
-        (error: unknown) => {
-          if (!isAbortError(error)) throw error;
-        },
-      );
+      const wait =
+        retryAfter ??
+        Math.min(RECONNECT.maxMs, firstWait * RECONNECT.growth ** failures);
+      failures++;
+      await delay(wait, { abortSignal: signal }).catch((error: unknown) => {
+        if (!isAbortError(error)) throw error;
+      });
     }
   }
 
@@ -332,8 +360,17 @@ async function refusal(response: Response, url: string, summary: string) {
     url,
     requestBodyValues: undefined,
     statusCode: response.status,
+    responseHeaders: extractResponseHeaders(response),
     responseBody,
   });
+}
+
+/** A `Retry-After` of 0-60 s, in seconds, as the AI SDK honours it on a model call. */
+function retryAfterMs(headers: Record<string, string> | undefined) {
+  const header = headers?.['retry-after'];
+  if (!header) return undefined;
+  const ms = Number(header) * 1000;
+  return ms >= 0 && ms <= RECONNECT.maxMs ? ms : undefined;
 }
 
 function sessionApi(sessionsApi: string, sessionId: string) {
