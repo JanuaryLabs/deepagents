@@ -6770,6 +6770,7 @@ function UploadedFilesScenario({
         <Composer.Editor {...editorWords} />
         <Composer.Error />
       </Composer.Content>
+      <Composer.Shortcuts {...shortcutsWords} />
       {restores.map((restore) => (
         <RestoreRefusedSend key={restore.label} {...restore} />
       ))}
@@ -6923,6 +6924,26 @@ describe('Composer uploaded files (#6509)', () => {
         items: [{ type: 'uploaded_file', file: uploadedAudio }],
       },
     ]);
+  });
+
+  it('types ? instead of opening the keyboard shortcuts over a draft that holds only an uploaded file', async () => {
+    using stack = new DisposableStack();
+    stack.defer(cleanup);
+    const { user, prompt } = renderUploadedFiles({
+      restores: [
+        { label: 'Refused', source: refusedDraft('', [uploadedImage]) },
+      ],
+      send: () => {},
+    });
+    await user.click(screen.getByRole('button', { name: 'Refused' }));
+    await user.click(prompt());
+
+    await user.keyboard('?');
+
+    await waitFor(() => expect(prompt().textContent).toBe('?'));
+    expect(
+      screen.queryByRole('dialog', { name: /keyboard shortcuts/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('counts an uploaded file as touching the composer, so a later refusal does not replace it', async () => {
