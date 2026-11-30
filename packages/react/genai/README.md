@@ -417,7 +417,7 @@ An answer's paragraphs, lists, headings and blockquotes are capped at a reading 
 
 A `Response` the host renders on its own is not capped.
 
-Every `Response` sets `data-slot="response"` on its root, and the package's `styles.css` spaces the answer from there: `2.5rem` above a `##` heading, an opening heading flush with the top, and tighter list items. A paragraph whose only content is bold text, such as `**Dose adjustments**`, carries `data-strong-only` and gets extra space above it as a lead line, but none right under a heading. Only the parsed Markdown counts: `**Apixaban** (plain text)` and `**Dose**:` are not marked. These rules are unlayered, to win over Streamdown's utilities, so a host's override must be unlayered and at least as specific.
+Every `Response` sets `data-slot="response"` on its root, and the package's `styles.css` spaces the answer from there: `2.5rem` above a `##` heading (`1.5rem` right after a table panel, whose own margin makes up the rest, so every `##` sits the same distance down), an opening heading flush with the top, and tighter list items. A paragraph whose only content is bold text, such as `**Dose adjustments**`, carries `data-strong-only` and gets extra space above it as a lead line, but none right under a heading. Only the parsed Markdown counts: `**Apixaban** (plain text)` and `**Dose**:` are not marked. These rules are unlayered, to win over Streamdown's utilities, so a host's override must be unlayered and at least as specific.
 
 ## One copy of @zukhruf/ui
 
