@@ -2,10 +2,13 @@ import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { relative } from 'node:path';
+import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
@@ -438,6 +441,33 @@ void describe.each(
           );
         });
 
+        it('lets a process that used it exit once its last sandbox closes', async (t: TestContext) => {
+          await using root = await temporaryFiles.directory('host-env-');
+          const script = [
+            `import { HostSandboxEnvironment, ${name} } from '@deepagents/context';`,
+            `const environment = new HostSandboxEnvironment({ namespace: 'app', root: ${JSON.stringify(root.path)}, sandbox: ${name}() });`,
+            `await using sandbox = await environment.open({ chatId: 'c', userId: 'user-1' });`,
+            `await sandbox.run({ command: 'true' });`,
+          ].join('\n');
+          const child = spawn(
+            process.execPath,
+            ['--input-type=module', '--eval', script],
+            { stdio: ['ignore', 'ignore', 'pipe'] },
+          );
+          const stderr: string[] = [];
+          child.stderr.on('data', (chunk: Buffer) =>
+            stderr.push(chunk.toString()),
+          );
+          try {
+            const [code] = await once(child, 'exit', {
+              signal: t.signal,
+            });
+            assert.equal(code, 0, stderr.join(''));
+          } finally {
+            child.kill('SIGKILL');
+          }
+        });
+
         it('ends the processes a command starts when the command exits', async () => {
           await using root = await temporaryFiles.directory('host-env-');
           await using sandbox = await environmentIn(root.path).open(chat('c'));
@@ -556,6 +586,32 @@ void describe(
         );
       }),
     );
+
+    // A reset stops SRT's proxy and bridges and keeps its configuration, so its proxy port tells whether they run.
+    it("stops SRT's proxy once its last sandbox closes, and starts it again for the next", async () => {
+      await using root = await temporaryFiles.directory('host-env-');
+      const first = await open(root.path);
+      const whileOpen = SandboxManager.getProxyPort();
+      await first.close();
+      const afterLastClose = SandboxManager.getProxyPort();
+
+      await using second = await open(root.path);
+
+      assert.deepStrictEqual(
+        {
+          whileOpen: typeof whileOpen,
+          afterLastClose,
+          exitCode: (await second.run({ command: 'true' })).exitCode,
+          nextProxy: typeof SandboxManager.getProxyPort(),
+        },
+        {
+          whileOpen: 'number',
+          afterLastClose: undefined,
+          exitCode: 0,
+          nextProxy: 'number',
+        },
+      );
+    });
 
     it('refuses to run a command once another part of the process configures SRT differently', async () => {
       await using root = await temporaryFiles.directory('host-env-');

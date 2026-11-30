@@ -8,7 +8,6 @@ import { randomBytes } from 'node:crypto';
 import { constants, homedir } from 'node:os';
 import { dirname, join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import pMemoize from 'p-memoize';
 
 import { errorCode, realTarget, within } from './host-paths.ts';
 import {
@@ -51,12 +50,13 @@ export type SrtPolicy = Omit<
  * macOS, bubblewrap on Linux), whose network goes through SRT's proxy.
  * Commands read the host except the user's home and the other chats'
  * folders, write only in their folder and its temporary folder, and reach no
- * domain unless `policy` allows it. `policy` gives the {@link SrtPolicy} of each sandbox, with the chat it
- * opens, or `undefined` for a one-off.
+ * domain unless `policy` allows it. `policy` gives the {@link SrtPolicy} of
+ * each sandbox, with the chat it opens, or `undefined` for a one-off.
  *
- * SRT configures its network once for the whole process, so the first
- * `srt()` sandbox initializes it, and every sandbox refuses to run a command
- * once another part of the process has configured SRT differently.
+ * SRT holds one configuration for the whole process, so the first open
+ * `srt()` sandbox initializes it and the last one to close resets it, and
+ * every sandbox refuses to run a command once another part of the process
+ * has configured SRT differently.
  *
  * Requires the optional peer dependency `@anthropic-ai/sandbox-runtime`.
  *
@@ -76,7 +76,9 @@ export function srt(
     name: SRT.name,
     requirements: SRT.requirements,
     prepare: async ({ folder, temporary, root, context }) => {
-      const manager = await sandboxManager();
+      const manager = await acquireRuntime();
+      await using onFailure = new AsyncDisposableStack();
+      onFailure.defer(() => releaseRuntime(manager));
       const { allowedDomains, filesystem, ...rest } = policy?.(context) ?? {};
       const customConfig: Partial<SandboxRuntimeConfig> = {
         ...rest,
@@ -89,11 +91,13 @@ export function srt(
         },
       };
       const paths = await confinedPaths(customConfig);
+      const owned = onFailure.move();
       return {
         description: description(folder, filesystem, allowedDomains),
         ...paths,
         spawn: (command) =>
           spawnConfined(manager, command, customConfig, allowedDomains),
+        release: () => owned.disposeAsync(),
       };
     },
   };
@@ -116,14 +120,42 @@ const BASE_CONFIG: SandboxRuntimeConfig = {
   filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
 };
 
-/** One initialization per process; after a failed one, the next sandbox tries again. */
-const sandboxManager = pMemoize(initialize);
+/**
+ * SRT's process-wide state lives while an `srt()` sandbox is open: the first
+ * initializes it and the last resets it, since on Linux SRT's socat bridges
+ * keep the process alive until a reset (SRT unrefs its proxy, not them). The
+ * steps run one after another, so an initialize never overlaps a reset.
+ */
+const runtime = { open: 0, steps: Promise.resolve() };
 
-async function initialize(): Promise<SandboxManager> {
-  let manager: SandboxManager;
+function inTurn<T>(step: () => Promise<T>): Promise<T> {
+  const result = runtime.steps.then(step);
+  runtime.steps = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+function acquireRuntime(): Promise<SandboxManager> {
+  return inTurn(async () => {
+    const manager = await loadSandboxManager();
+    if (runtime.open === 0) await initialize(manager);
+    runtime.open += 1;
+    return manager;
+  });
+}
+
+function releaseRuntime(manager: SandboxManager): Promise<void> {
+  return inTurn(async () => {
+    runtime.open -= 1;
+    if (runtime.open === 0) await manager.reset();
+  });
+}
+
+async function loadSandboxManager(): Promise<SandboxManager> {
   try {
-    ({ SandboxManager: manager } =
-      await import('@anthropic-ai/sandbox-runtime'));
+    return (await import('@anthropic-ai/sandbox-runtime')).SandboxManager;
   } catch (error) {
     throw new HostSandboxNotAvailableError(
       SRT,
@@ -131,9 +163,14 @@ async function initialize(): Promise<SandboxManager> {
       { cause: error },
     );
   }
+}
+
+async function initialize(manager: SandboxManager): Promise<void> {
   try {
     await manager.initialize(structuredClone(BASE_CONFIG));
   } catch (error) {
+    // A failed initialize can leave its proxy or bridges running.
+    await manager.reset();
     throw new HostSandboxNotAvailableError(
       SRT,
       Error.isError(error) ? error.message : String(error),
@@ -141,7 +178,6 @@ async function initialize(): Promise<SandboxManager> {
     );
   }
   assertBaseConfig(manager);
-  return manager;
 }
 
 /**

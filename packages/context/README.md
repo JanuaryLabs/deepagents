@@ -95,9 +95,11 @@ sandbox.defaultWorkingDirectory; // <root>/<chat sandbox name>
   a part of SRT's rules: an allow pattern opens nothing, every deny pattern
   denies, and SRT's protected files (`.bashrc`, `.git/hooks`, …) are refused in
   every writable folder.
-- `srt()` initializes SRT for the whole process with no domain and no path of
-  its own, and refuses to run a command once another part of the process
-  configures SRT differently. On macOS, `mktemp` needs a template in
+- `srt()` initializes SRT for the whole process, with no domain and no path of
+  its own, when its first sandbox opens, and resets it when the last one
+  closes, so your process can exit (SRT's Linux network bridges keep it alive
+  until a reset). It refuses to run a command once another part of the
+  process configures SRT differently. On macOS, `mktemp` needs a template in
   `$TMPDIR` under it: without one it writes to the user's temporary folder,
   which SRT denies.
 - `open` and `createHostSandbox` prove the host with a real command and
