@@ -1,11 +1,11 @@
 import { OpenTelemetry } from '@ai-sdk/otel';
 import {
+  type AttributeValue,
+  type Attributes,
   type Context,
   type Exception,
   type Link,
   type Span,
-  type SpanAttributeValue,
-  type SpanAttributes,
   type SpanOptions,
   type SpanStatus,
   type TimeInput,
@@ -224,18 +224,21 @@ class CallTracer implements Tracer {
     context: Context,
     fn: F,
   ): ReturnType<F>;
+  // The overloads give callers ReturnType<F>; the implementation returns what
+  // fn returns, typed unknown, so no assertion is needed. The tuple's length
+  // tells its three shapes apart.
   startActiveSpan<F extends (span: Span) => unknown>(
     name: string,
     ...rest: [F] | [SpanOptions, F] | [SpanOptions, Context, F]
-  ): ReturnType<F> {
-    const fn = rest.at(-1) as F;
-    const options = rest.length > 1 ? (rest[0] as SpanOptions) : undefined;
-    const parent =
-      rest.length > 2 ? (rest[1] as Context) : otelContext.active();
+  ): unknown {
+    const [options, parent, fn] =
+      rest.length === 1
+        ? [undefined, otelContext.active(), rest[0]]
+        : rest.length === 2
+          ? [rest[0], otelContext.active(), rest[1]]
+          : rest;
     const span = this.startSpan(name, options, parent);
-    return otelContext.with(trace.setSpan(parent, span), () =>
-      fn(span),
-    ) as ReturnType<F>;
+    return otelContext.with(trace.setSpan(parent, span), () => fn(span));
   }
 }
 
@@ -258,17 +261,17 @@ class CallSpan implements Span {
   spanContext() {
     return this.#span.spanContext();
   }
-  setAttribute(key: string, value: SpanAttributeValue) {
+  setAttribute(key: string, value: AttributeValue) {
     this.#span.setAttribute(key, value);
     return this;
   }
-  setAttributes(attributes: SpanAttributes) {
+  setAttributes(attributes: Attributes) {
     this.#span.setAttributes(attributes);
     return this;
   }
   addEvent(
     name: string,
-    attributesOrStartTime?: SpanAttributes | TimeInput,
+    attributesOrStartTime?: Attributes | TimeInput,
     startTime?: TimeInput,
   ) {
     this.#span.addEvent(name, attributesOrStartTime, startTime);
