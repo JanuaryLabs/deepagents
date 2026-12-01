@@ -24,10 +24,12 @@ import type { AgentPluginDefinition } from '../../runtime/agent-runtime.ts';
 import type { TurnContext } from '../../turn-context.ts';
 
 const CALL_ID = 'deepagents.call.id';
+const HAS_TEXT = 'deepagents.has_text';
 const RECORD_INPUTS = 'deepagents.record.inputs';
 const RECORD_OUTPUTS = 'deepagents.record.outputs';
 const SPAN_STATUS = 'deepagents.span.status';
 const SPAN_TYPE = 'deepagents.span.type';
+const STOPPED_BY = 'deepagents.stopped_by';
 
 export interface OpenTelemetryPluginOptions {
   /**
@@ -60,6 +62,10 @@ export interface OpenTelemetryPluginOptions {
  * tracer provider. Each span carries the agent name, session id, user id,
  * stream id and agent path from the turn, token usage, the call's recording
  * policy, and `deepagents.span.status: 'cancelled'` when the turn was aborted.
+ * A text generation's operation span also says how it ended, without content:
+ * `deepagents.has_text` (whether the final text is non-blank) and
+ * `deepagents.stopped_by` (the AI SDK's `stoppedBy`, when it reports one, such
+ * as `'stop-condition'` at a step limit).
  */
 export function openTelemetry(
   options: OpenTelemetryPluginOptions,
@@ -78,20 +84,23 @@ export function openTelemetry(
   };
 }
 
-/** One AI SDK call of a turn: its recording policy and its spans still open. */
+/** One AI SDK call of a turn: its recording policy, its operation span and its spans still open. */
 interface TraceCall {
   readonly recordInputs: boolean;
   readonly recordOutputs: boolean;
   readonly openSpans: Set<Span>;
+  operation?: Span;
 }
 
 type StartEvent = Parameters<OpenTelemetry['onStart']>[0];
+type EndEvent = Parameters<OpenTelemetry['onEnd']>[0];
 type AbortEvent = Parameters<OpenTelemetry['onAbort']>[0];
 
 /**
  * `@ai-sdk/otel`'s integration for one turn. Template Method: it records each
- * call's policy when the call starts and marks the call's open spans cancelled
- * before the base class ends them on abort.
+ * call's policy when the call starts, says how a text generation ended on its
+ * operation span before the base class ends it, and marks the call's open
+ * spans cancelled before the base class ends them on abort.
  */
 class TurnTelemetry extends OpenTelemetry {
   readonly #calls: Map<string, TraceCall>;
@@ -134,6 +143,18 @@ class TurnTelemetry extends OpenTelemetry {
       openSpans: new Set(),
     });
     super.onStart(event);
+  }
+
+  override onEnd(event: EndEvent) {
+    if ('finalStep' in event) {
+      this.#calls.get(event.callId)?.operation?.setAttributes({
+        [HAS_TEXT]: event.text.trim().length > 0,
+        ...(event.stoppedBy === undefined
+          ? {}
+          : { [STOPPED_BY]: event.stoppedBy }),
+      });
+    }
+    super.onEnd(event);
   }
 
   override onAbort(event: AbortEvent) {
@@ -206,6 +227,8 @@ class CallTracer implements Tracer {
       this.#errorMessages,
     );
     call?.openSpans.add(span);
+    if (call && options?.attributes?.[SPAN_TYPE] === 'operation')
+      call.operation = span;
     return span;
   }
 

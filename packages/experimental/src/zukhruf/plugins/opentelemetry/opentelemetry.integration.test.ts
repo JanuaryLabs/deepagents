@@ -13,7 +13,7 @@ import {
 } from '@opentelemetry/semantic-conventions/incubating';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
-import { simulateReadableStream } from 'ai';
+import { isStepCount, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -94,6 +94,38 @@ function createMarkedModel() {
   });
 }
 
+function createToolLoopingModel() {
+  return new MockLanguageModelV4({
+    provider: 'test-provider',
+    modelId: 'looping-model',
+    doStream: async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          {
+            type: 'tool-call',
+            toolCallId: 'tool-1',
+            toolName: 'lookup',
+            input: JSON.stringify({ query: TOOL_MARKER }),
+          },
+          {
+            type: 'finish',
+            finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
+            usage: {
+              inputTokens: {
+                total: 10,
+                noCache: 10,
+                cacheRead: 0,
+                cacheWrite: 0,
+              },
+              outputTokens: { total: 5, text: 5, reasoning: 0 },
+            },
+          },
+        ] satisfies LanguageModelV4StreamPart[],
+      }),
+    }),
+  });
+}
+
 function createFailingModel() {
   return new MockLanguageModelV4({
     provider: 'test-provider',
@@ -109,6 +141,7 @@ async function runTracedTurn(
   signal: AbortSignal,
   plugins: AgentDeclaration['plugins'],
   model: MockLanguageModelV4,
+  stopWhen?: AgentDeclaration['stopWhen'],
 ) {
   await using directory = await new TemporaryFiles().directory(
     'deepagents-otel-',
@@ -123,6 +156,7 @@ async function runTracedTurn(
       sandbox: unusedSandbox,
       instructions: [],
       telemetry: { isEnabled: true, recordInputs: true, recordOutputs: true },
+      stopWhen,
       plugins,
       tools: {
         lookup: defineTool({
@@ -256,6 +290,48 @@ test("openTelemetry({ content: 'never' }) leaves prompts, tool input and output,
     [],
   );
   assert.deepEqual(observed, [{ recordInputs: true, recordOutputs: true }]);
+});
+
+function operationSpans(spans: readonly ReadableSpan[]) {
+  return spans.filter(
+    ({ attributes }) => attributes['deepagents.span.type'] === 'operation',
+  );
+}
+
+test("openTelemetry({ content: 'never' }) still says on the turn's operation span that the turn answered with text, and that the model stopped it", async (t) => {
+  const exporter = new InMemorySpanExporter();
+  const tracer = exportedTo(exporter);
+  await using provider = { [Symbol.asyncDispose]: () => tracer.shutdown() };
+  await runTracedTurn(
+    t.signal,
+    [openTelemetry({ tracerProvider: tracer, content: 'never' })],
+    createMarkedModel(),
+  );
+
+  const operations = operationSpans(exporter.getFinishedSpans());
+  assert.equal(operations.length, 1);
+  assert.equal(operations[0]?.attributes['deepagents.has_text'], true);
+  assert.equal(operations[0]?.attributes['deepagents.stopped_by'], 'model');
+});
+
+test("openTelemetry() marks a turn its step limit stopped: stopped_by 'stop-condition' and no text", async (t) => {
+  const exporter = new InMemorySpanExporter();
+  const tracer = exportedTo(exporter);
+  await using provider = { [Symbol.asyncDispose]: () => tracer.shutdown() };
+  await runTracedTurn(
+    t.signal,
+    [openTelemetry({ tracerProvider: tracer })],
+    createToolLoopingModel(),
+    isStepCount(2),
+  );
+
+  const operations = operationSpans(exporter.getFinishedSpans());
+  assert.equal(operations.length, 1);
+  assert.equal(operations[0]?.attributes['deepagents.has_text'], false);
+  assert.equal(
+    operations[0]?.attributes['deepagents.stopped_by'],
+    'stop-condition',
+  );
 });
 
 test("openTelemetry({ errorMessages: 'omit' }) keeps a failed call's error status and type but never its message or stack", async (t) => {
