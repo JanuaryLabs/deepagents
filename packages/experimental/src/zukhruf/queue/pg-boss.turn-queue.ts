@@ -439,7 +439,9 @@ export class PgBossTurnQueue extends TurnQueue {
         try {
           await options.onOrphaned(
             job.data,
-            PgBossTurnQueue.#orphanError(job.output),
+            // Since pg-boss 12.39 the failed job's error is on sourceOutput;
+            // the dead letter's own output no longer carries it.
+            PgBossTurnQueue.#orphanError(job.sourceOutput),
           );
         } finally {
           // The failed source job owns the strict-FIFO key. Reconciliation may

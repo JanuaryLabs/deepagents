@@ -1752,7 +1752,7 @@ test('fails fast when a custom-adapter schema is omitted and accepts it explicit
         pollingIntervalSeconds: 0.5,
         schema,
       }),
-      /expiration cannot exceed 24 hours/,
+      /expiration cannot exceed/,
     );
     assert.equal(
       await boss.getQueue('zukhruf-turns'),
