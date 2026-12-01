@@ -534,6 +534,32 @@ await tracerProvider.shutdown();
 | `content`        | `'per-call'` (default), `'never'` | `'never'` leaves prompts, messages, tool inputs and outputs, and answers off these spans; the agent's other integrations still receive them. The AI SDK filters every integration's events by the call-level `recordInputs`/`recordOutputs`, and `@ai-sdk/otel` has no record options. |
 | `errorMessages`  | `'keep'` (default), `'omit'`      | `'omit'` keeps the error status and `exception.type` and drops the message and stack, which can echo the values a provider or tool failed on.                                                                                                                                          |
 
+A turn runs in a pg-boss worker, not in the request that enqueued it, so its
+spans start a trace of their own unless the job carries the request's trace
+context. pg-boss carries it when the host builds its `PgBoss` with
+`openTelemetry.propagateContext`: `send` stores the active context on the job,
+and the worker processes the job under a `CONSUMER` span whose parent is that
+context, which the plugin's spans then sit under. Every queue the host runs
+(turns, mailbox, approvals, wake-ups, settlement) goes through that `PgBoss`.
+
+```ts
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { PgBoss } from 'pg-boss';
+
+const boss = new PgBoss({
+  connectionString,
+  openTelemetry: {
+    propagateContext: true,
+    // Stores the trace id only; the default global propagator also stores W3C Baggage.
+    propagator: new W3CTraceContextPropagator(),
+    tracerProvider,
+  },
+});
+```
+
+The trace then reads: the request's `SERVER` span → `send` (`PRODUCER`) →
+`process` (`CONSUMER`) → `invoke_agent`.
+
 Runnable end-to-end showcases live in
 [`demo/zukhruf-simple`](../../demo/zukhruf-simple) (the smallest complete
 deployable unit),

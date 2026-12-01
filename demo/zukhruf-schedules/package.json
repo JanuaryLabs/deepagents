@@ -9,7 +9,7 @@
     "@deepagents/devtool": "*",
     "@deepagents/experimental": "*",
     "just-bash": "^3.6.0",
-    "pg-boss": "^12.29.0"
+    "pg-boss": "^12.40.0"
   },
   "devDependencies": {
     "@hono/node-server": "^2.0.10",
