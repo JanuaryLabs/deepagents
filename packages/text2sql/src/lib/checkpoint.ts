@@ -1,7 +1,7 @@
 import { type Clock, Lock } from '@zukhruf/async';
 import { durableWrite } from '@zukhruf/fs';
 import { hash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import pLimit from 'p-limit';
 import z from 'zod';
 
@@ -54,6 +54,32 @@ type PointData = z.infer<typeof pointData>;
 
 type CheckpointFile = z.infer<typeof checkpointFile>;
 
+const checkpointUnreadableMarker = Symbol('CheckpointUnreadableError');
+
+/**
+ * A checkpoint file exists but does not hold a checkpoint: it is not JSON, or
+ * its JSON does not have the shape that save() writes. The file is left as it
+ * is, so the outputs it stores are not lost; `cause` holds the parse error.
+ */
+export class CheckpointUnreadableError extends Error {
+  [checkpointUnreadableMarker]: true;
+  readonly path: string;
+
+  constructor(path: string, options: { cause: unknown }) {
+    super(`Checkpoint file ${path} cannot be read`, options);
+    this.name = 'CheckpointUnreadableError';
+    this.path = path;
+    this[checkpointUnreadableMarker] = true;
+  }
+
+  static isInstance(error: unknown): error is CheckpointUnreadableError {
+    return (
+      error instanceof CheckpointUnreadableError &&
+      error[checkpointUnreadableMarker] === true
+    );
+  }
+}
+
 export class Checkpoint {
   private points: Record<string, PointData>;
   private path: string;
@@ -77,37 +103,43 @@ export class Checkpoint {
 
   /**
    * Load checkpoint from file, or return empty checkpoint if none exists.
-   * Handles corrupted files and config changes gracefully.
+   * A changed config hash starts fresh. A file that is not JSON, or whose JSON
+   * is not a checkpoint, rejects with {@link CheckpointUnreadableError} and
+   * stays as it is.
    */
   static async load(options: CheckpointOptions): Promise<Checkpoint> {
     const { path, configHash, clock } = options;
 
-    if (existsSync(path)) {
-      try {
-        const content = readFileSync(path, 'utf-8');
-        const file = checkpointFile.parse(JSON.parse(content));
-
-        // Check if config changed
-        if (configHash && file.configHash && file.configHash !== configHash) {
-          console.log('⚠ Config changed, starting fresh');
-          return new Checkpoint(path, configHash, clock, {});
-        }
-
-        const points = file.points;
-        const totalEntries = Object.values(points).reduce(
-          (sum, p) => sum + p.entries.length,
-          0,
-        );
-        console.log(`✓ Resuming from checkpoint (${totalEntries} entries)`);
-        return new Checkpoint(path, configHash, clock, points);
-      } catch {
-        console.log('⚠ Checkpoint corrupted, starting fresh');
-        return new Checkpoint(path, configHash, clock, {});
-      }
+    let content: string;
+    try {
+      content = readFileSync(path, 'utf-8');
+    } catch (error) {
+      const isMissing =
+        Error.isError(error) && 'code' in error && error.code === 'ENOENT';
+      if (!isMissing) throw error;
+      console.log('Starting new checkpoint');
+      return new Checkpoint(path, configHash, clock, {});
     }
 
-    console.log('Starting new checkpoint');
-    return new Checkpoint(path, configHash, clock, {});
+    let file: CheckpointFile;
+    try {
+      file = checkpointFile.parse(JSON.parse(content));
+    } catch (error) {
+      throw new CheckpointUnreadableError(path, { cause: error });
+    }
+
+    if (configHash && file.configHash && file.configHash !== configHash) {
+      console.log('⚠ Config changed, starting fresh');
+      return new Checkpoint(path, configHash, clock, {});
+    }
+
+    const points = file.points;
+    const totalEntries = Object.values(points).reduce(
+      (sum, p) => sum + p.entries.length,
+      0,
+    );
+    console.log(`✓ Resuming from checkpoint (${totalEntries} entries)`);
+    return new Checkpoint(path, configHash, clock, points);
   }
 
   /**

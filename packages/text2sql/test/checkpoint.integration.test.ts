@@ -1,11 +1,16 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import assert from 'node:assert';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import z from 'zod';
 
-import { Checkpoint, jsonCodec } from '@deepagents/text2sql';
+import {
+  Checkpoint,
+  CheckpointUnreadableError,
+  jsonCodec,
+} from '@deepagents/text2sql';
 
 const temporaryFiles = new TemporaryFiles();
 
@@ -51,5 +56,32 @@ describe('Checkpoint — concurrent saves', () => {
       assert.deepStrictEqual(recomputed, [], `run ${run}`);
       assert.deepStrictEqual(outputs, inputs.map(outputOf), `run ${run}`);
     }
+  });
+});
+
+describe('Checkpoint — unreadable file', () => {
+  it('rejects a file with a malformed point and leaves its stored outputs on disk', async () => {
+    await using directory = await temporaryFiles.directory('checkpoint-test-');
+    const file = path.join(directory.path, 'checkpoint.json');
+    const content = JSON.stringify({
+      points: {
+        good: {
+          committed: true,
+          entries: [{ inputHash: 'abc', output: 'paid output' }],
+        },
+        malformed: { committed: true },
+      },
+    });
+    await writeFile(file, content);
+
+    await assert.rejects(
+      Checkpoint.load({ path: file, clock: globalThis }),
+      (error) =>
+        CheckpointUnreadableError.isInstance(error) &&
+        error.path === file &&
+        error.message.includes(file) &&
+        error.cause instanceof z.ZodError,
+    );
+    assert.strictEqual(await readFile(file, 'utf8'), content);
   });
 });
