@@ -504,7 +504,11 @@ that appends Halo JSONL. Every span carries the turn's
 agent name, session id, user id, stream id and agent path, token usage, the
 call's recording policy (`deepagents.record.inputs`,
 `deepagents.record.outputs`), and `deepagents.span.status: 'cancelled'` when the
-turn was aborted.
+turn was aborted. A text generation's operation span (`deepagents.span.type:
+'operation'`) also says how it ended, with no content, even under
+`content: 'never'`: `deepagents.has_text` is whether its final text is
+non-blank, and `deepagents.stopped_by` is the AI SDK's `stoppedBy` when it
+reports one (`'model'`, or `'stop-condition'` at a step limit).
 
 ```ts
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
