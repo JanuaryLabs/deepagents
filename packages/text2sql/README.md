@@ -589,6 +589,12 @@ encode outputs and validate them on resume; `jsonCodec(schema)` handles plain
 JSON values. The optional `configHash` invalidates saved results when both the
 file and the caller supply nonempty hashes that differ.
 
+A missing file starts an empty checkpoint. A file that exists but is not JSON,
+or whose JSON is not a checkpoint, makes `load` reject with
+`CheckpointUnreadableError`: its `path` names the file and its `cause` holds the
+parse or validation error. The file stays as it is, so the outputs it stores
+are not lost; fix or move it, then load again.
+
 `clock` is required and controls the delay between file replacement retries
 when a file is busy. Pass `globalThis` to use Node.js timers.
 
