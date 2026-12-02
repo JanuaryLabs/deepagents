@@ -107,111 +107,119 @@ function renderHistory(
     ],
     { initialEntries: [`/history/${record.userId}/${sessionId}`] },
   );
+  render(<RouterProvider router={router} />);
   return {
-    ...render(<RouterProvider router={router} />),
     layoutLoads: () => layoutLoads,
+    [Symbol.asyncDispose]: unmount,
   };
+}
+
+/**
+ * Unmounts the app and lets React finish the work it still has queued, so
+ * React's scheduler is idle when the test ends: the next test's render then
+ * starts the scheduler in that test's own async context, and its requests reach
+ * its own interception.
+ */
+async function unmount() {
+  cleanup();
+  await act(async () => {});
+  queryClient.clear();
 }
 
 it('follows the live conversation status in the run list and the conversation badge', async () => {
   const events = eventStream();
   await using _ = msw.intercept(events.handler);
-  try {
-    const view = renderHistory({
-      chat: { href: '/zukhruf/v1/session' },
-      history: { href: '/zukhruf/v1/history' },
-      events: { href: eventsHref },
-    });
+  await using view = renderHistory({
+    chat: { href: '/zukhruf/v1/session' },
+    history: { href: '/zukhruf/v1/history' },
+    events: { href: eventsHref },
+  });
 
-    expect(await screen.findByText('idle')).toBeTruthy();
-    expect(screen.getByLabelText('idle')).toBeTruthy();
-    const source = await events.opened();
+  expect(await screen.findByText('idle')).toBeTruthy();
+  expect(screen.getByLabelText('idle')).toBeTruthy();
+  const source = await events.opened();
 
-    act(() =>
-      source.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        status: { type: 'active', activeFlags: [] },
-      }),
-    );
-    expect(await screen.findByText('active')).toBeTruthy();
-    expect(
-      screen.getByLabelText('Active').classList.contains('animate-spin'),
-    ).toBe(false);
+  act(() =>
+    source.emit({
+      type: 'change',
+      resource: 'conversation',
+      id: sessionId,
+      status: { type: 'active', activeFlags: [] },
+    }),
+  );
+  expect(await screen.findByText('active')).toBeTruthy();
+  expect(
+    screen.getByLabelText('Active').classList.contains('animate-spin'),
+  ).toBe(false);
 
-    act(() =>
-      source.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        status: { type: 'active', activeFlags: ['waitingOnApproval'] },
-      }),
-    );
-    expect(await screen.findByText('approval')).toBeTruthy();
-    expect(screen.getByLabelText('Waiting on approval')).toBeTruthy();
+  act(() =>
+    source.emit({
+      type: 'change',
+      resource: 'conversation',
+      id: sessionId,
+      status: { type: 'active', activeFlags: ['waitingOnApproval'] },
+    }),
+  );
+  expect(await screen.findByText('approval')).toBeTruthy();
+  expect(screen.getByLabelText('Waiting on approval')).toBeTruthy();
 
-    act(() =>
-      source.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        status: { type: 'active', activeFlags: ['waitingOnUserInput'] },
-      }),
-    );
-    expect(await screen.findByText('input')).toBeTruthy();
-    expect(screen.getByLabelText('Waiting on user input')).toBeTruthy();
+  act(() =>
+    source.emit({
+      type: 'change',
+      resource: 'conversation',
+      id: sessionId,
+      status: { type: 'active', activeFlags: ['waitingOnUserInput'] },
+    }),
+  );
+  expect(await screen.findByText('input')).toBeTruthy();
+  expect(screen.getByLabelText('Waiting on user input')).toBeTruthy();
 
-    act(() =>
-      source.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        status: { type: 'systemError' },
-      }),
-    );
-    expect(await screen.findByText('error')).toBeTruthy();
-    expect(screen.getByLabelText('Error')).toBeTruthy();
-    await waitFor(() => expect(view.layoutLoads()).toBeGreaterThan(1));
+  act(() =>
+    source.emit({
+      type: 'change',
+      resource: 'conversation',
+      id: sessionId,
+      status: { type: 'systemError' },
+    }),
+  );
+  expect(await screen.findByText('error')).toBeTruthy();
+  expect(screen.getByLabelText('Error')).toBeTruthy();
+  await waitFor(() => expect(view.layoutLoads()).toBeGreaterThan(1));
 
-    act(() =>
-      source.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        status: { type: 'idle' },
-      }),
-    );
-    expect(await screen.findByText('idle')).toBeTruthy();
-    expect(screen.getByLabelText('idle')).toBeTruthy();
+  act(() =>
+    source.emit({
+      type: 'change',
+      resource: 'conversation',
+      id: sessionId,
+      status: { type: 'idle' },
+    }),
+  );
+  expect(await screen.findByText('idle')).toBeTruthy();
+  expect(screen.getByLabelText('idle')).toBeTruthy();
 
-    const loadsBeforeReady = view.layoutLoads();
-    act(() => source.emit({ type: 'ready' }));
-    await waitFor(() =>
-      expect(view.layoutLoads()).toBeGreaterThan(loadsBeforeReady),
-    );
+  const loadsBeforeReady = view.layoutLoads();
+  act(() => source.emit({ type: 'ready' }));
+  await waitFor(() =>
+    expect(view.layoutLoads()).toBeGreaterThan(loadsBeforeReady),
+  );
 
-    act(() =>
-      source.emit({
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        status: { type: 'not-real' },
-      }),
-    );
-    const loadsBeforeMarker = view.layoutLoads();
-    act(() => source.emit({ type: 'ready' }));
-    await waitFor(() =>
-      expect(view.layoutLoads()).toBeGreaterThan(loadsBeforeMarker),
-    );
-    expect(screen.getByText('idle')).toBeTruthy();
+  act(() =>
+    source.emit({
+      type: 'change',
+      resource: 'conversation',
+      id: sessionId,
+      status: { type: 'not-real' },
+    }),
+  );
+  const loadsBeforeMarker = view.layoutLoads();
+  act(() => source.emit({ type: 'ready' }));
+  await waitFor(() =>
+    expect(view.layoutLoads()).toBeGreaterThan(loadsBeforeMarker),
+  );
+  expect(screen.getByText('idle')).toBeTruthy();
 
-    cleanup();
-    expect(source.signal.aborted).toBe(true);
-  } finally {
-    cleanup();
-    queryClient.clear();
-  }
+  cleanup();
+  expect(source.signal.aborted).toBe(true);
 });
 
 it.each(['archived', 'unarchived', 'deleted'])(
@@ -219,81 +227,71 @@ it.each(['archived', 'unarchived', 'deleted'])(
   async (lifecycle) => {
     const events = eventStream();
     await using _ = msw.intercept(events.handler);
-    try {
-      const view = renderHistory({
-        chat: { href: '/zukhruf/v1/session' },
-        history: { href: '/zukhruf/v1/history' },
-        events: { href: eventsHref },
-      });
-      await screen.findByText('idle');
-      const source = await events.opened();
-      const loadsBefore = view.layoutLoads();
+    await using view = renderHistory({
+      chat: { href: '/zukhruf/v1/session' },
+      history: { href: '/zukhruf/v1/history' },
+      events: { href: eventsHref },
+    });
+    await screen.findByText('idle');
+    const source = await events.opened();
+    const loadsBefore = view.layoutLoads();
 
-      act(() =>
-        source.emit({
-          type: 'change',
-          resource: 'conversation',
-          id: sessionId,
-          lifecycle,
-        }),
-      );
+    act(() =>
+      source.emit({
+        type: 'change',
+        resource: 'conversation',
+        id: sessionId,
+        lifecycle,
+      }),
+    );
 
-      await waitFor(() =>
-        expect(view.layoutLoads()).toBeGreaterThan(loadsBefore),
-      );
-    } finally {
-      cleanup();
-      queryClient.clear();
-    }
+    await waitFor(() =>
+      expect(view.layoutLoads()).toBeGreaterThan(loadsBefore),
+    );
   },
 );
 
 it('invalidates only the schedule queries named by owner events', async () => {
   const events = eventStream();
   await using _ = msw.intercept(events.handler);
-  try {
-    const tasksKey = ['schedules', 'tasks', '/zukhruf/v1/schedules'];
-    const inboxKey = ['schedules', 'inbox', '/zukhruf/v1/schedules'];
-    queryClient.setQueryData(tasksKey, []);
-    queryClient.setQueryData(inboxKey, []);
-    renderHistory({
-      chat: { href: '/zukhruf/v1/session' },
-      history: { href: '/zukhruf/v1/history' },
-      events: { href: eventsHref },
-      schedules: { href: '/zukhruf/v1/schedules' },
-    });
-    await screen.findByText('idle');
-    const source = await events.opened();
+  const tasksKey = ['schedules', 'tasks', '/zukhruf/v1/schedules'];
+  const inboxKey = ['schedules', 'inbox', '/zukhruf/v1/schedules'];
+  queryClient.setQueryData(tasksKey, []);
+  queryClient.setQueryData(inboxKey, []);
+  await using _view = renderHistory({
+    chat: { href: '/zukhruf/v1/session' },
+    history: { href: '/zukhruf/v1/history' },
+    events: { href: eventsHref },
+    schedules: { href: '/zukhruf/v1/schedules' },
+  });
+  await screen.findByText('idle');
+  const source = await events.opened();
 
-    act(() =>
-      source.emit({
-        type: 'change',
-        resource: 'schedule-task',
-        id: 'task-1',
-      }),
-    );
-    await waitFor(() =>
-      expect(queryClient.getQueryState(tasksKey)?.isInvalidated).toBe(true),
-    );
-    expect(queryClient.getQueryState(inboxKey)?.isInvalidated).toBe(false);
+  act(() =>
+    source.emit({
+      type: 'change',
+      resource: 'schedule-task',
+      id: 'task-1',
+    }),
+  );
+  await waitFor(() =>
+    expect(queryClient.getQueryState(tasksKey)?.isInvalidated).toBe(true),
+  );
+  expect(queryClient.getQueryState(inboxKey)?.isInvalidated).toBe(false);
 
-    queryClient.setQueryData(tasksKey, []);
-    act(() =>
-      source.emit({
-        type: 'change',
-        resource: 'schedule-run',
-        id: 'run-1',
-        taskId: 'task-1',
-      }),
-    );
-    await waitFor(() =>
-      expect(queryClient.getQueryState(inboxKey)?.isInvalidated).toBe(true),
-    );
-    expect(queryClient.getQueryState(tasksKey)?.isInvalidated).toBe(false);
-  } finally {
-    cleanup();
-    queryClient.clear();
-  }
+  queryClient.setQueryData(tasksKey, []);
+  act(() =>
+    source.emit({
+      type: 'change',
+      resource: 'schedule-run',
+      id: 'run-1',
+      taskId: 'task-1',
+    }),
+  );
+  await waitFor(() =>
+    expect(queryClient.getQueryState(inboxKey)?.isInvalidated).toBe(true),
+  );
+  expect(queryClient.getQueryState(tasksKey)?.isInvalidated).toBe(false);
 });
 
 const infoHref = '/zukhruf/v1/info';
@@ -355,10 +353,9 @@ function openHistory() {
   );
   render(<RouterProvider router={router} />);
   return {
-    [Symbol.dispose]() {
-      cleanup();
+    async [Symbol.asyncDispose]() {
+      await unmount();
       configuration.remove();
-      queryClient.clear();
     },
   };
 }
@@ -373,7 +370,7 @@ it('names a conversation that has no title by its preview', async () => {
     preview: 'What does the lab report say about potassium?',
   }));
   await using _ = msw.intercept(...runtime.handlers);
-  using __ = openHistory();
+  await using __ = openHistory();
 
   await expectConversationNamed(
     'What does the lab report say about potassium?',
@@ -389,7 +386,7 @@ it('names a titled conversation by its title, not its preview', async () => {
     preview: 'What does the lab report say about potassium?',
   }));
   await using _ = msw.intercept(...runtime.handlers);
-  using __ = openHistory();
+  await using __ = openHistory();
 
   await expectConversationNamed('Potassium lab report');
   expect(
@@ -400,7 +397,7 @@ it('names a titled conversation by its title, not its preview', async () => {
 it('names a conversation with no title and no preview by its chat id', async () => {
   const runtime = runtimeServing(() => ({}));
   await using _ = msw.intercept(...runtime.handlers);
-  using __ = openHistory();
+  await using __ = openHistory();
 
   await expectConversationNamed(sessionId);
 });
@@ -412,7 +409,7 @@ it('renames the conversation when /events announces its title, and keeps its liv
     ...stored,
   }));
   await using _ = msw.intercept(...runtime.handlers);
-  using __ = openHistory();
+  await using __ = openHistory();
   await expectConversationNamed(
     'What does the lab report say about potassium?',
   );
@@ -445,7 +442,7 @@ it('renames the conversation when /events announces its title, and keeps its liv
 it('leaves the conversation as it is when /events announces the title it already has', async () => {
   const runtime = runtimeServing(() => ({ title: 'Potassium lab report' }));
   await using _ = msw.intercept(...runtime.handlers);
-  using __ = openHistory();
+  await using __ = openHistory();
   await expectConversationNamed('Potassium lab report');
   const source = await runtime.events.opened();
   const readsBefore = runtime.reads.history;
@@ -492,7 +489,7 @@ it.each(Object.entries(mixedTitleEvents))(
       ...stored,
     }));
     await using _ = msw.intercept(...runtime.handlers);
-    using __ = openHistory();
+    await using __ = openHistory();
     await expectConversationNamed(
       'What does the lab report say about potassium?',
     );
@@ -529,7 +526,7 @@ it('says runs are unavailable when /history serves a preview that is not text', 
     preview: 42,
   }));
   await using _ = msw.intercept(...runtime.handlers);
-  using __ = openHistory();
+  await using __ = openHistory();
 
   expect(await screen.findByText('Runs unavailable')).toBeTruthy();
   expect(screen.queryByText('Potassium lab report')).toBeNull();
