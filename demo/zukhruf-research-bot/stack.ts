@@ -8,5 +8,6 @@ export default defineStack(async (resources) => ({
   storage: resources.use(
     await EmbeddedAgentStorage.open({ directory: import.meta.dirname }),
   ),
+  clock: globalThis,
   multiAgent: Team.codex({ multiAgentMode: 'proactive' }),
 }));

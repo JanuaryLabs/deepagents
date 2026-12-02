@@ -123,6 +123,7 @@ async function spawnAfter(options: {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
   await using workerHandle = await runtime.work();

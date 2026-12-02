@@ -80,6 +80,7 @@ async function runtimeHarness(
       queue: runtimeQueue,
       mailboxStore,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
   return {

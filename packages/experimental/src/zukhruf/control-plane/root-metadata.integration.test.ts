@@ -99,6 +99,7 @@ test("enqueue initializes root metadata beside the host's, and worker execution 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
 
@@ -175,6 +176,7 @@ test('an existing chat can only be used by its stored owner', async () => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack2);
   const intruder = { chatId: 'shared-chat', userId: 'bob' };
@@ -220,6 +222,7 @@ test('caller turn ids are scoped to their owning conversation', async () => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack3);
 
@@ -261,6 +264,7 @@ test('explicit cancellation rejects a stream owned by another conversation', asy
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack4);
   const alice = await runtime.enqueue(
@@ -312,6 +316,7 @@ test('reserved but malformed agent metadata fails closed at enqueue', async () =
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack5);
 
@@ -351,6 +356,7 @@ test('enqueue rejects an empty conversation before registering a stream', async 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack6);
 
@@ -407,6 +413,7 @@ test('root initialization preserves a concurrent host metadata write', async () 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack7);
   await runtime.enqueue(
@@ -474,6 +481,7 @@ test('a child must point to the immediate ancestor of its canonical path', async
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack8);
 
@@ -514,6 +522,7 @@ test('host delivery rejects a recipient that does not own the stored chat', asyn
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack9);
   const recipient = { chatId: 'shared-chat', userId: 'bob' };
@@ -563,6 +572,7 @@ test('explicit cancellation rejects a conversation that does not own the stored 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack10);
   const alice = await runtime.enqueue(
@@ -634,6 +644,7 @@ test('cancelling during sandbox setup prevents model sampling', async (t) => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack11);
   const conversation = { chatId: 'cancel-setup', userId: 'user-1' };
@@ -708,6 +719,7 @@ test('cancellation that wins the execution claim prevents sandbox setup and mode
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack12);
   const conversation = { chatId: 'cancel-claim', userId: 'user-1' };
@@ -779,6 +791,7 @@ test('cancellation after execution claim aborts pending provider setup', async (
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack13);
   const conversation = { chatId: 'cancel-provider', userId: 'user-1' };

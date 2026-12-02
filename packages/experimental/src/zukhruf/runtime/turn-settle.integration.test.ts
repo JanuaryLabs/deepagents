@@ -243,7 +243,7 @@ void suite.each(storages, ({ name, open }) =>
               },
             }),
           }),
-        ).initialize(defineStack(async () => ({ storage }))),
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis }))),
       );
 
       await recordingWarnings(conversation.chatId, async (warnings) => {
@@ -337,7 +337,7 @@ void suite.each(storages, ({ name, open }) =>
               doStream: async () => textResult('unreachable'),
             }),
           }),
-        ).initialize(defineStack(async () => ({ storage }))),
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis }))),
       );
 
       await recordingWarnings(conversation.chatId, async (warnings) => {

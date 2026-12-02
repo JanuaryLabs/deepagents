@@ -121,6 +121,7 @@ test('concurrent identical spawn_agent calls reserve one canonical child path', 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
 
@@ -197,6 +198,7 @@ test('spawn_agent retries an enqueue gap but does not restart a completed child 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack2);
   await using _worker = await runtime.work();

@@ -75,6 +75,7 @@ import { toolCallResult } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+import { WarningsRecorder } from '../../testing/warnings-recorder.fixture.ts';
 
 const turn = (text: string) => userTurn(`message:${crypto.randomUUID()}`, text);
 
@@ -610,6 +611,7 @@ async function harness(
       queue: runtimeQueue,
       mailboxStore,
     }),
+    clock: globalThis,
     ...(composition?.bindings ? { bindings: composition.bindings } : {}),
     ...options?.runtime?.({ boss }),
   }));
@@ -2566,6 +2568,7 @@ describe('zukhruf runtime — background executor', () => {
             queue: h.queue,
             mailboxStore: h.mailboxStore,
           }),
+          clock: globalThis,
         })),
       );
       await resumed.work();
@@ -3967,6 +3970,7 @@ describe('zukhruf runtime — cross-process conversation status', () => {
         queue: observerQueue,
         mailboxStore: h.mailboxStore,
       }),
+      clock: globalThis,
       conversationStatusChanges: new PgBossConversationStatusChangeSource(
         h.boss,
       ),
@@ -4080,185 +4084,172 @@ describe('zukhruf runtime — skill limits', () => {
     );
   });
 
-  it('leaves out a sandbox skill that fails to parse with a SkillLoadWarning while the turn runs', async () => {
-    const warnings: Error[] = [];
-    const listener = (warning: Error) => {
-      if (warning.name === 'SkillLoadWarning') warnings.push(warning);
-    };
-    process.on('warning', listener);
-    try {
-      const prompts: LanguageModelV4Prompt[] = [];
-      const model = promptRecordingModel(prompts);
-      const agentDeclaration = declaration(model);
-      agentDeclaration.sandbox = sandboxWithFiles({
-        '/workspace/skills/good/SKILL.md':
-          '---\nname: good\ndescription: Loads.\n---\n',
-        '/workspace/skills/long/SKILL.md': `---\nname: ${'n'.repeat(65)}\ndescription: Too long a name.\n---\n`,
-        '/workspace/skills/bare/SKILL.md': '---\nname: bare\n---\n',
-      });
+  it('leaves out a sandbox skill that fails to parse with a SkillLoadWarning while the turn runs', async (t) => {
+    using warnings = new WarningsRecorder(t);
+    const prompts: LanguageModelV4Prompt[] = [];
+    const model = promptRecordingModel(prompts);
+    const agentDeclaration = declaration(model);
+    agentDeclaration.sandbox = sandboxWithFiles({
+      '/workspace/skills/good/SKILL.md':
+        '---\nname: good\ndescription: Loads.\n---\n',
+      '/workspace/skills/long/SKILL.md': `---\nname: ${'n'.repeat(65)}\ndescription: Too long a name.\n---\n`,
+      '/workspace/skills/bare/SKILL.md': '---\nname: bare\n---\n',
+    });
 
-      await using h = await harness(model, { declaration: agentDeclaration });
-      await using worker = await h.runtime.work();
-      void worker;
-      const result = await h.runtime.enqueue(
-        { chatId: 'skill-load-failures', userId: 'u1' },
-        turn('use a skill'),
-      );
-      assert.equal(await collectText(result.stream), 'ok');
-      await setImmediate();
+    await using h = await harness(model, { declaration: agentDeclaration });
+    await using worker = await h.runtime.work();
+    void worker;
+    const result = await h.runtime.enqueue(
+      { chatId: 'skill-load-failures', userId: 'u1' },
+      turn('use a skill'),
+    );
+    assert.equal(await collectText(result.stream), 'ok');
+    await setImmediate();
 
-      assert.ok(prompts[0]);
-      assert.deepEqual(availableSkillLines(prompts[0]), [
-        '- good: Loads. (file: skills/good/SKILL.md)',
-      ]);
-      assert.deepEqual(
-        warnings
-          .map((warning) => ({ ...warning, message: warning.message }))
-          .toSorted((left, right) => (left.message < right.message ? -1 : 1)),
-        [
-          {
-            message:
-              'Loading skill /workspace/skills/bare/SKILL.md failed, and the skills list leaves it out: missing field `description`',
-            name: 'SkillLoadWarning',
-            code: 'DEEPAGENTS_ZUKHRUF_SKILL_LOAD_FAILED',
-            detail: 'skill: /workspace/skills/bare/SKILL.md',
-          },
-          {
-            message:
-              'Loading skill /workspace/skills/long/SKILL.md failed, and the skills list leaves it out: invalid name: exceeds maximum length of 64 characters',
-            name: 'SkillLoadWarning',
-            code: 'DEEPAGENTS_ZUKHRUF_SKILL_LOAD_FAILED',
-            detail: 'skill: /workspace/skills/long/SKILL.md',
-          },
-        ],
-      );
-    } finally {
-      process.off('warning', listener);
-    }
+    assert.ok(prompts[0]);
+    assert.deepEqual(availableSkillLines(prompts[0]), [
+      '- good: Loads. (file: skills/good/SKILL.md)',
+    ]);
+    assert.deepEqual(
+      warnings.list
+        .filter(({ name }) => name === 'SkillLoadWarning')
+        .map((warning) => ({ ...warning, message: warning.message }))
+        .toSorted((left, right) => (left.message < right.message ? -1 : 1)),
+      [
+        {
+          message:
+            'Loading skill /workspace/skills/bare/SKILL.md failed, and the skills list leaves it out: missing field `description`',
+          name: 'SkillLoadWarning',
+          code: 'DEEPAGENTS_ZUKHRUF_SKILL_LOAD_FAILED',
+          detail: 'skill: /workspace/skills/bare/SKILL.md',
+        },
+        {
+          message:
+            'Loading skill /workspace/skills/long/SKILL.md failed, and the skills list leaves it out: invalid name: exceeds maximum length of 64 characters',
+          name: 'SkillLoadWarning',
+          code: 'DEEPAGENTS_ZUKHRUF_SKILL_LOAD_FAILED',
+          detail: 'skill: /workspace/skills/long/SKILL.md',
+        },
+      ],
+    );
   });
 
-  it('installs a selected plugin skill from its directory when its name differs, and leaves out one that fails to parse', async () => {
-    const warnings: Error[] = [];
-    const listener = (warning: Error) => {
-      if (warning.name === 'SkillLoadWarning') warnings.push(warning);
-    };
-    process.on('warning', listener);
-    try {
-      await using directory = await new TemporaryFiles().directory(
-        'zukhruf-plugin-skill-name-',
-      );
-      const reviewSkill = join(directory.path, 'review-code');
-      const brokenSkill = join(directory.path, 'broken');
-      const emptySkill = join(directory.path, 'empty');
-      const otherSkill = join(directory.path, 'other');
-      await Promise.all([
-        mkdir(reviewSkill),
-        mkdir(brokenSkill),
-        mkdir(emptySkill),
-        mkdir(otherSkill),
-      ]);
-      const reviewSkillMd =
-        '---\nname: code-review\ndescription: Review code for correctness.\n---\n';
-      await Promise.all([
-        writeFile(join(reviewSkill, 'SKILL.md'), reviewSkillMd),
-        writeFile(join(reviewSkill, 'checklist.md'), '- correctness'),
-        writeFile(join(brokenSkill, 'SKILL.md'), '# no frontmatter'),
-        writeFile(
-          join(otherSkill, 'SKILL.md'),
-          '---\nname: other\ndescription: Not selected.\n---\n',
-        ),
-        writeFile(join(otherSkill, 'notes.md'), 'other notes'),
-      ]);
+  it('installs a selected plugin skill from its directory when its name differs, and leaves out one that fails to parse', async (t) => {
+    using warnings = new WarningsRecorder(t);
+    await using directory = await new TemporaryFiles().directory(
+      'zukhruf-plugin-skill-name-',
+    );
+    const reviewSkill = join(directory.path, 'review-code');
+    const brokenSkill = join(directory.path, 'broken');
+    const emptySkill = join(directory.path, 'empty');
+    const otherSkill = join(directory.path, 'other');
+    await Promise.all([
+      mkdir(reviewSkill),
+      mkdir(brokenSkill),
+      mkdir(emptySkill),
+      mkdir(otherSkill),
+    ]);
+    const reviewSkillMd =
+      '---\nname: code-review\ndescription: Review code for correctness.\n---\n';
+    await Promise.all([
+      writeFile(join(reviewSkill, 'SKILL.md'), reviewSkillMd),
+      writeFile(join(reviewSkill, 'checklist.md'), '- correctness'),
+      writeFile(join(brokenSkill, 'SKILL.md'), '# no frontmatter'),
+      writeFile(
+        join(otherSkill, 'SKILL.md'),
+        '---\nname: other\ndescription: Not selected.\n---\n',
+      ),
+      writeFile(join(otherSkill, 'notes.md'), 'other notes'),
+    ]);
 
-      const prompts: LanguageModelV4Prompt[] = [];
-      const backends: ChatSandbox[] = [];
-      const model = promptRecordingModel(prompts);
-      const agentDeclaration = declaration(model);
-      const environment = new VirtualSandboxEnvironment();
-      agentDeclaration.sandbox = defineSandbox({
-        open: async (chat) => {
-          const backend = await environment.open(chat);
-          backends.push(backend);
-          return backend;
-        },
-        delete: (chat) => environment.delete(chat),
-      });
-      agentDeclaration.skills = ['code-review'];
+    const prompts: LanguageModelV4Prompt[] = [];
+    const backends: ChatSandbox[] = [];
+    const model = promptRecordingModel(prompts);
+    const agentDeclaration = declaration(model);
+    const environment = new VirtualSandboxEnvironment();
+    agentDeclaration.sandbox = defineSandbox({
+      open: async (chat) => {
+        const backend = await environment.open(chat);
+        backends.push(backend);
+        return backend;
+      },
+      delete: (chat) => environment.delete(chat),
+    });
+    agentDeclaration.skills = ['code-review'];
 
-      await using h = await harness(model, {
-        declaration: agentDeclaration,
-        composition: () => ({
-          definitions: [
-            {
-              name: 'review-skills',
-              create: () => ({
-                skills: [
-                  pathToFileURL(reviewSkill),
-                  pathToFileURL(brokenSkill),
-                  pathToFileURL(emptySkill),
-                  pathToFileURL(otherSkill),
-                ],
-              }),
-            },
-          ],
-        }),
-      });
-      await using worker = await h.runtime.work();
-      void worker;
-      const result = await h.runtime.enqueue(
-        { chatId: 'plugin-skill-names', userId: 'u1' },
-        turn('review this'),
-      );
-      assert.equal(await collectText(result.stream), 'ok');
-
-      assert.ok(prompts[0]);
-      assert.deepEqual(availableSkillLines(prompts[0]), [
-        '- code-review: Review code for correctness. (file: skills/review-code/SKILL.md)',
-      ]);
-      const [backend] = backends;
-      assert.ok(backend);
-      assert.equal(
-        await backend.readTextFile({
-          path: '/workspace/skills/review-code/SKILL.md',
-        }),
-        reviewSkillMd,
-      );
-      assert.equal(
-        await backend.readTextFile({
-          path: '/workspace/skills/review-code/checklist.md',
-        }),
-        '- correctness',
-      );
-      for (const file of ['SKILL.md', 'notes.md']) {
-        assert.equal(
-          await backend.readTextFile({
-            path: `/workspace/skills/other/${file}`,
-          }),
-          null,
-        );
-      }
-      const brokenPath = join(brokenSkill, 'SKILL.md');
-      const emptyPath = join(emptySkill, 'SKILL.md');
-      assert.deepEqual(
-        warnings.map((warning) => ({ ...warning, message: warning.message })),
-        [
+    await using h = await harness(model, {
+      declaration: agentDeclaration,
+      composition: () => ({
+        definitions: [
           {
-            message: `Loading skill ${brokenPath} failed, and the skills list leaves it out: missing YAML frontmatter delimited by ---`,
-            name: 'SkillLoadWarning',
-            code: 'DEEPAGENTS_ZUKHRUF_SKILL_LOAD_FAILED',
-            detail: `skill: ${brokenPath}`,
-          },
-          {
-            message: `Loading skill ${emptyPath} failed, and the skills list leaves it out: ENOENT: no such file or directory, open '${emptyPath}'`,
-            name: 'SkillLoadWarning',
-            code: 'DEEPAGENTS_ZUKHRUF_SKILL_LOAD_FAILED',
-            detail: `skill: ${emptyPath}`,
+            name: 'review-skills',
+            create: () => ({
+              skills: [
+                pathToFileURL(reviewSkill),
+                pathToFileURL(brokenSkill),
+                pathToFileURL(emptySkill),
+                pathToFileURL(otherSkill),
+              ],
+            }),
           },
         ],
+      }),
+    });
+    await using worker = await h.runtime.work();
+    void worker;
+    const result = await h.runtime.enqueue(
+      { chatId: 'plugin-skill-names', userId: 'u1' },
+      turn('review this'),
+    );
+    assert.equal(await collectText(result.stream), 'ok');
+
+    assert.ok(prompts[0]);
+    assert.deepEqual(availableSkillLines(prompts[0]), [
+      '- code-review: Review code for correctness. (file: skills/review-code/SKILL.md)',
+    ]);
+    const [backend] = backends;
+    assert.ok(backend);
+    assert.equal(
+      await backend.readTextFile({
+        path: '/workspace/skills/review-code/SKILL.md',
+      }),
+      reviewSkillMd,
+    );
+    assert.equal(
+      await backend.readTextFile({
+        path: '/workspace/skills/review-code/checklist.md',
+      }),
+      '- correctness',
+    );
+    for (const file of ['SKILL.md', 'notes.md']) {
+      assert.equal(
+        await backend.readTextFile({
+          path: `/workspace/skills/other/${file}`,
+        }),
+        null,
       );
-    } finally {
-      process.off('warning', listener);
     }
+    const brokenPath = join(brokenSkill, 'SKILL.md');
+    const emptyPath = join(emptySkill, 'SKILL.md');
+    assert.deepEqual(
+      warnings.list
+        .filter(({ name }) => name === 'SkillLoadWarning')
+        .map((warning) => ({ ...warning, message: warning.message })),
+      [
+        {
+          message: `Loading skill ${brokenPath} failed, and the skills list leaves it out: missing YAML frontmatter delimited by ---`,
+          name: 'SkillLoadWarning',
+          code: 'DEEPAGENTS_ZUKHRUF_SKILL_LOAD_FAILED',
+          detail: `skill: ${brokenPath}`,
+        },
+        {
+          message: `Loading skill ${emptyPath} failed, and the skills list leaves it out: ENOENT: no such file or directory, open '${emptyPath}'`,
+          name: 'SkillLoadWarning',
+          code: 'DEEPAGENTS_ZUKHRUF_SKILL_LOAD_FAILED',
+          detail: `skill: ${emptyPath}`,
+        },
+      ],
+    );
   });
 
   it('streams one data-warning in each turn when the skills catalog exceeds its budget', async () => {

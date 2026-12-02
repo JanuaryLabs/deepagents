@@ -155,7 +155,7 @@ test('SimpleAgent discovers and executes a website tool through native WebMCP', 
       sandbox: defineSandbox(new VirtualSandboxEnvironment()),
     }),
   );
-  const stack = defineStack(async () => ({ storage }));
+  const stack = defineStack(async () => ({ storage, clock: globalThis }));
   const host = resources.use(await runtime.initialize(stack));
   resources.use(await host.work());
   const { stream } = await host.enqueue(

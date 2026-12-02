@@ -1,7 +1,7 @@
+import { createClock } from '@sinonjs/fake-timers';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { type ToolUIPart, type UIMessage, isStaticToolUIPart } from 'ai';
 import assert from 'node:assert';
-import type { TestContext } from 'node:test';
 
 import {
   ContextEngine,
@@ -30,6 +30,7 @@ import {
 } from '@deepagents/context';
 
 import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
+import { DateFollowsClock } from '../../../../test/helpers/date-follows-clock.ts';
 import { getTextParts } from '../../text.ts';
 
 type TestToolName = 'bash' | 'sql';
@@ -174,20 +175,6 @@ function getReminderMetadata(
 
   const { reminders } = message.metadata;
   return Array.isArray(reminders) ? { reminders } : undefined;
-}
-
-async function useFakeTime<T>(
-  mock: TestContext['mock'],
-  iso: string,
-  fn: () => T | Promise<T>,
-): Promise<T> {
-  mock.timers.enable({ apis: ['Date'] });
-  mock.timers.setTime(new Date(iso).getTime());
-  try {
-    return await fn();
-  } finally {
-    mock.timers.reset();
-  }
 }
 
 describe('ContextEngine conditional reminders', () => {
@@ -1052,8 +1039,9 @@ describe('ContextEngine conditional reminders', () => {
     );
   });
 
-  it('applies dayChanged temporal predicate when day crosses between turns', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T23:00:00Z', async () => {
+  it('applies dayChanged temporal predicate when day crosses between turns', async () => {
+    const clock = createClock(Date.parse('2026-03-27T23:00:00Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -1064,7 +1052,7 @@ describe('ContextEngine conditional reminders', () => {
       engine.set(user('turn 1'), assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-28T01:00:00Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-28T01:00:00Z'));
 
       engine.set(reminder('new-day', { when: dayChanged() }), user('turn 2'));
       await engine.save();
@@ -1085,35 +1073,39 @@ describe('ContextEngine conditional reminders', () => {
   });
 
   it('skips dayChanged temporal predicate when still the same day', async () => {
-    const store = new InMemoryContextStore();
-    const engine = new ContextEngine({
-      store,
-      chatId: 'temporal-day-skip',
-      userId: 'u1',
+    const clock = createClock(Date.parse('2026-03-27T12:00:00Z'));
+    await DateFollowsClock.run(clock, async () => {
+      const store = new InMemoryContextStore();
+      const engine = new ContextEngine({
+        store,
+        chatId: 'temporal-day-skip',
+        userId: 'u1',
+      });
+
+      engine.set(user('turn 1'), assistantText('reply'));
+      await engine.save();
+
+      engine.set(reminder('same-day', { when: dayChanged() }), user('turn 2'));
+      await engine.save();
+
+      const { messages } = await engine.resolve({
+        renderer: new XmlRenderer(),
+        sandbox: await buildSandbox(),
+      });
+      const lastMsg = messages.at(-1);
+      assert.ok(lastMsg);
+      const text = getTextParts(lastMsg).join('');
+
+      assert.ok(
+        !text.includes('same-day'),
+        `Same-day reminder should be skipped. Got: ${text}`,
+      );
     });
-
-    engine.set(user('turn 1'), assistantText('reply'));
-    await engine.save();
-
-    engine.set(reminder('same-day', { when: dayChanged() }), user('turn 2'));
-    await engine.save();
-
-    const { messages } = await engine.resolve({
-      renderer: new XmlRenderer(),
-      sandbox: await buildSandbox(),
-    });
-    const lastMsg = messages.at(-1);
-    assert.ok(lastMsg);
-    const text = getTextParts(lastMsg).join('');
-
-    assert.ok(
-      !text.includes('same-day'),
-      `Same-day reminder should be skipped. Got: ${text}`,
-    );
   });
 
-  it('composes dayChanged with afterTurn in engine context', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T23:00:00Z', async () => {
+  it('composes dayChanged with afterTurn in engine context', async () => {
+    const clock = createClock(Date.parse('2026-03-27T23:00:00Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -1124,7 +1116,7 @@ describe('ContextEngine conditional reminders', () => {
       engine.set(user('turn 1'), assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-28T01:00:00Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-28T01:00:00Z'));
 
       engine.set(
         reminder('composed', { when: and(dayChanged(), afterTurn(2)) }),
@@ -1147,8 +1139,9 @@ describe('ContextEngine conditional reminders', () => {
     });
   });
 
-  it('applies hourChanged temporal predicate when hour crosses', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:55:00Z', async () => {
+  it('applies hourChanged temporal predicate when hour crosses', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:55:00Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -1159,7 +1152,7 @@ describe('ContextEngine conditional reminders', () => {
       engine.set(user('turn 1'), assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-27T15:05:00Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-27T15:05:00Z'));
 
       engine.set(reminder('new-hour', { when: hourChanged() }), user('turn 2'));
       await engine.save();

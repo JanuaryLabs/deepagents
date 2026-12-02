@@ -1,3 +1,4 @@
+import { type Clock, createClock } from '@sinonjs/fake-timers';
 import { test } from '@zukhruf/parameterized-test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
@@ -16,7 +17,51 @@ import {
   projectHttp,
 } from '@deepagents/experimental/zukhruf/http';
 
+import { TestLocal } from '../../../testing/test-local.fixture.ts';
+
 type TestRuntime = Parameters<typeof http>[0];
+
+// The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
+// the events route arms its heartbeat with the process's setInterval. With
+// t.mock.timers, which replaces the timers of the whole process, the heartbeat
+// test's tick also fired the heartbeat of each events stream open beside it, a
+// frame that the other events tests parse as JSON (#6864). The timers are
+// replaced once here: a timer set in a test that has a clock runs on that
+// clock, every other on the real timers, and a clear goes to the timers that
+// made the timer.
+const clocks = new TestLocal<Clock>();
+type FakeTimer = ReturnType<Clock['setTimeout']>;
+const owners = new Map<unknown, Clock>();
+const realTimers = { setTimeout, clearTimeout, setInterval, clearInterval };
+function onTestClock(name: 'setTimeout' | 'setInterval') {
+  return (
+    callback: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ) => {
+    const clock = clocks.get();
+    if (!clock) return realTimers[name](callback, delay, ...args);
+    const timer = clock[name](callback, delay, ...args);
+    owners.set(timer, clock);
+    return timer;
+  };
+}
+function isFakeTimer(timer: unknown): timer is FakeTimer {
+  return owners.has(timer);
+}
+function onOwner(name: 'clearTimeout' | 'clearInterval') {
+  return (timer?: NodeJS.Timeout | FakeTimer) => {
+    if (!isFakeTimer(timer)) return realTimers[name](timer);
+    owners.get(timer)?.[name](timer);
+    owners.delete(timer);
+  };
+}
+Object.assign(globalThis, {
+  setTimeout: onTestClock('setTimeout'),
+  setInterval: onTestClock('setInterval'),
+  clearTimeout: onOwner('clearTimeout'),
+  clearInterval: onOwner('clearInterval'),
+});
 
 /** Error bodies the HTTP plugin's error handler writes as `{ cause, error }`. */
 const errorBodySchema = z.looseObject({
@@ -1232,7 +1277,8 @@ test('GET /zukhruf/v1/events tells every cache not to store the owner event stre
 });
 
 test('GET /zukhruf/v1/events keeps concurrent source frames and heartbeats whole and in source order', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const clock = createClock();
+  clocks.set(t, clock);
   const count = 200;
   const heartbeats = 4;
   const largePayload = 'x'.repeat(70_000);
@@ -1261,7 +1307,7 @@ test('GET /zukhruf/v1/events keeps concurrent source frames and heartbeats whole
         async *[Symbol.asyncIterator]() {
           for (let index = 0; index < count; index++) {
             if (index % (count / heartbeats) === count / heartbeats / 2) {
-              t.mock.timers.tick(15_000);
+              clock.tick(15_000);
             }
             yield {
               type: 'change' as const,

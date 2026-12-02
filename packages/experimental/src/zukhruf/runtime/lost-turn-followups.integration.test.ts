@@ -156,6 +156,7 @@ async function harness(declaration: AgentDeclaration) {
       queue,
       mailboxStore,
     }),
+    clock: globalThis,
   }));
   const runtime = resources.use(
     await new AgentRuntime(declaration).initialize(stack),

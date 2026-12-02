@@ -122,6 +122,7 @@ test('a chat whose container was removed between turns runs its next turn in a n
         storage: resources.use(
           await EmbeddedAgentStorage.open({ directory: directory.path }),
         ),
+        clock: globalThis,
       })),
     );
     await host.work();
@@ -168,6 +169,7 @@ test('a chat whose container was stopped between turns runs its next turn in tha
         storage: resources.use(
           await EmbeddedAgentStorage.open({ directory: directory.path }),
         ),
+        clock: globalThis,
       })),
     );
     await host.work();
@@ -222,7 +224,7 @@ test("a worker that created the chat's container shuts down while another worker
             idleTimeoutMs: false,
           }),
         }),
-      ).initialize(defineStack(async () => ({ storage })));
+      ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
     const conversation = { chatId: 'chat', userId: 'owner' };
 
     await using other = await worker(
@@ -295,6 +297,7 @@ async function chatRuntime(
   const runtime = await new AgentRuntime(root).initialize(
     defineStack(async (resources) => ({
       storage: resources.use(await EmbeddedAgentStorage.open({ directory })),
+      clock: globalThis,
     })),
   );
   const [plugins] = hosts;

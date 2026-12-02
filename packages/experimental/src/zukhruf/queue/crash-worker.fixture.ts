@@ -60,7 +60,7 @@ const storage = await PostgresAgentStorage.create({
 });
 
 const runtime = new AgentRuntime(declaration);
-const stack = defineStack(async () => ({ storage }));
+const stack = defineStack(async () => ({ storage, clock: globalThis }));
 const host = await runtime.initialize(stack);
 await host.work();
 console.log('WORKER READY');

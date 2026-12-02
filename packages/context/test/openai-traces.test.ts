@@ -8,7 +8,8 @@ import { type Telemetry, isStepCount, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { HttpResponse, http } from 'msw';
 import assert from 'node:assert';
-import type { TestContext } from 'node:test';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import { type TestContext, getTestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { z } from 'zod';
 
@@ -318,6 +319,43 @@ function createTwoStepToolModel() {
       { stream: simulateReadableStream({ chunks: answerChunks }) },
     ],
   });
+}
+
+// The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
+// the exporter reads Math.random, which the whole process shares. A
+// t.mock.method of it reached the tests beside it: the retry tests' 0.5 gave
+// the AI SDK's runs of the other tests one callId, so their traces merged and
+// those tests waited for a second trace until the runner's limit (#6864).
+// Math.random is replaced once here and answers the fake of the test that
+// calls it (getTestContext() follows the test's async context), or the real
+// one outside a test and where the test set none.
+const randoms = new WeakMap<object, () => number>();
+const realRandom = Math.random;
+Math.random = () => {
+  const t = getTestContext();
+  return ((t && randoms.get(t)) ?? realRandom)();
+};
+
+function fakeRandom(t: TestContext, value: number) {
+  randoms.set(t, () => value);
+}
+
+/**
+ * The arguments of each console.error call of the test `t`, from Node's
+ * `console.error` diagnostics channel, so no test replaces the console that
+ * the tests beside it log to. The channel gives the array console.error goes
+ * on to change, so each call is copied.
+ */
+function consoleErrorsOf(t: TestContext) {
+  const calls: unknown[][] = [];
+  const onCall = (data: unknown) => {
+    if (getTestContext() === t && Array.isArray(data)) calls.push([...data]);
+  };
+  subscribe('console.error', onCall);
+  return {
+    calls,
+    [Symbol.dispose]: () => unsubscribe('console.error', onCall),
+  };
 }
 
 async function tracesExported(
@@ -1068,7 +1106,10 @@ describe('OpenAI Traces Integration', () => {
 
     it('logs a failed scheduled flush instead of rejecting, and exports the batch on the next tick', async (t) => {
       const unhandled: unknown[] = [];
-      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      // getTestContext() names the test whose promise rejected, so the listener keeps only this test's own.
+      const onUnhandled = (reason: unknown) => {
+        if (getTestContext() === t) unhandled.push(reason);
+      };
       process.on('unhandledRejection', onUnhandled);
       try {
         const failure = new Error('ingest endpoint down');
@@ -1083,7 +1124,7 @@ describe('OpenAI Traces Integration', () => {
             exported.push(items.map((item) => item.id));
           },
         };
-        const logged = t.mock.method(console, 'error', () => undefined);
+        using logged = consoleErrorsOf(t);
         const clock = createClock();
         const processor = new BatchTraceProcessor(exporter, {
           clock,
@@ -1102,10 +1143,9 @@ describe('OpenAI Traces Integration', () => {
         await clock.tickAsync(1000);
         await setImmediate();
         assert.deepStrictEqual(unhandled, []);
-        assert.deepStrictEqual(
-          logged.mock.calls.map((call) => call.arguments),
-          [['Tracing exporter failed to export batch', failure]],
-        );
+        assert.deepStrictEqual(logged.calls, [
+          ['Tracing exporter failed to export batch', failure],
+        ]);
 
         await clock.tickAsync(1000);
         assert.deepStrictEqual(exported, [['span_1']]);
@@ -1117,7 +1157,10 @@ describe('OpenAI Traces Integration', () => {
 
     it('logs a failed threshold flush instead of rejecting, and exports the batch on the next flush', async (t) => {
       const unhandled: unknown[] = [];
-      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      // getTestContext() names the test whose promise rejected, so the listener keeps only this test's own.
+      const onUnhandled = (reason: unknown) => {
+        if (getTestContext() === t) unhandled.push(reason);
+      };
       process.on('unhandledRejection', onUnhandled);
       try {
         const failure = new Error('ingest endpoint down');
@@ -1132,7 +1175,7 @@ describe('OpenAI Traces Integration', () => {
             exported.push(items.map((item) => item.id));
           },
         };
-        const logged = t.mock.method(console, 'error', () => undefined);
+        using logged = consoleErrorsOf(t);
         const processor = new BatchTraceProcessor(exporter, {
           clock: createClock(),
           maxQueueSize: 2,
@@ -1150,10 +1193,9 @@ describe('OpenAI Traces Integration', () => {
 
         await setImmediate();
         assert.deepStrictEqual(unhandled, []);
-        assert.deepStrictEqual(
-          logged.mock.calls.map((call) => call.arguments),
-          [['Tracing exporter failed to export batch', failure]],
-        );
+        assert.deepStrictEqual(logged.calls, [
+          ['Tracing exporter failed to export batch', failure],
+        ]);
 
         await processor.forceFlush();
         assert.deepStrictEqual(exported, [['span_1']]);
@@ -1380,7 +1422,7 @@ describe('OpenAI Traces Integration', () => {
             },
           ),
         );
-        t.mock.method(Math, 'random', () => 0.5);
+        fakeRandom(t, 0.5);
         const exporter = new OpenAITracesExporter({
           clock,
           apiKey: 'test',
@@ -1401,6 +1443,8 @@ describe('OpenAI Traces Integration', () => {
           interval: 5,
         });
         await clock.tickAsync(99);
+        // A resend that started early reaches the interception only after the tick returns, so the wait that is still pending shows it.
+        assert.equal(clock.countTimers(), 1);
         assert.deepStrictEqual(bodies, [{ data: items }]);
         await clock.tickAsync(1);
         await settled;

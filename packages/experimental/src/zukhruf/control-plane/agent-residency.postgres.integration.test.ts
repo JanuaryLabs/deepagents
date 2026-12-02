@@ -133,6 +133,7 @@ async function hostOn(
     await new AgentRuntime(root).initialize(
       defineStack(async () => ({
         storage,
+        clock: globalThis,
         multiAgent: Team.codex({
           maxConcurrentThreads: maxConcurrentThreadsPerSession,
         }),

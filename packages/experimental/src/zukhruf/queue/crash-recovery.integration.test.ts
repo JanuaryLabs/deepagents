@@ -171,7 +171,7 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
 
     const calls: string[] = [];
     const runtimeSetup = new AgentRuntime(declaration(fastModel(calls)));
-    const stack = defineStack(async () => ({ storage }));
+    const stack = defineStack(async () => ({ storage, clock: globalThis }));
     const runtime = await runtimeSetup.initialize(stack);
     const conversation = { chatId: 'crash-chat', userId: 'u1' };
 

@@ -158,6 +158,7 @@ async function controlledHost(
           mailboxStore,
           queue,
         }),
+        clock: globalThis,
         multiAgent: Team.codex({
           maxConcurrentThreads: maxConcurrentThreadsPerSession,
         }),
@@ -564,6 +565,7 @@ test('on EmbeddedAgentStorage, a turn for an idle child is refused with AgentThr
     await using runtime = await new AgentRuntime(root).initialize(
       defineStack(async () => ({
         storage,
+        clock: globalThis,
         multiAgent: Team.codex({ maxConcurrentThreads: 3 }),
       })),
     );
@@ -586,6 +588,7 @@ test('on EmbeddedAgentStorage, a turn for an idle child is refused with AgentThr
   await using runtime = await new AgentRuntime(root).initialize(
     defineStack(async () => ({
       storage,
+      clock: globalThis,
       multiAgent: Team.codex({ maxConcurrentThreads: 2 }),
     })),
   );

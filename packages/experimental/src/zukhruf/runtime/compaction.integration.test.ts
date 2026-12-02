@@ -179,7 +179,10 @@ const compaction = (model: MockLanguageModelV4): AgentCompaction => ({
   countTokens,
 });
 
-async function infrastructure(resources: AsyncDisposableStack) {
+async function infrastructure(
+  resources: AsyncDisposableStack,
+  clock: { Date: { now(): number } },
+) {
   const database = resources.use(new PGlite());
   const boss = resources.adopt(
     new PgBoss({ db: fromPglite(database), backend: 'pglite' }),
@@ -206,6 +209,7 @@ async function infrastructure(resources: AsyncDisposableStack) {
         queue,
         mailboxStore,
       }),
+      clock,
     })),
   };
 }
@@ -253,7 +257,7 @@ async function send(
 
 test('interrupted turns retain partial text without replacing successful usage and cache observations', async () => {
   await using resources = new AsyncDisposableStack();
-  const { store, stack } = await infrastructure(resources);
+  const { store, stack } = await infrastructure(resources, globalThis);
   const model: MockLanguageModelV4 = new MockLanguageModelV4({
     doStream: async () => ({
       request: { body: { cache_control: { type: 'ephemeral' } } },
@@ -340,7 +344,7 @@ test(
   { timeout: 30_000 },
   async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
+    const { store, stack } = await infrastructure(resources, globalThis);
     const summary = summarizer();
     const snapshots: Array<{ tokens: number; messages: ModelMessage[] }> = [];
     const model = new MockLanguageModelV4({
@@ -456,7 +460,7 @@ test(
   { timeout: 30_000 },
   async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
+    const { store, stack } = await infrastructure(resources, globalThis);
     const snapshots: Array<{ tokens: number; messages: ModelMessage[] }> = [];
     const model: MockLanguageModelV4 = new MockLanguageModelV4({
       doStream: async () => {
@@ -552,7 +556,7 @@ test(
   { timeout: 60_000 },
   async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
+    const { store, stack } = await infrastructure(resources, globalThis);
     const counts: number[] = [];
     let description = 'Inspect a file';
     let inputSchema = z.object({ query: z.string() });
@@ -659,7 +663,7 @@ test(
   { timeout: 60_000 },
   async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
+    const { store, stack } = await infrastructure(resources, globalThis);
     let reported: LanguageModelV4Usage = {
       inputTokens: {
         total: 10_800,
@@ -788,7 +792,7 @@ void test.each(['instructions', 'tools'] as const, (kind) =>
     { timeout: 30_000 },
     async () => {
       await using resources = new AsyncDisposableStack();
-      const { store, stack } = await infrastructure(resources);
+      const { store, stack } = await infrastructure(resources, globalThis);
       const summary = summarizer();
       const model = new MockLanguageModelV4({ doStream: answer });
       let armed = false;
@@ -870,11 +874,12 @@ void test.each(['instructions', 'tools'] as const, (kind) =>
 test(
   'cache retention follows observed writes, not an uncached longer breakpoint',
   { timeout: 30_000 },
-  async (t) => {
+  async () => {
     await using resources = new AsyncDisposableStack();
-    const { stack } = await infrastructure(resources);
     let now = Date.now();
-    t.mock.method(Date, 'now', () => now);
+    const { stack } = await infrastructure(resources, {
+      Date: { now: () => now },
+    });
     const snapshots: Array<{ retention: number | undefined; cold: boolean }> =
       [];
     const cold = cacheLikelyCold();
@@ -978,11 +983,12 @@ test(
 test(
   'cache identity includes tool schemas across runtime restarts',
   { timeout: 30_000 },
-  async (t) => {
+  async () => {
     await using resources = new AsyncDisposableStack();
-    const { stack } = await infrastructure(resources);
     let now = Date.now();
-    t.mock.method(Date, 'now', () => now);
+    const { stack } = await infrastructure(resources, {
+      Date: { now: () => now },
+    });
     const ages: Array<number | undefined> = [];
     const model = new MockLanguageModelV4({
       provider: 'anthropic.messages',
@@ -1054,11 +1060,12 @@ test(
 test(
   'cache writes remain warm across turns and expire in a fresh host without telemetry',
   { timeout: 30_000 },
-  async (t) => {
+  async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
     let now = Date.now();
-    t.mock.method(Date, 'now', () => now);
+    const { store, stack } = await infrastructure(resources, {
+      Date: { now: () => now },
+    });
     const retentionMs = 300_000;
     const summary = summarizer();
     const ages: Array<number | undefined> = [];
@@ -1212,11 +1219,12 @@ test(
 test(
   'cache retention follows the serialized provider policy and actual routed provider',
   { timeout: 120_000 },
-  async (t) => {
+  async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
     let now = Date.now();
-    t.mock.method(Date, 'now', () => now);
+    const { store, stack } = await infrastructure(resources, {
+      Date: { now: () => now },
+    });
     const summary = summarizer();
     const cases: Array<{
       name: string;
@@ -1488,11 +1496,12 @@ test(
 test(
   'cache evidence becomes unknown after absent usage, clock rollback, model changes, and rewinds',
   { timeout: 30_000 },
-  async (t) => {
+  async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
     let now = Date.now();
-    t.mock.method(Date, 'now', () => now);
+    const { store, stack } = await infrastructure(resources, {
+      Date: { now: () => now },
+    });
     const ages: Array<number | undefined> = [];
     let reported: LanguageModelV4Usage = {
       ...usage,
@@ -1606,7 +1615,7 @@ void test.each(
       { timeout: 30_000 },
       async () => {
         await using resources = new AsyncDisposableStack();
-        const { store, stack } = await infrastructure(resources);
+        const { store, stack } = await infrastructure(resources, globalThis);
         const summary = summarizer();
         const executed: number[] = [];
         const model: MockLanguageModelV4 = new MockLanguageModelV4({
@@ -1783,7 +1792,7 @@ test(
   { timeout: 30_000 },
   async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
+    const { store, stack } = await infrastructure(resources, globalThis);
     const summary = summarizer();
     const model = new MockLanguageModelV4({ doStream: answer });
     const runtime = new AgentRuntime(
@@ -1859,7 +1868,7 @@ test(
   { timeout: 30_000 },
   async (t) => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
+    const { store, stack } = await infrastructure(resources, globalThis);
     const summary = summarizer();
     const model = new MockLanguageModelV4({ doStream: answer });
     const runtime = new AgentRuntime(
@@ -1941,7 +1950,7 @@ test(
   { timeout: 30_000 },
   async () => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
+    const { store, stack } = await infrastructure(resources, globalThis);
     const summary = summarizer();
     const model = new MockLanguageModelV4({ doStream: answer });
     const evaluated: string[] = [];
@@ -2039,7 +2048,7 @@ test(
   { timeout: 30_000 },
   async () => {
     await using resources = new AsyncDisposableStack();
-    const { stack } = await infrastructure(resources);
+    const { stack } = await infrastructure(resources, globalThis);
     const summary = summarizer();
     let executed = 0;
     const model: MockLanguageModelV4 = new MockLanguageModelV4({
@@ -2125,7 +2134,7 @@ test(
   { timeout: 30_000 },
   async (t) => {
     await using resources = new AsyncDisposableStack();
-    const { store, stack } = await infrastructure(resources);
+    const { store, stack } = await infrastructure(resources, globalThis);
     const entered = Promise.withResolvers<void>();
     const summary = new MockLanguageModelV4({
       doGenerate: async ({ abortSignal }) => {

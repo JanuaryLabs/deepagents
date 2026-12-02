@@ -73,7 +73,7 @@ test('a partial approval answer records the denial without running the denied to
         },
         model,
       }),
-    ).initialize(defineStack(async () => ({ storage }))),
+    ).initialize(defineStack(async () => ({ storage, clock: globalThis }))),
   );
   await using _worker = await runtime.work();
   void _worker;

@@ -88,6 +88,7 @@ test("interrupt_agent records a queued child's own completion receipt as cancell
         storage: resources.use(
           await EmbeddedAgentStorage.open({ directory: directory.path }),
         ),
+        clock: globalThis,
       })),
     ),
   );
@@ -200,7 +201,7 @@ test("a crash after interrupt_agent's cancel admission keeps the queued child's 
           }),
         ],
       }),
-    ).initialize(defineStack(async () => ({ storage }))),
+    ).initialize(defineStack(async () => ({ storage, clock: globalThis }))),
   );
   resources.use(await runtime.work({ concurrency: 1 }));
   const conversation = { chatId: randomUUID(), userId: 'user-1' };

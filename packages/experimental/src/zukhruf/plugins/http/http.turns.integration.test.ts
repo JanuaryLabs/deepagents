@@ -104,6 +104,7 @@ async function serveAgent(
     ).initialize(
       defineStack(async () => ({
         storage: new ControlledAgentStorage(parts),
+        clock: globalThis,
       })),
     ),
   );

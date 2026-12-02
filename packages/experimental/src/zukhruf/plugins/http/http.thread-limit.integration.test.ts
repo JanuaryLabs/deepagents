@@ -137,6 +137,7 @@ test('POST /session answers 429 for an idle sub-agent while its tree has no free
           queue,
           mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
         }),
+        clock: globalThis,
         multiAgent: Team.codex({ maxConcurrentThreads: 2 }),
       })),
     ),

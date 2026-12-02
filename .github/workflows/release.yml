@@ -30,9 +30,9 @@ jobs:
     # The release restores the npm cache but never writes one.
     cache-mode: read
     env:
-      # nx.json runs 14 tasks at once, which suits a workstation. On the runner,
-      # that many tasks used all its memory, so the build runs three at once.
-      NX_PARALLEL: 3
+      # Nx runs as many tasks at once as the runner has processors (#6729): every
+      # nx call here reads NX_PARALLEL, which wins over nx.json.
+      NX_PARALLEL: 100%
     steps:
       # The tags come with the history: Nx counts the commits since the newest
       # release tag that the pushed commit holds. The job pushes nothing, so the

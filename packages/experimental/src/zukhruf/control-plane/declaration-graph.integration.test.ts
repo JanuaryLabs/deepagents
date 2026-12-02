@@ -44,6 +44,7 @@ test('AgentRuntime rejects duplicate names anywhere in the declaration graph', a
   const duplicateNamesSetup = new AgentRuntime(root);
   const duplicateNamesStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
   }));
   await assert.rejects(
     duplicateNamesSetup.initialize(duplicateNamesStack),
@@ -57,6 +58,7 @@ test('AgentRuntime rejects blank declaration names', async () => {
   const blankNameSetup = new AgentRuntime(root);
   const blankNameStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
   }));
   await assert.rejects(
     blankNameSetup.initialize(blankNameStack),
@@ -70,6 +72,7 @@ test('AgentRuntime rejects declaration names with surrounding whitespace', async
   const paddedNameSetup = new AgentRuntime(root);
   const paddedNameStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
   }));
   await assert.rejects(
     paddedNameSetup.initialize(paddedNameStack),

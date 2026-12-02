@@ -170,7 +170,10 @@ and injected collaboration-tool implementations are internal wiring. See
 [`BUGS.md`](./src/zukhruf/BUGS.md) for known residue.
 
 Compose infrastructure in a reusable `defineStack(async (resources) => ...)`
-recipe returning `{ storage }`, plus any plugin `bindings` or host options.
+recipe returning `{ storage, clock }`, plus any plugin `bindings` or host options.
+`clock` is the time the runtime reads to age a chat's prompt cache for
+compaction: a host gives `globalThis`, a test its own clock, such as
+`createClock()` of `@sinonjs/fake-timers`.
 `storage` is an `AgentStorage`: the context store, stream manager, turn queue
 and mailbox store on one database, the wakes of the sandbox idle stop on their
 own queue beside the turn queue, one queue per settle follow-up (the idle
@@ -196,6 +199,7 @@ exposing a cleanup method. Backend choices and startup calls stay explicit.
 ```ts
 const stack = defineStack(async (resources) => ({
   storage: resources.use(await PostgresAgentStorage.create({ pool, boss })),
+  clock: globalThis,
   multiAgent: Team.codex({ maxConcurrentThreads: 4 }),
 }));
 ```
@@ -297,6 +301,7 @@ See session delete and archive in
 ```ts
 const stack = defineStack(async (resources) => ({
   storage: resources.use(await PostgresAgentStorage.create({ pool, boss })),
+  clock: globalThis,
   conversationDataCleanup: async (conversations) => {
     for (const { chatId } of conversations) await removeChatVolume(chatId);
   },
@@ -439,6 +444,7 @@ const root = defineAgent({
 
 const stack = defineStack(async () => ({
   storage,
+  clock: globalThis,
   bindings: [
     schedulesCapabilities.boss.bind(boss),
     schedulesCapabilities.transaction.bind(transaction),

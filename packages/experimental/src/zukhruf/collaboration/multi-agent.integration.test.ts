@@ -140,6 +140,7 @@ test('a team injects root guidance, spawn guidance, namespace, and wait bounds',
   );
   const runtimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
+    clock: globalThis,
     multiAgent: Team.codex({
       usageHintText: 'Prefer delegation for independent work.',
       waitBounds: new WaitBounds({ minMs: 111, defaultMs: 222, maxMs: 333 }),
@@ -243,6 +244,7 @@ test('wait_agent clamps a below-minimum timeout and reports it to the model', as
         mailboxStore,
         queue,
       }),
+      clock: globalThis,
       multiAgent: Team.codex({
         waitBounds: new WaitBounds({ minMs: 50, defaultMs: 75, maxMs: 100 }),
       }),
@@ -297,6 +299,7 @@ test('subagent guidance replaces root guidance on a child turn', async () => {
   );
   const runtimeStack3 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
+    clock: globalThis,
     multiAgent: Team.codex({
       guidance: {
         root: () => 'ROOT COLLABORATION GUIDANCE',
@@ -377,6 +380,7 @@ test('spawn output is the canonical task name without agent_path', async () => {
   );
   const runtimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
   await runtime.enqueue(
@@ -435,6 +439,7 @@ test('plugin-contributed subagent uses AI SDK code mode collaboration', async ()
   );
   const runtimeStack4 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
+    clock: globalThis,
     multiAgent: Team.codex({ exposure: new CodeModeTools() }),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack4);
@@ -495,6 +500,7 @@ test('interrupt_agent reports not_found for a missing target', async () => {
   );
   const runtimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
   await runtime.enqueue(
@@ -554,6 +560,7 @@ test('default guidance tells root and child agents the Codex concurrency slots',
   );
   const runtimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
   await h.store.createChat({
@@ -634,6 +641,7 @@ async function guidanceFor(multiAgent: Team) {
   );
   const runtimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
+    clock: globalThis,
     multiAgent,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
@@ -902,6 +910,7 @@ test('every turn of a conversation carries the multi-agent mode', async () => {
   ).initialize(
     defineStack(async () => ({
       storage: new ControlledAgentStorage(h),
+      clock: globalThis,
       multiAgent: Team.codex({ multiAgentMode: 'proactive' }),
     })),
   );
@@ -1030,6 +1039,7 @@ test("a child's FINAL_ANSWER reaches the root of a team without direct messaging
   const runtime = await new AgentRuntime(root).initialize(
     defineStack(async () => ({
       storage: new ControlledAgentStorage(h),
+      clock: globalThis,
       multiAgent: withoutDirectMessaging(),
     })),
   );

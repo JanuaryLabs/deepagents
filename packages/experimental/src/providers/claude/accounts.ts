@@ -1,6 +1,7 @@
 import { hash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
+import type { Clock } from '../../clock.ts';
 import {
   type RefreshResult,
   createTokenResolver,
@@ -74,7 +75,7 @@ export interface ClaudeAccountsOptions {
   /** Holds each owner's tokens and sign-ins, shared by every instance on the database. */
   store: PostgresAccountStore;
   /** An entry gives `globalThis`; a test gives `createClock()`. */
-  clock: { Date: { now(): number } };
+  clock: Clock;
   /** Receives every connection change, including a revoked refresh token. */
   onChange?: (owner: string, state: ClaudeConnectionState) => void;
 }

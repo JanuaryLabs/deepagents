@@ -77,6 +77,7 @@ test("a child's FINAL_ANSWER reaches its parent's wait_agent on a PostgreSQL sta
         queue: { pollingIntervalSeconds: 0.5 },
       }),
     ),
+    clock: globalThis,
   }));
 
   {
@@ -136,7 +137,7 @@ test('a trigger delivery whose wake push fails leaves no mail and no wake stream
         doStream: async () => textResult('unused'),
       }),
     }),
-  ).initialize(defineStack(async () => ({ storage })));
+  ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
   const recipient = { chatId: randomUUID(), userId: 'user-1' };
   const mail = createInterAgentCommunication({
     author: { chatId: randomUUID(), userId: 'user-1' },

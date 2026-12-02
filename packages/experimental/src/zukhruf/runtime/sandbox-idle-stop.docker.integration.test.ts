@@ -399,7 +399,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -458,7 +458,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -537,7 +537,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work({ concurrency: 1 });
 
@@ -606,7 +606,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -650,7 +650,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -721,7 +721,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -811,7 +811,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -896,7 +896,7 @@ void describe.each(storages, ({ name, open }) =>
           plugins: [uploaded],
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -949,7 +949,7 @@ void describe.each(storages, ({ name, open }) =>
           plugins: [uploadsPlugin],
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -1046,7 +1046,7 @@ void describe.each(storages, ({ name, open }) =>
           plugins: [uploadsPlugin],
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -1124,7 +1124,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -1159,7 +1159,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage: flaky })),
+          defineStack(async () => ({ storage: flaky, clock: globalThis })),
         );
         await host.work();
 
@@ -1191,7 +1191,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -1286,7 +1286,7 @@ void describe.each(storages, ({ name, open }) =>
           }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -1372,7 +1372,7 @@ void describe.each(storages, ({ name, open }) =>
           ],
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work({ concurrency: 2 });
 
@@ -1475,7 +1475,7 @@ void describe.each(storages, ({ name, open }) =>
           sandbox: defineSandbox(environment, { idleTimeoutMs: false }),
         });
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         );
         await host.work();
 
@@ -1525,7 +1525,7 @@ test("postgres: a chat's idle stop, delivered by a worker that never ran its tur
       });
       const host = resources.use(
         await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage })),
+          defineStack(async () => ({ storage, clock: globalThis })),
         ),
       );
       return { host, boss };
@@ -1647,7 +1647,7 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
       ],
     });
     await using host = await new AgentRuntime(root).initialize(
-      defineStack(async () => ({ storage })),
+      defineStack(async () => ({ storage, clock: globalThis })),
     );
     await host.work({ concurrency: 2 });
 

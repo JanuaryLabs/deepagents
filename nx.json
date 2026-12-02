@@ -154,17 +154,9 @@
     "serve": {
       "syncGenerators": ["@juristr/nx-tailwind-sync:source-directives"]
     },
-    "test": [
-      {
-        "dependsOn": ["...", "build"]
-      },
-      {
-        "filter": {
-          "projects": ["tag:test:docker"]
-        },
-        "parallelism": false
-      }
-    ],
+    "test": {
+      "dependsOn": ["...", "build"]
+    },
     "lint": {
       "options": {
         "command": "eslint . --fix",

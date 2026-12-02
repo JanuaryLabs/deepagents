@@ -99,7 +99,7 @@ void test.each(cancelRoutes, ({ route, path }) =>
           }),
           sandbox: defineSandbox(stall.environment),
         }),
-      ).initialize(defineStack(async () => ({ storage }))),
+      ).initialize(defineStack(async () => ({ storage, clock: globalThis }))),
     );
     const app = new Hono<HttpEnv>();
     app.use(`${MOUNT}/*`, (context, next) => {

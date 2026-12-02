@@ -70,7 +70,7 @@ async function host(
   );
   return resources.use(
     await new AgentRuntime(root).initialize(
-      defineStack(async () => ({ storage })),
+      defineStack(async () => ({ storage, clock: globalThis })),
     ),
   );
 }

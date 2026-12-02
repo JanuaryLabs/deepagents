@@ -119,6 +119,7 @@ void test.each(
         ).initialize(
           defineStack(async () => ({
             storage,
+            clock: globalThis,
             ...(crossProcess
               ? {
                   conversationStatusChanges:

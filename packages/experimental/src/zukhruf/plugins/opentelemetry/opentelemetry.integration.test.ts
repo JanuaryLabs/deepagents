@@ -166,7 +166,7 @@ async function runTracedTurn(
         }),
       },
     }),
-  ).initialize(defineStack(async () => ({ storage })));
+  ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
   await using _worker = await runtime.work();
   const conversation = { chatId: 'chat-otel', userId: 'user-otel' };
   await runtime.createSession(conversation);

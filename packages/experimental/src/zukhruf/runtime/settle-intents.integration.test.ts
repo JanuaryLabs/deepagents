@@ -203,6 +203,7 @@ async function schedulingHost(
   return new AgentRuntime(root).initialize(
     defineStack(async () => ({
       storage,
+      clock: globalThis,
       bindings: [
         conversationSchedulingCapabilities.scheduler.bind(scheduler),
         conversationSchedulingCapabilities.timezone.bind('UTC'),
@@ -417,7 +418,7 @@ void suite.each(storages, ({ name, open }) =>
         const release = new Latch();
         await using host = await new AgentRuntime(
           plainAgent([plugin], answering(release.wait())),
-        ).initialize(defineStack(async () => ({ storage })));
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
         await host.work();
         const conversation = { chatId: 'superseded', userId: 'u1' };
 
@@ -449,7 +450,7 @@ void suite.each(storages, ({ name, open }) =>
         });
         await using host = await new AgentRuntime(
           plainAgent([plugin]),
-        ).initialize(defineStack(async () => ({ storage })));
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
         await host.work();
         const conversation = { chatId: 'deleted', userId: 'u1' };
 
@@ -478,7 +479,7 @@ void suite.each(storages, ({ name, open }) =>
         });
         await using host = await new AgentRuntime(
           plainAgent([plugin]),
-        ).initialize(defineStack(async () => ({ storage })));
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
         const conversation = { chatId: 'non-retryable-chat', userId: 'u1' };
 
         const warnings = await recordingWarnings(
@@ -516,7 +517,7 @@ void suite.each(storages, ({ name, open }) =>
         const plugin = availability('write-failure', async () => {});
         await using host = await new AgentRuntime(
           plainAgent([plugin]),
-        ).initialize(defineStack(async () => ({ storage })));
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
         await host.work();
         const conversation = { chatId: 'write-failure', userId: 'u1' };
 
@@ -574,7 +575,7 @@ void suite.each(storages, ({ name, open }) =>
               },
             }),
           }),
-        ).initialize(defineStack(async () => ({ storage })));
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
         await host.work();
         const conversation = { chatId: 'orphaned-continuation', userId: 'u1' };
 
@@ -677,7 +678,7 @@ void suite.each(storages, ({ name, open }) =>
         const release = new Latch();
         await using host = await new AgentRuntime(
           plainAgent([plugin], answering(release.wait())),
-        ).initialize(defineStack(async () => ({ storage })));
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
         await host.work();
         const conversation = { chatId: 'cancelled', userId: 'u1' };
         const running = await host.enqueue(

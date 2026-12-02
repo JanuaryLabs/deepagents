@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { isRecord } from '@deepagents/context';
 
+import type { Clock } from '../../../clock.ts';
 import { conversationNamespace } from '../../control-plane/agent-turn-id.ts';
 import type { ConversationArchivedError } from '../../control-plane/conversation-archived-error.ts';
 import type { ConversationNotFoundError } from '../../control-plane/conversation-not-found-error.ts';
@@ -122,7 +123,7 @@ interface ConversationSchedulerOptions {
   scheduler: WakeScheduler<SchedulingWake>;
   host: AgentPluginHost;
   timezone: string;
-  clock: { Date: { now(): number } };
+  clock: Clock;
 }
 
 interface CronCreateInput {

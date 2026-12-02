@@ -218,6 +218,7 @@ test(
       const runtimeSetup = new AgentRuntime(root);
       const stack = defineStack(async () => ({
         storage: new ControlledAgentStorage(options),
+        clock: globalThis,
         conversationStatusChanges: new PgBossConversationStatusChangeSource(
           boss,
         ),
@@ -230,6 +231,7 @@ test(
           ...options,
           store: observerStore,
         }),
+        clock: globalThis,
         conversationStatusChanges: new PgBossConversationStatusChangeSource(
           boss,
         ),
@@ -489,6 +491,7 @@ test(
           ...options,
           store: freshStore,
         }),
+        clock: globalThis,
       }));
       const freshRuntime =
         await freshRuntimeSetup.initialize(freshRuntimeStack);
