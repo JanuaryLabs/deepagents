@@ -1,6 +1,8 @@
 import { groq } from '@ai-sdk/groq';
+import { ErrGroup } from '@zukhruf/async';
 import { type ModelMessage, generateText } from 'ai';
 import { writeFile } from 'node:fs/promises';
+import { setTimeout } from 'node:timers/promises';
 
 const MAX_OUTPUT_TOKENS = 30_000;
 const MAX_PARALLELISM = 16;
@@ -14,13 +16,10 @@ export interface ProModeResult {
   candidates: string[];
 }
 
-function sleep(ms: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
-}
-
 async function generateCompletion(
   prompt: string,
   temperature: number,
+  signal: AbortSignal,
 ): Promise<string> {
   let delay = INITIAL_BACKOFF_MS;
   let attempt = 0;
@@ -33,15 +32,17 @@ async function generateCompletion(
         prompt,
         temperature,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
+        abortSignal: signal,
       });
       return text;
     } catch (error) {
+      signal.throwIfAborted();
       lastError = error;
       attempt += 1;
       if (attempt >= MAX_ATTEMPTS) {
         break;
       }
-      await sleep(delay);
+      await setTimeout(delay, undefined, { signal });
       delay *= 2;
     }
   }
@@ -70,28 +71,12 @@ function buildSynthesisMessages(candidates: string[]): ModelMessage[] {
   ];
 }
 
-async function generateCandidates(prompt: string, runs: number) {
-  const maxWorkers = Math.min(runs, MAX_PARALLELISM);
-  const candidates = new Array<string>(runs);
-  let nextIndex = 0;
-
-  const workers = Array.from({ length: maxWorkers }, async () => {
-    while (true) {
-      const currentIndex = nextIndex++;
-
-      if (currentIndex >= runs) {
-        break;
-      }
-
-      candidates[currentIndex] = await generateCompletion(
-        prompt,
-        CANDIDATE_TEMPERATURE,
-      );
-    }
-  });
-
-  await Promise.all(workers);
-  return candidates;
+function generateCandidates(prompt: string, runs: number) {
+  return ErrGroup.map(
+    Array.from({ length: runs }),
+    { limit: MAX_PARALLELISM, signal: undefined },
+    (_, signal) => generateCompletion(prompt, CANDIDATE_TEMPERATURE, signal),
+  );
 }
 
 export async function proMode(

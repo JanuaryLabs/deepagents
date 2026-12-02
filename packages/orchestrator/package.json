@@ -45,8 +45,8 @@
     "ai": "^7.0.181",
     "zod": "^4.6.7",
     "@deepagents/toolbox": "7.16.0",
-    "p-limit": "^7.3.0",
     "@tavily/core": "^0.7.6",
+    "@zukhruf/async": "^0.8.300",
     "dedent": "^1.7.2"
   },
   "peerDependencies": {},
