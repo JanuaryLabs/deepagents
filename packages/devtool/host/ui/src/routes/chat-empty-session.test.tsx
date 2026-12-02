@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { Msw } from '@zukhruf/testing/msw';
 import { HttpResponse, http } from 'msw';
 import { RouterProvider, createMemoryRouter } from 'react-router';
@@ -64,8 +64,15 @@ function openSession() {
   );
   render(<RouterProvider router={router} />, { wrapper: FakeClock });
   return {
-    [Symbol.dispose]() {
+    /**
+     * Unmounts the app and lets React finish the work it still has queued, so
+     * React's scheduler is idle when the test ends: the next test's render then
+     * starts the scheduler in that test's own async context, and its requests
+     * reach its own interception.
+     */
+    async [Symbol.asyncDispose]() {
       cleanup();
+      await act(async () => {});
       configuration.remove();
       queryClient.clear();
     },
@@ -75,7 +82,7 @@ function openSession() {
 describe('opening an existing session', () => {
   it('shows an empty chat ready for input when the session has no visible message', async () => {
     await using _ = msw.intercept(...hostWith([]));
-    using __ = openSession();
+    await using __ = openSession();
 
     expect(await screen.findByLabelText('Rich prompt composer')).toBeTruthy();
     expect(screen.queryByText('Unable to load this conversation.')).toBeNull();
@@ -91,7 +98,7 @@ describe('opening an existing session', () => {
         },
       ]),
     );
-    using __ = openSession();
+    await using __ = openSession();
 
     expect(await screen.findByText('Hello from the session')).toBeTruthy();
     expect(screen.getByLabelText('Rich prompt composer')).toBeTruthy();

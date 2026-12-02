@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Msw } from '@zukhruf/testing/msw';
 import { HttpResponse, http } from 'msw';
 import { RouterProvider, createMemoryRouter } from 'react-router';
@@ -60,8 +60,15 @@ function openSession() {
   );
   render(<RouterProvider router={router} />, { wrapper: FakeClock });
   return {
-    [Symbol.dispose]() {
+    /**
+     * Unmounts the app and lets React finish the work it still has queued, so
+     * React's scheduler is idle when the test ends: the next test's render then
+     * starts the scheduler in that test's own async context, and its requests
+     * reach its own interception.
+     */
+    async [Symbol.asyncDispose]() {
       cleanup();
+      await act(async () => {});
       configuration.remove();
       queryClient.clear();
     },
@@ -74,7 +81,7 @@ describe('opening a conversation', () => {
       ...runtimeHandlers(),
       sessionServing({ type: 'idle' }),
     );
-    using _ = openSession();
+    await using _ = openSession();
 
     expect(await screen.findByText('Summarize the lab report')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -88,7 +95,7 @@ describe('opening a conversation', () => {
       ...runtimeHandlers(),
       sessionServing({ type: 'active', activeFlags: [] }),
     );
-    using _ = openSession();
+    await using _ = openSession();
 
     expect(await screen.findByText('Summarize the lab report')).toBeTruthy();
     await waitFor(() => {
@@ -114,7 +121,7 @@ describe('opening a conversation', () => {
         ),
       ),
     );
-    using __ = openSession();
+    await using __ = openSession();
 
     expect(
       await screen.findByText('Unable to load this conversation.'),
