@@ -396,7 +396,7 @@ void describe.each(storages, ({ name, open }) =>
       const { storage } = await open(resources);
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: holdingModel(),
@@ -526,7 +526,7 @@ void describe.each(storages, ({ name, open }) =>
       const model = holdingModel();
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model,
@@ -602,7 +602,7 @@ void describe.each(storages, ({ name, open }) =>
       });
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -710,7 +710,7 @@ void describe.each(storages, ({ name, open }) =>
       let workerTurns = 0;
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -792,7 +792,7 @@ void describe.each(storages, ({ name, open }) =>
       const rootSteps = [spawnWorker()];
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -876,6 +876,7 @@ void describe.each(storages, ({ name, open }) =>
         resources,
         {
           storage,
+          clock: globalThis,
           bindings: [
             schedulesCapabilities.boss.bind(boss),
             schedulesCapabilities.transaction.bind(transaction),

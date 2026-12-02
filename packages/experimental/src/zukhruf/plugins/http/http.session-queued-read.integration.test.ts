@@ -62,7 +62,7 @@ async function serve(
         model,
         sandbox: defineSandbox(environment),
       }),
-    ).initialize(defineStack(async () => ({ storage }))),
+    ).initialize(defineStack(async () => ({ storage, clock: globalThis }))),
   );
   const app = new Hono<HttpEnv>();
   app.use(`${MOUNT}/*`, (context, next) => {

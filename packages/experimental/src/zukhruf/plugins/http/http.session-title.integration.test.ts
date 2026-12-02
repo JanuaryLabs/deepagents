@@ -73,6 +73,7 @@ function stack(store: ContextStore = new InMemoryContextStore()) {
         ),
         mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
       }),
+      clock: globalThis,
     };
   });
 }

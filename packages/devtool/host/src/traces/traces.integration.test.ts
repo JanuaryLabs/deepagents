@@ -209,7 +209,7 @@ test('fileTelemetry() composes plugin integrations with agent policy and serves 
     },
   );
   const runtimeSetup = new AgentRuntime(root);
-  const stack = defineStack(async () => ({ storage }));
+  const stack = defineStack(async () => ({ storage, clock: globalThis }));
   const runtime = await runtimeSetup.initialize(stack);
   assert.equal(root.telemetry?.includeRuntimeContext, undefined);
   const worker = await runtime.work();
@@ -410,7 +410,10 @@ test('fileTelemetry() composes plugin integrations with agent policy and serves 
   await worker[Symbol.asyncDispose]();
 
   const restartedSetup = new AgentRuntime(root);
-  const restartedStack = defineStack(async () => ({ storage }));
+  const restartedStack = defineStack(async () => ({
+    storage,
+    clock: globalThis,
+  }));
   const restarted = await restartedSetup.initialize(restartedStack);
   const restartedWorker = await restarted.work();
   const restartedResponse = await createHost(
@@ -453,7 +456,7 @@ test('fileTelemetry() preserves cancellation and recording policy in exported tr
       { model: createSlowTraceModel() },
     ),
   );
-  const stack = defineStack(async () => ({ storage }));
+  const stack = defineStack(async () => ({ storage, clock: globalThis }));
   const runtime = await runtimeSetup.initialize(stack);
   const worker = await runtime.work();
   const conversation = { chatId: 'chat-abort', userId: 'user-1' };
@@ -559,7 +562,7 @@ test('fileTelemetry() advertises an empty file, omits absent telemetry, and reje
   const emptyRuntimeSetup = new AgentRuntime(
     createDeclaration([emptyTelemetry]),
   );
-  const emptyStack = defineStack(async () => ({ storage }));
+  const emptyStack = defineStack(async () => ({ storage, clock: globalThis }));
   const emptyRuntime = await emptyRuntimeSetup.initialize(emptyStack);
   await emptyRuntime.createSession(conversation);
   const emptyHost = createHost(emptyRuntime, tracesHttp(emptyTelemetry));
@@ -574,7 +577,7 @@ test('fileTelemetry() advertises an empty file, omits absent telemetry, and reje
   assert.deepEqual(await emptyList.json(), []);
 
   const absentRuntimeSetup = new AgentRuntime(createDeclaration());
-  const absentStack = defineStack(async () => ({ storage }));
+  const absentStack = defineStack(async () => ({ storage, clock: globalThis }));
   const absentRuntime = await absentRuntimeSetup.initialize(absentStack);
   const absentHost = createHost(absentRuntime);
   const absent = await readCapabilities(absentHost, 'user-1');
@@ -590,7 +593,10 @@ test('fileTelemetry() advertises an empty file, omits absent telemetry, and reje
   const duplicateRuntimeSetup = new AgentRuntime(
     createDeclaration([first, second]),
   );
-  const duplicateStack = defineStack(async () => ({ storage }));
+  const duplicateStack = defineStack(async () => ({
+    storage,
+    clock: globalThis,
+  }));
   const duplicateRuntime =
     await duplicateRuntimeSetup.initialize(duplicateStack);
   assert.throws(

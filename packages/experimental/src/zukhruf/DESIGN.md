@@ -91,7 +91,8 @@ to receive the original assistant and tool output.
 `cacheLikelyCold()` requests compaction when prompt-cache evidence reaches its
 inferred provider retention window. Native SDK step callbacks record positive
 cache reads/writes under `chat.metadata.zukhruf.promptCache`, independently of telemetry.
-The observation uses request-start time and is reused only for the same branch,
+The observation uses request-start time, read from the stack's `clock` like the
+age it is later compared with, and is reused only for the same branch,
 model, instructions, tool definitions, SDK request settings, and matching message
 prefix. The native `onStart` hook captures tools and settings before `prepareStep`;
 tool input schemas use the SDK's `asSchema` conversion. Missing evidence, a backward
@@ -106,6 +107,16 @@ is persisted with the observation. Unknown policies remain inactive. Custom
 providers can use `cacheLikelyCold({ retentionMs })`. This remains an age
 heuristic rather than provider cache-status detection; see the compaction
 package README for policies.
+
+The stack's `clock` is required and has no fallback to `Date.now` (#6864): the
+age compares two readings of the same clock, so a test moves its own clock
+instead of replacing `Date.now`, which every test of the process shares. With
+telemetry off, the AI SDK runs the step after a tool call outside the caller's
+async context, so a `Date.now` that answers the calling test read the real time
+there. The runtime's other timestamps (`deletedAt`, `archivedAt`, `titledAt`, a
+lost turn's `finishedAt`) stay on `Date.now`: they are records, not ages the
+runtime measures, and the archive schedules the idle stop at `archivedAt` on
+pg-boss, which runs on the real time.
 
 The checkpoint is stored under `chat.metadata.zukhruf.compaction`. It contains the
 covered source-message count, a SHA-256 fingerprint of that model-message prefix,
@@ -969,6 +980,7 @@ const root = defineAgent({
 });
 const stack = defineStack(async () => ({
   storage,
+  clock: globalThis,
   bindings: [
     conversationSchedulingCapabilities.scheduler.bind(wakes),
     conversationSchedulingCapabilities.timezone.bind('UTC'),
@@ -1131,7 +1143,9 @@ const traceTelemetry: AgentPluginDefinition<TracePlugin> = {
   Different agents may reuse local tool names. These checks run during construction for static
   tools and during initialization for discovered tools.
 - `defineStack(async (resources) => options)` is an explicit infrastructure recipe. It returns
-  `{ storage, multiAgent?, bindings?, conversationStatusChanges? }`. `storage` is an
+  `{ storage, clock, multiAgent?, bindings?, conversationStatusChanges?, conversationDataCleanup? }`.
+  `clock` (`{ Date: { now(): number } }`) is required: a host gives `globalThis`, a test its own
+  clock. Automatic compaction reads it for the age of the prompt cache. `storage` is an
   `AgentStorage` (`storage/agent-storage.ts`): `store`, `streams`, `queue` and `mailboxStore` on
   one database, `sandboxIdleWakes` (a `PgBossWakeScheduler` on `${turn queue}-sandbox-idle`, polled
   every 0.5 s, for the sandbox idle stop), `settleQueue(name)` (one follow-up's settle intents, see

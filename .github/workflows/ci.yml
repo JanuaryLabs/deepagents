@@ -29,9 +29,9 @@ jobs:
       # runner's own engine.
       DOCKER_CONTEXT: default
       DOCKER_HOST: unix:///var/run/docker.sock
-      # nx.json runs 14 tasks at once, which suits a workstation. On the runner,
-      # that many tasks used all its memory, so CI runs three at once.
-      NX_PARALLEL: 3
+      # Nx runs as many tasks at once as the runner has processors (#6729): every
+      # nx call here reads NX_PARALLEL, which wins over nx.json.
+      NX_PARALLEL: 100%
     steps:
       - name: Checkout
         uses: actions/checkout@v7

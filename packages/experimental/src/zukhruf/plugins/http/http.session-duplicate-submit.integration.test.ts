@@ -41,6 +41,7 @@ const embedded = (resources: AsyncDisposableStack) =>
       storage: resources.use(
         await EmbeddedAgentStorage.open({ directory: directory.path }),
       ),
+      clock: globalThis,
     };
   });
 
@@ -69,6 +70,7 @@ const pgBossOnPglite = () =>
         ),
         mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
       }),
+      clock: globalThis,
     };
   });
 

@@ -51,7 +51,7 @@ async function host(
   );
   const runtime = resources.use(
     await new AgentRuntime(root).initialize(
-      defineStack(async () => ({ storage })),
+      defineStack(async () => ({ storage, clock: globalThis })),
     ),
   );
   return { boss, storage, runtime };

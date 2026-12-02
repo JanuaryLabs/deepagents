@@ -24,6 +24,7 @@ import {
   isRecord,
 } from '@deepagents/context';
 
+import type { Clock } from '../../clock.ts';
 import type { AgentCompaction } from '../agent.ts';
 
 /** Payload of AI SDK `data-compaction` parts; IDs group one evaluation. */
@@ -185,6 +186,7 @@ export function createCompaction<TOOLS extends ToolSet>(
   engine: ContextEngine,
   store: ContextStore,
   signal: AbortSignal,
+  clock: Clock,
   onEvent: (event: CompactionEvent) => void,
 ) {
   let initialized = false;
@@ -369,7 +371,7 @@ export function createCompaction<TOOLS extends ToolSet>(
         );
       }
       signal.throwIfAborted();
-      const now = Date.now();
+      const now = clock.Date.now();
       // ponytail: prefix age is a heuristic; exact liveness needs provider support.
       const cacheAgeMs =
         cache !== null &&
@@ -479,7 +481,7 @@ export function createCompaction<TOOLS extends ToolSet>(
       scope: scope(input, input.instructions),
       prefixLength: input.messages.length,
       prefixHash: jsonDigest(input.messages),
-      startedAt: Date.now(),
+      startedAt: clock.Date.now(),
     };
   };
   const onStepEnd: GenerateTextOnStepEndCallback<TOOLS> = async (step) => {

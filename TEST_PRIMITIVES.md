@@ -337,7 +337,7 @@ targets and leave the Docker CLI's globally selected context unchanged.
 nx run @deepagents/context:test
 # Use Docker Desktop for a run:
 DOCKER_CONTEXT=desktop-linux nx run @deepagents/context:test
-# Docker test projects run one at a time within this Nx invocation:
+# Docker test projects run beside each other and beside other tasks:
 nx run-many -t test --projects=@deepagents/context,@deepagents/text2sql,@deepagents/experimental
 ```
 
@@ -347,27 +347,26 @@ For projects tagged `test:docker`, the `@zukhruf/nx/test` plugin adds
 SSH address for the test processes, and recovers resources left by exited runs
 on that endpoint.
 
-These targets set `parallelism: false` and disable Nx test caching, so Nx runs
-them exclusively within each invocation, locally and in CI. Other targets keep
-their parallelism when no Docker test target runs. Within a project, Node runs
-test files in parallel at its default concurrency, on a local engine and on an SSH
-engine. On `limerence-dokploy` on 2026-10-30, the context tests passed in parallel
-(1568 of 1568, 1 skipped) in 19.6 minutes, with no SSH error and at most 34 SSH
-processes. With `--test-concurrency=1`, the same tests took more than 73 minutes.
+These targets disable Nx test caching. Nx runs them beside other tasks, locally
+and in CI (zukhruf #6729). Within a project, the `@zukhruf/nx` test runner starts
+`os.availableParallelism() - 1` test files at once and runs the tests of each
+file at the same time, on a local engine and on an SSH engine, until a limit
+shared by every run of the machine replaces that default (zukhruf #6828). On
+`limerence-dokploy` on 2026-10-30, the context tests passed in parallel (1568 of
+1568, 1 skipped) in 19.6 minutes, with no SSH error and at most 34 SSH processes. With `--test-concurrency=1`, the same tests took more than 73 minutes.
 
 `--args` replaces the test selection; include every file or glob you want to run.
 To change flags and select multiple globs, start the value with a flag:
 
 ```sh
 nx run @deepagents/context:test \
-  --args='--test-concurrency=2 "src/**/*.test.ts" "test/**/*.test.ts"'
+  --args='--test-timeout=600000 "src/**/*.test.ts" "test/**/*.test.ts"'
 ```
 
 Nx removes the first and last quotes when the value starts with a quote, so
-`--args='"src/**/*.test.ts" "test/**/*.test.ts"'` runs no tests. Cases within a
-file run sequentially unless a test enables concurrency. These settings limit
-test scheduling; a single case can still start multiple containers, and separate
-Nx invocations can overlap. Other Node.js projects use the same inferred test
+`--args='"src/**/*.test.ts" "test/**/*.test.ts"'` runs no tests. A
+single case can still start multiple containers, and separate Nx invocations can
+overlap. Other Node.js projects use the same inferred test
 command without the Docker setup and force-exit flags.
 
 `Docker`, `Postgres`, `Mysql`, and `SqlServer` support local Unix sockets and SSH

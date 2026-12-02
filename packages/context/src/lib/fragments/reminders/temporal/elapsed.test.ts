@@ -1,5 +1,6 @@
+import { createClock } from '@sinonjs/fake-timers';
 import assert from 'node:assert';
-import { type TestContext, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 
 import {
   ContextEngine,
@@ -12,21 +13,8 @@ import {
 } from '@deepagents/context';
 
 import { buildSandbox } from '../../../../../test/helpers/build-sandbox.ts';
+import { DateFollowsClock } from '../../../../../test/helpers/date-follows-clock.ts';
 import { getTextParts } from '../../../text.ts';
-
-async function withFakeTime<T>(
-  mock: TestContext['mock'],
-  startIso: string,
-  fn: (advance: (ms: number) => void) => Promise<T>,
-): Promise<T> {
-  mock.timers.enable({ apis: ['Date'] });
-  mock.timers.setTime(new Date(startIso).getTime());
-  try {
-    return await fn((ms) => mock.timers.tick(ms));
-  } finally {
-    mock.timers.reset();
-  }
-}
 
 async function lastUserText(engine: ContextEngine): Promise<string> {
   const { messages } = await engine.resolve({
@@ -39,8 +27,9 @@ async function lastUserText(engine: ContextEngine): Promise<string> {
 }
 
 describe('elapsedExceeds', () => {
-  it('fires when elapsed since last user message exceeds threshold', async (t) => {
-    await withFakeTime(t.mock, '2026-05-06T10:00:00Z', async (advance) => {
+  it('fires when elapsed since last user message exceeds threshold', async () => {
+    const clock = createClock(Date.parse('2026-05-06T10:00:00Z'));
+    await DateFollowsClock.run(clock, async () => {
       const engine = new ContextEngine({
         store: new InMemoryContextStore(),
         chatId: 'elapsed-above',
@@ -49,7 +38,7 @@ describe('elapsedExceeds', () => {
       engine.set(user('turn 1'), assistantText('reply'));
       await engine.save();
 
-      advance(60_001);
+      clock.tick(60_001);
 
       engine.set(
         reminder('idle', { when: elapsedExceeds(60_000) }),
@@ -61,8 +50,9 @@ describe('elapsedExceeds', () => {
     });
   });
 
-  it('fires AT the threshold (>= semantics)', async (t) => {
-    await withFakeTime(t.mock, '2026-05-06T10:00:00Z', async (advance) => {
+  it('fires AT the threshold (>= semantics)', async () => {
+    const clock = createClock(Date.parse('2026-05-06T10:00:00Z'));
+    await DateFollowsClock.run(clock, async () => {
       const engine = new ContextEngine({
         store: new InMemoryContextStore(),
         chatId: 'elapsed-at',
@@ -71,7 +61,7 @@ describe('elapsedExceeds', () => {
       engine.set(user('turn 1'), assistantText('reply'));
       await engine.save();
 
-      advance(60_000);
+      clock.tick(60_000);
 
       engine.set(
         reminder('at-threshold', { when: elapsedExceeds(60_000) }),
@@ -83,8 +73,9 @@ describe('elapsedExceeds', () => {
     });
   });
 
-  it('does NOT fire when elapsed is below threshold', async (t) => {
-    await withFakeTime(t.mock, '2026-05-06T10:00:00Z', async (advance) => {
+  it('does NOT fire when elapsed is below threshold', async () => {
+    const clock = createClock(Date.parse('2026-05-06T10:00:00Z'));
+    await DateFollowsClock.run(clock, async () => {
       const engine = new ContextEngine({
         store: new InMemoryContextStore(),
         chatId: 'elapsed-below',
@@ -93,7 +84,7 @@ describe('elapsedExceeds', () => {
       engine.set(user('turn 1'), assistantText('reply'));
       await engine.save();
 
-      advance(30_000);
+      clock.tick(30_000);
 
       engine.set(
         reminder('idle', { when: elapsedExceeds(60_000) }),

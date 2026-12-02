@@ -160,7 +160,7 @@ async function serve(
             }
           : {}),
       }),
-    ).initialize(defineStack(async () => ({ storage }))),
+    ).initialize(defineStack(async () => ({ storage, clock: globalThis }))),
   );
   resources.use(await host.work());
   const app = new Hono<HttpEnv>();

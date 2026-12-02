@@ -995,6 +995,7 @@ async function agentProcess(
             queue: { pollingIntervalSeconds: 0.5 },
           }),
         ),
+        clock: globalThis,
       };
     }),
   );

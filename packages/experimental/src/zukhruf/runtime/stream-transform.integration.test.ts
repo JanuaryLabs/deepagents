@@ -52,6 +52,7 @@ const stack = defineStack(async (resources) => {
       streams: streamsFor(store),
       mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
     }),
+    clock: globalThis,
   };
 });
 

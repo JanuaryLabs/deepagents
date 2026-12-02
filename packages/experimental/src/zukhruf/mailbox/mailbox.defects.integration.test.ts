@@ -130,6 +130,7 @@ async function runtimeHarness(options?: {
       queue,
       mailboxStore,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
 
@@ -315,6 +316,7 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     };
     const runtimeStack = defineStack(async () => ({
       storage: new ControlledAgentStorage(runtimeOptions),
+      clock: globalThis,
     }));
     const agent = declaration(model);
     const workerRuntimeSetup = new AgentRuntime(agent);
@@ -382,6 +384,7 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     };
     const runtimeStack = defineStack(async () => ({
       storage: new ControlledAgentStorage(runtimeOptions),
+      clock: globalThis,
     }));
     const agent = declaration(model);
     const workerRuntimeSetup = new AgentRuntime(agent);
@@ -434,6 +437,7 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const agent = declaration(textModel());
     const runtimeStack = defineStack(async () => ({
       storage: new ControlledAgentStorage(runtimeOptions),
+      clock: globalThis,
     }));
     const workerRuntimeSetup = new AgentRuntime(agent);
     const workerRuntime = await workerRuntimeSetup.initialize(runtimeStack);

@@ -415,6 +415,7 @@ test('worker dispatches a child chat to the declaration named by its metadata', 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
 
@@ -494,6 +495,7 @@ test('a terminal duplicate cannot replace a newer latest turn', async () => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack2);
   const conversation = { chatId: 'root-chat', userId: 'user-1' };
@@ -581,6 +583,7 @@ test('spawn_agent queues an independent child turn and returns before it runs', 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack3);
 
@@ -652,6 +655,7 @@ test('a completed child queues its final answer to the parent without waking it'
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack4);
 
@@ -765,6 +769,7 @@ test('an approval-paused child sends one final answer only after continuation', 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack5);
   await createAgentChats(store, [
@@ -890,6 +895,7 @@ test('a failed approval continuation reports failure instead of remaining paused
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const paused = await runtimeSetup.initialize(runtimeStack6);
   await createAgentChats(store, [
@@ -1032,6 +1038,7 @@ test('a cancelled approval continuation clears the gate and revives parked turns
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const paused = await runtimeSetup.initialize(runtimeStack7);
   const conversation = { chatId: 'cancelled-continuation', userId: 'user-1' };
@@ -1155,6 +1162,7 @@ test('failed continuation preserves denied sibling semantics', async () => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const paused = await runtimeSetup.initialize(runtimeStack8);
   const conversation = { chatId: 'failed-siblings', userId: 'user-1' };
@@ -1226,6 +1234,7 @@ test('a terminal child completion survives a transient parent-mailbox failure', 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack9);
 
@@ -1340,6 +1349,7 @@ test('a stale orphan retry cannot clear or supersede a successor turn', async ()
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack10);
   await createAgentChats(store, [
@@ -1464,6 +1474,7 @@ test('terminal child recovery does not duplicate a completion committed before a
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack11);
 
@@ -1554,6 +1565,7 @@ test('a failed child asynchronously notifies its parent with the terminal status
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack12);
 
@@ -1649,6 +1661,7 @@ test('list_agents reports a child whose turn fails before setup completes', asyn
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack13);
 
@@ -1748,6 +1761,7 @@ test('a child cancelled while running sends its parent no final answer', async (
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack14);
 
@@ -1847,6 +1861,7 @@ test('a child cancelled while queued sends its parent no final answer, though a 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack15);
   for (const chat of [
@@ -1954,6 +1969,7 @@ test('send_message resolves a canonical sibling path and queues mail without wak
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack16);
 
@@ -2068,6 +2084,7 @@ test('followup_task wakes a non-root target with a new task', async () => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack17);
 
@@ -2190,6 +2207,7 @@ test('interrupt_agent cancels the oldest queued child turn, reports its prior st
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack18);
   await createAgentChats(store, [
@@ -2341,6 +2359,7 @@ test('interrupt_agent aborts a running child across runtime instances without qu
       mailboxStore,
       queue: rootQueue,
     }),
+    clock: globalThis,
   }));
   const rootRuntime = await rootRuntimeSetup.initialize(rootRuntimeStack);
   const childRuntimeSetup = new AgentRuntime(root);
@@ -2351,6 +2370,7 @@ test('interrupt_agent aborts a running child across runtime instances without qu
       mailboxStore,
       queue: childQueue,
     }),
+    clock: globalThis,
   }));
   const childRuntime = await childRuntimeSetup.initialize(childRuntimeStack);
   await using _rootWorker = await rootRuntime.work();
@@ -2434,6 +2454,7 @@ test('interrupt_agent rejects root and self targets', async () => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack20);
   await createAgentChats(store, [
@@ -2537,6 +2558,7 @@ test('interrupt_agent leaves terminal and approval-paused children unchanged', a
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack21);
   await createAgentChats(store, [
@@ -2643,6 +2665,7 @@ test('wait_agent returns for pending caller mail without consuming it', async ()
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack22);
 
@@ -2709,6 +2732,7 @@ test('wait_agent is released by cross-runtime mail that reaches the next model s
       mailboxStore,
       queue: callerQueue,
     }),
+    clock: globalThis,
   }));
   const callerRuntime = await callerRuntimeSetup.initialize(callerRuntimeStack);
   const deliveryRuntimeSetup = new AgentRuntime(root);
@@ -2719,6 +2743,7 @@ test('wait_agent is released by cross-runtime mail that reaches the next model s
       mailboxStore,
       queue: deliveryQueue,
     }),
+    clock: globalThis,
   }));
   const deliveryRuntime =
     await deliveryRuntimeSetup.initialize(deliveryRuntimeStack);
@@ -2807,6 +2832,7 @@ test('wait_agent reports a bounded timeout when no mail arrives', async (t) => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack23);
 
@@ -2856,6 +2882,7 @@ test('cancelling the caller aborts an active wait_agent call', async (t) => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack24);
   const conversation = { chatId: 'root-chat', userId: 'user-1' };
@@ -2969,6 +2996,7 @@ test('send_message crosses runtime instances and reaches an active recipient at 
       mailboxStore,
       queue: senderQueue,
     }),
+    clock: globalThis,
   }));
   const senderRuntime = await senderRuntimeSetup.initialize(senderRuntimeStack);
   const recipientRuntimeSetup = new AgentRuntime(root);
@@ -2979,6 +3007,7 @@ test('send_message crosses runtime instances and reaches an active recipient at 
       mailboxStore,
       queue: recipientQueue,
     }),
+    clock: globalThis,
   }));
   const recipientRuntime = await recipientRuntimeSetup.initialize(
     recipientRuntimeStack,
@@ -3102,6 +3131,7 @@ test('followup_task crosses runtime instances and wakes an idle recipient', asyn
       mailboxStore,
       queue: senderQueue,
     }),
+    clock: globalThis,
   }));
   const senderRuntime =
     await senderRuntimeSetup.initialize(senderRuntimeStack2);
@@ -3113,6 +3143,7 @@ test('followup_task crosses runtime instances and wakes an idle recipient', asyn
       mailboxStore,
       queue: recipientQueue,
     }),
+    clock: globalThis,
   }));
   const recipientRuntime = await recipientRuntimeSetup.initialize(
     recipientRuntimeStack2,
@@ -3195,6 +3226,7 @@ test('followup_task stays behind an unstarted initial ask as a distinct later tu
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack25);
 
@@ -3302,6 +3334,7 @@ test('followup_task rejects the root agent without storing mail or scheduling a 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack26);
 
@@ -3374,6 +3407,7 @@ test('list_agents returns exact Codex items with canonical paths and current sta
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack27);
 
@@ -3484,6 +3518,7 @@ test('list_agents resolves a relative path prefix and returns only that subtree'
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack28);
 
@@ -3584,6 +3619,7 @@ test('list_agents reports a completed child with its result', async () => {
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack29);
 
@@ -3681,6 +3717,7 @@ test('list_agents reports a completed child with a queued follow-up as running',
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack30);
 
@@ -3840,6 +3877,7 @@ test('nested agents run independently, consume sibling mail, and remain visible 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack31);
 
@@ -4003,12 +4041,14 @@ test('spawn_agent is rejected with the Codex limit error while the tree has no f
   const rootRuntimeSetup = new AgentRuntime(root);
   const rootRuntimeStack2 = defineStack(async () => ({
     storage: new ControlledAgentStorage({ ...parts, queue: rootQueue }),
+    clock: globalThis,
     multiAgent,
   }));
   const rootRuntime = await rootRuntimeSetup.initialize(rootRuntimeStack2);
   const childRuntimeSetup = new AgentRuntime(root);
   const childRuntimeStack2 = defineStack(async () => ({
     storage: new ControlledAgentStorage({ ...parts, queue: childQueue }),
+    clock: globalThis,
     multiAgent,
   }));
   const childRuntime = await childRuntimeSetup.initialize(childRuntimeStack2);
@@ -4147,12 +4187,14 @@ test('followup_task is rejected with the Codex limit error while send_message st
   const rootRuntimeSetup = new AgentRuntime(root);
   const rootRuntimeStack3 = defineStack(async () => ({
     storage: new ControlledAgentStorage({ ...parts, queue: rootQueue }),
+    clock: globalThis,
     multiAgent,
   }));
   const rootRuntime = await rootRuntimeSetup.initialize(rootRuntimeStack3);
   const childRuntimeSetup = new AgentRuntime(root);
   const childRuntimeStack3 = defineStack(async () => ({
     storage: new ControlledAgentStorage({ ...parts, queue: childQueue }),
+    clock: globalThis,
     multiAgent,
   }));
   const childRuntime = await childRuntimeSetup.initialize(childRuntimeStack3);
@@ -4263,6 +4305,7 @@ test('a settled child frees its execution slot for the next spawn', async () => 
       mailboxStore,
       queue,
     }),
+    clock: globalThis,
     multiAgent: Team.codex({ maxConcurrentThreads: 2 }),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack32);
@@ -4366,6 +4409,7 @@ test('a host cannot start a sub-agent turn while the tree has no free execution 
       mailboxStore,
       queue: childQueue,
     }),
+    clock: globalThis,
     multiAgent: Team.codex({ maxConcurrentThreads: 2 }),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack33);

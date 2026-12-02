@@ -13,6 +13,7 @@ import {
   type StreamStatus,
 } from '@deepagents/context';
 
+import type { Clock } from '../../clock.ts';
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 import { Team } from '../collaboration/team.ts';
 import { AgentControlPlane } from '../control-plane/agent-control-plane.ts';
@@ -427,6 +428,12 @@ export type AgentStack = (resources: AsyncDisposableStack) => Promise<{
   conversationDataCleanup?: (
     conversations: readonly ConversationId[],
   ) => Promise<void>;
+  /**
+   * The time the runtime reads to age a conversation's prompt cache for
+   * compaction. A host gives `globalThis`; a test gives its own clock, such as
+   * `createClock()` of `@sinonjs/fake-timers`.
+   */
+  clock: Clock;
 }>;
 
 /** Defines infrastructure without acquiring it; each initialization opens its own scope. */
@@ -642,6 +649,7 @@ class RuntimeHost implements AsyncDisposable {
         (await directory.rootOf(thread))?.archivedAt !== undefined,
       interruption: this.#interruption,
       titles,
+      clock: options.clock,
     });
     const info = () => this.info;
     this.#pluginHost = {

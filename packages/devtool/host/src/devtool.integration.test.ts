@@ -86,7 +86,7 @@ test('one host server mounts Zukhruf and the DevTool UI on one origin', async ()
       plugins: [traceTelemetry],
     }),
   );
-  const stack = defineStack(async () => ({ storage }));
+  const stack = defineStack(async () => ({ storage, clock: globalThis }));
   await using host = await runtime.initialize(stack);
   await host.createSession(conversation);
   await storage.store.updateChat(conversation.chatId, () => ({

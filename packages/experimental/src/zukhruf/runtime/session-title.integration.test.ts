@@ -34,6 +34,7 @@ import {
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+import { WarningsRecorder } from '../../testing/warnings-recorder.fixture.ts';
 
 const QUESTION = 'How do I renew my passport in Jordan?';
 
@@ -63,6 +64,7 @@ function stackOver(store: ContextStore) {
         ),
         mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
       }),
+      clock: globalThis,
     };
   });
 }
@@ -135,7 +137,7 @@ function promptText(prompt: LanguageModelV4Prompt) {
   );
 }
 
-test('without a title model a session gets no title, and lists its preview', async () => {
+test('without a title model a session gets no title, and lists its preview', async (t) => {
   const model = answeringModel();
   const runtime = new AgentRuntime(
     defineAgent({
@@ -145,10 +147,8 @@ test('without a title model a session gets no title, and lists its preview', asy
       instructions: [],
     }),
   );
-  const warnings: string[] = [];
-  const record = (warning: Error) => warnings.push(warning.name);
-  process.on('warning', record);
-  try {
+  using warnings = new WarningsRecorder(t);
+  {
     await using host = await runtime.initialize(stack);
     await host.work();
     const conversation = { chatId: 'untitled', userId: 'owner' };
@@ -162,11 +162,9 @@ test('without a title model a session gets no title, and lists its preview', asy
     // Disposing the host waits for a title call; its warning comes a tick later.
     await host[Symbol.asyncDispose]();
     await setImmediate();
-  } finally {
-    process.off('warning', record);
   }
 
-  assert.deepStrictEqual(warnings, []);
+  assert.deepStrictEqual(warnings.list, []);
   assert.deepStrictEqual(model.doGenerateCalls, []);
 });
 
@@ -213,45 +211,41 @@ test('a failed title call writes nothing and warns, and the next turn calls the 
   await using host = await clerkWith(titleModel).initialize(stack);
   await host.work();
   const conversation = { chatId: 'retried', userId: 'owner' };
-  const warnings: { name: string; code: unknown }[] = [];
-  const record = (warning: Error) =>
-    warnings.push({
-      name: warning.name,
-      code: 'code' in warning ? warning.code : undefined,
-    });
-  process.on('warning', record);
-  try {
-    const first = await host.enqueue(conversation, userTurn('first', QUESTION));
-    await Array.fromAsync(first.stream);
-    await waitFor(
-      () =>
-        assert.deepStrictEqual(warnings, [
+  using warnings = new WarningsRecorder(t);
+  const first = await host.enqueue(conversation, userTurn('first', QUESTION));
+  await Array.fromAsync(first.stream);
+  await waitFor(
+    () =>
+      assert.deepStrictEqual(
+        warnings.list.map((warning) => ({
+          name: warning.name,
+          code: 'code' in warning ? warning.code : undefined,
+        })),
+        [
           {
             name: 'SessionTitleWarning',
             code: 'DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED',
           },
-        ]),
-      { interval: 50, signal: t.signal },
-    );
-    assert.deepStrictEqual(await listed(host), [
-      { title: undefined, preview: QUESTION },
-    ]);
+        ],
+      ),
+    { interval: 50, signal: t.signal },
+  );
+  assert.deepStrictEqual(await listed(host), [
+    { title: undefined, preview: QUESTION },
+  ]);
 
-    const second = await host.enqueue(
-      conversation,
-      userTurn('second', 'And the fee?'),
-    );
-    await Array.fromAsync(second.stream);
-    await waitFor(
-      async () =>
-        assert.deepStrictEqual(await listed(host), [
-          { title: 'Passport renewal', preview: QUESTION },
-        ]),
-      { interval: 50, signal: t.signal },
-    );
-  } finally {
-    process.off('warning', record);
-  }
+  const second = await host.enqueue(
+    conversation,
+    userTurn('second', 'And the fee?'),
+  );
+  await Array.fromAsync(second.stream);
+  await waitFor(
+    async () =>
+      assert.deepStrictEqual(await listed(host), [
+        { title: 'Passport renewal', preview: QUESTION },
+      ]),
+    { interval: 50, signal: t.signal },
+  );
 
   assert.equal(titleModel.doGenerateCalls.length, 2);
 });
@@ -263,19 +257,17 @@ test('an empty title counts as a failed title call: nothing is written and it wa
   await using host = await clerkWith(titleModel).initialize(stack);
   await host.work();
   const conversation = { chatId: 'blank-title', userId: 'owner' };
-  const warnings: string[] = [];
-  const record = (warning: Error) => warnings.push(warning.name);
-  process.on('warning', record);
-  try {
-    const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
-    await Array.fromAsync(turn.stream);
-    await waitFor(
-      () => assert.deepStrictEqual(warnings, ['SessionTitleWarning']),
-      { interval: 50, signal: t.signal },
-    );
-  } finally {
-    process.off('warning', record);
-  }
+  using warnings = new WarningsRecorder(t);
+  const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
+  await Array.fromAsync(turn.stream);
+  await waitFor(
+    () =>
+      assert.deepStrictEqual(
+        warnings.list.map(({ name }) => name),
+        ['SessionTitleWarning'],
+      ),
+    { interval: 50, signal: t.signal },
+  );
 
   assert.deepStrictEqual(await listed(host), [
     { title: undefined, preview: QUESTION },

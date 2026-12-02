@@ -5,7 +5,6 @@ import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import spawn from 'nano-spawn';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
@@ -28,6 +27,7 @@ import {
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { textResult } from '../../testing/stream-results.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+import { WarningsRecorder } from '../../testing/warnings-recorder.fixture.ts';
 
 const fixture = join(import.meta.dirname, 'embedded-crash.fixture.ts');
 
@@ -451,14 +451,13 @@ test("a turn whose push fails because the queue's database is gone is reported a
   // relay reaches its database, and the database closes under it.
   await storage.boss.stop({ graceful: false });
   await storage.queueDatabase.close();
-  const warning = once(process, 'warning', {
-    signal: t.signal,
-  });
+  using warnings = new WarningsRecorder(t);
+  const warning = warnings.first();
 
   await storage.admit({ userId: 'user-1', treeId: 'root' }, (scope) =>
     scope.queue.push(turn),
   );
-  const [reported] = await warning;
+  const reported = await warning;
   assert.ok(Error.isError(reported));
   // The storage closes its queue database itself, which is already closed.
   await assert.rejects(storage[Symbol.asyncDispose](), /PGlite is closed/);
@@ -486,14 +485,13 @@ test("a failure of the queue's pg-boss with no caller to take it is reported as 
   const storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
-  const warning = once(process, 'warning', {
-    signal: t.signal,
-  });
+  using warnings = new WarningsRecorder(t);
+  const warning = warnings.first();
 
   // Platform setup no storage operation exposes: the database closes under
   // pg-boss, whose own polling then fails.
   await storage.queueDatabase.close();
-  const [reported] = await warning;
+  const reported = await warning;
   assert.ok(Error.isError(reported));
   // The storage closes its queue database itself, which is already closed.
   await assert.rejects(storage[Symbol.asyncDispose](), /PGlite is closed/);
@@ -565,7 +563,7 @@ function countingHost(storage: EmbeddedAgentStorage, model: { calls: number }) {
       instructions: [],
       plugins: [],
     }),
-  ).initialize(defineStack(async () => ({ storage })));
+  ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
 }
 
 /**
@@ -642,9 +640,10 @@ test("a worker's startup sweep keeps a queued turn whose outbox row the relay ha
         timeout: 0,
       });
       writer.exec('BEGIN IMMEDIATE');
-      const warning = once(process, 'warning', { signal: t.signal });
+      using warnings = new WarningsRecorder(t);
+      const warning = warnings.first();
       queueReleased.resolve();
-      const [refused] = await warning;
+      const refused = await warning;
       assert.ok(Error.isError(refused));
       assert.equal(
         refused.message,

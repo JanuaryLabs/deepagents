@@ -1,7 +1,7 @@
+import { createClock } from '@sinonjs/fake-timers';
 import { describe, it } from '@zukhruf/parameterized-test';
 import type { UIMessage } from 'ai';
 import assert from 'node:assert';
-import type { TestContext } from 'node:test';
 
 import {
   ContextEngine,
@@ -20,6 +20,7 @@ import {
 } from '@deepagents/context';
 
 import { buildSandbox } from '../../../../../test/helpers/build-sandbox.ts';
+import { DateFollowsClock } from '../../../../../test/helpers/date-follows-clock.ts';
 import { getTextParts } from '../../../text.ts';
 import { requireUIMessage } from '../../../ui-message-guards.ts';
 
@@ -31,23 +32,10 @@ function getLastUserMessage(messages: UIMessage[]): UIMessage {
   return lastUser;
 }
 
-async function useFakeTime<T>(
-  mock: TestContext['mock'],
-  iso: string,
-  fn: () => T | Promise<T>,
-): Promise<T> {
-  mock.timers.enable({ apis: ['Date'] });
-  mock.timers.setTime(new Date(iso).getTime());
-  try {
-    return await fn();
-  } finally {
-    mock.timers.reset();
-  }
-}
-
 describe('dateReminder', () => {
-  it('injects date and day of week on first turn', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:30:00.000Z', async () => {
+  it('injects date and day of week on first turn', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:30:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -75,8 +63,9 @@ describe('dateReminder', () => {
     });
   });
 
-  it('skips when same day', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:00:00.000Z', async () => {
+  it('skips when same day', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -90,7 +79,7 @@ describe('dateReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-27T20:00:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-27T20:00:00.000Z'));
 
       engine.set(dateReminder(), user('turn 2'));
       await engine.save();
@@ -109,8 +98,9 @@ describe('dateReminder', () => {
     });
   });
 
-  it('produces diff when day changes', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T23:30:00.000Z', async () => {
+  it('produces diff when day changes', async () => {
+    const clock = createClock(Date.parse('2026-03-27T23:30:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -124,7 +114,7 @@ describe('dateReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-28T00:30:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-28T00:30:00.000Z'));
 
       engine.set(dateReminder(), user('turn 2'));
       await engine.save();
@@ -147,8 +137,9 @@ describe('dateReminder', () => {
     });
   });
 
-  it('respects custom timezone', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T16:00:00.000Z', async () => {
+  it('respects custom timezone', async () => {
+    const clock = createClock(Date.parse('2026-03-27T16:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -174,8 +165,9 @@ describe('dateReminder', () => {
     });
   });
 
-  it('falls back to timezone from locale metadata when tz option is omitted', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:00:00.000Z', async () => {
+  it('falls back to timezone from locale metadata when tz option is omitted', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -198,7 +190,7 @@ describe('dateReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-27T16:00:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-27T16:00:00.000Z'));
 
       engine.set(dateReminder(), user('turn 2'));
       await engine.save();
@@ -217,8 +209,9 @@ describe('dateReminder', () => {
     });
   });
 
-  it('adopts locale tz from the same turn via user metadata (turn 1)', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T16:00:00.000Z', async () => {
+  it('adopts locale tz from the same turn via user metadata (turn 1)', async () => {
+    const clock = createClock(Date.parse('2026-03-27T16:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -252,8 +245,9 @@ describe('dateReminder', () => {
     });
   });
 
-  it('current message locale wins over last message locale', async (t) => {
-    await useFakeTime(t.mock, '2026-03-26T16:00:00.000Z', async () => {
+  it('current message locale wins over last message locale', async () => {
+    const clock = createClock(Date.parse('2026-03-26T16:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -274,7 +268,7 @@ describe('dateReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-27T16:00:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-27T16:00:00.000Z'));
 
       engine.set(
         dateReminder(),
@@ -302,8 +296,9 @@ describe('dateReminder', () => {
     });
   });
 
-  it('caller-supplied user metadata.locale survives save() unchanged', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T16:00:00.000Z', async () => {
+  it('caller-supplied user metadata.locale survives save() unchanged', async () => {
+    const clock = createClock(Date.parse('2026-03-27T16:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -339,8 +334,9 @@ describe('dateReminder', () => {
     });
   });
 
-  it('uses metadata tz for the change-detection predicate, not UTC', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:00:00.000Z', async () => {
+  it('uses metadata tz for the change-detection predicate, not UTC', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -363,7 +359,7 @@ describe('dateReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-27T16:00:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-27T16:00:00.000Z'));
 
       engine.set(dateReminder(), user('turn 2'));
       await engine.save();
@@ -383,8 +379,9 @@ describe('dateReminder', () => {
 });
 
 describe('timeReminder', () => {
-  it('injects time on first turn', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:30:00.000Z', async () => {
+  it('injects time on first turn', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:30:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -407,8 +404,9 @@ describe('timeReminder', () => {
     });
   });
 
-  it('skips within the same hour', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:00:00.000Z', async () => {
+  it('skips within the same hour', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -422,7 +420,7 @@ describe('timeReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-27T14:45:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-27T14:45:00.000Z'));
 
       engine.set(timeReminder(), user('turn 2'));
       await engine.save();
@@ -441,8 +439,9 @@ describe('timeReminder', () => {
     });
   });
 
-  it('produces diff when hour changes', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:55:00.000Z', async () => {
+  it('produces diff when hour changes', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:55:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -456,7 +455,7 @@ describe('timeReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-27T15:05:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-27T15:05:00.000Z'));
 
       engine.set(timeReminder(), user('turn 2'));
       await engine.save();
@@ -477,8 +476,9 @@ describe('timeReminder', () => {
 });
 
 describe('monthReminder', () => {
-  it('injects month on first turn', async (t) => {
-    await useFakeTime(t.mock, '2026-03-15T12:00:00.000Z', async () => {
+  it('injects month on first turn', async () => {
+    const clock = createClock(Date.parse('2026-03-15T12:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -501,8 +501,9 @@ describe('monthReminder', () => {
     });
   });
 
-  it('produces diff when month changes', async (t) => {
-    await useFakeTime(t.mock, '2026-03-31T23:55:00.000Z', async () => {
+  it('produces diff when month changes', async () => {
+    const clock = createClock(Date.parse('2026-03-31T23:55:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -516,7 +517,7 @@ describe('monthReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-04-01T00:05:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-04-01T00:05:00.000Z'));
 
       engine.set(monthReminder(), user('turn 2'));
       await engine.save();
@@ -537,8 +538,9 @@ describe('monthReminder', () => {
 });
 
 describe('yearReminder', () => {
-  it('injects year on first turn', async (t) => {
-    await useFakeTime(t.mock, '2026-06-15T12:00:00.000Z', async () => {
+  it('injects year on first turn', async () => {
+    const clock = createClock(Date.parse('2026-06-15T12:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -561,8 +563,9 @@ describe('yearReminder', () => {
     });
   });
 
-  it('produces diff when year changes', async (t) => {
-    await useFakeTime(t.mock, '2026-12-31T23:55:00.000Z', async () => {
+  it('produces diff when year changes', async () => {
+    const clock = createClock(Date.parse('2026-12-31T23:55:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -576,7 +579,7 @@ describe('yearReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2027-01-01T00:05:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2027-01-01T00:05:00.000Z'));
 
       engine.set(yearReminder(), user('turn 2'));
       await engine.save();
@@ -597,8 +600,9 @@ describe('yearReminder', () => {
 });
 
 describe('seasonReminder', () => {
-  it('injects season on first turn', async (t) => {
-    await useFakeTime(t.mock, '2026-07-15T12:00:00.000Z', async () => {
+  it('injects season on first turn', async () => {
+    const clock = createClock(Date.parse('2026-07-15T12:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -621,8 +625,9 @@ describe('seasonReminder', () => {
     });
   });
 
-  it('produces diff when season changes', async (t) => {
-    await useFakeTime(t.mock, '2026-05-31T23:55:00.000Z', async () => {
+  it('produces diff when season changes', async () => {
+    const clock = createClock(Date.parse('2026-05-31T23:55:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -636,7 +641,7 @@ describe('seasonReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-06-01T00:05:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-06-01T00:05:00.000Z'));
 
       engine.set(seasonReminder(), user('turn 2'));
       await engine.save();
@@ -664,8 +669,9 @@ describe('seasonReminder', () => {
       { date: '2026-12-01T00:00:00.000Z', expected: 'Winter' },
     ],
     ({ date, expected }) =>
-      it(`computes the season of ${date} as ${expected}`, async (t) => {
-        await useFakeTime(t.mock, date, async () => {
+      it(`computes the season of ${date} as ${expected}`, async () => {
+        const clock = createClock(Date.parse(date));
+        await DateFollowsClock.run(clock, async () => {
           const store = new InMemoryContextStore();
           const engine = new ContextEngine({
             store,
@@ -930,8 +936,9 @@ describe('temporalReminder', () => {
     assert.strictEqual(fragments.length, 5, 'should have 5 temporal atoms');
   });
 
-  it('injects all temporal data on first turn', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:30:00.000Z', async () => {
+  it('injects all temporal data on first turn', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:30:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -961,8 +968,9 @@ describe('temporalReminder', () => {
     });
   });
 
-  it('each atom fires independently on its own schedule', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:00:00.000Z', async () => {
+  it('each atom fires independently on its own schedule', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -976,7 +984,7 @@ describe('temporalReminder', () => {
       engine.set(assistantText('reply'));
       await engine.save();
 
-      t.mock.timers.setTime(new Date('2026-03-27T15:30:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-27T15:30:00.000Z'));
 
       engine.set(...temporalReminder(), user('turn 2'));
       await engine.save();
@@ -1003,8 +1011,9 @@ describe('temporalReminder', () => {
     });
   });
 
-  it('passes custom timezone to all atoms', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T16:00:00.000Z', async () => {
+  it('passes custom timezone to all atoms', async () => {
+    const clock = createClock(Date.parse('2026-03-27T16:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -1044,8 +1053,9 @@ describe('temporalReminder', () => {
     });
   });
 
-  it('each atom appends inline reminder text', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:30:00.000Z', async () => {
+  it('each atom appends inline reminder text', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:30:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,
@@ -1087,8 +1097,9 @@ describe('temporalReminder', () => {
     });
   });
 
-  it('diffs across engine instances', async (t) => {
-    await useFakeTime(t.mock, '2026-03-27T14:30:00.000Z', async () => {
+  it('diffs across engine instances', async () => {
+    const clock = createClock(Date.parse('2026-03-27T14:30:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
 
       const engine1 = new ContextEngine({
@@ -1102,7 +1113,7 @@ describe('temporalReminder', () => {
       engine1.set(assistantText('reply'));
       await engine1.save();
 
-      t.mock.timers.setTime(new Date('2026-03-28T14:30:00.000Z').getTime());
+      clock.setSystemTime(Date.parse('2026-03-28T14:30:00.000Z'));
 
       const engine2 = new ContextEngine({
         store,
@@ -1126,8 +1137,9 @@ describe('temporalReminder', () => {
     });
   });
 
-  it('is double-resolve safe after save', async (t) => {
-    await useFakeTime(t.mock, '2026-06-15T12:00:00.000Z', async () => {
+  it('is double-resolve safe after save', async () => {
+    const clock = createClock(Date.parse('2026-06-15T12:00:00.000Z'));
+    await DateFollowsClock.run(clock, async () => {
       const store = new InMemoryContextStore();
       const engine = new ContextEngine({
         store,

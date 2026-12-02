@@ -111,12 +111,12 @@
     "@opentelemetry/api": "1.9.1",
     "@opentelemetry/semantic-conventions": "1.43.0",
     "@sdk-it/hono": "^0.52.2",
-    "@zukhruf/async": "^0.8.179",
-    "@zukhruf/fs": "^0.8.179",
-    "@zukhruf/mutex": "^0.8.179",
-    "@zukhruf/sqlite-drift": "^0.8.179",
-    "@zukhruf/sqlite-open": "^0.8.179",
-    "@zukhruf/sqlite-transaction": "^0.8.179",
+    "@zukhruf/async": "^0.8.300",
+    "@zukhruf/fs": "^0.8.300",
+    "@zukhruf/mutex": "^0.8.300",
+    "@zukhruf/sqlite-drift": "^0.8.281",
+    "@zukhruf/sqlite-open": "^0.8.300",
+    "@zukhruf/sqlite-transaction": "^0.8.300",
     "ai": "^7.0.181",
     "atomically": "^2.1.1",
     "cron-parser": "^5.10.6",
@@ -137,10 +137,9 @@
     "@opentelemetry/sdk-trace-base": "2.11.0",
     "@sinonjs/fake-timers": "^15.4.0",
     "@types/pg": "^8.20.0",
-    "@zukhruf/parameterized-test": "^0.8.179",
+    "@zukhruf/parameterized-test": "^0.8.300",
     "just-bash": "^3.6.0",
-    "msw": "^3.0.8",
-    "undici": "^8.12.4"
+    "msw": "^3.0.8"
   },
   "peerDependencies": {
     "pg": "^8.22.0"

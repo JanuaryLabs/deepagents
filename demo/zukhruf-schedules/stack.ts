@@ -12,6 +12,7 @@ export default defineStack(async (resources) => {
   );
   return {
     storage,
+    clock: globalThis,
     bindings: [
       schedulesCapabilities.boss.bind(storage.boss),
       schedulesCapabilities.transaction.bind((operation) =>

@@ -88,6 +88,7 @@ test('one setup creates independent ready hosts with plugins, HTTP, and queued t
     const instance = ++opens;
     return {
       storage: new ControlledAgentStorage(await adapters(resources)),
+      clock: globalThis,
       bindings: [value.bind(instance)],
     };
   });
@@ -170,6 +171,7 @@ test('stack failure rolls back in reverse order and does not poison the setup', 
   assert.deepEqual(closed, ['second', 'first', 'second', 'first']);
   const validStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(await adapters(resources)),
+    clock: globalThis,
   }));
   await using host = await setup.initialize(validStack);
   assert.equal(host.info.root, root.name);
@@ -202,7 +204,10 @@ test('plugin initialization failure closes contributions before stack resources'
     resources.defer(() => {
       closed.push('stack');
     });
-    return { storage: new ControlledAgentStorage(await adapters(resources)) };
+    return {
+      storage: new ControlledAgentStorage(await adapters(resources)),
+      clock: globalThis,
+    };
   });
   await assert.rejects(setup.initialize(stack), /plugin failed/);
   assert.deepEqual(closed, ['plugin', 'stack']);
@@ -240,7 +245,10 @@ test('a ready host waits for worker startup, then closes workers before plugins 
     });
     entered.resolve();
     await release.promise;
-    return { storage: new ControlledAgentStorage(await adapters(resources)) };
+    return {
+      storage: new ControlledAgentStorage(await adapters(resources)),
+      clock: globalThis,
+    };
   });
   const opening = setup.initialize(stack);
   await entered.promise;
@@ -266,6 +274,7 @@ test('borrowed adapters survive their initialized host', async () => {
   const options = await adapters(resources);
   const stack = defineStack(async () => ({
     storage: new ControlledAgentStorage(options),
+    clock: globalThis,
   }));
   const host = await setup.initialize(stack);
   assert.equal(host.info.root, root.name);
@@ -326,7 +335,10 @@ void test.each(['owned', 'borrowed'], (ownership) =>
       options = await adapters(
         ownership === 'owned' ? resources : sharedResources,
       );
-      return { storage: new ControlledAgentStorage(options) };
+      return {
+        storage: new ControlledAgentStorage(options),
+        clock: globalThis,
+      };
     });
     const host = await setup.initialize(stack);
     let disposing: Promise<void> | undefined;

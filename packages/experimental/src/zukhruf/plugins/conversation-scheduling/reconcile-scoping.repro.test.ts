@@ -158,6 +158,7 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
       queue: queueA,
       mailboxStore: mailboxStoreA,
     }),
+    clock: globalThis,
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(schedulerA),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
@@ -181,6 +182,7 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
       queue: queueB,
       mailboxStore: mailboxStoreB,
     }),
+    clock: globalThis,
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(schedulerB),
       conversationSchedulingCapabilities.timezone.bind('UTC'),

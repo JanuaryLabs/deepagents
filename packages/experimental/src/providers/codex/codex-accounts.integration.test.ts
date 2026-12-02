@@ -4,7 +4,6 @@ import { generateText } from 'ai';
 import { http } from 'msw';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 
 import {
   CodexAuthError,
@@ -29,31 +28,6 @@ interface WireRequest {
   signal: AbortSignal;
   body: Record<string, any> | undefined;
 }
-
-/**
- * msw passes some connections through to the real network (a socket that
- * sends nothing first, a request it cannot attribute to fetch, any connection
- * after close()) and keeps them after close(), so undici's global pool can
- * hand one to a later test. A pool here resolves no real address, so such a
- * connection fails instead of reaching OpenAI (msw resolves its own mocked
- * connections), and each test ends with a fresh pool.
- */
-function offlinePool() {
-  return new Agent({
-    connect: {
-      lookup: (hostname, _options, callback) =>
-        callback(new Error(`A test request escaped msw to ${hostname}`), ''),
-    },
-  });
-}
-
-async function replaceGlobalPool() {
-  const pool = getGlobalDispatcher();
-  setGlobalDispatcher(offlinePool());
-  await pool.destroy();
-}
-
-setGlobalDispatcher(offlinePool());
 
 const msw = new Msw();
 
@@ -82,10 +56,7 @@ function interceptWire(
     ),
   );
   return Object.assign(requests, {
-    [Symbol.asyncDispose]: async () => {
-      await interception.cleanup();
-      await replaceGlobalPool();
-    },
+    [Symbol.asyncDispose]: interception.cleanup,
   });
 }
 

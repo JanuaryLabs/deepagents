@@ -123,6 +123,7 @@ async function harness(options: { withSchedules?: boolean } = {}) {
       queue,
       mailboxStore,
     }),
+    clock: globalThis,
     bindings: [
       schedulesCapabilities.boss.bind(boss),
       schedulesCapabilities.transaction.bind((operation) =>

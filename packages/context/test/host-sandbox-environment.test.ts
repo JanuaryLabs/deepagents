@@ -1,4 +1,3 @@
-import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert';
@@ -27,6 +26,28 @@ const temporaryFiles = new TemporaryFiles();
 
 function chat(chatId: string): SandboxContext {
   return { chatId, userId: 'user-1' };
+}
+
+/**
+ * Runs `script`, an ES module, in a new Node process and gives its exit code
+ * and stderr. SRT holds one runtime per process, which the tests of this file
+ * share as they run at the same time (ADR 0026 of @zukhruf/nx), so a test that
+ * reads or changes that runtime runs its steps in a process of its own (#6864).
+ */
+async function runInOwnProcess(t: TestContext, script: string[]) {
+  const child = spawn(
+    process.execPath,
+    ['--input-type=module', '--eval', script.join('\n')],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+  const stderr: string[] = [];
+  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk.toString()));
+  try {
+    const [code] = await once(child, 'exit', { signal: t.signal });
+    return { code, stderr: stderr.join('') };
+  } finally {
+    child.kill('SIGKILL');
+  }
 }
 
 interface Sandboxer {
@@ -443,29 +464,13 @@ void describe.each(
 
         it('lets a process that used it exit once its last sandbox closes', async (t: TestContext) => {
           await using root = await temporaryFiles.directory('host-env-');
-          const script = [
+          const { code, stderr } = await runInOwnProcess(t, [
             `import { HostSandboxEnvironment, ${name} } from '@deepagents/context';`,
             `const environment = new HostSandboxEnvironment({ namespace: 'app', root: ${JSON.stringify(root.path)}, sandbox: ${name}() });`,
             `await using sandbox = await environment.open({ chatId: 'c', userId: 'user-1' });`,
             `await sandbox.run({ command: 'true' });`,
-          ].join('\n');
-          const child = spawn(
-            process.execPath,
-            ['--input-type=module', '--eval', script],
-            { stdio: ['ignore', 'ignore', 'pipe'] },
-          );
-          const stderr: string[] = [];
-          child.stderr.on('data', (chunk: Buffer) =>
-            stderr.push(chunk.toString()),
-          );
-          try {
-            const [code] = await once(child, 'exit', {
-              signal: t.signal,
-            });
-            assert.equal(code, 0, stderr.join(''));
-          } finally {
-            child.kill('SIGKILL');
-          }
+          ]);
+          assert.equal(code, 0, stderr);
         });
 
         it('ends the processes a command starts when the command exits', async () => {
@@ -587,51 +592,46 @@ void describe(
       }),
     );
 
-    // A reset stops SRT's proxy and bridges and keeps its configuration, so its proxy port tells whether they run.
-    it("stops SRT's proxy once its last sandbox closes, and starts it again for the next", async () => {
+    // A reset stops SRT's proxy and bridges and keeps its configuration, so its proxy port tells whether they run. The other tests' sandboxes would keep the proxy running, so the steps run in a process of their own.
+    it("stops SRT's proxy once its last sandbox closes, and starts it again for the next", async (t) => {
       await using root = await temporaryFiles.directory('host-env-');
-      const first = await open(root.path);
-      const whileOpen = SandboxManager.getProxyPort();
-      await first.close();
-      const afterLastClose = SandboxManager.getProxyPort();
-
-      await using second = await open(root.path);
-
-      assert.deepStrictEqual(
-        {
-          whileOpen: typeof whileOpen,
-          afterLastClose,
-          exitCode: (await second.run({ command: 'true' })).exitCode,
-          nextProxy: typeof SandboxManager.getProxyPort(),
-        },
-        {
-          whileOpen: 'number',
-          afterLastClose: undefined,
-          exitCode: 0,
-          nextProxy: 'number',
-        },
-      );
+      const { code, stderr } = await runInOwnProcess(t, [
+        `import { SandboxManager } from '@anthropic-ai/sandbox-runtime';`,
+        `import { HostSandboxEnvironment, srt } from '@deepagents/context';`,
+        `import assert from 'node:assert';`,
+        `const open = () => new HostSandboxEnvironment({ namespace: 'app', root: ${JSON.stringify(root.path)}, sandbox: srt() }).open({ chatId: 'c', userId: 'user-1' });`,
+        `const first = await open();`,
+        `const whileOpen = SandboxManager.getProxyPort();`,
+        `await first.close();`,
+        `const afterLastClose = SandboxManager.getProxyPort();`,
+        `await using second = await open();`,
+        `assert.deepStrictEqual(`,
+        `  { whileOpen: typeof whileOpen, afterLastClose, exitCode: (await second.run({ command: 'true' })).exitCode, nextProxy: typeof SandboxManager.getProxyPort() },`,
+        `  { whileOpen: 'number', afterLastClose: undefined, exitCode: 0, nextProxy: 'number' },`,
+        `);`,
+      ]);
+      assert.equal(code, 0, stderr);
     });
 
-    it('refuses to run a command once another part of the process configures SRT differently', async () => {
+    // SRT's configuration belongs to the whole process, so the change would refuse the commands of the other tests: the steps run in a process of their own.
+    it('refuses to run a command once another part of the process configures SRT differently', async (t) => {
       await using root = await temporaryFiles.directory('host-env-');
-      await using sandbox = await open(root.path);
-      const own = structuredClone(SandboxManager.getConfig());
-      assert.ok(own, 'the srt sandbox initialized SRT');
-
-      SandboxManager.updateConfig({
-        ...own,
-        network: { ...own.network, allowedDomains: ['example.com'] },
-      });
-      try {
-        await assert.rejects(
-          Promise.resolve(sandbox.run({ command: 'true' })),
-          HostSandboxError,
-        );
-      } finally {
-        SandboxManager.updateConfig(own);
-      }
-      assert.equal((await sandbox.run({ command: 'true' })).exitCode, 0);
+      const { code, stderr } = await runInOwnProcess(t, [
+        `import { SandboxManager } from '@anthropic-ai/sandbox-runtime';`,
+        `import { HostSandboxEnvironment, HostSandboxError, srt } from '@deepagents/context';`,
+        `import assert from 'node:assert';`,
+        `await using sandbox = await new HostSandboxEnvironment({ namespace: 'app', root: ${JSON.stringify(root.path)}, sandbox: srt() }).open({ chatId: 'c', userId: 'user-1' });`,
+        `const own = structuredClone(SandboxManager.getConfig());`,
+        `assert.ok(own, 'the srt sandbox initialized SRT');`,
+        `SandboxManager.updateConfig({ ...own, network: { ...own.network, allowedDomains: ['example.com'] } });`,
+        `try {`,
+        `  await assert.rejects(Promise.resolve(sandbox.run({ command: 'true' })), HostSandboxError);`,
+        `} finally {`,
+        `  SandboxManager.updateConfig(own);`,
+        `}`,
+        `assert.equal((await sandbox.run({ command: 'true' })).exitCode, 0);`,
+      ]);
+      assert.equal(code, 0, stderr);
     });
   },
 );

@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
+import { type TestContext, mock } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -39,7 +39,62 @@ import {
 
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
+import { TestLocal } from '../../testing/test-local.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+// The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
+// the provider reads process.env, globalThis.fetch and @napi-rs/keyring, which
+// the whole process shares. A t.mock of one of them reached the tests beside
+// it: one test's restore put its neighbour on the real fetch with the real
+// ~/.codex login, which sent a request to chatgpt.com, and the file ran until
+// the runner's limit (#6864). Each is replaced once here and reads the fake of
+// the test that calls it, a TestLocal, or the real one outside a test and where
+// the test set none.
+type Keyring = new (
+  ...args: ConstructorParameters<typeof import('@napi-rs/keyring').AsyncEntry>
+) => object;
+const env = new TestLocal<NodeJS.ProcessEnv>();
+const fetches = new TestLocal<typeof globalThis.fetch>();
+const keyrings = new TestLocal<Keyring>();
+const real = {
+  env: process.env,
+  fetch: globalThis.fetch,
+  keyring: (await import('@napi-rs/keyring')).AsyncEntry,
+};
+Object.defineProperty(process, 'env', {
+  get: () => env.get() ?? real.env,
+  configurable: true,
+});
+globalThis.fetch = (input, init) => (fetches.get() ?? real.fetch)(input, init);
+mock.module('@napi-rs/keyring', {
+  exports: {
+    AsyncEntry: class {
+      constructor(...args: ConstructorParameters<Keyring>) {
+        return new (keyrings.get() ?? real.keyring)(...args);
+      }
+    },
+  },
+});
+
+function fakeEnv(t: TestContext, fake: NodeJS.ProcessEnv) {
+  env.set(t, fake);
+}
+
+function fakeFetch(
+  t: TestContext,
+  implementation: (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => Promise<Response>,
+) {
+  const fetch = t.mock.fn(implementation);
+  fetches.set(t, fetch);
+  return fetch;
+}
+
+function fakeKeyring(t: TestContext, keyring: Keyring) {
+  keyrings.set(t, keyring);
+}
 
 /** Responses API `input` items; message items may omit `type`. */
 const responsesInput = z.array(z.looseObject({ type: z.string().optional() }));
@@ -64,7 +119,7 @@ function login(accountId = 'account-a', expiresAt?: number) {
 
 async function localHome(t: TestContext) {
   const directory = await new TemporaryFiles().directory('chatgpt-provider-');
-  t.mock.property(process, 'env', {
+  fakeEnv(t, {
     ...process.env,
     CODEX_HOME: directory.path,
     OPENAI_API_KEY: 'must-not-be-used',
@@ -167,18 +222,14 @@ test('AI SDK registry and middleware share the callable provider contract', asyn
   await using _home = await localHome(t);
   void _home;
   const requests: Record<string, unknown>[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (_input: unknown, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
-      requests.push(body);
-      assert.equal(body.model, 'account-specific-model');
-      assert.equal(body.store, false);
-      assert.equal(body.stream, true);
-      return response('blue');
-    },
-  );
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    requests.push(body);
+    assert.equal(body.model, 'account-specific-model');
+    assert.equal(body.store, false);
+    assert.equal(body.stream, true);
+    return response('blue');
+  });
 
   const provider = createCodex();
   const registry = createProviderRegistry({
@@ -229,28 +280,24 @@ test('the public model keeps host tool execution and stateless follow-up history
   await using _home = await localHome(t);
   void _home;
   const requests: Record<string, unknown>[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (input: string | URL | Request, init?: RequestInit) => {
-      assert.equal(new URL(input.toString()).origin, 'https://chatgpt.com');
-      const headers = new Headers(init?.headers);
-      const authorization = headers.get('authorization');
-      assert.ok(authorization);
-      assert.match(authorization, /^Bearer header\./);
-      assert.equal(headers.get('chatgpt-account-id'), 'account-a');
-      const body = JSON.parse(String(init?.body));
-      requests.push(body);
-      assert.equal(body.store, false);
-      assert.equal(body.stream, true);
-      assert.ok(body.include.includes('reasoning.encrypted_content'));
-      assert.equal(body.max_output_tokens, undefined);
-      return response(
-        requests.length === 3 ? 'The previous marker was blue.' : 'blue',
-        requests.length === 1,
-      );
-    },
-  );
+  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+    assert.equal(new URL(input.toString()).origin, 'https://chatgpt.com');
+    const headers = new Headers(init?.headers);
+    const authorization = headers.get('authorization');
+    assert.ok(authorization);
+    assert.match(authorization, /^Bearer header\./);
+    assert.equal(headers.get('chatgpt-account-id'), 'account-a');
+    const body = JSON.parse(String(init?.body));
+    requests.push(body);
+    assert.equal(body.store, false);
+    assert.equal(body.stream, true);
+    assert.ok(body.include.includes('reasoning.encrypted_content'));
+    assert.equal(body.max_output_tokens, undefined);
+    return response(
+      requests.length === 3 ? 'The previous marker was blue.' : 'blue',
+      requests.length === 1,
+    );
+  });
   let executions = 0;
   const model = codex('gpt-5.5');
   assert.equal(model.provider, 'codex.responses');
@@ -311,9 +358,7 @@ test('generateText uses streaming transport, including host tool calls', async (
   await using _home = await localHome(t);
   void _home;
   let requests = 0;
-  t.mock.method(globalThis, 'fetch', async () =>
-    response('blue', ++requests === 1),
-  );
+  fakeFetch(t, async () => response('blue', ++requests === 1));
   let executions = 0;
   const result = await generateText({
     model: createCodex()('gpt-5.5'),
@@ -344,16 +389,12 @@ test('authentication is lazy, notices account changes, and never uses an API key
   );
   const model = codex('gpt-5.5');
   const accounts: string[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (_input: unknown, init?: RequestInit) => {
-      const account = new Headers(init?.headers).get('chatgpt-account-id');
-      assert.ok(account);
-      accounts.push(account);
-      return response('ok');
-    },
-  );
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    const account = new Headers(init?.headers).get('chatgpt-account-id');
+    assert.ok(account);
+    accounts.push(account);
+    return response('ok');
+  });
   await assert.rejects(
     generateText({ model, prompt: 'hello', maxRetries: 0 }),
     /codex login/i,
@@ -381,29 +422,25 @@ void test.each([true, false], (rotate) =>
     );
     let refreshes = 0;
     const freshAccessToken = accessToken(Date.now() + 7_200_000);
-    t.mock.method(
-      globalThis,
-      'fetch',
-      async (input: string | URL | Request, init?: RequestInit) => {
-        if (new URL(input.toString()).hostname === 'auth.openai.com') {
-          refreshes++;
-          assert.equal(
-            JSON.parse(String(init?.body)).refresh_token,
-            'refresh-account-a',
-          );
-          return Response.json({
-            access_token: freshAccessToken,
-            refresh_token: rotate ? 'rotated-refresh' : undefined,
-            expires_in: 7200,
-          });
-        }
+    fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+      if (new URL(input.toString()).hostname === 'auth.openai.com') {
+        refreshes++;
         assert.equal(
-          new Headers(init?.headers).get('authorization'),
-          `Bearer ${freshAccessToken}`,
+          JSON.parse(String(init?.body)).refresh_token,
+          'refresh-account-a',
         );
-        return response('ok');
-      },
-    );
+        return Response.json({
+          access_token: freshAccessToken,
+          refresh_token: rotate ? 'rotated-refresh' : undefined,
+          expires_in: 7200,
+        });
+      }
+      assert.equal(
+        new Headers(init?.headers).get('authorization'),
+        `Bearer ${freshAccessToken}`,
+      );
+      return response('ok');
+    });
     await Promise.all(
       Array.from({ length: 3 }, () =>
         generateText({
@@ -433,7 +470,7 @@ void test.each([true, false], (rotate) =>
 
 test('a request aborted while another request refreshes the login stops waiting for that refresh', async (t) => {
   await using home = await new TemporaryFiles().directory('chatgpt-provider-');
-  t.mock.property(process, 'env', {
+  fakeEnv(t, {
     ...process.env,
     CODEX_HOME: home.path,
     OPENAI_API_KEY: 'must-not-be-used',
@@ -444,7 +481,7 @@ test('a request aborted while another request refreshes the login stops waiting 
   const release = Promise.withResolvers<void>();
   let refreshes = 0;
   const freshAccessToken = accessToken(Date.now() + 7_200_000);
-  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+  fakeFetch(t, async (input: string | URL | Request) => {
     if (new URL(input.toString()).hostname === 'auth.openai.com') {
       refreshes++;
       refreshing.resolve();
@@ -497,28 +534,24 @@ test('a refresh cannot replace a newer native login', async (t) => {
     join(home.path, 'auth.json'),
     JSON.stringify(login('account-a', 0)),
   );
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (input: string | URL | Request, init?: RequestInit) => {
-      if (new URL(input.toString()).hostname === 'auth.openai.com') {
-        await writeFile(
-          join(home.path, 'auth.json'),
-          JSON.stringify(login('account-b')),
-        );
-        return Response.json({
-          access_token: accessToken(),
-          refresh_token: 'stale-refresh',
-          expires_in: 3600,
-        });
-      }
-      assert.equal(
-        new Headers(init?.headers).get('chatgpt-account-id'),
-        'account-b',
+  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+    if (new URL(input.toString()).hostname === 'auth.openai.com') {
+      await writeFile(
+        join(home.path, 'auth.json'),
+        JSON.stringify(login('account-b')),
       );
-      return response('ok');
-    },
-  );
+      return Response.json({
+        access_token: accessToken(),
+        refresh_token: 'stale-refresh',
+        expires_in: 3600,
+      });
+    }
+    assert.equal(
+      new Headers(init?.headers).get('chatgpt-account-id'),
+      'account-b',
+    );
+    return response('ok');
+  });
   await generateText({
     model: createCodex()('gpt-5.5'),
     prompt: 'hello',
@@ -539,7 +572,7 @@ test('keyring mode uses the Codex service and canonical-home account', async (t)
   await mkdir(home);
   const link = join(directory.path, 'link');
   await symlink(home, link);
-  t.mock.property(process, 'env', {
+  fakeEnv(t, {
     ...process.env,
     CODEX_HOME: link,
     OPENAI_API_KEY: 'must-not-be-used',
@@ -550,30 +583,25 @@ test('keyring mode uses the Codex service and canonical-home account', async (t)
     'cli_auth_credentials_store = "keyring"\n',
   );
   const account = `cli|${hash('sha256', home).slice(0, 16)}`;
-  t.mock.module('@napi-rs/keyring', {
-    exports: {
-      AsyncEntry: class {
-        constructor(service: string, username: string) {
-          assert.equal(service, 'Codex Auth');
-          assert.equal(username, account);
-        }
-        async getPassword() {
-          return JSON.stringify(login('keyring-account'));
-        }
-      },
-    },
-  });
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (_input: unknown, init?: RequestInit) => {
-      assert.equal(
-        new Headers(init?.headers).get('chatgpt-account-id'),
-        'keyring-account',
-      );
-      return response('ok');
+  fakeKeyring(
+    t,
+    class {
+      constructor(service: string, username: string) {
+        assert.equal(service, 'Codex Auth');
+        assert.equal(username, account);
+      }
+      async getPassword() {
+        return JSON.stringify(login('keyring-account'));
+      }
     },
   );
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    assert.equal(
+      new Headers(init?.headers).get('chatgpt-account-id'),
+      'keyring-account',
+    );
+    return response('ok');
+  });
   await generateText({
     model: createCodex()('gpt-5.5'),
     prompt: 'hello',
@@ -587,7 +615,7 @@ test('ephemeral mode does not reuse an older auth.json', async (t) => {
     join(home.path, 'config.toml'),
     'cli_auth_credentials_store = "ephemeral"\n',
   );
-  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+  const fetch = fakeFetch(t, async () => {
     throw new Error('must not call');
   });
   await assert.rejects(
@@ -605,15 +633,11 @@ test('cancellation reaches the model request', async (t) => {
   await using _home = await localHome(t);
   void _home;
   const controller = new AbortController();
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (_input: unknown, init?: RequestInit) => {
-      controller.abort();
-      init?.signal?.throwIfAborted();
-      throw new Error('abort signal was not forwarded');
-    },
-  );
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    controller.abort();
+    init?.signal?.throwIfAborted();
+    throw new Error('abort signal was not forwarded');
+  });
   await assert.rejects(
     generateText({
       model: createCodex()('gpt-5.5'),
@@ -629,14 +653,10 @@ test('Zukhruf executes a host tool and persists history across queued turns', as
   await using _home = await localHome(t);
   void _home;
   const requests: Record<string, unknown>[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (_input: unknown, init?: RequestInit) => {
-      requests.push(JSON.parse(String(init?.body)));
-      return response('blue', requests.length === 1);
-    },
-  );
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return response('blue', requests.length === 1);
+  });
   let executions = 0;
   const runtimeSetup = new AgentRuntime(
     defineAgent({
@@ -677,6 +697,7 @@ test('Zukhruf executes a host tool and persists history across queued turns', as
         queue,
         mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
       }),
+      clock: globalThis,
     };
   });
   await using runtime = await runtimeSetup.initialize(stack);

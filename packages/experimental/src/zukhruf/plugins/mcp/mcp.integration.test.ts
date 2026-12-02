@@ -260,7 +260,9 @@ async function runTurn(
     }),
   );
   const host = resources.use(
-    await runtime.initialize(defineStack(async () => ({ storage }))),
+    await runtime.initialize(
+      defineStack(async () => ({ storage, clock: globalThis })),
+    ),
   );
   resources.use(await host.work());
   const conversation = { chatId: 'mcp', userId: 'test' };
@@ -307,6 +309,7 @@ async function initialize(plugin: ReturnType<typeof mcp>) {
   return runtime.initialize(
     defineStack(async (resources) => ({
       storage: new ControlledAgentStorage(adapters(resources)),
+      clock: globalThis,
     })),
   );
 }
@@ -373,6 +376,7 @@ test('MCP uses real HTTP clients per runtime and closes them on failure or dispo
   });
   const stack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
   }));
   const firstSetup = new AgentRuntime(root);
   await using first = await firstSetup.initialize(stack);

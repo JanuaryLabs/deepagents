@@ -966,13 +966,17 @@ describe('Docker Sandbox', () => {
           container.Config?.Labels?.['com.example.role'],
           'sandbox-test',
         );
-        for (const [key, value] of Object.entries(
-          (await testbed.defaults()).Labels,
-        )) {
+        const { Labels, HostConfig } = defaults.container;
+        for (const [key, value] of Object.entries(Labels)) {
           assert.strictEqual(container.Config?.Labels?.[key], value);
         }
-        assert.strictEqual(container.HostConfig?.Memory, 1024 ** 3);
-        assert.strictEqual(container.HostConfig?.NanoCpus, 1_000_000_000);
+        assert.deepStrictEqual(
+          {
+            Memory: container.HostConfig?.Memory,
+            CpuShares: container.HostConfig?.CpuShares,
+          },
+          HostConfig,
+        );
       });
 
       // DeviceRequests, Devices, CpuShares, CpusetCpus and MemorySwap pass

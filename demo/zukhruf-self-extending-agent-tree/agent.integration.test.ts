@@ -142,7 +142,7 @@ test('authors a missing skill before a fresh general task agent uses it', async 
     await EmbeddedAgentStorage.open({ directory: directory.path }),
   );
   const runtime = new AgentRuntime(root);
-  const stack = defineStack(async () => ({ storage }));
+  const stack = defineStack(async () => ({ storage, clock: globalThis }));
   const host = resources.use(await runtime.initialize(stack));
   resources.use(await host.work({ concurrency: 4 }));
 

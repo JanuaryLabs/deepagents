@@ -56,6 +56,7 @@ const tool = defineTool({
 });
 const stack = defineStack(async (resources) => ({
   storage: new ControlledAgentStorage(adapters(resources)),
+  clock: globalThis,
 }));
 
 function plugin<Running extends object>(
@@ -94,12 +95,14 @@ test('one exported definition materializes fresh bound plugin instances per host
   const firstSetup = new AgentRuntime(agent);
   const firstStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     bindings: [value.bind('first')],
   }));
   await using first = await firstSetup.initialize(firstStack);
   const secondSetup = new AgentRuntime(agent);
   const secondStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     bindings: [value.bind('second')],
   }));
   await using second = await secondSetup.initialize(secondStack);
@@ -134,6 +137,7 @@ test('AgentRuntime validates capability bindings during initialization', async (
   const duplicateBindingRuntime = new AgentRuntime(agent);
   const duplicateBindingRuntimeStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     bindings: [required.bind('one'), required.bind('two')],
   }));
   await assert.rejects(
@@ -143,6 +147,7 @@ test('AgentRuntime validates capability bindings during initialization', async (
   const unusedBindingRuntime = new AgentRuntime(agent);
   const unusedBindingRuntimeStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     bindings: [required.bind('value'), unknown.bind('unused')],
   }));
   await assert.rejects(
@@ -173,6 +178,7 @@ test('one binding may satisfy several plugins requiring one capability', async (
   const runtimeSetup = new AgentRuntime(declaration([first, second]));
   const stack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     bindings: [shared.bind(value)],
   }));
   await using runtime = await runtimeSetup.initialize(stack);
@@ -232,6 +238,7 @@ test('AgentRuntime rejects conflicting capability identities and undeclared acce
   );
   const undeclaredCapabilityRuntimeStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     bindings: [declared.bind('value')],
   }));
   await assert.rejects(
@@ -384,6 +391,7 @@ test('code_mode is reserved only when code mode is enabled', async () => {
   const codeModeRuntime = new AgentRuntime(declaration([custom]));
   const codeModeRuntimeStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     multiAgent: Team.codex({ exposure: new CodeModeTools() }),
   }));
   await assert.rejects(
@@ -396,6 +404,7 @@ test('send_message is reserved only when the team has direct messaging', async (
   const custom = plugin('custom', () => ({ tools: { send_message: tool } }));
   const withoutMessagingStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     multiAgent: new Team(new Spawning())
       .with(new Supervision())
       .with(new Waiting()),
@@ -405,6 +414,7 @@ test('send_message is reserved only when the team has direct messaging', async (
   );
   const withMessagingStack = defineStack(async (resources) => ({
     storage: new ControlledAgentStorage(adapters(resources)),
+    clock: globalThis,
     multiAgent: new Team(new Spawning()).with(new DirectMessaging()),
   }));
   await assert.rejects(

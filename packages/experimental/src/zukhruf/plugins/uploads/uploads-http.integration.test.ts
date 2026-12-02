@@ -233,7 +233,7 @@ async function harness(
           mailboxStore,
         })
       : await options.storage(resources);
-  const stack = defineStack(async () => ({ storage }));
+  const stack = defineStack(async () => ({ storage, clock: globalThis }));
   const runtime = await runtimeSetup.initialize(stack);
   resources.use(await runtime.work());
 

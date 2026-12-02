@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
+import { type TestContext, mock } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
@@ -21,6 +21,70 @@ import {
   claude,
   createClaude,
 } from '@deepagents/experimental/providers/claude';
+
+import { TestLocal } from '../../testing/test-local.fixture.ts';
+
+// The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
+// the provider reads process.env, process.platform, globalThis.fetch and
+// @napi-rs/keyring, which the whole process shares. A t.mock of one of them
+// reached the tests beside it: a test met the fake keychain of another test's
+// home, and the file ran until the runner's limit (#6864). Each is replaced
+// once here and reads the fake of the test that calls it, a TestLocal, or the
+// real one outside a test and where the test set none.
+type Keyring = new (
+  ...args: ConstructorParameters<typeof import('@napi-rs/keyring').AsyncEntry>
+) => object;
+const env = new TestLocal<NodeJS.ProcessEnv>();
+const platform = new TestLocal<NodeJS.Platform>();
+const fetches = new TestLocal<typeof globalThis.fetch>();
+const keyrings = new TestLocal<Keyring>();
+const real = {
+  env: process.env,
+  platform: process.platform,
+  fetch: globalThis.fetch,
+  keyring: (await import('@napi-rs/keyring')).AsyncEntry,
+};
+Object.defineProperties(process, {
+  env: { get: () => env.get() ?? real.env, configurable: true },
+  platform: {
+    get: () => platform.get() ?? real.platform,
+    configurable: true,
+  },
+});
+globalThis.fetch = (input, init) => (fetches.get() ?? real.fetch)(input, init);
+mock.module('@napi-rs/keyring', {
+  exports: {
+    AsyncEntry: class {
+      constructor(...args: ConstructorParameters<Keyring>) {
+        return new (keyrings.get() ?? real.keyring)(...args);
+      }
+    },
+  },
+});
+
+function fakeEnv(t: TestContext, fake: NodeJS.ProcessEnv) {
+  env.set(t, fake);
+}
+
+function fakePlatform(t: TestContext, fake: NodeJS.Platform) {
+  platform.set(t, fake);
+}
+
+function fakeFetch(
+  t: TestContext,
+  implementation: (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => Promise<Response>,
+) {
+  const fetch = t.mock.fn(implementation);
+  fetches.set(t, fetch);
+  return fetch;
+}
+
+function fakeKeyring(t: TestContext, keyring: Keyring) {
+  keyrings.set(t, keyring);
+}
 
 function login(accessToken = 'access-a', expiresAt = Date.now() + 3_600_000) {
   return {
@@ -37,8 +101,8 @@ function login(accessToken = 'access-a', expiresAt = Date.now() + 3_600_000) {
 
 async function localHome(t: TestContext, platform: NodeJS.Platform = 'linux') {
   const directory = await new TemporaryFiles().directory('claude-provider-');
-  t.mock.property(process, 'platform', platform);
-  t.mock.property(process, 'env', {
+  fakePlatform(t, platform);
+  fakeEnv(t, {
     ...process.env,
     CLAUDE_CONFIG_DIR: directory.path,
     CLAUDE_CODE_OAUTH_TOKEN: undefined,
@@ -130,24 +194,20 @@ void test.each([true, false], (streaming) =>
       tools: { name: string }[];
       messages: { content: { name?: string; type: string }[] }[];
     }[] = [];
-    t.mock.method(
-      globalThis,
-      'fetch',
-      async (input: string | URL | Request, init?: RequestInit) => {
-        assert.equal(String(input), 'https://api.anthropic.com/v1/messages');
-        const headers = new Headers(init?.headers);
-        assert.equal(headers.get('authorization'), 'Bearer access-a');
-        assert.equal(headers.get('x-api-key'), null);
-        assert.match(headers.get('anthropic-beta') ?? '', /oauth-2025-04-20/);
-        const body = JSON.parse(String(init?.body));
-        requests.push(body);
-        return response(
-          requests.length === 3 ? 'The marker was blue.' : 'blue',
-          body.stream,
-          requests.length === 1,
-        );
-      },
-    );
+    fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+      assert.equal(String(input), 'https://api.anthropic.com/v1/messages');
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get('authorization'), 'Bearer access-a');
+      assert.equal(headers.get('x-api-key'), null);
+      assert.match(headers.get('anthropic-beta') ?? '', /oauth-2025-04-20/);
+      const body = JSON.parse(String(init?.body));
+      requests.push(body);
+      return response(
+        requests.length === 3 ? 'The marker was blue.' : 'blue',
+        body.stream,
+        requests.length === 1,
+      );
+    });
     let executions = 0;
     const registry = createProviderRegistry({ claude });
     const options = {
@@ -213,14 +273,10 @@ test('authentication is lazy and observes account changes without using API cred
   await using home = await localHome(t);
   const model = claude('claude-sonnet-4-6');
   const tokens: (string | null)[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (_input: unknown, init?: RequestInit) => {
-      tokens.push(new Headers(init?.headers).get('authorization'));
-      return response('ok');
-    },
-  );
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    tokens.push(new Headers(init?.headers).get('authorization'));
+    return response('ok');
+  });
   await generateText({ model, prompt: 'hello', maxRetries: 0 });
   await writeFile(
     join(home.path, '.credentials.json'),
@@ -244,16 +300,12 @@ test('a Claude Code OAuth token in the environment authenticates each request in
   const stored = JSON.stringify(login('stored', Date.now() - 1000));
   await writeFile(path, stored);
   const requests: string[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (input: string | URL | Request, init?: RequestInit) => {
-      requests.push(
-        `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
-      );
-      return response('ok');
-    },
-  );
+  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push(
+      `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
+    );
+    return response('ok');
+  });
   const model = createClaude({
     env: {
       ...process.env,
@@ -273,16 +325,12 @@ test('a Claude Code OAuth token in the environment authenticates requests on a m
   await using home = await localHome(t);
   await rm(join(home.path, '.credentials.json'));
   const requests: string[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (input: string | URL | Request, init?: RequestInit) => {
-      requests.push(
-        `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
-      );
-      return response('ok');
-    },
-  );
+  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push(
+      `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
+    );
+    return response('ok');
+  });
   const result = await generateText({
     model: createClaude({
       env: {
@@ -303,17 +351,13 @@ test('a rejected Claude Code OAuth token fails the request', async (t) => {
   await using home = await localHome(t);
   await rm(join(home.path, '.credentials.json'));
   const requests: string[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (input: string | URL | Request, init?: RequestInit) => {
-      requests.push(
-        `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
-      );
-      // Only the status matters here; the body is not load-bearing.
-      return new Response('rejected', { status: 401 });
-    },
-  );
+  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push(
+      `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
+    );
+    // Only the status matters here; the body is not load-bearing.
+    return new Response('rejected', { status: 401 });
+  });
   await assert.rejects(
     generateText({
       model: createClaude({
@@ -336,14 +380,10 @@ test('an empty Claude Code OAuth token variable uses the stored login', async (t
   await using _home = await localHome(t);
   void _home;
   const tokens: (string | null)[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (_input: unknown, init?: RequestInit) => {
-      tokens.push(new Headers(init?.headers).get('authorization'));
-      return response('ok');
-    },
-  );
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    tokens.push(new Headers(init?.headers).get('authorization'));
+    return response('ok');
+  });
   await generateText({
     model: createClaude({
       env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: '' },
@@ -360,31 +400,27 @@ void test.each([true, false], (rotate) =>
     const path = join(home.path, '.credentials.json');
     await writeFile(path, JSON.stringify(login('old', Date.now() + 30_000)));
     let refreshes = 0;
-    t.mock.method(
-      globalThis,
-      'fetch',
-      async (input: string | URL | Request, init?: RequestInit) => {
-        if (String(input).endsWith('/oauth/token')) {
-          refreshes++;
-          assert.deepEqual(JSON.parse(String(init?.body)), {
-            grant_type: 'refresh_token',
-            refresh_token: 'refresh-a',
-            client_id: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
-            scope: 'user:inference user:profile',
-          });
-          return Response.json({
-            access_token: 'fresh',
-            ...(rotate && { refresh_token: 'rotated' }),
-            expires_in: 3600,
-          });
-        }
-        assert.equal(
-          new Headers(init?.headers).get('authorization'),
-          'Bearer fresh',
-        );
-        return response('ok');
-      },
-    );
+    fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith('/oauth/token')) {
+        refreshes++;
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+          grant_type: 'refresh_token',
+          refresh_token: 'refresh-a',
+          client_id: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
+          scope: 'user:inference user:profile',
+        });
+        return Response.json({
+          access_token: 'fresh',
+          ...(rotate && { refresh_token: 'rotated' }),
+          expires_in: 3600,
+        });
+      }
+      assert.equal(
+        new Headers(init?.headers).get('authorization'),
+        'Bearer fresh',
+      );
+      return response('ok');
+    });
     await Promise.all(
       [claude, createClaude()].map((provider) =>
         generateText({
@@ -411,25 +447,21 @@ test('refresh cannot overwrite a newer native login', async (t) => {
   const path = join(home.path, '.credentials.json');
   await writeFile(path, JSON.stringify(login('old', Date.now() - 1000)));
   const newer = JSON.stringify(login('new-login'));
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).endsWith('/oauth/token')) {
-        await writeFile(path, newer);
-        return Response.json({
-          access_token: 'stale-refresh',
-          refresh_token: 'stale',
-          expires_in: 3600,
-        });
-      }
-      assert.equal(
-        new Headers(init?.headers).get('authorization'),
-        'Bearer new-login',
-      );
-      return response('ok');
-    },
-  );
+  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('/oauth/token')) {
+      await writeFile(path, newer);
+      return Response.json({
+        access_token: 'stale-refresh',
+        refresh_token: 'stale',
+        expires_in: 3600,
+      });
+    }
+    assert.equal(
+      new Headers(init?.headers).get('authorization'),
+      'Bearer new-login',
+    );
+    return response('ok');
+  });
   await generateText({
     model: claude('claude-sonnet-4-6'),
     prompt: 'hello',
@@ -443,40 +475,35 @@ test('macOS uses the configured home keychain first and falls back only when abs
   let password: string | undefined = JSON.stringify(
     login('keychain', Date.now() - 1000),
   );
-  t.mock.module('@napi-rs/keyring', {
-    exports: {
-      AsyncEntry: class {
-        constructor(service: string, account: string) {
-          assert.equal(
-            service,
-            `Claude Code-credentials-${hash('sha256', home.path.normalize('NFC')).slice(0, 8)}`,
-          );
-          assert.equal(account, process.env.USER);
-        }
-        async getPassword() {
-          return password;
-        }
-        async setPassword(value: string) {
-          password = value;
-        }
-      },
-    },
-  });
-  const tokens: (string | null)[] = [];
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).endsWith('/oauth/token'))
-        return Response.json({
-          access_token: 'keychain-fresh',
-          refresh_token: 'rotated',
-          expires_in: 3600,
-        });
-      tokens.push(new Headers(init?.headers).get('authorization'));
-      return response('ok');
+  fakeKeyring(
+    t,
+    class {
+      constructor(service: string, account: string) {
+        assert.equal(
+          service,
+          `Claude Code-credentials-${hash('sha256', home.path.normalize('NFC')).slice(0, 8)}`,
+        );
+        assert.equal(account, process.env.USER);
+      }
+      async getPassword() {
+        return password;
+      }
+      async setPassword(value: string) {
+        password = value;
+      }
     },
   );
+  const tokens: (string | null)[] = [];
+  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('/oauth/token'))
+      return Response.json({
+        access_token: 'keychain-fresh',
+        refresh_token: 'rotated',
+        expires_in: 3600,
+      });
+    tokens.push(new Headers(init?.headers).get('authorization'));
+    return response('ok');
+  });
   await generateText({
     model: claude('claude-sonnet-4-6'),
     prompt: 'hello',
@@ -507,9 +534,8 @@ test('refresh failures preserve credentials and hide server response bodies', as
   const path = join(home.path, '.credentials.json');
   const original = JSON.stringify(login('old', Date.now() - 1000));
   await writeFile(path, original);
-  t.mock.method(
-    globalThis,
-    'fetch',
+  fakeFetch(
+    t,
     async () => new Response('sensitive-server-detail', { status: 401 }),
   );
   await assert.rejects(
@@ -537,15 +563,11 @@ void test.each([true, false], (refresh) =>
         JSON.stringify(login('old', Date.now() - 1000)),
       );
     const controller = new AbortController();
-    t.mock.method(
-      globalThis,
-      'fetch',
-      async (_input: unknown, init?: RequestInit) => {
-        controller.abort();
-        init?.signal?.throwIfAborted();
-        throw new Error('abort signal was not forwarded');
-      },
-    );
+    fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+      controller.abort();
+      init?.signal?.throwIfAborted();
+      throw new Error('abort signal was not forwarded');
+    });
     await assert.rejects(
       generateText({
         model: claude('claude-sonnet-4-6'),
@@ -560,8 +582,8 @@ void test.each([true, false], (refresh) =>
 
 test('a request aborted while another request refreshes the login stops waiting for that refresh', async (t) => {
   await using home = await new TemporaryFiles().directory('claude-provider-');
-  t.mock.property(process, 'platform', 'linux');
-  t.mock.property(process, 'env', {
+  fakePlatform(t, 'linux');
+  fakeEnv(t, {
     ...process.env,
     CLAUDE_CONFIG_DIR: home.path,
     CLAUDE_CODE_OAUTH_TOKEN: undefined,
@@ -574,7 +596,7 @@ test('a request aborted while another request refreshes the login stops waiting 
   const refreshing = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let refreshes = 0;
-  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+  fakeFetch(t, async (input: string | URL | Request) => {
     if (String(input).endsWith('/oauth/token')) {
       refreshes++;
       refreshing.resolve();

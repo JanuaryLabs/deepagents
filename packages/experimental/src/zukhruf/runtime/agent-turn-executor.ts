@@ -30,6 +30,7 @@ import {
   elementsStreamTransform,
 } from '@deepagents/elements/context';
 
+import type { Clock } from '../../clock.ts';
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 import type { AgentToolContext } from '../collaboration/agent-tool-context.ts';
 import type { Team } from '../collaboration/team.ts';
@@ -88,6 +89,8 @@ export interface AgentTurnExecutorOptions {
   interruption: Pick<TurnInterruption, 'interruptHeld'>;
   /** Titles a root session beside its turn. */
   titles: Pick<SessionTitles, 'start'>;
+  /** The time compaction reads to age the prompt cache. */
+  clock: Clock;
 }
 
 /** How a delivery that did not park ends: a mailbox wake that found no mail completes its stream itself. */
@@ -113,6 +116,7 @@ export class AgentTurnExecutor {
   readonly #inArchivedTree: AgentTurnExecutorOptions['inArchivedTree'];
   readonly #interruption: AgentTurnExecutorOptions['interruption'];
   readonly #titles: AgentTurnExecutorOptions['titles'];
+  readonly #clock: AgentTurnExecutorOptions['clock'];
 
   constructor(options: AgentTurnExecutorOptions) {
     this.#store = options.store;
@@ -129,6 +133,7 @@ export class AgentTurnExecutor {
     this.#inArchivedTree = options.inArchivedTree;
     this.#interruption = options.interruption;
     this.#titles = options.titles;
+    this.#clock = options.clock;
   }
 
   /**
@@ -348,12 +353,18 @@ export class AgentTurnExecutor {
           ReturnType<
             typeof agent<typeof modelTools, ZukhrufSandbox['tools']>
           >['tools']
-        >(declaration.compaction, engine, this.#store, turnSignal, (data) =>
-          writer.write({
-            type: 'data-compaction',
-            id: `${data.id}:${data.status}`,
-            data,
-          }),
+        >(
+          declaration.compaction,
+          engine,
+          this.#store,
+          turnSignal,
+          this.#clock,
+          (data) =>
+            writer.write({
+              type: 'data-compaction',
+              id: `${data.id}:${data.status}`,
+              data,
+            }),
         )
       : undefined;
     const { toolApproval } = declaration;

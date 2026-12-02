@@ -52,6 +52,7 @@ async function postgresHost(
     ).initialize(
       defineStack(async () => ({
         storage,
+        clock: globalThis,
         conversationStatusChanges: new PgBossConversationStatusChangeSource(
           boss,
         ),

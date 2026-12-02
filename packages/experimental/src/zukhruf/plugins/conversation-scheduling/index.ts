@@ -1,3 +1,4 @@
+import type { Clock } from '../../../clock.ts';
 import type { WakeScheduler } from '../../queue/wake-scheduler.ts';
 import {
   AgentPluginCapability,
@@ -19,9 +20,7 @@ export const conversationSchedulingCapabilities = {
     'conversation-scheduling.timezone',
   ),
   /** An entry binds `globalThis`; a test binds `createClock()`. */
-  clock: new AgentPluginCapability<{ Date: { now(): number } }>(
-    'conversation-scheduling.clock',
-  ),
+  clock: new AgentPluginCapability<Clock>('conversation-scheduling.clock'),
 } as const;
 
 /** Install durable agent-created schedules into every agent in one runtime. */

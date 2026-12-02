@@ -72,6 +72,7 @@ async function answeredContinuation(hooks: {
         mailboxStore,
         queue,
       }),
+      clock: globalThis,
     })),
   );
   resources.use(runtime);

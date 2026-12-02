@@ -444,7 +444,7 @@ void describe.each(storages, ({ name, open }) =>
         new MockLanguageModelV4({ doStream: async () => textResult('done') });
       const owner = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'owner',
           model: model(),
@@ -453,7 +453,7 @@ void describe.each(storages, ({ name, open }) =>
       );
       const other = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'other',
           model: model(),
@@ -498,7 +498,7 @@ void describe.each(storages, ({ name, open }) =>
       const rootSteps = [spawnWorker()];
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -574,7 +574,7 @@ void describe.each(storages, ({ name, open }) =>
         ];
         const { app, runtime } = await serveAgent(
           resources,
-          { storage },
+          { storage, clock: globalThis },
           {
             name: 'root',
             model: new MockLanguageModelV4({
@@ -688,7 +688,7 @@ void describe.each(storages, ({ name, open }) =>
       const rootSteps = [spawnWorker()];
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -798,6 +798,7 @@ void describe.each(storages, ({ name, open }) =>
           ).initialize(
             defineStack(async () => ({
               storage,
+              clock: globalThis,
               conversationDataCleanup: async (conversations) => {
                 cleanups.push({
                   conversations: conversations
@@ -922,6 +923,7 @@ void describe.each(storages, ({ name, open }) =>
         ).initialize(
           defineStack(async () => ({
             storage,
+            clock: globalThis,
             bindings: [
               schedulesCapabilities.boss.bind(boss),
               schedulesCapabilities.transaction.bind(transaction),
@@ -1001,7 +1003,7 @@ void describe.each(storages, ({ name, open }) =>
       const statusAtAbort = Promise.withResolvers<string | undefined>();
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -1063,7 +1065,7 @@ void describe.each(storages, ({ name, open }) =>
       const stall = stallingDiscovery();
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -1128,7 +1130,7 @@ void describe.each(storages, ({ name, open }) =>
       });
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -1158,7 +1160,7 @@ void describe.each(storages, ({ name, open }) =>
       let modelCalls = 0;
       const { app, runtime } = await serveAgent(
         resources,
-        { storage },
+        { storage, clock: globalThis },
         {
           name: 'root',
           model: new MockLanguageModelV4({
@@ -1238,8 +1240,16 @@ void describe.each(storages, ({ name, open }) =>
           subagents: [worker(sandbox)],
         };
       };
-      const first = await serveAgent(resources, { storage }, agent());
-      const second = await serveAgent(resources, { storage }, agent());
+      const first = await serveAgent(
+        resources,
+        { storage, clock: globalThis },
+        agent(),
+      );
+      const second = await serveAgent(
+        resources,
+        { storage, clock: globalThis },
+        agent(),
+      );
       resources.use(await first.runtime.work({ concurrency: 2 }));
       resources.use(await second.runtime.work({ concurrency: 2 }));
       const sessionId = randomUUID();
@@ -1406,7 +1416,7 @@ function uploadsAgent(
   const uploaded = uploads({ directory: UPLOADS });
   return serveAgent(
     resources,
-    { storage },
+    { storage, clock: globalThis },
     {
       name: 'root',
       model: new MockLanguageModelV4({
@@ -1631,7 +1641,7 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
       new MockLanguageModelV4({ doStream: async () => textResult('done') });
     const holding = await serveAgent(
       resources,
-      { storage: holder.storage },
+      { storage: holder.storage, clock: globalThis },
       {
         name: 'root',
         model: model(),
@@ -1640,7 +1650,10 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
     );
     const deleting = await serveAgent(
       resources,
-      { storage: (await postgresStorage(resources, database)).storage },
+      {
+        storage: (await postgresStorage(resources, database)).storage,
+        clock: globalThis,
+      },
       {
         name: 'root',
         model: model(),
@@ -1704,6 +1717,7 @@ test("postgres: GET /events on a host that did not delete the session tells the 
         resources,
         {
           storage,
+          clock: globalThis,
           conversationStatusChanges: new PgBossConversationStatusChangeSource(
             boss,
           ),
