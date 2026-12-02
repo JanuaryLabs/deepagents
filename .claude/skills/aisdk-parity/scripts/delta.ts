@@ -5,7 +5,7 @@
 // docs/aisdk-parity.snapshot.json.
 //
 // Usage, from the repo root: node .claude/skills/aisdk-parity/scripts/delta.ts [--write]
-import { Semaphore } from '@zukhruf/async';
+import { SemaphoreSlim } from '@zukhruf/async';
 import { TemporaryFiles, isErrno } from '@zukhruf/fs';
 import { execFile } from 'node:child_process';
 import { glob, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -52,7 +52,7 @@ const snapshotFile = new URL('docs/aisdk-parity.snapshot.json', repoRoot);
 const ledgerFile = new URL('docs/aisdk-parity.md', repoRoot);
 const packagesDirectory = fileURLToPath(new URL('packages/', repoRoot));
 const run = promisify(execFile);
-const network = new Semaphore(12);
+const network = new SemaphoreSlim(12);
 const temporaryFiles = new TemporaryFiles();
 
 async function gh(args: string[]): Promise<string> {
