@@ -49,7 +49,7 @@ test('a memory in the current template reads its type from metadata', async () =
   assert.equal(memories[0]?.description, 'a memory in the current template');
   assert.equal(memories[0]?.type, 'feedback');
   assert.equal(memories[0]?.layout, 'metadata');
-  assert.equal(memories[0]?.body, '\nThe body.\n');
+  assert.equal(memories[0]?.body, 'The body.\n');
 });
 
 test('a memory in the older template reads its type from the top level', async () => {
