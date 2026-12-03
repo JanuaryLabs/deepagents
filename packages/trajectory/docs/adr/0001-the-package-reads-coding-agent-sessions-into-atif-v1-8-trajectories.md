@@ -1,6 +1,6 @@
 # The package reads coding-agent sessions into ATIF v1.8 trajectories
 
-Status: ruled by Ezz on 2026-11-27 (deepagents #6107).
+Status: ruled by Ezz on 2026-11-27 (deepagents #6107). Amended on 2026-12-03 by [ADR 0011](./0011-the-package-also-reads-the-memory-that-agents-keep-between-sessions.md): the package also reads the memory that agents keep between sessions.
 
 ## Context
 
