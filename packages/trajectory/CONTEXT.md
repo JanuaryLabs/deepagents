@@ -14,4 +14,11 @@
 - **Origin**: who wrote a user step, from Claude Code's `origin.kind`: `human` (typed), `peer` (another session), `task-notification`, `coordinator` (a hand-back), and so on. It lives in `extra.claude_code.origin`.
 - **Typed prompt**: a user step whose origin is `human`. It includes a prompt typed mid-turn (a `queued_command` attachment).
 - **Injected context**: text the harness adds rather than a person: `isMeta` entries with no `origin`, such as skill bodies and command expansions, and attachments such as `hook_additional_context`. These are system steps. An `isMeta` entry that carries an `origin` (a peer message) is a user step.
-- **Diagnostic**: a counted, non-fatal note about a line the adapter could not map (a bad or partial line, bookkeeping, a sidechain row, an orphan result).
+- **Diagnostic**: a counted, non-fatal note about a line the adapter could not map (a bad or partial line, bookkeeping, a sidechain row, an orphan result), or about a memory file or row that does not parse.
+- **Memory**: what an agent keeps between sessions so that a later session can use it (ADR 0011). It is state on disk; transcripts and rollouts hold only a partial log of its changes.
+- **Memory folder**: one Claude Code auto-memory folder: `*.md` memory files with YAML frontmatter and a `MEMORY.md` index. By default `projects/<project>/memory/` under the store's root; `autoMemoryDirectory` can move it anywhere.
+- **Memory index**: a memory folder's `MEMORY.md`, one line per memory. Claude Code loads its first 200 lines and 25,000 bytes into each session.
+- **Memory bank**: one version (v1 or v2) of Codex memory: a sqlite database with one record per thread, plus the folder of files Codex writes from it (`rollout_summaries/`, `MEMORY.md`, `memory_summary.md`).
+- **Memory activity**: what one trajectory did to a memory folder's files: a read, or a write (created, updated, edited) with the text before and after.
+- **Memory citation**: a Codex agent message's note that it used lines of a memory file (`memory_citation`). It is Codex's record of a memory read.
+- **Origin session**: the session that created a memory: Claude Code's `metadata.originSessionId`, Codex's `thread_id`.
