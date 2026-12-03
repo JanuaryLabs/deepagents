@@ -176,6 +176,36 @@ The history of one memory is a full read of each session (`store.sessions()`,
 over 7 days: 233 sessions read in full in 22.1 s; a raw text prefilter took
 8.9 s and kept 114 of them (49%), so a prefilter saves nothing.
 
+## Where the user or the harness steered the agent
+
+`claudeCodeSignals(trajectory)` lists the interrupts, refused tool calls and
+AskUserQuestion answers of one Claude Code trajectory and its subagents, in
+step order. `codexSignals(trajectory)` lists a Codex thread's interrupted
+turns. Each signal names its trajectory and step, so the steps around it are
+one lookup away.
+
+```ts
+const { trajectory } = await new ClaudeCodeAdapter().read(session);
+for (const signal of claudeCodeSignals(trajectory)) {
+  if (signal.kind === 'hook_refusal') {
+    // signal.event 'PreToolUse', signal.tool 'Bash', signal.reason: the hook's own words
+  }
+}
+```
+
+| Kind           | From                                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `interrupt`    | Claude Code: the user row `[Request interrupted by user]` (`response`) or `… for tool use]` (`tool_use`), which has no origin |
+| `hook_refusal` | Claude Code: a result whose `permissionDecision.reasonType` is `hook`; `event` from `reasonCode` `hook:<event>`               |
+| `denial`       | Claude Code: any other result with a `toolDenialKind`: a mode, a settings rule, the auto mode classifier, the user            |
+| `answer`       | Claude Code: an AskUserQuestion result's `answers` and the `notes` of its `annotations`                                       |
+| `interrupt`    | Codex: a `turn_aborted` event, with Codex's `reason` (`interrupted`, `replaced`, `review_ended`)                              |
+
+Measured on 2026-12-03: over 213 Claude Code transcripts of 3 days, the
+signals match the raw fields one for one (391 refused calls, 57 interrupts, 528
+answers); over 593 Codex threads since 2026-10-01, 311 interrupts for 311
+`turn_aborted` events.
+
 ## Read Codex history
 
 ```ts
@@ -323,6 +353,17 @@ export class ClaudeCodeMemoryFolder {
   read(): Promise<ClaudeCodeMemoryRead>; // a file that fails to parse is a diagnostic, never a record
   activity(trajectory: Trajectory): { events: ClaudeCodeMemoryActivity[]; diagnostics: Diagnostic[] }; // its steps, then its subagents'
 }
+export function claudeCodeSignals(trajectory: Trajectory): ClaudeCodeSignal[]; // its steps, then its subagents'
+export type ClaudeCodeSignal = // trajectoryId: the step's trajectory_id, or session_id when it has none
+  | { kind: 'interrupt'; trajectoryId: string; stepId: number; during: 'response' | 'tool_use' }
+  | { kind: 'hook_refusal'; trajectoryId: string; stepId: number; toolCallId: string; tool: string; event: string; reason: string }
+  | { kind: 'denial'; trajectoryId: string; stepId: number; toolCallId: string; tool: string; denialKind: ClaudeCodeToolDenialKind; decision?: ClaudeCodePermissionDecision; message: string }
+  | { kind: 'answer'; trajectoryId: string; stepId: number; toolCallId: string; answers: { question: string; answer: string; notes?: string }[] };
+export type ClaudeCodeToolDenialKind = 'permission-rule' | 'user-rejected' | 'automode-blocked' | 'automode-unavailable' | 'cancelled' | 'interrupted' | (string & {});
+export interface ClaudeCodePermissionDecision { decision: 'reject'; source: string; reasonType?: string; reasonCode?: string; ruleSource?: string; classifierCategory?: string }
+export function codexSignals(trajectory: Trajectory): CodexSignal[];
+export type CodexSignal = { kind: 'interrupt'; trajectoryId: string; stepId: number; reason: CodexTurnAbortReason };
+export type CodexTurnAbortReason = 'interrupted' | 'replaced' | 'review_ended' | (string & {});
 export type ClaudeCodeMemoryActivity = // trajectoryId: the step's trajectory_id, or session_id when it has none
   | { kind: 'read'; path: string; trajectoryId: string; stepId: number; toolCallId: string }
   | { kind: 'recalled'; path: string; trajectoryId: string; stepId: number } // a relevant_memories attachment
@@ -419,6 +460,8 @@ export class SessionReadError extends Error { readonly path: string } // missing
 | `ClaudeCodeStore.memoryFolders()`         | Yields `projects/*/memory` for each project that has that folder.                                                                                                                                                                                                                                                                                                         |
 | `ClaudeCodeMemoryFolder.read()`           | Reads each `*.md` file directly in the folder (not `team/`, `logs/` or other subfolders), strips a BOM, matches the `---` fences and parses the frontmatter with `yaml`. `MEMORY.md` is the index; other `MEMORY*.md` files are skipped. Read over 86 folders (2,678 memories, 40 diagnostics) in 534 ms on 2026-12-03.                                                   |
 | `ClaudeCodeMemoryFolder.activity(t)`      | Walks the trajectory's steps, then each subagent's, depth first. Reads `Read`, `Write` and `Edit` calls whose `file_path` is in the folder, with their results from `extra.claude_code.tool_use_result`, and `relevant_memories` attachments. Applies an edit's `structuredPatch` to `originalFile`. Over 33 sessions of two projects since 2026-11-26: 34 s, 100 events. |
+| `claudeCodeSignals(t)`                    | Walks the trajectory's steps, then each subagent's. Reads `tool_denial_kind` and `permission_decision` from each result's `extra.claude_code`, an AskUserQuestion result's `tool_use_result`, and user steps with no origin whose text is one of Claude Code's two interrupt rows. No I/O.                                                                                |
+| `codexSignals(t)`                         | Walks the steps the same way and reads the `turn_aborted` event of each system step's `extra.codex.event_msg`. No I/O.                                                                                                                                                                                                                                                    |
 | `ClaudeCodeAdapter.read(s)`               | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.                                                                           |
 | `CodexStore.threads({ since })`           | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent with meticulous's rule: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`.                                                             |
 | `CodexStore.thread(id)`                   | Lists the rollout file names, takes those that carry the id, and reads the `session_meta` only of rollouts whose UUIDv7 id time lies between the thread's id time and the last change of the threads found so far, to find the threads under it. A `.jsonl.zst` beside its `.jsonl` is skipped, as Codex skips it.                                                        |
@@ -426,7 +469,7 @@ export class SessionReadError extends Error { readonly path: string } // missing
 | `CodexMemoryBank.threads()`               | Opens the database read-only with `@zukhruf/sqlite-open` for one `SELECT` over `stage1_outputs` and closes it; reads times as Unix seconds.                                                                                                                                                                                                                               |
 | `CodexMemoryBank.summary()`, `handbook()` | Reads `memory_summary.md` or `MEMORY.md` in the folder; undefined when the file is not there.                                                                                                                                                                                                                                                                             |
 | `CodexMemoryBank.citations(t)`            | Reads each rollout of the thread whole (decoding `.zst`), and parses each line that holds `"memory_citation"`: an `item_completed` `AgentMessage` item, or a legacy `agent_message` event.                                                                                                                                                                                |
-| `CodexAdapter.read(t)`                    | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, then calls meticulous's `convertCodexSession`, and writes `schema_version: ATIF-v1.8`.                                                                                                                                                                                                                              |
+| `CodexAdapter.read(t)`                    | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, then calls meticulous's `convertCodexSession`, and writes `schema_version: ATIF-v1.8`. Puts each `turn_aborted` event back as a system step at its time, which meticulous drops (ADR 0003).                                                                                                                         |
 
 Speed, measured on this Mac on 2026-11-27 (a measurement, not a test: the
 repo's `no-wall-clock-bound` rule forbids timing bounds in tests):

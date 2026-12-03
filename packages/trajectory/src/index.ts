@@ -39,6 +39,16 @@ export {
   type ClaudeCodeMemoryType,
 } from './claude-code/memory.ts';
 export {
+  type ClaudeCodeAnswer,
+  type ClaudeCodeDenial,
+  type ClaudeCodeHookRefusal,
+  type ClaudeCodeInterrupt,
+  type ClaudeCodePermissionDecision,
+  type ClaudeCodeSignal,
+  type ClaudeCodeToolDenialKind,
+  claudeCodeSignals,
+} from './claude-code/signals.ts';
+export {
   type ClaudeCodeChain,
   type ClaudeCodeSessionInfo,
   ClaudeCodeStore,
@@ -51,6 +61,12 @@ export {
   type CodexThreadMemory,
   type CodexThreadMemoryBase,
 } from './codex/memory.ts';
+export {
+  type CodexInterrupt,
+  type CodexSignal,
+  type CodexTurnAbortReason,
+  codexSignals,
+} from './codex/signals.ts';
 export { CodexStore } from './codex/store.ts';
 export { type CodexSubagentThread, CodexThread } from './codex/thread.ts';
 export { SessionReadError } from './errors.ts';
