@@ -35,7 +35,11 @@ export type DiagnosticCode =
   /** A subagent whose spawning call could not be found. */
   | 'unlinked_subagent'
   /** A subagent transcript that could not be read. */
-  | 'unreadable_subagent';
+  | 'unreadable_subagent'
+  /** A memory file with no `---` fenced frontmatter, or frontmatter that is not a YAML mapping. */
+  | 'invalid_memory_frontmatter'
+  /** A memory file whose name or description is missing or empty, or whose type is not one of the four. */
+  | 'invalid_memory_field';
 
 export interface Diagnostic {
   code: DiagnosticCode;

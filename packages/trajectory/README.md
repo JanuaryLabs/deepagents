@@ -82,6 +82,51 @@ for await (const { session, cwd } of store.sessions({
 }
 ```
 
+## Read Claude Code memory
+
+Claude Code keeps one memory per Markdown file with YAML frontmatter, beside a
+`MEMORY.md` index ([ADR 0011](./docs/adr/0011-the-package-also-reads-the-memory-that-agents-keep-between-sessions.md)).
+The files on disk are the state; a transcript holds only part of their history.
+
+```ts
+const store = new ClaudeCodeStore({ root: join(homedir(), '.claude') });
+for await (const { project, folder } of store.memoryFolders()) {
+  const { memories, index, diagnostics } = await folder.read();
+  for (const memory of memories) {
+    // name, description, type, body, originSessionId, modified, frontmatter
+  }
+}
+```
+
+A folder that `autoMemoryDirectory` moves out of the store opens at its path:
+
+```ts
+const folder = new ClaudeCodeMemoryFolder({ path: '/work/memory' });
+```
+
+A file with no `---` fence or with invalid YAML is an
+`invalid_memory_frontmatter` diagnostic. A missing or empty `name` or
+`description`, or a `type` other than `user`, `feedback`, `project` or
+`reference`, is an `invalid_memory_field` diagnostic. Neither becomes a record.
+
+```ts
+const { diagnostics } = await folder.read();
+for (const { code, path, message } of diagnostics)
+  console.warn(code, path, message);
+```
+
+`index.loaded` is the part of `MEMORY.md` that Claude Code loads into each
+session: the trimmed text, cut to its first 200 lines and then at the last line
+end before 25,000 characters. Compare it with `index.text` to see what a session
+does not see.
+
+```ts
+const { index } = await folder.read();
+if (index && index.loaded.length < index.text.trim().length) {
+  // the tail of MEMORY.md never reaches a session
+}
+```
+
 ## Read Codex history
 
 ```ts
@@ -137,7 +182,9 @@ export type DiagnosticCode =
   | 'sidechain_entry'      // an isSidechain row inside a main transcript
   | 'orphan_tool_result'   // a result whose call is not in the transcript
   | 'unlinked_subagent'    // a subagent whose spawning call is not found
-  | 'unreadable_subagent'; // a subagent transcript that cannot be read
+  | 'unreadable_subagent'  // a subagent transcript that cannot be read
+  | 'invalid_memory_frontmatter' // a memory file with no --- fence, or YAML that does not parse to a mapping
+  | 'invalid_memory_field';      // a memory's name or description is missing or empty, or its type is not one of the four
 
 // Claude Code.
 export class ClaudeCodeStore {
@@ -145,6 +192,7 @@ export class ClaudeCodeStore {
   sessions(options: { since: Date }): AsyncIterable<ClaudeCodeSessionInfo>;
   session(sessionId: string): Promise<ClaudeCodeSession | undefined>;
   chain(session: ClaudeCodeSession): Promise<ClaudeCodeChain>;
+  memoryFolders(): AsyncIterable<{ project: string; folder: ClaudeCodeMemoryFolder }>; // each projects/<project>/memory
 }
 export interface ClaudeCodeSessionInfo {
   readonly session: ClaudeCodeSession;
@@ -166,6 +214,34 @@ export class ClaudeCodeSubagent {
   readonly agentId: string;
   readonly sessionId: string; // the session that started it
   readonly transcriptPath: string;
+}
+export class ClaudeCodeMemoryFolder {
+  constructor(options: { path: string }); // the folder that holds the *.md memories and MEMORY.md
+  readonly path: string;
+  read(): Promise<ClaudeCodeMemoryRead>; // a file that fails to parse is a diagnostic, never a record
+}
+export interface ClaudeCodeMemoryRead {
+  readonly memories: readonly ClaudeCodeMemory[];
+  readonly index: ClaudeCodeMemoryIndex | undefined; // MEMORY.md; undefined when the folder has none
+  readonly diagnostics: readonly Diagnostic[];
+}
+export type ClaudeCodeMemoryType = 'user' | 'feedback' | 'project' | 'reference';
+export interface ClaudeCodeMemory {
+  readonly path: string;
+  readonly name: string;
+  readonly description: string;
+  readonly type: ClaudeCodeMemoryType;
+  readonly body: string; // the text after the closing ---
+  readonly layout: 'metadata' | 'flat'; // metadata.type (current template) or a top-level type (older)
+  readonly originSessionId: string | undefined; // undefined on files the CLI never stamped
+  readonly modified: Date | undefined;
+  readonly changed: Date; // the file's mtime
+  readonly frontmatter: Readonly<Record<string, unknown>>; // as parsed, unknown keys kept
+}
+export interface ClaudeCodeMemoryIndex {
+  readonly path: string;
+  readonly text: string;
+  readonly loaded: string; // what Claude Code loads: first 200 lines, then cut at a line end before 25,000 characters
 }
 export class ClaudeCodeAdapter implements Adapter<ClaudeCodeSession | ClaudeCodeSubagent> { readonly agent = 'claude-code' }
 
@@ -197,15 +273,17 @@ export class SessionReadError extends Error { readonly path: string } // missing
 
 ## What each call does underneath
 
-| Call                                      | Underneath                                                                                                                                                                                                                                                                                                    |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ClaudeCodeSession.fromTranscriptPath(p)` | Takes the id from the file name; touches no disk.                                                                                                                                                                                                                                                             |
-| `ClaudeCodeStore.sessions({ since })`     | Walks `projects/*/*.jsonl` and yields each main transcript changed since `since`, newest first, with the first `cwd` of its first 64 KB, as the Agent SDK's `listSessions` reads its head. Subagent files are not sessions.                                                                                   |
-| `ClaudeCodeStore.session(id)`             | Looks for `projects/*/<id>.jsonl`.                                                                                                                                                                                                                                                                            |
-| `ClaudeCodeStore.chain(s)`                | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project.                                                                        |
-| `ClaudeCodeAdapter.read(s)`               | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.               |
-| `CodexStore.threads({ since })`           | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent with meticulous's rule: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`. |
-| `CodexAdapter.read(t)`                    | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, then calls meticulous's `convertCodexSession`, and writes `schema_version: ATIF-v1.8`.                                                                                                                                                                  |
+| Call                                      | Underneath                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ClaudeCodeSession.fromTranscriptPath(p)` | Takes the id from the file name; touches no disk.                                                                                                                                                                                                                                                                       |
+| `ClaudeCodeStore.sessions({ since })`     | Walks `projects/*/*.jsonl` and yields each main transcript changed since `since`, newest first, with the first `cwd` of its first 64 KB, as the Agent SDK's `listSessions` reads its head. Subagent files are not sessions.                                                                                             |
+| `ClaudeCodeStore.session(id)`             | Looks for `projects/*/<id>.jsonl`.                                                                                                                                                                                                                                                                                      |
+| `ClaudeCodeStore.chain(s)`                | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project.                                                                                  |
+| `ClaudeCodeStore.memoryFolders()`         | Yields `projects/*/memory` for each project that has that folder.                                                                                                                                                                                                                                                       |
+| `ClaudeCodeMemoryFolder.read()`           | Reads each `*.md` file directly in the folder (not `team/`, `logs/` or other subfolders), strips a BOM, matches the `---` fences and parses the frontmatter with `yaml`. `MEMORY.md` is the index; other `MEMORY*.md` files are skipped. Read over 86 folders (2,678 memories, 40 diagnostics) in 534 ms on 2026-12-03. |
+| `ClaudeCodeAdapter.read(s)`               | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.                         |
+| `CodexStore.threads({ since })`           | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent with meticulous's rule: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`.           |
+| `CodexAdapter.read(t)`                    | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, then calls meticulous's `convertCodexSession`, and writes `schema_version: ATIF-v1.8`.                                                                                                                                                                            |
 
 Speed, measured on this Mac on 2026-11-27 (a measurement, not a test: the
 repo's `no-wall-clock-bound` rule forbids timing bounds in tests):

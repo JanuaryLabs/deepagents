@@ -31,6 +31,13 @@ export {
   ClaudeCodeSubagent,
 } from './claude-code/session.ts';
 export {
+  type ClaudeCodeMemory,
+  ClaudeCodeMemoryFolder,
+  type ClaudeCodeMemoryIndex,
+  type ClaudeCodeMemoryRead,
+  type ClaudeCodeMemoryType,
+} from './claude-code/memory.ts';
+export {
   type ClaudeCodeChain,
   type ClaudeCodeSessionInfo,
   ClaudeCodeStore,
