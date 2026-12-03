@@ -28,6 +28,6 @@ export function declaration(schema: string): SqlServerDeclaration {
   FOREIGN KEY (path) REFERENCES [${schema}].[fs_entries](path) ON DELETE CASCADE ON UPDATE CASCADE
 )`,
     ],
-    { ledgerSchema: schema },
+    { name: '@deepagents/text2sql/fs', ledgerSchema: schema },
   );
 }

@@ -10,6 +10,9 @@ export function declaration(schema: string): PostgresDeclaration {
   deleted_at BIGINT NOT NULL
 )`,
     ],
-    { ledgerSchema: schema },
+    {
+      name: '@deepagents/experimental/deleted-conversations',
+      ledgerSchema: schema,
+    },
   );
 }

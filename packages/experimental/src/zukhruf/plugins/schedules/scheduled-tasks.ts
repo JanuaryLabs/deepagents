@@ -118,7 +118,7 @@ const declaration = new PostgresDeclaration(
   AFTER INSERT OR UPDATE OR DELETE ON public.zukhruf_scheduled_runs
   FOR EACH ROW EXECUTE FUNCTION public.zukhruf_publish_schedule_change()`,
   ],
-  { ledgerSchema: 'public' },
+  { name: '@deepagents/experimental/scheduled-tasks', ledgerSchema: 'public' },
 );
 
 /** A schema-drift session over pg-boss's `Db`; its transaction is the host's. */

@@ -81,7 +81,7 @@ function declaration(schema: string): PostgresDeclaration {
   PRIMARY KEY (provider, owner)
 )`,
     ],
-    { ledgerSchema: schema },
+    { name: '@deepagents/experimental/account-store', ledgerSchema: schema },
   );
 }
 

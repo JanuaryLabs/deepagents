@@ -24,6 +24,6 @@ export function declaration(schema: string): PostgresDeclaration {
   communication_id TEXT PRIMARY KEY
 )`,
     ],
-    { ledgerSchema: schema },
+    { name: '@deepagents/experimental/mailbox', ledgerSchema: schema },
   );
 }

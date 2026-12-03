@@ -33,7 +33,7 @@
     "ai": "^7.1.0"
   },
   "devDependencies": {
-    "@zukhruf/parameterized-test": "^0.8.331",
+    "@zukhruf/parameterized-test": "^0.8.336",
     "ai": "^7.1.0"
   }
 }

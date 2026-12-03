@@ -72,6 +72,6 @@ export function declaration(schema: string): PostgresDeclaration {
       `CREATE INDEX "idx_messages_fts_vector" ON "${schema}"."messages_fts" USING GIN(content_vector)`,
       `CREATE INDEX "idx_messages_fts_chatId" ON "${schema}"."messages_fts"(chatId)`,
     ],
-    { ledgerSchema: schema },
+    { name: '@deepagents/context/store', ledgerSchema: schema },
   );
 }

@@ -78,7 +78,7 @@ export function declaration(schema: string): SqlServerDeclaration {
 )`,
       `CREATE INDEX [idx_${schema}_messages_fts_chatId] ON [${schema}].[messages_fts](chatId)`,
     ],
-    { ledgerSchema: schema },
+    { name: '@deepagents/context/store', ledgerSchema: schema },
   );
 }
 
