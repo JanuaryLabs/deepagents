@@ -103,7 +103,7 @@ test('a memory the CLI never stamped has no originSessionId and no modified', as
 
 test('a file that opens with a byte order mark reads as a memory', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
-  await file(dir.path, 'a.md', `﻿${nested}`);
+  await file(dir.path, 'a.md', `\uFEFF${nested}`);
 
   const { memories, diagnostics } = await new ClaudeCodeMemoryFolder({
     path: dir.path,
