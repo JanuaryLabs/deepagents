@@ -148,7 +148,7 @@ test('tool predicates inspect every call in a PostToolBatch fixture', async () =
   assert.equal(await outputMatches(/second passed/)(batch), true);
 });
 
-test('evaluateReminderHook returns guard output before reminders', async () => {
+test('a matching guard denies with its rule id as a [guard:<id>] marker before its reason, ahead of reminders', async () => {
   const output = await evaluateReminderHook(
     {
       hook_event_name: 'PreToolUse',
@@ -186,12 +186,12 @@ test('evaluateReminderHook returns guard output before reminders', async () => {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: 'Blocked by test policy.',
+      permissionDecisionReason: '[guard:test-guard]\nBlocked by test policy.',
     },
   });
 });
 
-test('a throwing guard predicate denies the tool call instead of failing open', async (t) => {
+test('a throwing guard predicate denies the tool call with its [guard:<id>] marker instead of failing open', async (t) => {
   t.mock.method(console, 'error', () => undefined);
   const output = await evaluateReminderHook(
     {
@@ -218,7 +218,7 @@ test('a throwing guard predicate denies the tool call instead of failing open', 
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
       permissionDecisionReason:
-        'Guard "throws" failed to evaluate; denying by default.',
+        '[guard:throws]\nGuard "throws" failed to evaluate; denying by default.',
     },
   });
 });

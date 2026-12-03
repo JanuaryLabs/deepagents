@@ -52,7 +52,9 @@ separate post-tool events and return `additionalContext` through Claude's hook
 protocol.
 
 Guards are evaluated only for `PreToolUse` and fail closed if their predicate
-throws. `PostToolBatch` predicates inspect every entry in Claude's `tool_calls`
+throws. A deny reason starts with a `[guard:<id>]` line, as a reminder starts
+with `[<target>:<id>]`, so a refusal in a transcript names the rule that
+fired. `PostToolBatch` predicates inspect every entry in Claude's `tool_calls`
 array.
 
 ### Continued stops

@@ -21,8 +21,9 @@ export async function evaluateReminderHook(
       hookSpecificOutput: {
         hookEventName: input.hook_event_name,
         permissionDecision: 'deny',
-        permissionDecisionReason:
-          guardMatch.errorReason ?? resolveGuardReason(guardMatch.rule, input),
+        permissionDecisionReason: `[guard:${guardMatch.rule.id}]\n${
+          guardMatch.errorReason ?? resolveGuardReason(guardMatch.rule, input)
+        }`,
       },
     };
   }
