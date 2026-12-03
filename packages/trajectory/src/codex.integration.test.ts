@@ -9,6 +9,7 @@ import {
   CodexAdapter,
   CodexStore,
   SessionReadError,
+  codexSignals,
 } from '@deepagents/trajectory';
 
 const PARENT = '01a1c0a0-17fa-7391-bf50-b4ae0fb14929';
@@ -149,6 +150,164 @@ test('a .jsonl.zst rollout that does not decode throws SessionReadError naming i
     (error: unknown) =>
       error instanceof SessionReadError && error.path === path,
   );
+});
+
+test('an interrupted Codex turn is a system step at its place in the thread and an interrupt signal with its reason; a completed turn is neither', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const first = conversation(PARENT);
+  const at = (second: number) =>
+    `2026-11-20T10:01:${String(second).padStart(2, '0')}.000Z`;
+  const aborted = { turn_id: `turn-${PARENT}` };
+  const next = { turn_id: `turn-2-${PARENT}` };
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      ...first,
+      {
+        timestamp: at(0),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          id: 'm-aborted',
+          role: 'developer',
+          content: [
+            {
+              type: 'input_text',
+              text: '<turn_aborted>\nThe previous turn was interrupted on purpose. Any running unified exec processes may still be running in the background. If any tools/commands were aborted, they may have partially executed.\n</turn_aborted>',
+            },
+          ],
+          internal_chat_message_metadata_passthrough: {
+            ...aborted,
+            content_item_kinds: ['generic.turn_aborted'],
+          },
+        },
+      },
+      {
+        timestamp: at(1),
+        type: 'event_msg',
+        payload: {
+          type: 'turn_aborted',
+          root_turn_id: aborted.turn_id,
+          ...aborted,
+          reason: 'interrupted',
+          duration_ms: 2300,
+        },
+      },
+      {
+        timestamp: at(2),
+        type: 'turn_context',
+        payload: { ...next, cwd: '/work', model: 'gpt-6-astra' },
+      },
+      {
+        timestamp: at(3),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          id: 'm-user-2',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'use the other file' }],
+          internal_chat_message_metadata_passthrough: {
+            ...next,
+            content_item_kinds: ['user.text'],
+          },
+        },
+      },
+      {
+        timestamp: at(4),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          status: 'completed',
+          id: 'm-assistant-2',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'Done.', annotations: [] }],
+          phase: 'final_answer',
+          internal_chat_message_metadata_passthrough: next,
+        },
+      },
+      {
+        timestamp: at(5),
+        type: 'event_msg',
+        payload: {
+          type: 'task_complete',
+          ...next,
+          last_agent_message: 'Done.',
+        },
+      },
+    ],
+    { zst: false },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  assert.deepEqual(
+    trajectory.steps.map((step) => [step.step_id, step.source, step.message]),
+    [
+      [1, 'user', 'fix the failing test'],
+      [2, 'agent', 'Running the tests.'],
+      [3, 'system', ''],
+      [4, 'user', 'use the other file'],
+      [5, 'agent', 'Done.'],
+    ],
+  );
+  assert.deepEqual(codexSignals(trajectory), [
+    {
+      kind: 'interrupt',
+      trajectoryId: PARENT,
+      stepId: 3,
+      reason: 'interrupted',
+    },
+  ]);
+});
+
+test('a Codex turn interrupted before its prompt was recorded reads as one interrupt step, in a thread and in a subagent alike', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const abortedOnly = (threadId: string, parent?: string) => [
+    conversation(threadId, { parent })[0],
+    {
+      timestamp: '2026-11-20T10:02:00.000Z',
+      type: 'event_msg',
+      payload: { type: 'task_started', turn_id: `turn-${threadId}` },
+    },
+    {
+      timestamp: '2026-11-20T10:02:01.000Z',
+      type: 'event_msg',
+      payload: {
+        type: 'turn_aborted',
+        turn_id: `turn-${threadId}`,
+        reason: 'interrupted',
+      },
+    },
+  ];
+  await rollout(dir.path, 'sessions', PARENT, abortedOnly(PARENT), {
+    zst: false,
+  });
+  await rollout(dir.path, 'sessions', CHILD, abortedOnly(CHILD, PARENT), {
+    zst: false,
+  });
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  assert.deepEqual(codexSignals(trajectory), [
+    {
+      kind: 'interrupt',
+      trajectoryId: PARENT,
+      stepId: 1,
+      reason: 'interrupted',
+    },
+    {
+      kind: 'interrupt',
+      trajectoryId: `agent-${CHILD}`,
+      stepId: 1,
+      reason: 'interrupted',
+    },
+  ]);
 });
 
 async function threads(root: string) {

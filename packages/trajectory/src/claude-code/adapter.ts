@@ -348,7 +348,11 @@ function toolResults(entry: Entry): Entry[] {
     : [];
 }
 
-/** One tool's result, with Claude Code's structured `toolUseResult` kept in `extra`. */
+/**
+ * One tool's result, with Claude Code's structured `toolUseResult` kept in
+ * `extra`, as are its `permissionDecision` and, on a refused call, its
+ * `toolDenialKind`.
+ */
 function observationResult(entry: Entry, block: Entry): ObservationResult {
   const content =
     typeof block.content === 'string'
@@ -364,6 +368,12 @@ function observationResult(entry: Entry, block: Entry): ObservationResult {
         ...(entry.toolUseResult === undefined
           ? {}
           : { tool_use_result: entry.toolUseResult }),
+        ...(typeof entry.toolDenialKind === 'string'
+          ? { tool_denial_kind: entry.toolDenialKind }
+          : {}),
+        ...(isRecord(entry.permissionDecision)
+          ? { permission_decision: entry.permissionDecision }
+          : {}),
       },
     },
   };

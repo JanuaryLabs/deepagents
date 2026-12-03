@@ -5,6 +5,7 @@ import YAML from 'yaml';
 
 import type { Diagnostic } from '../adapter.ts';
 import type { AgentStep, Step, Trajectory } from '../atif.ts';
+import { walkSteps } from '../steps.ts';
 
 /** The kinds of memory Claude Code's memory guidelines name. */
 export type ClaudeCodeMemoryType =
@@ -170,7 +171,7 @@ export class ClaudeCodeMemoryFolder {
     const folder = resolve(this.path);
     const events: ClaudeCodeMemoryActivity[] = [];
     const writes: { event: Written; timestamp: string }[] = [];
-    for (const { trajectoryId, step } of stepsOf(trajectory)) {
+    for (const { trajectoryId, step } of walkSteps(trajectory)) {
       for (const event of stepActivity(step, trajectoryId, folder)) {
         events.push(event);
         if (event.kind !== 'read' && event.kind !== 'recalled') {
@@ -183,22 +184,6 @@ export class ClaudeCodeMemoryFolder {
 }
 
 type Written = Extract<ClaudeCodeMemoryActivity, { after: unknown }>;
-
-/** Every step of a trajectory and of its embedded subagents, with the id of the trajectory that holds it. */
-function* stepsOf(
-  trajectory: Trajectory,
-): Generator<{ trajectoryId: string; step: Step }> {
-  const trajectoryId = trajectory.trajectory_id ?? trajectory.session_id;
-  if (trajectoryId == null) {
-    throw new TypeError(
-      'the trajectory has neither a trajectory_id nor a session_id',
-    );
-  }
-  for (const step of trajectory.steps) yield { trajectoryId, step };
-  for (const subagent of trajectory.subagent_trajectories ?? []) {
-    yield* stepsOf(subagent);
-  }
-}
 
 function stepActivity(
   step: Step,

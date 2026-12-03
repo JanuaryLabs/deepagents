@@ -15,6 +15,7 @@ import {
   type ImageSource,
   type Observation,
   type Step,
+  type SystemStep,
   type Trajectory,
 } from '../atif.ts';
 import { SessionReadError } from '../errors.ts';
@@ -58,7 +59,11 @@ export class CodexAdapter implements Adapter<CodexThread> {
       },
       CONVERTER,
     );
-    const converted = toTrajectory(trajectory);
+    const converted = toTrajectory(
+      trajectory,
+      root,
+      new Map(subagents.map((subagent) => [subagent.threadId, subagent.files])),
+    );
     if (!converted) {
       throw new SessionReadError(
         thread.rolloutPaths[0] ?? thread.threadId,
@@ -69,18 +74,86 @@ export class CodexAdapter implements Adapter<CodexThread> {
   }
 }
 
+/**
+ * meticulous maps `turn_aborted` to the same turn boundary as `task_complete`
+ * and drops the `<turn_aborted>` marker as context, so an interrupted turn
+ * leaves no step (#7126; 3.2.0 and 3.16.0 alike). Each `turn_aborted` event
+ * becomes a system step at its place in time that carries the event in
+ * `extra.codex.event_msg`; the steps are numbered again from 1.
+ */
+function withTurnAborts(steps: Step[], files: RolloutFileText[]): Step[] {
+  const merged = [...steps];
+  for (const abort of turnAborts(files)) {
+    const at = merged.findIndex(
+      (step) => step.timestamp != null && step.timestamp > abort.timestamp,
+    );
+    merged.splice(at === -1 ? merged.length : at, 0, abort);
+  }
+  return merged.map((step, index) => ({ ...step, step_id: index + 1 }));
+}
+
+type TurnAbortStep = SystemStep & { timestamp: string };
+
+function turnAborts(files: RolloutFileText[]): TurnAbortStep[] {
+  return files.flatMap((file) =>
+    file.text.split('\n').flatMap((line): TurnAbortStep[] => {
+      if (!line.includes('"turn_aborted"')) return [];
+      const entry = parseObject(line);
+      const payload = entry?.payload;
+      if (
+        entry?.type !== 'event_msg' ||
+        !isRecord(payload) ||
+        payload.type !== 'turn_aborted' ||
+        typeof entry.timestamp !== 'string'
+      ) {
+        return [];
+      }
+      return [
+        {
+          step_id: 0,
+          source: 'system',
+          timestamp: entry.timestamp,
+          message: '',
+          extra: { codex: { event_msg: payload } },
+        },
+      ];
+    }),
+  );
+}
+
+function parseObject(line: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(line);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function rolloutFile(path: string): Promise<RolloutFileText> {
   const text = await rolloutText(path);
   const name = basename(path).replace(/\.zst$/, '');
   return { rolloutId: parseRolloutFileName(name)?.rolloutId ?? name, text };
 }
 
-/** meticulous's v1.7 document as this package's v1.8 one, or undefined when it has no step. */
-function toTrajectory(source: AtifTrajectory): Trajectory | undefined {
-  const [first, ...rest] = source.steps.map(toStep);
+/**
+ * meticulous's v1.7 document as this package's v1.8 one, with each turn abort
+ * of its rollout files as a step, or undefined when it has no step. A
+ * subagent finds its files by its thread id, meticulous's `extra.agent_id`.
+ */
+function toTrajectory(
+  source: AtifTrajectory,
+  files: RolloutFileText[],
+  subagentFiles: Map<string, RolloutFileText[]>,
+): Trajectory | undefined {
+  const [first, ...rest] = withTurnAborts(source.steps.map(toStep), files);
   if (!first) return undefined;
   const subagents = (source.subagent_trajectories ?? []).flatMap((sub) => {
-    const converted = toTrajectory(sub);
+    const converted = toTrajectory(
+      sub,
+      subagentFiles.get(String(sub.extra?.agent_id)) ?? [],
+      subagentFiles,
+    );
     return converted ? [converted] : [];
   });
   return {
