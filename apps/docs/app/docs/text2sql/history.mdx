@@ -68,6 +68,7 @@ Use SQLite when you want persistence across server restarts:
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { open } from '@zukhruf/sqlite-open';
 
 import {
   ContextEngine,
@@ -82,7 +83,10 @@ import { createSqlCommandHooks, instructions } from '@deepagents/text2sql';
 
 const model = groq('openai/gpt-oss-20b');
 
-const store = new SqliteContextStore('./text2sql-history.sqlite');
+const db = open('./text2sql-history.sqlite');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const backend = await createDockerSandbox({
   installers: [npm('@deepagents/text2sql', { ensureRuntime: true })],
   env: {

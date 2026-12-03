@@ -129,6 +129,8 @@ describe('SqliteContextStore on an existing file', () => {
     database.connection.close();
 
     using connection = open(database.path);
+    SqliteContextStore.declaration.apply(connection, { rows: 'keep' });
+    SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
     const store = new SqliteContextStore(connection);
 
     const chat = await store.getChat('chat-1');
@@ -155,7 +157,8 @@ describe('SqliteContextStore on an existing file', () => {
   it('adds a column a table lacks and keeps its rows', async () => {
     await using database = await sqlite.database();
     // No release made a chats table without metadata. The short table is
-    // written by hand, to see the store bring a table up to its declaration.
+    // written by hand, to see the host's apply bring a table up to its
+    // declaration.
     database.connection.exec(`
       CREATE TABLE chats (
         id TEXT PRIMARY KEY,
@@ -182,6 +185,8 @@ describe('SqliteContextStore on an existing file', () => {
     database.connection.close();
 
     using connection = open(database.path);
+    SqliteContextStore.declaration.apply(connection, { rows: 'keep' });
+    SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
     const store = new SqliteContextStore(connection);
     await store.createChat({
       id: 'new-chat',
@@ -201,8 +206,8 @@ describe('SqliteStreamStore on an existing file', () => {
   it('adds a column a table lacks and keeps its rows', async () => {
     await using database = await sqlite.database();
     // No release made a streams table without cancelRequestedAt. The short
-    // table is written by hand, to see the store bring a table up to its
-    // declaration.
+    // table is written by hand, to see the host's apply bring a table up to
+    // its declaration.
     database.connection.exec(`
       CREATE TABLE streams (
         id TEXT PRIMARY KEY,
@@ -227,6 +232,7 @@ describe('SqliteStreamStore on an existing file', () => {
     database.connection.close();
 
     using connection = open(database.path);
+    SqliteStreamStore.declaration.apply(connection, { rows: 'keep' });
     const store = new SqliteStreamStore(connection);
     await store.createStream({
       id: 'new-stream',

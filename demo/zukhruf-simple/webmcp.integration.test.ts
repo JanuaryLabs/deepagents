@@ -140,6 +140,7 @@ test('SimpleAgent discovers and executes a website tool through native WebMCP', 
   const directory = resources.use(
     await new TemporaryFiles().directory('zukhruf-demo-test-'),
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   const storage = resources.use(
     await EmbeddedAgentStorage.open({ directory: directory.path }),
   );

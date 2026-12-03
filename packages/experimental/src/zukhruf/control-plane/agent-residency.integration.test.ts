@@ -1,11 +1,14 @@
 import { type LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { TemporaryFiles } from '@zukhruf/fs';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { type UIMessage, isToolUIPart, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { z } from 'zod';
 
@@ -31,6 +34,21 @@ import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
+/** Installs the storage in its directory, as a host does before the first open, then opens it. */
+async function openEmbeddedStorage(
+  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+) {
+  await EmbeddedAgentStorage.install(options);
+  return EmbeddedAgentStorage.open(options);
+}
 
 const ROOT = { chatId: 'root-chat', userId: 'user-1' };
 
@@ -141,12 +159,11 @@ async function controlledHost(
   maxConcurrentThreadsPerSession: number,
 ) {
   const store = new InMemoryContextStore();
-  const streamStore = resources.adopt(new SqliteStreamStore(':memory:'), (s) =>
-    s.close(),
+  const streamStore = new SqliteStreamStore(
+    resources.use(installed(SqliteStreamStore.declaration)),
   );
-  const mailboxStore = resources.adopt(
-    new SqliteMailboxStore(':memory:'),
-    (s) => s.close(),
+  const mailboxStore = new SqliteMailboxStore(
+    resources.use(installed(SqliteMailboxStore.declaration)),
   );
   const queue = new HeldTurnQueue();
   const runtime = resources.use(
@@ -559,7 +576,7 @@ test('on EmbeddedAgentStorage, a turn for an idle child is refused with AgentThr
   ]);
   {
     // Arrange two idle children at a limit that lets both run.
-    await using storage = await EmbeddedAgentStorage.open({
+    await using storage = await openEmbeddedStorage({
       directory: directory.path,
     });
     await using runtime = await new AgentRuntime(root).initialize(
@@ -582,7 +599,7 @@ test('on EmbeddedAgentStorage, a turn for an idle child is refused with AgentThr
       { signal: t.signal },
     );
   }
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = await openEmbeddedStorage({
     directory: directory.path,
   });
   await using runtime = await new AgentRuntime(root).initialize(

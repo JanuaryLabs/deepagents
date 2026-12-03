@@ -34,9 +34,14 @@ busy timeout, then applies its schema. Non-message fragments such as indexed
 schema and instructions must be added to each new `ContextEngine` instance.
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import { SqliteContextStore } from '@deepagents/context';
 
-const store = new SqliteContextStore('./agent.db');
+const db = open('./agent.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 ```
 
 ## 3. Create the SQL adapter
@@ -330,7 +335,10 @@ Open a new process pointing the same `chatId`/`userId` at the same
 again.
 
 ```typescript
-const store = new SqliteContextStore('./agent.db');
+const db = open('./agent.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const context = new ContextEngine({
   store,
   chatId: 'chat-123',

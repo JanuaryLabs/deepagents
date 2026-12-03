@@ -22,6 +22,22 @@ import {
 } from '@deepagents/experimental/zukhruf';
 import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
 
+/** Installs the storage in its directory, as a host does before the first open, then opens it. */
+async function openEmbeddedStorage(
+  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+) {
+  await EmbeddedAgentStorage.install(options);
+  return EmbeddedAgentStorage.open(options);
+}
+
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
+
 const MOUNT = '/zukhruf/v1';
 const READY = 'data: {"type":"ready"}\n\n';
 
@@ -35,7 +51,7 @@ const storages = [
         await new TemporaryFiles().directory('zukhruf-'),
       );
       const storage = resources.use(
-        await EmbeddedAgentStorage.open({ directory: directory.path }),
+        await openEmbeddedStorage({ directory: directory.path }),
       );
       return { storage, boss: storage.boss };
     },
@@ -49,7 +65,7 @@ const storages = [
       await boss.start();
       resources.defer(() => boss.stop({ graceful: false }));
       const storage = resources.use(
-        await PostgresAgentStorage.create({
+        await openPostgresStorage({
           pool: database.pool(),
           boss,
           queue: { pollingIntervalSeconds: 0.5 },

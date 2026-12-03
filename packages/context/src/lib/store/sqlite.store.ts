@@ -1,8 +1,6 @@
-import { Declaration } from '@zukhruf/sqlite-drift';
 import {
   SQLITE_CONSTRAINT_FOREIGNKEY,
   SQLITE_ERROR,
-  open,
   sqliteResultCode,
 } from '@zukhruf/sqlite-open';
 import { transaction } from '@zukhruf/sqlite-transaction';
@@ -10,7 +8,7 @@ import type { DatabaseSync, SQLInputValue, SQLTagStore } from 'node:sqlite';
 import { z } from 'zod';
 
 import { parseJson, parseJsonObject } from './columns.ts';
-import { SETUP, searchStatements, statements } from './ddl.sqlite.ts';
+import { SETUP, declaration, searchDeclaration } from './ddl.sqlite.ts';
 import type {
   BranchData,
   BranchInfo,
@@ -31,9 +29,6 @@ import type {
   StoredChatData,
 } from './store.ts';
 import { ChatNotFoundError, ContextStore } from './store.ts';
-
-const tables = new Declaration(statements, { rows: 'keep' });
-const search = new Declaration(searchStatements, { rows: 'replace' });
 
 // Row shapes as node:sqlite returns them for ddl.sqlite.ts: INTEGER columns
 // are numbers, TEXT columns strings, and JSON is stored as TEXT.
@@ -213,15 +208,31 @@ function isFts5QueryError(error: unknown): boolean {
  * Messages are stored as nodes in a DAG with parentId links.
  */
 export class SqliteContextStore extends ContextStore {
+  /**
+   * The tables and indexes of the store. The host applies it with rows
+   * 'keep' before the first store opens.
+   */
+  static readonly declaration = declaration;
+
+  /**
+   * The FTS5 table of searchMessages. It holds derived rows, and a virtual
+   * table cannot keep its rows, so the host applies it with rows 'replace'.
+   */
+  static readonly searchDeclaration = searchDeclaration;
+
   #db: DatabaseSync;
   #sql: SQLTagStore;
 
-  constructor(pathOrDb: string | DatabaseSync) {
+  /**
+   * Checks the tables of the database the host opened, and throws
+   * SchemaDriftError when one is missing or stale. Runs no DDL.
+   */
+  constructor(db: DatabaseSync) {
     super();
-    this.#db = typeof pathOrDb === 'string' ? open(pathOrDb) : pathOrDb;
+    declaration.check(db);
+    searchDeclaration.check(db);
+    this.#db = db;
     this.#db.exec(SETUP);
-    tables.apply(this.#db);
-    search.apply(this.#db);
     this.#sql = this.#db.createTagStore();
   }
 

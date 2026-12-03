@@ -200,6 +200,8 @@ const coordinator = agent({
 Maintain conversation history across agent interactions:
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import { SqliteContextStore } from '@deepagents/context';
 
 class ConversationalAgent {
@@ -207,7 +209,10 @@ class ConversationalAgent {
   private context: ContextEngine;
 
   constructor(sessionId: string) {
-    this.store = new SqliteContextStore(`./sessions/${sessionId}.db`);
+    const db = open(`./sessions/${sessionId}.db`);
+    SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+    SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+    this.store = new SqliteContextStore(db);
     this.context = new ContextEngine({ store: this.store }).set(
       role('You are a helpful assistant with memory of our conversation.'),
     );

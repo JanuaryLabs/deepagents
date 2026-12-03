@@ -203,13 +203,18 @@ const { systemPrompt } = await sqlContext.resolve();
 Maintain SQL conversation history for follow-up questions:
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import { SqliteContextStore, assistant, user } from '@deepagents/context';
 
 class SqlConversation {
   private context: ContextEngine;
 
   constructor(sessionId: string) {
-    const store = new SqliteContextStore(`./sql-sessions/${sessionId}.db`);
+    const db = open(`./sql-sessions/${sessionId}.db`);
+    SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+    SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+    const store = new SqliteContextStore(db);
 
     this.context = new ContextEngine({ store }).set(
       role('You are a SQL expert. Generate queries based on our conversation.'),

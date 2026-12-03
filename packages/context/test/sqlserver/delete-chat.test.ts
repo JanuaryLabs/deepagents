@@ -1,12 +1,34 @@
 import { SqlServer } from '@zukhruf/testing/sqlserver';
+import sql from 'mssql';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
 import {
   ContextEngine,
   SqlServerContextStore,
+  type SqlServerStoreOptions,
+  sqlServerSession,
   user,
 } from '@deepagents/context';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withSqlServerContextTables(
+  options: SqlServerStoreOptions,
+): Promise<SqlServerStoreOptions> {
+  const pool =
+    options.pool instanceof sql.ConnectionPool
+      ? options.pool
+      : await new sql.ConnectionPool(options.pool).connect();
+  try {
+    await SqlServerContextStore.declaration(options.schema).apply(
+      sqlServerSession(pool),
+      { rows: 'keep' },
+    );
+  } finally {
+    if (pool !== options.pool) await pool.close();
+  }
+  return options;
+}
 
 const testSqlServer = new SqlServer({ environment: process.env });
 
@@ -15,9 +37,11 @@ describe('Delete Chat', () => {
     it('should not affect other chats when deleting one', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const engine1 = new ContextEngine({
           store,
@@ -50,9 +74,11 @@ describe('Delete Chat', () => {
     it('should handle chatId with special characters', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const specialIds = [
           'chat-with-dashes-ss',
@@ -82,9 +108,11 @@ describe('Delete Chat', () => {
     it('should handle very long chatId', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const longChatId = 'c'.repeat(200);
 
@@ -105,9 +133,11 @@ describe('Delete Chat', () => {
     it('should handle concurrent deletion of different chats', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         for (let i = 0; i < 10; i++) {
           await store.upsertChat({
@@ -131,9 +161,11 @@ describe('Delete Chat', () => {
     it('should not affect concurrent reads of other chats', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         for (let i = 0; i < 5; i++) {
           const engine = new ContextEngine({

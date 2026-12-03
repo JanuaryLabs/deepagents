@@ -1,4 +1,7 @@
-export const statements = [
+import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+
+/** The tables of RunStore. The host applies it; RunStore only checks it. */
+export const declaration = new SqliteDeclaration([
   `CREATE TABLE suites (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -51,4 +54,4 @@ export const statements = [
 )`,
   `CREATE INDEX idx_prompts_created_at ON prompts(created_at)`,
   `CREATE INDEX idx_prompts_name_version ON prompts(name, version DESC)`,
-];
+]);

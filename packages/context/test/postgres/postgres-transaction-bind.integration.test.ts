@@ -4,9 +4,36 @@ import { test } from 'node:test';
 
 import {
   PostgresContextStore,
+  PostgresStoreDatabase,
+  type PostgresStoreOptions,
   PostgresStreamStore,
+  type PostgresStreamStoreOptions,
   postgresTransaction,
 } from '@deepagents/context';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresContextTables(
+  options: PostgresStoreOptions,
+): Promise<PostgresStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresContextStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresStreamTables(
+  options: PostgresStreamStoreOptions,
+): Promise<PostgresStreamStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresStreamStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -23,8 +50,12 @@ const stream = (id: string) => ({
 test('writes through bound stores are gone when the transaction throws', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = await PostgresContextStore.create({ pool });
-  const streams = await PostgresStreamStore.create({ pool });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  const streams = await PostgresStreamStore.open(
+    await withPostgresStreamTables({ pool }),
+  );
 
   await assert.rejects(
     postgresTransaction(pool, async (tx) => {
@@ -56,8 +87,12 @@ test('writes through bound stores are gone when the transaction throws', async (
 test('writes through bound stores are visible once the transaction commits', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = await PostgresContextStore.create({ pool });
-  const streams = await PostgresStreamStore.create({ pool });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  const streams = await PostgresStreamStore.open(
+    await withPostgresStreamTables({ pool }),
+  );
 
   const update = await postgresTransaction(pool, async (tx) => {
     await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
@@ -68,10 +103,14 @@ test('writes through bound stores are visible once the transaction commits', asy
   });
 
   const otherConnection = database.pool();
-  const reader = await PostgresContextStore.create({ pool: otherConnection });
-  const streamReader = await PostgresStreamStore.create({
-    pool: otherConnection,
-  });
+  const reader = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool: otherConnection }),
+  );
+  const streamReader = await PostgresStreamStore.open(
+    await withPostgresStreamTables({
+      pool: otherConnection,
+    }),
+  );
   const running = { ...stream('stream-1'), status: 'running', startedAt: 3 };
   assert.deepStrictEqual(
     {
@@ -92,8 +131,12 @@ test('writes through bound stores are visible once the transaction commits', asy
 test('a bound store method that fails rolls back only its own savepoint', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = await PostgresContextStore.create({ pool });
-  const streams = await PostgresStreamStore.create({ pool });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  const streams = await PostgresStreamStore.open(
+    await withPostgresStreamTables({ pool }),
+  );
 
   await postgresTransaction(pool, async (tx) => {
     const bound = store.bind(tx);
@@ -123,7 +166,9 @@ test('a bound store method that fails rolls back only its own savepoint', async 
 test('a nested postgresTransaction on a transaction discards only its own writes', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = await PostgresContextStore.create({ pool });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
 
   await postgresTransaction(pool, async (tx) => {
     await store.bind(tx).createChat({ id: 'kept', userId: 'user-1' });
@@ -151,8 +196,12 @@ test(
   async () => {
     await using database = await testPostgres.database();
     const pool = database.pool({ max: 1 });
-    const store = await PostgresContextStore.create({ pool });
-    const streams = await PostgresStreamStore.create({ pool });
+    const store = await PostgresContextStore.open(
+      await withPostgresContextTables({ pool }),
+    );
+    const streams = await PostgresStreamStore.open(
+      await withPostgresStreamTables({ pool }),
+    );
 
     await postgresTransaction(pool, async (tx) => {
       const boundStore = store.bind(tx);
@@ -179,8 +228,12 @@ test(
 test('a store bound to a finished transaction refuses to query instead of using a released client', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = await PostgresContextStore.create({ pool });
-  const streams = await PostgresStreamStore.create({ pool });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  const streams = await PostgresStreamStore.open(
+    await withPostgresStreamTables({ pool }),
+  );
   const committed = await postgresTransaction(pool, async (tx) => ({
     store: store.bind(tx),
     streams: streams.bind(tx),
@@ -201,8 +254,12 @@ test('a store bound to a finished transaction refuses to query instead of using 
 test('parallel bound calls on one transaction are refused instead of interleaving their savepoints', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = await PostgresContextStore.create({ pool });
-  const streams = await PostgresStreamStore.create({ pool });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  const streams = await PostgresStreamStore.open(
+    await withPostgresStreamTables({ pool }),
+  );
 
   await assert.rejects(
     postgresTransaction(pool, (tx) =>
@@ -226,7 +283,9 @@ test('parallel bound calls on one transaction are refused instead of interleavin
 test('a query left running after the transaction body returns is refused and never committed', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = await PostgresContextStore.create({ pool });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
   const leaked = Promise.withResolvers<unknown>();
 
   await postgresTransaction(pool, async (tx) => {

@@ -163,6 +163,7 @@ test('an admission whose work throws leaves none of its chat, stream, mail and t
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -192,6 +193,7 @@ test('a write through the storage while an admission is open waits for it and su
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -230,6 +232,7 @@ test("an admission's work that calls the storage itself fails with AdmissionScop
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -252,6 +255,7 @@ test('a turn an admission pushed reaches a worker once, as does a turn pushed ou
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -279,6 +283,7 @@ test('inside an admission a child whose turn waits in the outbox counts as queue
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -300,6 +305,7 @@ test('admissions run one at a time, of one tree or of two: the next starts after
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -355,6 +361,7 @@ test('a process killed after an admission committed and before the relay pushed 
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await crashAt(directory.path, 'committed', t.signal);
 
   await using storage = await EmbeddedAgentStorage.open({
@@ -374,6 +381,7 @@ test('a process killed after the relay pushed a turn and before it deleted the o
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await crashAt(directory.path, 'pushed', t.signal);
 
   await using storage = await EmbeddedAgentStorage.open({
@@ -405,6 +413,7 @@ test('a second process cannot open a directory the storage has open, and opens i
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   const storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -430,6 +439,7 @@ test('a process killed while it holds the storage open leaves the directory free
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await crashAt(directory.path, 'opened', t.signal);
 
   await using storage = await EmbeddedAgentStorage.open({
@@ -443,6 +453,7 @@ test("a turn whose push fails because the queue's database is gone is reported a
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   const storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -482,6 +493,7 @@ test("a failure of the queue's pg-boss with no caller to take it is reported as 
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   const storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
@@ -506,6 +518,7 @@ test('a sandbox idle wake scheduled before the storage closed waits on the queue
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   const runAt = new Date();
   const wake: Wake<SandboxIdleWake> = {
     id: crypto.randomUUID(),
@@ -600,6 +613,7 @@ test("a worker's startup sweep keeps a queued turn whose outbox row the relay ha
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   const turn = childTurn('child');
   const model = { calls: 0 };
   let afterSweep: string | undefined;
@@ -683,6 +697,7 @@ test("a worker's startup sweep fails a turn the relay pushed whose job retention
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });

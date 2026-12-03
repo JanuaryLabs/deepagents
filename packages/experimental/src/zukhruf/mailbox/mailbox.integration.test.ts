@@ -1,10 +1,12 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
+import { open } from '@zukhruf/sqlite-open';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
+import { PostgresStoreDatabase } from '@deepagents/context';
 import {
   type InterAgentCommunication,
   InterAgentCommunicationTypes,
@@ -15,6 +17,20 @@ import {
 } from '@deepagents/experimental/zukhruf';
 
 const testPostgres = new Postgres({ environment: process.env });
+
+/** Installs the mailbox tables in the schema, as a host does at deploy, then opens the store. */
+async function openPostgresMailbox(
+  options: Parameters<typeof PostgresMailboxStore.open>[0],
+) {
+  const { session, schema } = new PostgresStoreDatabase(
+    options.pool,
+    options.schema,
+  );
+  await PostgresMailboxStore.declaration(schema).apply(session, {
+    rows: 'keep',
+  });
+  return PostgresMailboxStore.open(options);
+}
 
 const root = { chatId: 'root', userId: 'user-1' };
 const researcher = { chatId: 'researcher', userId: 'user-1' };
@@ -62,8 +78,13 @@ async function sqliteBacking(): Promise<MailboxBacking> {
     await new TemporaryFiles().directory('zukhruf-mailbox-'),
   );
   const path = join(directory.path, 'mailbox.sqlite');
-  return backing(resources.move(), async (connections) =>
-    connections.use(new SqliteMailboxStore(path)),
+  {
+    using database = open(path);
+    SqliteMailboxStore.declaration.apply(database, { rows: 'keep' });
+  }
+  return backing(
+    resources.move(),
+    async (connections) => new SqliteMailboxStore(connections.use(open(path))),
   );
 }
 
@@ -71,7 +92,7 @@ async function postgresBacking(): Promise<MailboxBacking> {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   return backing(resources.move(), (connections) =>
-    PostgresMailboxStore.create({
+    openPostgresMailbox({
       pool: connections.adopt(database.pool(), (pool) => pool.end()),
     }),
   );
@@ -320,7 +341,9 @@ describe('SqliteMailboxStore', () => {
       'zukhruf-mailbox-lock-',
     );
     const path = join(directory.path, 'mailbox.sqlite');
-    using store = new SqliteMailboxStore(path);
+    using database = open(path);
+    SqliteMailboxStore.declaration.apply(database, { rows: 'keep' });
+    const store = new SqliteMailboxStore(database);
     await store.enqueue(mail('one'));
     await store.enqueue(mail('two'));
 
@@ -435,11 +458,11 @@ describe('PostgresMailboxStore', () => {
     await using resources = new AsyncDisposableStack();
     const database = resources.use(await testPostgres.database());
     const pool = database.pool();
-    const tenantA = await PostgresMailboxStore.create({
+    const tenantA = await openPostgresMailbox({
       pool,
       schema: 'tenant_a',
     });
-    const tenantB = await PostgresMailboxStore.create({
+    const tenantB = await openPostgresMailbox({
       pool,
       schema: 'tenant_b',
     });

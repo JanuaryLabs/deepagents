@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   PostgresContextStore,
   PostgresNotifyChangeSource,
+  PostgresStoreDatabase,
   PostgresStreamStore,
   type StreamChangeSource,
   StreamManager,
@@ -136,10 +137,34 @@ export class PostgresAgentStorage
   }
 
   /**
-   * Opens the storage: checks that the pool and PgBoss reach one database,
-   * then creates the tables, the turn queue and the sandbox idle wake queue.
+   * Makes `schema` store the tables of every store the storage opens, keeping
+   * their rows. The host runs it before `open`, at deploy or at start, with a
+   * role that may create in the schema.
    */
-  static async create(
+  static async install(
+    options: Pick<PostgresAgentStorageOptions, 'pool' | 'schema'>,
+  ): Promise<void> {
+    const { session, schema } = new PostgresStoreDatabase(
+      options.pool,
+      options.schema,
+    );
+    for (const declaration of [
+      PostgresContextStore.declaration(schema),
+      PostgresStreamStore.declaration(schema),
+      PostgresMailboxStore.declaration(schema),
+      PostgresDeletedConversationStore.declaration(schema),
+      PostgresAdmittedMessageStore.declaration(schema),
+    ]) {
+      await declaration.apply(session, { rows: 'keep' });
+    }
+  }
+
+  /**
+   * Opens the storage: checks that the pool and PgBoss reach one database and
+   * that `install` made the tables of this release (else `SchemaDriftError`),
+   * then creates the turn queue and the sandbox idle wake queue.
+   */
+  static async open(
     options: PostgresAgentStorageOptions,
   ): Promise<PostgresAgentStorage> {
     const { pool, boss } = options;
@@ -154,14 +179,14 @@ export class PostgresAgentStorage
     ) {
       throw new AgentStorageDatabaseMismatchError(poolIdentity, bossIdentity);
     }
-    const store = await PostgresContextStore.create({ pool, schema });
-    const streamStore = await PostgresStreamStore.create({ pool, schema });
-    const mailboxStore = await PostgresMailboxStore.create({ pool, schema });
-    const deletedConversations = await PostgresDeletedConversationStore.create({
+    const store = await PostgresContextStore.open({ pool, schema });
+    const streamStore = await PostgresStreamStore.open({ pool, schema });
+    const mailboxStore = await PostgresMailboxStore.open({ pool, schema });
+    const deletedConversations = await PostgresDeletedConversationStore.open({
       pool,
       schema,
     });
-    const admittedMessages = await PostgresAdmittedMessageStore.create({
+    const admittedMessages = await PostgresAdmittedMessageStore.open({
       pool,
       schema,
     });

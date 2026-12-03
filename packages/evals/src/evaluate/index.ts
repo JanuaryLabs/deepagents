@@ -19,7 +19,7 @@ interface BaseEvalOptions<T> {
   scorers: Record<string, Scorer>;
   /** Reporters that receive lifecycle events and produce output (console, JSON, CSV, etc.). */
   reporters: Reporter[];
-  /** Persistent store for run history. Accepts a `RunStore` instance or a file path for SQLite storage. */
+  /** Persistent store for run history. */
   store: RunStore;
   /** Maximum number of dataset cases to run concurrently. Defaults to unbounded. */
   maxConcurrency?: number;

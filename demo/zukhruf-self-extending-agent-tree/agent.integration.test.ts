@@ -138,6 +138,7 @@ test('authors a missing skill before a fresh general task agent uses it', async 
   const directory = resources.use(
     await new TemporaryFiles().directory('zukhruf-demo-test-'),
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   const storage = resources.use(
     await EmbeddedAgentStorage.open({ directory: directory.path }),
   );

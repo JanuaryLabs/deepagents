@@ -24,6 +24,14 @@ import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
+
 const testPostgres = new Postgres({ environment: process.env });
 
 const ROOT = { chatId: 'root-chat', userId: 'user-1' };
@@ -123,7 +131,7 @@ async function hostOn(
 ) {
   const boss = await startedBoss(resources, database);
   const storage = resources.use(
-    await PostgresAgentStorage.create({
+    await openPostgresStorage({
       pool: database.pool(),
       boss,
       queue: { pollingIntervalSeconds: 0.5 },

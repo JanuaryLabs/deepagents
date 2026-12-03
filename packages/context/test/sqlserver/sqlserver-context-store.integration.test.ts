@@ -4,9 +4,32 @@ import sql from 'mssql';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { SqlServerContextStore } from '@deepagents/context';
+import {
+  SqlServerContextStore,
+  type SqlServerStoreOptions,
+  sqlServerSession,
+} from '@deepagents/context';
 
 import { waitForFtsReady } from './wait-for-fts-ready.ts';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withSqlServerContextTables(
+  options: SqlServerStoreOptions,
+): Promise<SqlServerStoreOptions> {
+  const pool =
+    options.pool instanceof sql.ConnectionPool
+      ? options.pool
+      : await new sql.ConnectionPool(options.pool).connect();
+  try {
+    await SqlServerContextStore.declaration(options.schema).apply(
+      sqlServerSession(pool),
+      { rows: 'keep' },
+    );
+  } finally {
+    if (pool !== options.pool) await pool.close();
+  }
+  return options;
+}
 
 const testSqlServer = new SqlServer({ environment: process.env });
 
@@ -25,12 +48,16 @@ describe('SQL Server ContextStore Integration', () => {
     it('serializes concurrent chat updaters from independent stores', async () => {
       await using container = await testSqlServer.database();
 
-      const first = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
-      const second = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const first = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
+      const second = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         await first.createChat({ id: 'chat-cas', userId: 'user-1' });
         await Promise.all([
@@ -60,9 +87,11 @@ describe('SQL Server ContextStore Integration', () => {
     it('should return ranked results', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         await store.createChat({ id: 'chat-rank', userId: 'user-1' });
 
@@ -101,9 +130,11 @@ describe('SQL Server ContextStore Integration', () => {
     it('should return snippets', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         await store.createChat({ id: 'chat-snippet', userId: 'user-1' });
 
@@ -140,7 +171,9 @@ describe('SQL Server ContextStore Integration', () => {
       const pool = new sql.ConnectionPool(container.connectionString);
       await pool.connect();
       try {
-        const store = await SqlServerContextStore.create({ pool });
+        const store = await SqlServerContextStore.open(
+          await withSqlServerContextTables({ pool }),
+        );
         try {
           await store.createChat({
             id: 'chat-pool-inject',
@@ -167,7 +200,9 @@ describe('SQL Server ContextStore Integration', () => {
       const pool = new sql.ConnectionPool(container.connectionString);
       await pool.connect();
       try {
-        const store = await SqlServerContextStore.create({ pool });
+        const store = await SqlServerContextStore.open(
+          await withSqlServerContextTables({ pool }),
+        );
         await store.createChat({
           id: 'chat-no-close',
           userId: 'user-1',
@@ -191,8 +226,12 @@ describe('SQL Server ContextStore Integration', () => {
       const pool = new sql.ConnectionPool(container.connectionString);
       await pool.connect();
       try {
-        const store1 = await SqlServerContextStore.create({ pool });
-        const store2 = await SqlServerContextStore.create({ pool });
+        const store1 = await SqlServerContextStore.open(
+          await withSqlServerContextTables({ pool }),
+        );
+        const store2 = await SqlServerContextStore.open(
+          await withSqlServerContextTables({ pool }),
+        );
 
         await store1.createChat({
           id: 'chat-shared-1',
@@ -221,10 +260,12 @@ describe('SQL Server ContextStore Integration', () => {
     it('should create tables in a custom schema', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-        schema: 'custom_schema',
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+          schema: 'custom_schema',
+        }),
+      );
       try {
         await store.createChat({
           id: 'chat-custom-schema',
@@ -262,14 +303,18 @@ describe('SQL Server ContextStore Integration', () => {
     it('should isolate two stores with different schemas', async () => {
       await using container = await testSqlServer.database();
 
-      const storeA = await SqlServerContextStore.create({
-        pool: container.connectionString,
-        schema: 'schema_a',
-      });
-      const storeB = await SqlServerContextStore.create({
-        pool: container.connectionString,
-        schema: 'schema_b',
-      });
+      const storeA = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+          schema: 'schema_a',
+        }),
+      );
+      const storeB = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+          schema: 'schema_b',
+        }),
+      );
 
       try {
         await storeA.createChat({
@@ -300,10 +345,12 @@ describe('SQL Server ContextStore Integration', () => {
     it('should create schema in sys.schemas', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-        schema: 'ddl_created_schema',
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+          schema: 'ddl_created_schema',
+        }),
+      );
       try {
         const pool = new sql.ConnectionPool(container.connectionString);
         await pool.connect();
@@ -324,16 +371,20 @@ describe('SQL Server ContextStore Integration', () => {
     it('should handle idempotent initialization', async () => {
       await using container = await testSqlServer.database();
 
-      const first = await SqlServerContextStore.create({
-        pool: container.connectionString,
-        schema: 'idempotent_schema',
-      });
+      const first = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+          schema: 'idempotent_schema',
+        }),
+      );
       await first.close();
-      // A second open runs the schema DDL again over the existing objects.
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-        schema: 'idempotent_schema',
-      });
+      // A second host applies the declaration again over the existing objects.
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+          schema: 'idempotent_schema',
+        }),
+      );
       try {
         const chat = await store.createChat({ id: 'c1', userId: 'u1' });
         assert.ok(chat);
@@ -347,11 +398,13 @@ describe('SQL Server ContextStore Integration', () => {
       const schema = `open_${crypto.randomUUID().replaceAll('-', '_')}`;
 
       const results = await Promise.allSettled(
-        Array.from({ length: 3 }, () =>
-          SqlServerContextStore.create({
-            pool: container.connectionString,
-            schema,
-          }),
+        Array.from({ length: 3 }, async () =>
+          SqlServerContextStore.open(
+            await withSqlServerContextTables({
+              pool: container.connectionString,
+              schema,
+            }),
+          ),
         ),
       );
       const stores = results.flatMap((result) =>
@@ -374,30 +427,32 @@ describe('SQL Server ContextStore Integration', () => {
       }
     });
 
-    it('lets the next store open after an open fails on a caller-owned pool', async (t) => {
+    it('lets the next store open after an apply fails on a caller-owned pool', async (t) => {
       await using container = await testSqlServer.database();
       const schema = `open_${crypto.randomUUID().replaceAll('-', '_')}`;
       const pool = await new sql.ConnectionPool(
         container.connectionString,
       ).connect();
       try {
-        // Platform setup: a view where the DDL creates a table makes the open
-        // fail partway; no store operation can produce that state.
+        // Platform setup: a view where the declaration creates a table makes
+        // the apply fail partway; no store operation can produce that state.
         await pool.request().batch(`CREATE SCHEMA [${schema}]`);
         await pool
           .request()
           .batch(`CREATE VIEW [${schema}].[chats] AS SELECT 1 AS id`);
         await assert.rejects(
-          SqlServerContextStore.create({ pool, schema }),
+          withSqlServerContextTables({ pool, schema }),
           /already an object named 'chats'/,
         );
         await pool.request().batch(`DROP VIEW [${schema}].[chats]`);
 
         const store = await untilAborted(
-          SqlServerContextStore.create({
-            pool: container.connectionString,
-            schema,
-          }),
+          SqlServerContextStore.open(
+            await withSqlServerContextTables({
+              pool: container.connectionString,
+              schema,
+            }),
+          ),
           t.signal,
         );
         try {

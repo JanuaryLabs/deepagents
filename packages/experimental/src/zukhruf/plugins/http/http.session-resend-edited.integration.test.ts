@@ -1,12 +1,15 @@
 import { PGlite } from '@electric-sql/pglite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { suite, test } from '@zukhruf/parameterized-test';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
@@ -28,6 +31,29 @@ import { ControlledAgentStorage } from '../../../testing/controlled-agent-storag
 import { textResult } from '../../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../../testing/streams-for.fixture.ts';
 
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
+/** Installs the storage in its directory, as a host does before the first open, then opens it. */
+async function openEmbeddedStorage(
+  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+) {
+  await EmbeddedAgentStorage.install(options);
+  return EmbeddedAgentStorage.open(options);
+}
+
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
+
 type AgentStack = ReturnType<typeof defineStack>;
 
 const MOUNT = '/zukhruf/v1';
@@ -41,7 +67,7 @@ const embedded = (resources: AsyncDisposableStack) =>
     );
     return {
       storage: resources.use(
-        await EmbeddedAgentStorage.open({ directory: directory.path }),
+        await openEmbeddedStorage({ directory: directory.path }),
       ),
       clock: globalThis,
     };
@@ -66,11 +92,13 @@ const pgBossOnPglite = () =>
         }),
         store: new InMemoryContextStore(),
         streams: streamsFor(
-          resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
-            store.close(),
+          new SqliteStreamStore(
+            resources.use(installed(SqliteStreamStore.declaration)),
           ),
         ),
-        mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+        mailboxStore: new SqliteMailboxStore(
+          resources.use(installed(SqliteMailboxStore.declaration)),
+        ),
       }),
       clock: globalThis,
     };
@@ -89,7 +117,7 @@ const postgres = () =>
     resources.defer(() => boss.stop({ graceful: false }));
     return {
       storage: resources.use(
-        await PostgresAgentStorage.create({
+        await openPostgresStorage({
           pool: database.pool(),
           boss,
           queue: { pollingIntervalSeconds: 0.5 },

@@ -1,8 +1,10 @@
-// Mailbox schema for SQLite. SQLite stores the text of each CREATE and
-// @zukhruf/sqlite-drift compares it, so the text after each object name must
-// stay byte-identical to what earlier releases wrote, indentation included.
+import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 
-export const statements = [
+// Mailbox schema for SQLite. SQLite stores the text of each CREATE and
+// @zukhruf/schema-drift compares its tokens, so a change of a token after an
+// object name is drift.
+
+export const declaration = new SqliteDeclaration([
   `CREATE TABLE zukhruf_mailbox_items (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     recipient_chat_id TEXT NOT NULL,
@@ -29,4 +31,4 @@ export const statements = [
     ON zukhruf_mailbox_items (
       json_extract(communication, '$.id')
     )`,
-];
+]);

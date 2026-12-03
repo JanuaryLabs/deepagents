@@ -1,18 +1,40 @@
 import { describe, it } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
+import sql from 'mssql';
 import assert from 'node:assert';
 
 import {
   ContextEngine,
   SqlServerContextStore,
+  type SqlServerStoreOptions,
   XmlRenderer,
   assistantText,
+  sqlServerSession,
   user,
 } from '@deepagents/context';
 
 import { buildSandbox } from '../helpers/build-sandbox.ts';
 import { waitForFtsReady } from './wait-for-fts-ready.ts';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withSqlServerContextTables(
+  options: SqlServerStoreOptions,
+): Promise<SqlServerStoreOptions> {
+  const pool =
+    options.pool instanceof sql.ConnectionPool
+      ? options.pool
+      : await new sql.ConnectionPool(options.pool).connect();
+  try {
+    await SqlServerContextStore.declaration(options.schema).apply(
+      sqlServerSession(pool),
+      { rows: 'keep' },
+    );
+  } finally {
+    if (pool !== options.pool) await pool.close();
+  }
+  return options;
+}
 
 const testSqlServer = new SqlServer({ environment: process.env });
 
@@ -23,9 +45,11 @@ describe('User Chat Management', () => {
     it('should list only chats belonging to specific user', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const aliceChat1 = new ContextEngine({
           store,
@@ -72,9 +96,11 @@ describe('User Chat Management', () => {
     it('should return empty array for user with no chats', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const noChats = await store.listChats({
           userId: 'nonexistent-user-xyz',
@@ -90,9 +116,11 @@ describe('User Chat Management', () => {
     it('should isolate conversation history per user', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const aliceEngine = new ContextEngine({
           store,
@@ -128,9 +156,11 @@ describe('User Chat Management', () => {
     it('should include userId in ChatInfo when listing', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         await new ContextEngine({
           store,
@@ -150,9 +180,11 @@ describe('User Chat Management', () => {
     it('should handle userId with special characters', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const specialUserIds = [
           'user@example.com',
@@ -176,9 +208,11 @@ describe('User Chat Management', () => {
     it('should handle userId with unicode characters', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const unicodeUserIds = ['用户123', 'пользователь', 'المستخدم'];
 
@@ -202,9 +236,11 @@ describe('User Chat Management', () => {
     it('should handle very long userId strings', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         const longUserId = 'u'.repeat(200);
 
@@ -221,9 +257,11 @@ describe('User Chat Management', () => {
     it('should handle pagination correctly with userId filter', async () => {
       await using container = await testSqlServer.database();
 
-      const store = await SqlServerContextStore.create({
-        pool: container.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: container.connectionString,
+        }),
+      );
       try {
         for (let i = 0; i < 10; i++) {
           await store.upsertChat({
@@ -283,9 +321,11 @@ describe('User Chat Management', () => {
       it(`should give ${userId} its own 5 chats when chats for different users are created concurrently`, async () => {
         await using container = await testSqlServer.database();
 
-        const store = await SqlServerContextStore.create({
-          pool: container.connectionString,
-        });
+        const store = await SqlServerContextStore.open(
+          await withSqlServerContextTables({
+            pool: container.connectionString,
+          }),
+        );
         try {
           const createPromises = users.flatMap((owner, userIndex) =>
             Array.from({ length: 5 }, (_, i) =>
@@ -318,9 +358,11 @@ describe('Message Upsert', () => {
   it('should update FTS index on upsert', async (t) => {
     await using container = await testSqlServer.database();
 
-    const store = await SqlServerContextStore.create({
-      pool: container.connectionString,
-    });
+    const store = await SqlServerContextStore.open(
+      await withSqlServerContextTables({
+        pool: container.connectionString,
+      }),
+    );
     try {
       await store.upsertChat({ id: 'upsert-fts-chat', userId: 'user-1' });
 

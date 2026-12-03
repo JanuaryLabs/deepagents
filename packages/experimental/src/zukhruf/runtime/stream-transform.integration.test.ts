@@ -3,10 +3,12 @@ import type {
   LanguageModelV4StreamResult,
 } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import type { TextStreamPart, ToolSet } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -31,6 +33,21 @@ import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
+/** A database in memory that stores the context store's tables and search index, applied as a host applies them. */
+function installedContext(): DatabaseSync {
+  const database = open(':memory:');
+  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
+  return database;
+}
+
 const stack = defineStack(async (resources) => {
   const database = resources.use(new PGlite());
   const boss = resources.adopt(
@@ -41,16 +58,20 @@ const stack = defineStack(async (resources) => {
     throw error;
   });
   await boss.start();
-  const store = new SqliteStreamStore(resources.use(open(':memory:')));
+  const store = new SqliteStreamStore(
+    resources.use(installed(SqliteStreamStore.declaration)),
+  );
   return {
     storage: new ControlledAgentStorage({
       queue: await PgBossTurnQueue.create(boss, {
         pollingIntervalSeconds: 0.5,
         schema: 'pgboss',
       }),
-      store: new SqliteContextStore(resources.use(open(':memory:'))),
+      store: new SqliteContextStore(resources.use(installedContext())),
       streams: streamsFor(store),
-      mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+      mailboxStore: new SqliteMailboxStore(
+        resources.use(installed(SqliteMailboxStore.declaration)),
+      ),
     }),
     clock: globalThis,
   };

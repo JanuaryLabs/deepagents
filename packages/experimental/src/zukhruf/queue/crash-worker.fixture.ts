@@ -53,7 +53,9 @@ boss.on('error', () => {});
 await boss.start();
 // Never ended: the pool ends with this process, which the parent kills.
 const pool = new pg.Pool({ connectionString });
-const storage = await PostgresAgentStorage.create({
+// The worker starts as a host does: it installs the storage, then opens it.
+await PostgresAgentStorage.install({ pool });
+const storage = await PostgresAgentStorage.open({
   pool,
   boss,
   queue: { heartbeatSeconds: 10, pollingIntervalSeconds: 0.5 },

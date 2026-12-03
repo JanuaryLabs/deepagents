@@ -10,6 +10,9 @@
  * - `committed`: it admitted one child turn; the admission committed and its turn waits in the outbox;
  *   pg-boss never received it.
  * - `pushed`: pg-boss holds the turn's job and its outbox row is still there.
+ *
+ * The test installs the storage in the directory before it starts this
+ * process, as a host does before the first open.
  */
 import { open } from '@zukhruf/sqlite-open';
 import { join } from 'node:path';

@@ -1,20 +1,30 @@
 import { Postgres } from '@zukhruf/testing/postgres';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
+import type { Pool } from 'pg';
 
+import { PostgresStoreDatabase } from '@deepagents/context';
 import { PostgresFs } from '@deepagents/text2sql';
 
 const testPostgres = new Postgres({ environment: process.env });
 
+async function install(pool: Pool, schema = 'public'): Promise<void> {
+  await PostgresFs.declaration(schema).apply(
+    new PostgresStoreDatabase(pool, schema).session,
+    { rows: 'keep' },
+  );
+}
+
 describe('PostgresFs', () => {
   describe('opening', () => {
-    it('creates a new schema and root while other file systems open it at the same time', async () => {
+    it('creates a root while other file systems open the schema at the same time', async () => {
       await using container = await testPostgres.database();
       const schema = `fs_${crypto.randomUUID().replaceAll('-', '_')}`;
+      await install(container.pool(), schema);
 
       const results = await Promise.allSettled(
         Array.from({ length: 3 }, () =>
-          PostgresFs.create({
+          PostgresFs.open({
             pool: container.pool(),
             schema,
             root: '/workspace/project',
@@ -37,7 +47,8 @@ describe('PostgresFs', () => {
     it('adds a root while other file systems add it at the same time', async () => {
       await using container = await testPostgres.database();
       const schema = `fs_${crypto.randomUUID().replaceAll('-', '_')}`;
-      const initial = await PostgresFs.create({
+      await install(container.pool(), schema);
+      const initial = await PostgresFs.open({
         pool: container.pool(),
         schema,
         root: '/',
@@ -45,7 +56,7 @@ describe('PostgresFs', () => {
 
       const results = await Promise.allSettled(
         Array.from({ length: 3 }, () =>
-          PostgresFs.create({
+          PostgresFs.open({
             pool: container.pool(),
             schema,
             root: '/workspace/project',
@@ -71,7 +82,8 @@ describe('PostgresFs', () => {
       await using container = await testPostgres.database();
 
       const chunkSize = 1024;
-      const fs = await PostgresFs.create({
+      await install(container.pool());
+      const fs = await PostgresFs.open({
         pool: container.pool(),
         root: '/',
         chunkSize,
@@ -94,7 +106,9 @@ describe('PostgresFs', () => {
     it('should prefix paths with root', async () => {
       await using container = await testPostgres.database();
 
-      const fs = await PostgresFs.create({
+      await install(container.pool());
+
+      const fs = await PostgresFs.open({
         pool: container.pool(),
         root: '/prefix',
       });
@@ -114,7 +128,9 @@ describe('PostgresFs', () => {
     it('should create root directory structure on initialization', async () => {
       await using container = await testPostgres.database();
 
-      const fs = await PostgresFs.create({
+      await install(container.pool());
+
+      const fs = await PostgresFs.open({
         pool: container.pool(),
         root: '/chat/123/results',
       });
@@ -132,8 +148,10 @@ describe('PostgresFs', () => {
       await using container = await testPostgres.database();
 
       const pool = container.pool();
-      const fs1 = await PostgresFs.create({ pool, root: '/chat-1' });
-      const fs2 = await PostgresFs.create({ pool, root: '/chat-2' });
+
+      await install(pool);
+      const fs1 = await PostgresFs.open({ pool, root: '/chat-1' });
+      const fs2 = await PostgresFs.open({ pool, root: '/chat-2' });
 
       await fs1.writeFile('/data.json', '{"chat": 1}');
       await fs2.writeFile('/data.json', '{"chat": 2}');
@@ -148,7 +166,9 @@ describe('PostgresFs', () => {
       await using container = await testPostgres.database();
 
       const pool = container.pool();
-      const fs = await PostgresFs.create({ pool, root: '/' });
+
+      await install(pool);
+      const fs = await PostgresFs.open({ pool, root: '/' });
       await fs.writeFile('/pool-test.txt', 'injected pool');
 
       const content = await fs.readFile('/pool-test.txt');
@@ -162,7 +182,9 @@ describe('PostgresFs', () => {
       await using container = await testPostgres.database();
 
       const pool = container.pool();
-      const fs = await PostgresFs.create({ pool, root: '/' });
+
+      await install(pool);
+      const fs = await PostgresFs.open({ pool, root: '/' });
       await fs.writeFile('/no-close.txt', 'data');
 
       const result = await pool.query('SELECT 1 AS val');
@@ -174,7 +196,9 @@ describe('PostgresFs', () => {
     it('should create tables in a custom schema', async () => {
       await using container = await testPostgres.database();
 
-      const fs = await PostgresFs.create({
+      await install(container.pool(), 'custom_fs_schema');
+
+      const fs = await PostgresFs.open({
         pool: container.pool(),
         root: '/',
         schema: 'custom_fs_schema',
@@ -205,10 +229,13 @@ describe('PostgresFs', () => {
         root: '/',
         schema: 'idempotent_fs_schema',
       };
-      // Open the same schema twice: the second open finds its tables made.
-      const first = await PostgresFs.create(options);
+      // A host applies on every start: the second apply finds its tables
+      // made, and a second open finds its root written.
+      await install(options.pool, options.schema);
+      await install(options.pool, options.schema);
+      const first = await PostgresFs.open(options);
 
-      const fs = await PostgresFs.create(options);
+      const fs = await PostgresFs.open(options);
       await fs.writeFile('/test.txt', 'idempotent');
       const content = await fs.readFile('/test.txt');
       assert.strictEqual(content, 'idempotent');
@@ -217,7 +244,9 @@ describe('PostgresFs', () => {
     it('should create schema in information_schema.schemata', async () => {
       await using container = await testPostgres.database();
 
-      const fs = await PostgresFs.create({
+      await install(container.pool(), 'ddl_created_fs_schema');
+
+      const fs = await PostgresFs.open({
         pool: container.pool(),
         root: '/',
         schema: 'ddl_created_fs_schema',

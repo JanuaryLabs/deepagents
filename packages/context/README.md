@@ -658,6 +658,7 @@ The package includes durable stream persistence utilities:
 
 ```typescript
 import { Backoff } from '@zukhruf/async';
+import { open } from '@zukhruf/sqlite-open';
 
 import {
   PollingChangeSource,
@@ -665,7 +666,9 @@ import {
   StreamManager,
 } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 const changeSource = new PollingChangeSource({
   reads: store,
   backoff: new Backoff({
@@ -692,6 +695,13 @@ const runningViaConvenienceMethod = await store.listRunningStreamIds();
 // Shutdown cleanup (idempotent)
 store.close();
 ```
+
+Each store declares its tables as a declaration of `@zukhruf/schema-drift`
+(`SqliteStreamStore.declaration`, `SqliteContextStore.declaration` and
+`.searchDeclaration`, `PostgresContextStore.declaration(schema)`, ...). Your
+code applies it when it chooses, at deploy or at start; a store's constructor
+or `open()` only checks the database and throws `SchemaDriftError` when a table
+is missing or stale.
 
 For full API details and patterns, see:
 `apps/docs/app/docs/context/stream-persistence.mdx`

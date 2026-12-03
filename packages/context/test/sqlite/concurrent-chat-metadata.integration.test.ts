@@ -2,6 +2,7 @@ import { open } from '@zukhruf/sqlite-open';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import type { LanguageModelUsage } from 'ai';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { z } from 'zod';
 
@@ -13,6 +14,13 @@ import {
   assistantText,
   user,
 } from '@deepagents/context';
+
+/** Applies the context store's declarations, as a host does before it opens the store. */
+function withContextTables(db: DatabaseSync): DatabaseSync {
+  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+  return db;
+}
 
 const sqlite = new Sqlite();
 
@@ -100,9 +108,9 @@ test('trackUsage keeps a usage detail undefined when no call reported it', async
 
 test('independent stores merging different metadata keys both survive', async () => {
   await using database = await sqlite.database();
-  const first = new SqliteContextStore(database.connection);
+  const first = new SqliteContextStore(withContextTables(database.connection));
   using secondConnection = open(database.path);
-  const second = new SqliteContextStore(secondConnection);
+  const second = new SqliteContextStore(withContextTables(secondConnection));
   await first.createChat({ id: 'meta-chat', userId: 'user-1' });
   await Promise.all([
     first.updateChat('meta-chat', (chat) => ({
@@ -122,7 +130,7 @@ test('independent stores merging different metadata keys both survive', async ()
 
 test('an updater returning undefined aborts without writing', async () => {
   await using database = await sqlite.database();
-  const first = new SqliteContextStore(database.connection);
+  const first = new SqliteContextStore(withContextTables(database.connection));
   await first.createChat({ id: 'meta-chat', userId: 'user-1' });
   await first.updateChat('meta-chat', (chat) => ({
     metadata: { ...chat.metadata, keep: 'me' },
@@ -138,7 +146,7 @@ test('an updater returning undefined aborts without writing', async () => {
 
 test('updating metadata of a missing chat throws', async () => {
   await using database = await sqlite.database();
-  const first = new SqliteContextStore(database.connection);
+  const first = new SqliteContextStore(withContextTables(database.connection));
   await first.createChat({ id: 'meta-chat', userId: 'user-1' });
   await assert.rejects(
     first.updateChat('no-such-chat', (chat) => ({

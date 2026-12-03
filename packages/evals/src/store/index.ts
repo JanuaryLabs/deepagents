@@ -1,17 +1,7 @@
-import { Declaration } from '@zukhruf/sqlite-drift';
-import { open } from '@zukhruf/sqlite-open';
 import { transaction } from '@zukhruf/sqlite-transaction';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import {
-  DatabaseSync,
-  type SQLInputValue,
-  type SQLOutputValue,
-} from 'node:sqlite';
+import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
 
-import { statements } from './ddl.sqlite.ts';
-
-const schema = new Declaration(statements, { rows: 'keep' });
+import { declaration } from './ddl.sqlite.ts';
 
 export interface SuiteRow {
   id: string;
@@ -327,29 +317,17 @@ export class RunStore {
       .map((row) => readRow(row, columns, sql));
   }
 
-  constructor(pathOrDb?: string | DatabaseSync) {
-    if (pathOrDb instanceof DatabaseSync) {
-      this.#db = pathOrDb;
-    } else {
-      const dbPath = pathOrDb ?? '.evals/store.db';
-      mkdirSync(dirname(dbPath), { recursive: true });
-      this.#db = open(dbPath);
-    }
-    this.#db.exec(`
-      PRAGMA synchronous = NORMAL;
-    `);
-    const runsTable = this.#get(
-      { name: 'text' },
-      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'runs'",
-    );
-    if (runsTable !== undefined) {
-      // Runs from layouts before suite_id was required have no suite. With
-      // foreign keys on, deleting them also deletes their cases and scores.
-      this.#db.exec(
-        'DELETE FROM runs WHERE suite_id IS NULL OR NOT EXISTS (SELECT 1 FROM suites WHERE suites.id = runs.suite_id)',
-      );
-    }
-    schema.apply(this.#db);
+  /**
+   * The tables of the store. The host applies them with rows 'keep' before
+   * it constructs the store.
+   */
+  static readonly declaration = declaration;
+
+  /** Throws SchemaDriftError when `database` does not store the declaration. */
+  constructor(database: DatabaseSync) {
+    RunStore.declaration.check(database);
+    this.#db = database;
+    this.#db.exec('PRAGMA synchronous = NORMAL;');
   }
 
   createSuite(name: string): SuiteRow {

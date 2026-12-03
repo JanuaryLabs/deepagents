@@ -12,6 +12,14 @@ import {
   createCodexAccounts,
 } from '@deepagents/experimental/providers/codex';
 
+/** Installs the account tables on the pool, as a host does at deploy, then opens the store. */
+async function openAccountStore(
+  options: Parameters<typeof PostgresAccountStore.open>[0],
+) {
+  await PostgresAccountStore.install(options);
+  return PostgresAccountStore.open(options);
+}
+
 const testPostgres = new Postgres({ environment: process.env });
 
 const USERCODE_URL = 'https://auth.openai.com/api/accounts/deviceauth/usercode';
@@ -195,7 +203,7 @@ test('device sign-in connects the account and authenticates its models', async (
   await using db = await testPostgres.database();
   const changes: CodexConnectionState[] = [];
   const { accounts, signIn } = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
+    await openAccountStore({ pool: db.pool() }),
     changes,
   );
   let polls = 0;
@@ -252,7 +260,7 @@ test('an authorization arriving after the owner cancelled the sign-in saves noth
   const reported = Promise.withResolvers<CodexConnectionState>();
   let released = false;
   const accounts = createCodexAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => {
       if (released) reported.resolve(state);
     },
@@ -296,7 +304,7 @@ test(
     const polling = Promise.withResolvers<AbortSignal>();
     const reported = Promise.withResolvers<CodexConnectionState>();
     const accounts = createCodexAccounts({
-      store: await PostgresAccountStore.create({ pool: db.pool() }),
+      store: await openAccountStore({ pool: db.pool() }),
       onChange: (_owner, state) => {
         if (state.status === 'unauthenticated') reported.resolve(state);
       },
@@ -331,7 +339,7 @@ test(
     await using db = await testPostgres.database();
     const polling = Promise.withResolvers<AbortSignal>();
     const accounts = createCodexAccounts({
-      store: await PostgresAccountStore.create({ pool: db.pool() }),
+      store: await openAccountStore({ pool: db.pool() }),
     });
     await using _wire = interceptWire((request) => {
       if (request.url === POLL_URL) {
@@ -362,7 +370,7 @@ test(
     const exchanging = Promise.withResolvers<AbortSignal>();
     const reported = Promise.withResolvers<CodexConnectionState>();
     const accounts = createCodexAccounts({
-      store: await PostgresAccountStore.create({ pool: db.pool() }),
+      store: await openAccountStore({ pool: db.pool() }),
       onChange: (_owner, state) => {
         if (state.status === 'unauthenticated') reported.resolve(state);
       },
@@ -396,7 +404,7 @@ test(
 test('a failed device code request is reported and sign-in can start again', async () => {
   await using db = await testPostgres.database();
   const accounts = createCodexAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
   });
   let codeRequests = 0;
   await using _wire = interceptWire((request) => {
@@ -422,7 +430,7 @@ test('a revoked refresh token disconnects the account and reports it', async () 
   await using db = await testPostgres.database();
   const changes: CodexConnectionState[] = [];
   const { accounts, signIn } = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
+    await openAccountStore({ pool: db.pool() }),
     changes,
   );
   await using _wire = interceptWire((request) => {
@@ -463,7 +471,7 @@ test('a revoked refresh token disconnects the account and reports it', async () 
 test('concurrent requests on an expiring token refresh once and keep the account connected', async () => {
   await using db = await testPostgres.database();
   const { accounts, signIn } = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
+    await openAccountStore({ pool: db.pool() }),
   );
   let validRefreshToken = 'refresh-1';
   let refreshes = 0;
@@ -519,7 +527,7 @@ test('concurrent requests on an expiring token refresh once and keep the account
 test('a failed refresh keeps the account and hides the token endpoint body', async () => {
   await using db = await testPostgres.database();
   const { accounts, signIn } = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
+    await openAccountStore({ pool: db.pool() }),
   );
   let refreshes = 0;
   await using _wire = interceptWire((request) => {
@@ -556,7 +564,7 @@ test('a failed refresh keeps the account and hides the token endpoint body', asy
 test('a rejected access token is refreshed once and the request retried', async () => {
   await using db = await testPostgres.database();
   const { accounts, signIn } = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
+    await openAccountStore({ pool: db.pool() }),
   );
   let refreshes = 0;
   await using requests = interceptWire((request) => {
@@ -598,7 +606,7 @@ test('a rejected access token is refreshed once and the request retried', async 
 test('a refresh finishing after a disconnect cannot reconnect the account', async () => {
   await using db = await testPostgres.database();
   const { accounts, signIn } = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
+    await openAccountStore({ pool: db.pool() }),
   );
   const refreshing = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -638,7 +646,7 @@ test('a refresh finishing after a disconnect cannot reconnect the account', asyn
 test('models are listed for the connected account', async () => {
   await using db = await testPostgres.database();
   const { accounts, signIn } = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
+    await openAccountStore({ pool: db.pool() }),
   );
   await using requests = interceptWire((request) => {
     if (request.url === TOKEN_URL) return tokens('access-1', 'refresh-1');
@@ -668,7 +676,7 @@ test('a sign-in rejected at authorization is reported without the response body 
   const changes: CodexConnectionState[] = [];
   const failed = Promise.withResolvers<void>();
   const accounts = createCodexAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => {
       changes.push(state);
       if (state.status === 'error') failed.resolve();
@@ -700,7 +708,7 @@ test('a sign-in rejected at authorization is reported without the response body 
 test('connecting again while a sign-in is pending keeps the same code', async () => {
   await using db = await testPostgres.database();
   const accounts = createCodexAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
   });
   await using requests = interceptWire((request) => {
     if (request.url === POLL_URL) return new Response(null, { status: 403 });
@@ -724,7 +732,7 @@ test('connecting again while a sign-in is pending keeps the same code', async ()
 test('a connection without an account identifier fails model requests before sending them', async () => {
   await using db = await testPostgres.database();
   const { accounts, signIn } = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
+    await openAccountStore({ pool: db.pool() }),
   );
   await using requests = interceptWire((request) => {
     if (request.url === TOKEN_URL) {
@@ -752,11 +760,9 @@ test('a connection without an account identifier fails model requests before sen
 
 test('two hosts refreshing one owner at once spend its refresh token once', async () => {
   await using db = await testPostgres.database();
-  const hostA = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
-  );
+  const hostA = connectedAccounts(await openAccountStore({ pool: db.pool() }));
   const hostB = createCodexAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
   });
   let validRefreshToken = 'refresh-1';
   let refreshes = 0;
@@ -817,11 +823,9 @@ test('two hosts refreshing one owner at once spend its refresh token once', asyn
 
 test('a disconnect on one host wins over a refresh in flight on another', async () => {
   await using db = await testPostgres.database();
-  const hostA = connectedAccounts(
-    await PostgresAccountStore.create({ pool: db.pool() }),
-  );
+  const hostA = connectedAccounts(await openAccountStore({ pool: db.pool() }));
   const hostB = createCodexAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
   });
   const refreshing = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -873,13 +877,13 @@ test('a sign-in pending on one host shows on another, and a cancel there saves n
   const reported = Promise.withResolvers<CodexConnectionState>();
   let released = false;
   const hostA = createCodexAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => {
       if (released) reported.resolve(state);
     },
   });
   const hostB = createCodexAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
   });
   await using _wire = interceptWire(async (request) => {
     if (request.url === POLL_URL) {

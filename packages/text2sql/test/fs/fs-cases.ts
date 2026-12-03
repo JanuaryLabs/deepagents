@@ -2,6 +2,7 @@ import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 
+import { PostgresStoreDatabase, sqlServerSession } from '@deepagents/context';
 import { MssqlFs, PostgresFs, SqliteFs } from '@deepagents/text2sql';
 
 /** A file system rooted at `/` over a fresh database; disposal closes it, then drops the database. */
@@ -23,8 +24,9 @@ export const fsCases: readonly FsCase[] = [
     name: 'SqliteFs',
     async open() {
       const database = await sqlite.database();
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
       return {
-        fs: new SqliteFs({ dbPath: database.path, root: '/' }),
+        fs: new SqliteFs({ database: database.connection, root: '/' }),
         [Symbol.asyncDispose]: () => database.cleanup(),
       };
     },
@@ -34,10 +36,12 @@ export const fsCases: readonly FsCase[] = [
     async open() {
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await postgres.database());
-      const fs = await PostgresFs.create({
-        pool: database.pool(),
-        root: '/',
-      });
+      const pool = database.pool();
+      await PostgresFs.declaration().apply(
+        new PostgresStoreDatabase(pool).session,
+        { rows: 'keep' },
+      );
+      const fs = await PostgresFs.open({ pool, root: '/' });
       const owned = stack.move();
       return { fs, [Symbol.asyncDispose]: () => owned.disposeAsync() };
     },
@@ -47,7 +51,11 @@ export const fsCases: readonly FsCase[] = [
     async open() {
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await sqlServer.database());
-      const fs = await MssqlFs.create({
+      await MssqlFs.declaration().apply(
+        sqlServerSession(await database.pool()),
+        { rows: 'keep' },
+      );
+      const fs = await MssqlFs.open({
         pool: database.connectionString,
         root: '/',
       });

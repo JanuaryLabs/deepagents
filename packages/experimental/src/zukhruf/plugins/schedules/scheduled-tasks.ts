@@ -1,3 +1,7 @@
+import {
+  PostgresDeclaration,
+  type PostgresSession,
+} from '@zukhruf/schema-drift/postgres';
 import { CronExpressionParser } from 'cron-parser';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -19,69 +23,75 @@ const { rrulestr } = rrulePackage;
 
 export const SCHEDULE_CHANGES_CHANNEL = 'zukhruf_schedule_changes';
 
-const DDL = `
-  CREATE TABLE IF NOT EXISTS zukhruf_scheduled_tasks (
-    id uuid PRIMARY KEY,
-    owner_id text NOT NULL,
-    idempotency_key text NOT NULL,
-    name text NOT NULL,
-    prompt text NOT NULL,
-    recurrence text NOT NULL,
-    timezone text NOT NULL,
-    execution_config jsonb NOT NULL,
-    status text NOT NULL CHECK (status IN ('active', 'paused', 'completed', 'archived')),
-    generation integer NOT NULL,
-    next_run_at bigint,
-    next_wake_id uuid,
-    created_at bigint NOT NULL,
-    updated_at bigint NOT NULL,
-    archived_at bigint,
-    UNIQUE (owner_id, idempotency_key),
-    CHECK ((next_run_at IS NULL) = (next_wake_id IS NULL))
-  );
+/**
+ * The tables of Scheduled Tasks. Its queries name them unqualified, so they
+ * live where an unqualified name resolves on the default search path:
+ * `public`, with the ledger of schema-drift beside them.
+ */
+const declaration = new PostgresDeclaration(
+  [
+    `CREATE TABLE public.zukhruf_scheduled_tasks (
+  id uuid PRIMARY KEY,
+  owner_id text NOT NULL,
+  idempotency_key text NOT NULL,
+  name text NOT NULL,
+  prompt text NOT NULL,
+  recurrence text NOT NULL,
+  timezone text NOT NULL,
+  execution_config jsonb NOT NULL,
+  status text NOT NULL CHECK (status IN ('active', 'paused', 'completed', 'archived')),
+  generation integer NOT NULL,
+  next_run_at bigint,
+  next_wake_id uuid,
+  created_at bigint NOT NULL,
+  updated_at bigint NOT NULL,
+  archived_at bigint,
+  UNIQUE (owner_id, idempotency_key),
+  CHECK ((next_run_at IS NULL) = (next_wake_id IS NULL))
+)`,
+    `CREATE INDEX zukhruf_scheduled_tasks_owner
+  ON public.zukhruf_scheduled_tasks (owner_id, created_at, id)`,
+    `CREATE TABLE public.zukhruf_scheduled_runs (
+  id uuid PRIMARY KEY,
+  task_id uuid NOT NULL REFERENCES public.zukhruf_scheduled_tasks (id) ON DELETE CASCADE,
+  owner_id text NOT NULL,
+  trigger text NOT NULL CHECK (trigger IN ('scheduled', 'manual')),
+  idempotency_key text,
+  occurrence_at bigint NOT NULL,
+  prompt text NOT NULL,
+  execution_config jsonb NOT NULL,
+  status text NOT NULL CHECK (status IN ('dispatching', 'running', 'completed', 'failed', 'cancelled')),
+  review_status text CHECK (review_status IN ('pending_review', 'reviewed', 'archived')),
+  external_execution_id text,
+  dispatch_job_id uuid NOT NULL,
+  reconciliation_job_id uuid,
+  next_check_at bigint,
+  started_at bigint,
+  finished_at bigint,
+  title text,
+  summary text,
+  error text,
+  created_at bigint NOT NULL,
+  updated_at bigint NOT NULL
+)`,
+    `CREATE UNIQUE INDEX zukhruf_scheduled_runs_occurrence
+  ON public.zukhruf_scheduled_runs (task_id, occurrence_at)
+  WHERE trigger = 'scheduled'`,
+    `CREATE UNIQUE INDEX zukhruf_scheduled_runs_manual
+  ON public.zukhruf_scheduled_runs (task_id, idempotency_key)
+  WHERE trigger = 'manual'`,
+    `CREATE INDEX zukhruf_scheduled_runs_task
+  ON public.zukhruf_scheduled_runs (owner_id, task_id, occurrence_at DESC, id)`,
+    `CREATE INDEX zukhruf_scheduled_runs_pending_review
+  ON public.zukhruf_scheduled_runs (owner_id, finished_at DESC, id)
+  WHERE review_status = 'pending_review'`,
+  ],
+  { ledgerSchema: 'public' },
+);
 
-  CREATE INDEX IF NOT EXISTS zukhruf_scheduled_tasks_owner
-    ON zukhruf_scheduled_tasks (owner_id, created_at, id);
-
-  CREATE TABLE IF NOT EXISTS zukhruf_scheduled_runs (
-    id uuid PRIMARY KEY,
-    task_id uuid NOT NULL REFERENCES zukhruf_scheduled_tasks(id) ON DELETE CASCADE,
-    owner_id text NOT NULL,
-    trigger text NOT NULL CHECK (trigger IN ('scheduled', 'manual')),
-    idempotency_key text,
-    occurrence_at bigint NOT NULL,
-    prompt text NOT NULL,
-    execution_config jsonb NOT NULL,
-    status text NOT NULL CHECK (status IN ('dispatching', 'running', 'completed', 'failed', 'cancelled')),
-    review_status text CHECK (review_status IN ('pending_review', 'reviewed', 'archived')),
-    external_execution_id text,
-    dispatch_job_id uuid NOT NULL,
-    reconciliation_job_id uuid,
-    next_check_at bigint,
-    started_at bigint,
-    finished_at bigint,
-    title text,
-    summary text,
-    error text,
-    created_at bigint NOT NULL,
-    updated_at bigint NOT NULL
-  );
-
-  CREATE UNIQUE INDEX IF NOT EXISTS zukhruf_scheduled_runs_occurrence
-    ON zukhruf_scheduled_runs (task_id, occurrence_at)
-    WHERE trigger = 'scheduled';
-
-  CREATE UNIQUE INDEX IF NOT EXISTS zukhruf_scheduled_runs_manual
-    ON zukhruf_scheduled_runs (task_id, idempotency_key)
-    WHERE trigger = 'manual';
-
-  CREATE INDEX IF NOT EXISTS zukhruf_scheduled_runs_task
-    ON zukhruf_scheduled_runs (owner_id, task_id, occurrence_at DESC, id);
-
-  CREATE INDEX IF NOT EXISTS zukhruf_scheduled_runs_pending_review
-    ON zukhruf_scheduled_runs (owner_id, finished_at DESC, id)
-    WHERE review_status = 'pending_review';
-
+// @zukhruf/schema-drift declares no trigger, so the function and triggers that
+// publish schedule changes are made here, when Scheduled Tasks initialize.
+const CHANGE_TRIGGERS_DDL = `
   CREATE OR REPLACE FUNCTION zukhruf_publish_schedule_change()
   RETURNS trigger AS $$
   BEGIN
@@ -118,6 +128,19 @@ const DDL = `
     AFTER INSERT OR UPDATE OR DELETE ON zukhruf_scheduled_runs
     FOR EACH ROW EXECUTE FUNCTION zukhruf_publish_schedule_change();
 `;
+
+/** A schema-drift session over pg-boss's `Db`; its transaction is the host's. */
+function session(
+  database: Db,
+  transaction: ScheduledTaskTransaction,
+): PostgresSession {
+  return {
+    query: async (sql, parameters) =>
+      (await database.executeSql(sql, [...parameters])).rows,
+    transaction: (work) =>
+      transaction((tx) => work(session(tx, (nested) => nested(tx)))),
+  };
+}
 
 export type ScheduledTaskStatus =
   'active' | 'paused' | 'completed' | 'archived';
@@ -392,6 +415,9 @@ const scheduledJobSchema = z.discriminatedUnion('kind', [
 
 /** Durable Scheduled Tasks implementation backed by PostgreSQL and pg-boss. */
 export class ScheduledTasks<ExecutionConfig extends object> {
+  /** The tables of Scheduled Tasks in `public`; `install` applies them with `rows: 'keep'`. */
+  static readonly declaration = declaration;
+
   readonly #boss: PgBoss;
   readonly #database: Db;
   readonly #executionConfigSchema: z.ZodType<ExecutionConfig>;
@@ -420,8 +446,27 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     this.#transaction = options.transaction;
   }
 
+  /**
+   * Makes the database of `boss` store the tables of Scheduled Tasks, keeping
+   * their rows, in one transaction of `transaction`. The host runs it before
+   * `initialize`, at deploy or at start.
+   */
+  static async install(
+    options: Pick<ScheduledTasksOptions<object>, 'boss' | 'transaction'>,
+  ): Promise<void> {
+    await declaration.apply(
+      session(options.boss.getDb(), options.transaction),
+      { rows: 'keep' },
+    );
+  }
+
+  /**
+   * Checks the tables (`SchemaDriftError` when `install` has not made them),
+   * makes the triggers that publish schedule changes, and creates the queue.
+   */
   async initialize(): Promise<void> {
-    await this.#database.executeSql(lockSchemaDDL(DDL));
+    await declaration.check(session(this.#database, this.#transaction));
+    await this.#database.executeSql(lockSchemaDDL(CHANGE_TRIGGERS_DDL));
     if (this.#queueOptions) {
       await this.#boss.createQueue(this.#queue, this.#queueOptions);
     } else {

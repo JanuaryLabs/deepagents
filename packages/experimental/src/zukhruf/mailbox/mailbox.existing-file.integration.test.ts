@@ -26,7 +26,9 @@ describe('SqliteMailboxStore on an existing file', () => {
       content: 'finished once',
     });
     {
-      using previous = new SqliteMailboxStore(database.path);
+      using connection = open(database.path);
+      SqliteMailboxStore.declaration.apply(connection, { rows: 'keep' });
+      const previous = new SqliteMailboxStore(connection);
       await previous.enqueue(completion);
       await previous.drain(root);
       await previous.enqueue(
@@ -39,7 +41,7 @@ describe('SqliteMailboxStore on an existing file', () => {
       await previous.beginTurn(researcher, 'turn-1');
     }
     // No release made these tables. The store writes the rows, then the
-    // tables are changed by hand, to see the store bring each table up to its
+    // tables are changed by hand, to see the apply bring each table up to its
     // declaration: zukhruf_mailbox_items and
     // zukhruf_mailbox_consumed_terminal_ids get one extra nullable column, and
     // zukhruf_mailbox_activity loses its PRIMARY KEY, which the ON CONFLICT of
@@ -61,7 +63,11 @@ DROP TABLE activity_rows;
 `);
     }
 
-    using store = new SqliteMailboxStore(database.path);
+    // The host applies the declaration again before the store opens: the
+    // apply brings each changed table back to the declaration.
+    using reopened = open(database.path);
+    SqliteMailboxStore.declaration.apply(reopened, { rows: 'keep' });
+    const store = new SqliteMailboxStore(reopened);
     const enqueued = await store.enqueue(
       createInterAgentCommunication({
         author: root,

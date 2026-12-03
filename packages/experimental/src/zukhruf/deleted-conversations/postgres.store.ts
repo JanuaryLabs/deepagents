@@ -1,13 +1,13 @@
+import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import {
   PostgresStoreDatabase,
   type PostgresTransaction,
-  lockSchemaDDL,
 } from '@deepagents/context';
 
-import { deletedConversationsDDL } from './ddl.postgres.ts';
+import { declaration } from './ddl.postgres.ts';
 import { DeletedConversationStore } from './store.ts';
 
 const existsRowsSchema = z.tuple([z.object({ exists: z.boolean() })]);
@@ -28,14 +28,20 @@ export class PostgresDeletedConversationStore extends DeletedConversationStore {
     this.#database = database;
   }
 
-  /** Opens the store: creates its table before it returns. */
-  static async create(
+  /** The table of the store in `schema`; the host applies it with `rows: 'keep'` before the store opens. */
+  static declaration(schema = 'public'): PostgresDeclaration {
+    return declaration(schema);
+  }
+
+  /**
+   * Opens the store. Throws `SchemaDriftError` when the schema does not store
+   * the declaration; runs no DDL.
+   */
+  static async open(
     options: PostgresDeletedConversationStoreOptions,
   ): Promise<PostgresDeletedConversationStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.query(
-      lockSchemaDDL(deletedConversationsDDL(database.schema), database.schema),
-    );
+    await declaration(database.schema).check(database.session);
     return new PostgresDeletedConversationStore(database);
   }
 

@@ -1,6 +1,7 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { TemporaryFiles } from '@zukhruf/fs';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { simulateReadableStream } from 'ai';
@@ -8,6 +9,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
@@ -41,6 +43,13 @@ import { ownerEvents } from '../../testing/owner-events.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
 
 const childActivitySchema = z.looseObject({
   id: z.string(),
@@ -140,11 +149,15 @@ test(
     );
     const contextPath = join(directory.path, 'context.sqlite');
     using contextDb = open(contextPath);
+    SqliteContextStore.declaration.apply(contextDb, { rows: 'keep' });
+    SqliteContextStore.searchDeclaration.apply(contextDb, { rows: 'replace' });
     using observerDb = open(contextPath);
     const store = new SqliteContextStore(contextDb);
     const observerStore = new SqliteContextStore(observerDb);
-    const streamStore = new SqliteStreamStore(':memory:');
-    const mailboxStore = new SqliteMailboxStore(':memory:');
+    const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+    const streamStore = new SqliteStreamStore(streamStoreDatabase);
+    const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+    const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
     const streams = streamsFor(streamStore);
     const abort = new AbortController();
     const consumers: Promise<void>[] = [];
@@ -507,8 +520,8 @@ test(
       await Promise.all(consumers);
       await boss.stop({ graceful: false });
       await database.close();
-      mailboxStore.close();
-      streamStore.close();
+      mailboxStoreDatabase.close();
+      streamStoreDatabase.close();
     }
   },
 );

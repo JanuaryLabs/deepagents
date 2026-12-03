@@ -1,3 +1,4 @@
+import type { SqlServerDeclaration } from '@zukhruf/schema-drift/sqlserver';
 import type {
   BufferEncoding,
   CpOptions,
@@ -12,9 +13,10 @@ import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import z from 'zod';
 
+import { sqlServerSession } from '@deepagents/context';
+
 import { bigintColumn, entryType } from '../columns.ts';
-import { mssqlFsDDL } from './ddl.mssql-fs.ts';
-import { withSqlServerSchemaLock } from './sqlserver-schema-lock.ts';
+import { declaration } from './ddl.mssql-fs.ts';
 
 interface ReadFileOptions {
   encoding?: BufferEncoding | null;
@@ -99,12 +101,8 @@ export class MssqlFs implements IFileSystem {
   #schema: string;
   #ownsPool: boolean;
 
-  private constructor(options: MssqlFsOptions) {
+  private constructor(options: MssqlFsOptions, schema: string) {
     this.#chunkSize = options.chunkSize ?? 1024 * 1024;
-    const schema = options.schema ?? 'dbo';
-    if (!/^[a-zA-Z_]\w*$/.test(schema)) {
-      throw new Error(`Invalid schema name: "${schema}"`);
-    }
     this.#schema = schema;
     const normalizedRoot = this.#normalizeRoot(options.root);
     this.#root = normalizedRoot === '/' ? '' : normalizedRoot;
@@ -134,11 +132,24 @@ export class MssqlFs implements IFileSystem {
     return `[${this.#schema}].[${name}]`;
   }
 
-  /** Opens the file system: creates its tables and its root directories. */
-  static async create(options: MssqlFsOptions): Promise<MssqlFs> {
-    const fs = new MssqlFs(options);
+  /**
+   * The tables of the file system in `schema`. The host applies them with
+   * rows 'keep' before it opens a file system.
+   */
+  static declaration(schema = 'dbo'): SqlServerDeclaration {
+    return declaration(schema);
+  }
+
+  /**
+   * Opens the file system: checks its tables and writes its root directories.
+   * Throws SchemaDriftError when the schema does not store the declaration.
+   */
+  static async open(options: MssqlFsOptions): Promise<MssqlFs> {
+    const schema = options.schema ?? 'dbo';
+    const tables = MssqlFs.declaration(schema);
+    const fs = new MssqlFs(options, schema);
     try {
-      await fs.#initialize();
+      await fs.#initialize(tables);
     } catch (error) {
       await fs.close();
       throw error;
@@ -146,42 +157,18 @@ export class MssqlFs implements IFileSystem {
     return fs;
   }
 
-  async #initialize(): Promise<void> {
+  async #initialize(tables: SqlServerDeclaration): Promise<void> {
     if (this.#ownsPool) {
       await this.#pool.connect();
     }
+    await tables.check(sqlServerSession(this.#pool));
 
-    await withSqlServerSchemaLock(
-      MssqlFs.#requireMssql(),
-      this.#pool,
-      this.#schema,
-      async () => {
-        const schemaReq = this.#pool.request();
-        schemaReq.input('schema', this.#schema);
-        await schemaReq.query(`
-          IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = @schema)
-          BEGIN
-            DECLARE @sql NVARCHAR(MAX) = N'CREATE SCHEMA ' + QUOTENAME(@schema);
-            EXEC sp_executesql @sql;
-          END
-        `);
+    await this.#ensureDirectory('/');
 
-        const ddl = mssqlFsDDL(this.#schema);
-        const batches = ddl.split(/\bGO\b/i).filter((b) => b.trim());
-        for (const batch of batches) {
-          await this.#pool.request().batch(batch);
-        }
-
-        // Inside the schema lock, so concurrent openers also create the root
-        // directories one at a time.
-        await this.#ensureDirectory('/');
-
-        if (this.#root) {
-          await this.#createParentDirs(this.#root);
-          await this.#ensureDirectory(this.#root);
-        }
-      },
-    );
+    if (this.#root) {
+      await this.#createParentDirs(this.#root);
+      await this.#ensureDirectory(this.#root);
+    }
   }
 
   async #createParentDirs(p: string): Promise<void> {
@@ -194,11 +181,13 @@ export class MssqlFs implements IFileSystem {
     }
   }
 
+  // UPDLOCK, HOLDLOCK holds the key range until the statement ends, so
+  // openers that race to write one directory insert it once.
   async #ensureDirectory(p: string): Promise<void> {
     await this.#exec(
       `INSERT INTO ${this.#t('fs_entries')} (path, type, mode, size, mtime)
        SELECT @p0, 'directory', 493, 0, @p1
-       WHERE NOT EXISTS (SELECT 1 FROM ${this.#t('fs_entries')} WHERE path = @p0)`,
+       WHERE NOT EXISTS (SELECT 1 FROM ${this.#t('fs_entries')} WITH (UPDLOCK, HOLDLOCK) WHERE path = @p0)`,
       [p, Date.now()],
     );
   }

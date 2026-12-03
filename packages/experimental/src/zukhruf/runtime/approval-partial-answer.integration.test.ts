@@ -20,13 +20,21 @@ import { textResult } from '../../testing/stream-results.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
+/** Installs the storage in its directory, as a host does before the first open, then opens it. */
+async function openEmbeddedStorage(
+  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+) {
+  await EmbeddedAgentStorage.install(options);
+  return EmbeddedAgentStorage.open(options);
+}
+
 test('a partial approval answer records the denial without running the denied tool, and the unanswered sibling keeps waiting for its answer', async (t) => {
   await using resources = new AsyncDisposableStack();
   const directory = resources.use(
     await new TemporaryFiles().directory('zukhruf-'),
   );
   const storage = resources.use(
-    await EmbeddedAgentStorage.open({ directory: directory.path }),
+    await openEmbeddedStorage({ directory: directory.path }),
   );
   const sent: string[] = [];
   const model: MockLanguageModelV4 = new MockLanguageModelV4({

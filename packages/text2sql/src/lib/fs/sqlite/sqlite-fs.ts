@@ -1,5 +1,3 @@
-import { Declaration } from '@zukhruf/sqlite-drift';
-import { open } from '@zukhruf/sqlite-open';
 import { transaction } from '@zukhruf/sqlite-transaction';
 import type {
   BufferEncoding,
@@ -15,9 +13,7 @@ import type { DatabaseSync, SQLTagStore } from 'node:sqlite';
 import z from 'zod';
 
 import { entryType } from '../columns.ts';
-import { SETUP, statements } from './ddl.sqlite-fs.ts';
-
-const tables = new Declaration(statements, { rows: 'keep' });
+import { SETUP, declaration } from './ddl.sqlite-fs.ts';
 
 // Types not exported from just-bash main index but defined in IFileSystem
 interface ReadFileOptions {
@@ -39,8 +35,11 @@ interface DirentEntry {
  * Options for creating a SQLite filesystem.
  */
 export interface SqliteFsOptions {
-  /** Path to SQLite database file */
-  dbPath: string;
+  /**
+   * The host's connection, where it applied `SqliteFs.declaration`. The file
+   * system borrows it and never closes it.
+   */
+  database: DatabaseSync;
 
   /**
    * Root path prefix for all operations (required).
@@ -100,7 +99,8 @@ const dataRow = chunkRow.pick({ data: true });
  * Provides persistent storage for files and directories using SQLite.
  * Files are stored in chunks (default 1MB) to handle large files efficiently.
  *
- * Uses WAL mode and prepared statement caching for performance.
+ * Uses prepared statement caching for performance; the journal mode is the
+ * one of the host's connection.
  */
 export class SqliteFs implements IFileSystem {
   #db: DatabaseSync;
@@ -108,14 +108,24 @@ export class SqliteFs implements IFileSystem {
   #chunkSize: number;
   #root: string;
 
+  /**
+   * The tables of the file system. The host applies them with rows 'keep'
+   * before it constructs a file system.
+   */
+  static readonly declaration = declaration;
+
+  /**
+   * Throws SchemaDriftError when the database does not store the declaration.
+   * Writes the root directory rows when they are missing.
+   */
   constructor(options: SqliteFsOptions) {
+    SqliteFs.declaration.check(options.database);
     this.#chunkSize = options.chunkSize ?? 1024 * 1024; // 1MB default
     // Normalize root; if user passes '/', treat as empty (root-level storage)
     const normalizedRoot = this.#normalizeRoot(options.root);
     this.#root = normalizedRoot === '/' ? '' : normalizedRoot;
-    this.#db = open(options.dbPath);
+    this.#db = options.database;
     this.#db.exec(SETUP);
-    tables.apply(this.#db);
     this.#sql = this.#db.createTagStore();
 
     // Always ensure '/' exists first (for all instances sharing the DB)

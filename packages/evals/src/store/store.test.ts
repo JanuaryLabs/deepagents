@@ -1,13 +1,22 @@
 import { TemporaryFiles } from '@zukhruf/fs';
+import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { open } from '@zukhruf/sqlite-open';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 
 import { RunStore } from '@deepagents/evals/store';
 import type { CaseData, RunSummary, ScoreData } from '@deepagents/evals/store';
+
+/** The host's part: apply the declaration, then construct the store. */
+function openStore(database: DatabaseSync): RunStore {
+  RunStore.declaration.apply(database, { rows: 'keep' });
+  return new RunStore(database);
+}
 
 function makeCases(runId: string, count: number): CaseData[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -57,7 +66,7 @@ describe('RunStore', () => {
     );
     const path = join(directory.path, 'store.db');
     using db = open(path);
-    const store = new RunStore(db);
+    const store = openStore(db);
     // Another process, such as a CLI eval next to the web runner, writes for 200 ms.
     await using lock = await new Sqlite().writeLock(path, 200);
 
@@ -68,7 +77,7 @@ describe('RunStore', () => {
 
   it('creates a suite and returns id and name', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const suite = store.createSuite('accuracy-suite');
 
     assert.ok(suite.id, 'suite should have an id');
@@ -81,7 +90,7 @@ describe('RunStore', () => {
 
   it('creates a run linked to a suite and lists it', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const suite = store.createSuite('linked-suite');
     const runId = store.createRun({
       suite_id: suite.id,
@@ -103,7 +112,7 @@ describe('RunStore', () => {
 
   it('creates a run and retrieves it via getRun', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const { suiteId, runId } = createRunInSuite(store, {
       name: 'run-with-suite',
       model: 'claude-3',
@@ -124,7 +133,7 @@ describe('RunStore', () => {
 
   it('saves cases in batch and retrieves them in idx order', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const { runId } = createRunInSuite(store, {
       name: 'batch-run',
       model: 'gpt-4',
@@ -145,7 +154,7 @@ describe('RunStore', () => {
 
   it("throws SQLite's disk-full error when the database runs out of space while saving cases", () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const { runId } = createRunInSuite(store, {
       name: 'full-disk-run',
       model: 'gpt-4',
@@ -165,7 +174,7 @@ describe('RunStore', () => {
 
   it('getFailingCases returns cases with scores below threshold', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const { runId } = createRunInSuite(store, {
       name: 'failing-run',
       model: 'gpt-4',
@@ -198,7 +207,7 @@ describe('RunStore', () => {
 
   it('getRunSummary computes correct aggregates', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const { runId } = createRunInSuite(store, {
       name: 'summary-run',
       model: 'gpt-4',
@@ -238,7 +247,7 @@ describe('RunStore', () => {
 
   it('listSuites returns suites in descending creation order', async () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     store.createSuite('first');
     await setTimeout(5);
     store.createSuite('second');
@@ -258,7 +267,7 @@ describe('RunStore', () => {
 
   it('finishRun updates status and summary', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const { runId } = createRunInSuite(store, {
       name: 'finish-run',
       model: 'gpt-4',
@@ -285,7 +294,7 @@ describe('RunStore', () => {
 
   it('getRun rejects a stored summary that is not a run summary', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const { runId } = createRunInSuite(store, {
       name: 'corrupt-summary-run',
       model: 'gpt-4',
@@ -303,7 +312,7 @@ describe('RunStore', () => {
 
   it('creates a prompt and lists it', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const prompt = store.createPrompt(
       'test-prompt',
       'You are a test assistant',
@@ -322,13 +331,13 @@ describe('RunStore', () => {
 
   it('getPrompt returns undefined for missing id', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     assert.strictEqual(store.getPrompt('nonexistent'), undefined);
   });
 
   it('deletePrompt removes the prompt', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const prompt = store.createPrompt('to-delete', 'content');
     store.deletePrompt(prompt.id);
     assert.strictEqual(store.getPrompt(prompt.id), undefined);
@@ -337,7 +346,7 @@ describe('RunStore', () => {
 
   it('saving the same prompt name creates a new version', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const v1 = store.createPrompt('unique-name', 'content 1');
     const v2 = store.createPrompt('unique-name', 'content 2');
 
@@ -350,163 +359,162 @@ describe('RunStore', () => {
     assert.strictEqual(prompts[1].version, 1);
   });
 
-  it('migrates legacy prompts table and preserves prompt data', () => {
+  it('refuses a database that has none of its tables and creates none', () => {
     using db = open(':memory:');
-    const legacyPromptId = crypto.randomUUID();
+
+    assert.throws(
+      () => new RunStore(db),
+      (error) => error instanceof SchemaDriftError,
+    );
+    assert.deepStrictEqual(
+      db.prepare('SELECT name FROM sqlite_schema').all(),
+      [],
+    );
+  });
+
+  it('refuses a database that the first release made, naming the prompts table as stale', () => {
+    using db = open(':memory:');
+    // The text the first release ran on open (556b5277). No operation of the
+    // store makes this shape now: prompts has no version column.
     db.exec(`
-      CREATE TABLE prompts (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL UNIQUE,
-        content TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      );
-    `);
+CREATE TABLE IF NOT EXISTS suites (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY,
+  suite_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  model TEXT NOT NULL,
+  config TEXT,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running', 'completed', 'failed')),
+  summary TEXT,
+  FOREIGN KEY (suite_id) REFERENCES suites(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_runs_suite_id ON runs(suite_id);
+CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs(started_at);
+CREATE TABLE IF NOT EXISTS cases (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  input TEXT NOT NULL,
+  output TEXT,
+  expected TEXT,
+  latency_ms INTEGER,
+  tokens_in INTEGER,
+  tokens_out INTEGER,
+  error TEXT,
+  FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_cases_run_id ON cases(run_id);
+CREATE TABLE IF NOT EXISTS scores (
+  id TEXT PRIMARY KEY,
+  case_id TEXT NOT NULL,
+  scorer_name TEXT NOT NULL,
+  score REAL NOT NULL,
+  reason TEXT,
+  FOREIGN KEY (case_id) REFERENCES cases(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_scores_case_id ON scores(case_id);
+CREATE TABLE IF NOT EXISTS prompts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+CREATE INDEX IF NOT EXISTS idx_prompts_created_at ON prompts(created_at);
+`);
+
+    assert.throws(
+      () => new RunStore(db),
+      (error) =>
+        error instanceof SchemaDriftError &&
+        isDeepStrictEqual(error.objects, [
+          { name: 'prompts', kind: 'table', drift: 'stale' },
+          { name: 'idx_prompts_name_version', kind: 'index', drift: 'missing' },
+        ]),
+    );
+  });
+
+  it('opens a database that the first release made once the host applies the declaration with rows kept, and keeps its prompts', () => {
+    using db = open(':memory:');
+    // The text the first release ran on open (556b5277), and a prompt saved
+    // by that release. No operation of the store makes this shape now.
+    db.exec(`
+CREATE TABLE IF NOT EXISTS suites (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY,
+  suite_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  model TEXT NOT NULL,
+  config TEXT,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running', 'completed', 'failed')),
+  summary TEXT,
+  FOREIGN KEY (suite_id) REFERENCES suites(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_runs_suite_id ON runs(suite_id);
+CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs(started_at);
+CREATE TABLE IF NOT EXISTS cases (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  input TEXT NOT NULL,
+  output TEXT,
+  expected TEXT,
+  latency_ms INTEGER,
+  tokens_in INTEGER,
+  tokens_out INTEGER,
+  error TEXT,
+  FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_cases_run_id ON cases(run_id);
+CREATE TABLE IF NOT EXISTS scores (
+  id TEXT PRIMARY KEY,
+  case_id TEXT NOT NULL,
+  scorer_name TEXT NOT NULL,
+  score REAL NOT NULL,
+  reason TEXT,
+  FOREIGN KEY (case_id) REFERENCES cases(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_scores_case_id ON scores(case_id);
+CREATE TABLE IF NOT EXISTS prompts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+CREATE INDEX IF NOT EXISTS idx_prompts_created_at ON prompts(created_at);
+`);
+    const legacyPromptId = crypto.randomUUID();
     db.prepare(
       'INSERT INTO prompts (id, name, content, created_at) VALUES (?, ?, ?, ?)',
     ).run(legacyPromptId, 'legacy-prompt', 'legacy content', Date.now());
 
-    const migratedStore = new RunStore(db);
-    const legacyPrompt = migratedStore.getPrompt(legacyPromptId);
+    RunStore.declaration.apply(db, { rows: 'keep' });
+    const store = new RunStore(db);
 
-    assert.ok(legacyPrompt);
-    assert.strictEqual(legacyPrompt!.name, 'legacy-prompt');
-    assert.strictEqual(legacyPrompt!.version, 1);
-    assert.strictEqual(legacyPrompt!.content, 'legacy content');
-
-    const v2 = migratedStore.createPrompt('legacy-prompt', 'updated content');
-    assert.strictEqual(v2.version, 2);
-  });
-
-  it('migrates runs to require suite_id, drops orphaned runs and keeps the cases and scores of kept runs', () => {
-    using db = open(':memory:');
-    db.exec(`
-      PRAGMA foreign_keys = ON;
-      CREATE TABLE suites (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      );
-      CREATE TABLE runs (
-        id TEXT PRIMARY KEY,
-        suite_id TEXT,
-        name TEXT NOT NULL,
-        model TEXT NOT NULL,
-        config TEXT,
-        started_at INTEGER NOT NULL,
-        finished_at INTEGER,
-        status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running', 'completed', 'failed')),
-        summary TEXT,
-        FOREIGN KEY (suite_id) REFERENCES suites(id) ON DELETE SET NULL
-      );
-      CREATE INDEX idx_runs_suite_id ON runs(suite_id);
-      CREATE INDEX idx_runs_started_at ON runs(started_at);
-      CREATE TABLE cases (
-        id TEXT PRIMARY KEY,
-        run_id TEXT NOT NULL,
-        idx INTEGER NOT NULL,
-        input TEXT NOT NULL,
-        output TEXT,
-        expected TEXT,
-        latency_ms INTEGER,
-        tokens_in INTEGER,
-        tokens_out INTEGER,
-        error TEXT,
-        FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
-      );
-      CREATE TABLE scores (
-        id TEXT PRIMARY KEY,
-        case_id TEXT NOT NULL,
-        scorer_name TEXT NOT NULL,
-        score REAL NOT NULL,
-        reason TEXT,
-        FOREIGN KEY (case_id) REFERENCES cases(id) ON DELETE CASCADE
-      );
-    `);
-
-    const suiteId = crypto.randomUUID();
-    db.prepare(
-      'INSERT INTO suites (id, name, created_at) VALUES (?, ?, ?)',
-    ).run(suiteId, 'legacy-suite', Date.now());
-
-    const validRunId = crypto.randomUUID();
-    db.prepare(
-      'INSERT INTO runs (id, suite_id, name, model, started_at, status) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(validRunId, suiteId, 'valid-run', 'gpt-4', Date.now(), 'running');
-
-    const orphanRunId = crypto.randomUUID();
-    db.prepare(
-      'INSERT INTO runs (id, suite_id, name, model, started_at, status) VALUES (?, NULL, ?, ?, ?, ?)',
-    ).run(orphanRunId, 'orphan-run', 'gpt-4', Date.now(), 'running');
-
-    const insertCase = db.prepare(
-      'INSERT INTO cases (id, run_id, idx, input) VALUES (?, ?, ?, ?)',
+    const legacyPrompt = store.getPrompt(legacyPromptId);
+    assert.strictEqual(legacyPrompt?.name, 'legacy-prompt');
+    assert.strictEqual(legacyPrompt?.version, 1);
+    assert.strictEqual(legacyPrompt?.content, 'legacy content');
+    assert.strictEqual(
+      store.createPrompt('legacy-prompt', 'updated content').version,
+      2,
     );
-    const insertScore = db.prepare(
-      'INSERT INTO scores (id, case_id, scorer_name, score) VALUES (?, ?, ?, ?)',
-    );
-    const keptCaseIds = [crypto.randomUUID(), crypto.randomUUID()];
-    keptCaseIds.forEach((caseId, idx) => {
-      insertCase.run(caseId, validRunId, idx, '{"question":"q"}');
-      insertScore.run(crypto.randomUUID(), caseId, 'accuracy', 0.25);
-    });
-    const orphanCaseId = crypto.randomUUID();
-    insertCase.run(orphanCaseId, orphanRunId, 0, '{"question":"q"}');
-    insertScore.run(crypto.randomUUID(), orphanCaseId, 'accuracy', 0.25);
-
-    const migratedStore = new RunStore(db);
-    const suiteColumn = db
-      .prepare('PRAGMA table_info(runs)')
-      .all()
-      .find((column) => column.name === 'suite_id');
-    assert.strictEqual(suiteColumn?.notnull, 1);
-
-    const suiteForeignKey = db
-      .prepare('PRAGMA foreign_key_list(runs)')
-      .all()
-      .find((fk) => fk.from === 'suite_id' && fk.table === 'suites');
-    assert.strictEqual(suiteForeignKey?.on_delete, 'CASCADE');
-
-    const runs = migratedStore.listRuns();
-    assert.strictEqual(runs.length, 1);
-    assert.strictEqual(runs[0].id, validRunId);
-    assert.strictEqual(runs[0].suite_id, suiteId);
-
-    assert.deepStrictEqual(
-      migratedStore.getCases(validRunId).map((row) => row.id),
-      keptCaseIds,
-    );
-    assert.deepStrictEqual(
-      migratedStore
-        .getFailingCases(validRunId, 0.5)
-        .map((row) => row.scores.map((score) => score.score)),
-      [[0.25], [0.25]],
-    );
-    assert.deepStrictEqual(migratedStore.getCases(orphanRunId), []);
-
-    assert.throws(
-      () =>
-        db
-          .prepare(
-            'INSERT INTO runs (id, suite_id, name, model, started_at, status) VALUES (?, ?, ?, ?, ?, ?)',
-          )
-          .run(
-            crypto.randomUUID(),
-            null,
-            'should-fail',
-            'gpt-4',
-            Date.now(),
-            'running',
-          ),
-      /NOT NULL/i,
-    );
-
-    db.prepare('DELETE FROM suites WHERE id = ?').run(suiteId);
-    assert.strictEqual(migratedStore.listRuns().length, 0);
   });
 
   it('saves multiple scorers per case and retrieves all scores', () => {
     using db = open(':memory:');
-    const store = new RunStore(db);
+    const store = openStore(db);
     const { runId } = createRunInSuite(store, {
       name: 'multi-scorer-run',
       model: 'gpt-4',

@@ -174,12 +174,21 @@ const balanced = weighted({
 
 ## Run store
 
-`RunStore` persists evaluation runs, cases, and scores in SQLite:
+`RunStore` persists evaluation runs, cases, and scores in SQLite. The store
+declares its tables in `RunStore.declaration`, a `SqliteDeclaration` of
+`@zukhruf/schema-drift`. Your code applies it before it constructs the store;
+the constructor only checks the database and runs no DDL:
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+import { mkdirSync } from 'node:fs';
+
 import { RunStore } from '@deepagents/evals/store';
 
-const store = new RunStore('.evals/store.db');
+mkdirSync('.evals', { recursive: true });
+const database = open('.evals/store.db');
+RunStore.declaration.apply(database, { rows: 'keep' });
+const store = new RunStore(database);
 
 // Create a suite for grouping runs
 const suite = store.createSuite('text2sql-accuracy');
@@ -190,13 +199,18 @@ const failing = store.getFailingCases(runId, 0.5);
 const summary = store.getRunSummary(runId);
 ```
 
-The store waits up to five seconds for a locked database before a write fails
-with `SQLITE_BUSY`.
-
-Opening an older database applies schema updates automatically. Runs associated
-with an existing suite retain their cases and scores during the upgrade. Runs
-without an existing suite, along with their cases and scores, are removed;
-`suite_id` is now required for every run.
+- When the database does not store the declared tables, or stores an older
+  shape of them, `new RunStore(database)` throws `SchemaDriftError`, which
+  names each missing or stale table and index. Apply the declaration, then
+  construct the store again.
+- `rows: 'keep'` rebuilds a stale table and keeps its rows: the runs, cases,
+  scores and prompts of an older database stay. A stored row that the declared
+  table refuses (a run with no suite, for example) makes `apply` fail with the
+  error of SQLite, and the database stays as it was.
+- The store borrows the database and never closes it.
+- `open()` of `@zukhruf/sqlite-open` waits up to five seconds for a locked
+  database before a write fails with `SQLITE_BUSY`. The store keeps the busy
+  timeout of the connection you give it.
 
 ## Engine
 

@@ -22,6 +22,14 @@ import {
 } from '../../testing/stream-results.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
+
 const testPostgres = new Postgres({ environment: process.env });
 
 test("a child's FINAL_ANSWER reaches its parent's wait_agent on a PostgreSQL stack, and disposing the runtime leaves the host's pool open", async () => {
@@ -71,7 +79,7 @@ test("a child's FINAL_ANSWER reaches its parent's wait_agent on a PostgreSQL sta
   });
   const stack = defineStack(async (stackResources) => ({
     storage: stackResources.use(
-      await PostgresAgentStorage.create({
+      await openPostgresStorage({
         pool,
         boss,
         queue: { pollingIntervalSeconds: 0.5 },
@@ -124,9 +132,7 @@ test('a trigger delivery whose wake push fails leaves no mail and no wake stream
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
-  const storage = resources.use(
-    await PostgresAgentStorage.create({ pool, boss }),
-  );
+  const storage = resources.use(await openPostgresStorage({ pool, boss }));
   const sandbox = defineSandbox(new VirtualSandboxEnvironment());
   await using host = await new AgentRuntime(
     defineAgent({

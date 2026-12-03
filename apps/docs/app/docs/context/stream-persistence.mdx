@@ -33,28 +33,33 @@ Four layers handle this:
 The abstract base class defining storage operations. `SqliteStreamStore` is the built-in implementation.
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import { SqliteStreamStore } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 
 // Close when your process shuts down
 store.close();
 ```
 
-The path constructor uses `@zukhruf/sqlite-open` to enable write-ahead logging
-(WAL) for file databases and a five-second busy timeout. To share a connection
-with other stores, install `@zukhruf/sqlite-open` and open it yourself:
+`SqliteStreamStore` takes a `DatabaseSync` you open. `open()` of
+`@zukhruf/sqlite-open` enables write-ahead logging (WAL) for file databases and
+a five-second busy timeout; the store preserves the supplied connection's
+journal mode and busy timeout. To share a connection with other stores, apply
+each store's declaration to it and pass it to each.
 
-```typescript
-import { open } from '@zukhruf/sqlite-open';
+The store declares its tables in `SqliteStreamStore.declaration`, a
+`SqliteDeclaration` of `@zukhruf/schema-drift`. Your code applies it before it
+constructs the store, at deploy or at start; the constructor only checks the
+database, runs no DDL, and throws `SchemaDriftError` when a declared table is
+missing or stale. `rows: 'keep'` brings an older database to the declared shape
+and keeps its streams and chunks.
 
-const db = open('./app.db');
-const store = new SqliteStreamStore(db);
-```
-
-The store preserves the supplied connection's journal mode and busy timeout.
-`store.close()` closes that connection, including one you supplied. Call it
-only when all users of a shared connection have finished.
+`store.close()` closes the connection. Call it only when all users of a shared
+connection have finished.
 
 ### StreamData
 
@@ -103,13 +108,17 @@ updates to the same stream must observe one another's committed changes.
 `SqliteStreamStore` exposes an explicit `close()` method to release the underlying SQLite connection and clear prepared statements. It is idempotent.
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import {
   PollingChangeSource,
   SqliteStreamStore,
   StreamManager,
 } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 const changeSource = new PollingChangeSource({ reads: store });
 const manager = new StreamManager({ store, changeSource });
 
@@ -125,6 +134,7 @@ Orchestrates the full stream lifecycle.
 
 ```typescript
 import { Backoff } from '@zukhruf/async';
+import { open } from '@zukhruf/sqlite-open';
 
 import {
   PollingChangeSource,
@@ -132,7 +142,9 @@ import {
   StreamManager,
 } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 const changeSource = new PollingChangeSource({
   reads: store,
   backoff: new Backoff({
@@ -159,12 +171,17 @@ import pg from 'pg';
 
 import {
   PostgresNotifyChangeSource,
+  PostgresStoreDatabase,
   PostgresStreamStore,
   StreamManager,
 } from '@deepagents/context';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const store = await PostgresStreamStore.create({ pool });
+await PostgresStreamStore.declaration().apply(
+  new PostgresStoreDatabase(pool).session,
+  { rows: 'keep' },
+);
+const store = await PostgresStreamStore.open({ pool });
 const changeSource = await PostgresNotifyChangeSource.create({ pool });
 
 const manager = new StreamManager({ store, changeSource });
@@ -242,13 +259,17 @@ If a stream is deleted while being watched, the watcher closes gracefully.
 Use `onWatchEvent` to observe `watch()` and cancellation behavior:
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import {
   PollingChangeSource,
   SqliteStreamStore,
   StreamManager,
 } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 const changeSource = new PollingChangeSource({ reads: store });
 
 const manager = new StreamManager({
@@ -275,10 +296,13 @@ Use `PollingChangeSource.onPoll` to tune poll cadence:
 
 ```typescript
 import { Backoff } from '@zukhruf/async';
+import { open } from '@zukhruf/sqlite-open';
 
 import { PollingChangeSource, SqliteStreamStore } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 
 const changeSource = new PollingChangeSource({
   reads: store,
@@ -335,11 +359,14 @@ Throws if the stream does not exist or is not in a terminal status (`completed`,
 A lower-level API that wraps a `UIMessageStreamWriter` to intercept and persist chunks as they flow through. Use this when you need direct control over the writer inside `createUIMessageStream`.
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
 import { createUIMessageStream } from 'ai';
 
 import { SqliteStreamStore, persistedWriter } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 
 const uiStream = createUIMessageStream({
   execute: async ({ writer }) => {
@@ -397,6 +424,7 @@ Register the stream, start persisting on the server, and serve `watch()` to any 
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { open } from '@zukhruf/sqlite-open';
 import { streamText } from 'ai';
 
 import {
@@ -405,7 +433,9 @@ import {
   StreamManager,
 } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 const changeSource = new PollingChangeSource({ reads: store });
 
 const manager = new StreamManager({
@@ -559,13 +589,17 @@ Turn N: Same pattern...
 ### Server example
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import {
   PollingChangeSource,
   SqliteStreamStore,
   StreamManager,
 } from '@deepagents/context';
 
-const store = new SqliteStreamStore('./streams.db');
+const db = open('./streams.db');
+SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
+const store = new SqliteStreamStore(db);
 const changeSource = new PollingChangeSource({ reads: store });
 
 const manager = new StreamManager({

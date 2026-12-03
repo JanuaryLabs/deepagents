@@ -1,5 +1,6 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { simulateReadableStream } from 'ai';
@@ -7,6 +8,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -30,6 +32,21 @@ import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
 import { ControlledAgentStorage } from '../../../testing/controlled-agent-storage.fixture.ts';
 import { streamsFor } from '../../../testing/streams-for.fixture.ts';
 import { usage } from '../../../testing/usage.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
+/** A database in memory that stores the context store's tables and search index, applied as a host applies them. */
+function installedContext(): DatabaseSync {
+  const database = open(':memory:');
+  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
+  return database;
+}
 
 const MOUNT = '/zukhruf/v1';
 
@@ -130,12 +147,16 @@ test('POST /session answers 429 for an idle sub-agent while its tree has no free
     ).initialize(
       defineStack(async () => ({
         storage: new ControlledAgentStorage({
-          store: new SqliteContextStore(resources.use(open(':memory:'))),
+          store: new SqliteContextStore(resources.use(installedContext())),
           streams: streamsFor(
-            new SqliteStreamStore(resources.use(open(':memory:'))),
+            new SqliteStreamStore(
+              resources.use(installed(SqliteStreamStore.declaration)),
+            ),
           ),
           queue,
-          mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+          mailboxStore: new SqliteMailboxStore(
+            resources.use(installed(SqliteMailboxStore.declaration)),
+          ),
         }),
         clock: globalThis,
         multiAgent: Team.codex({ maxConcurrentThreads: 2 }),

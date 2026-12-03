@@ -1,6 +1,9 @@
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { type UIMessage, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { z } from 'zod';
 
@@ -22,6 +25,13 @@ import { toolCallResult } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
 /**
  * A runtime on real stores whose `publish` call is paused for approval and
  * then answered approved, with its continuation queued but not yet run.
@@ -30,13 +40,15 @@ async function answeredContinuation(hooks: {
   publish: (abortSignal: AbortSignal | undefined) => Promise<string>;
   turnStart?: () => Promise<void>;
 }) {
-  const streamStore = new SqliteStreamStore(':memory:');
-  const mailboxStore = new SqliteMailboxStore(':memory:');
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
   const resources = new AsyncDisposableStack();
   resources.defer(() => {
-    streamStore.close();
-    mailboxStore.close();
+    streamStoreDatabase.close();
+    mailboxStoreDatabase.close();
   });
   const runtime = await new AgentRuntime(
     defineAgent({

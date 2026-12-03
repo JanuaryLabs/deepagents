@@ -1,6 +1,7 @@
 import { describe, it } from '@zukhruf/parameterized-test';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
+import type { DatabaseSync } from 'node:sqlite';
 
 import {
   ContextEngine,
@@ -9,13 +10,22 @@ import {
   user,
 } from '@deepagents/context';
 
+/** Applies the context store's declarations, as a host does before it opens the store. */
+function withContextTables(db: DatabaseSync): DatabaseSync {
+  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+  return db;
+}
+
 const sqlite = new Sqlite();
 
 describe('Delete Chat', () => {
   describe('Basic Deletion', () => {
     it('should not affect other chats when deleting one', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create two chats
       const engine1 = new ContextEngine({
         store,
@@ -51,7 +61,9 @@ describe('Delete Chat', () => {
   describe('Cascading Deletes', () => {
     it('should handle chat with deep message chains', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       const engine = new ContextEngine({
         store,
         chatId: 'deep-chain-chat',
@@ -80,7 +92,9 @@ describe('Delete Chat', () => {
   describe('Transaction Safety', () => {
     it('should be atomic - complete deletion or nothing', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       const engine = new ContextEngine({
         store,
         chatId: 'atomic-chat',
@@ -107,7 +121,9 @@ describe('Delete Chat', () => {
 
     it('should handle deletion of chat with many messages', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       const engine = new ContextEngine({
         store,
         chatId: 'large-chat',
@@ -138,7 +154,9 @@ describe('Delete Chat', () => {
   describe('Edge Cases', () => {
     it('should handle deleting chat with empty title', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await store.upsertChat({
         id: 'no-title-chat',
         userId: 'alice',
@@ -164,7 +182,9 @@ describe('Delete Chat', () => {
       (chatId) =>
         it(`should handle the chatId ${chatId} with special characters`, async () => {
           await using database = await sqlite.database();
-          const store = new SqliteContextStore(database.connection);
+          const store = new SqliteContextStore(
+            withContextTables(database.connection),
+          );
           await store.upsertChat({ id: chatId, userId: 'alice' });
 
           const result = await store.deleteChat(chatId);
@@ -181,7 +201,9 @@ describe('Delete Chat', () => {
 
     it('should handle very long chatId', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       const longChatId = 'c'.repeat(500);
 
       await store.upsertChat({ id: longChatId, userId: 'alice' });
@@ -197,7 +219,9 @@ describe('Delete Chat', () => {
   describe('Concurrent Operations', () => {
     it('should handle concurrent deletion of different chats', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create 10 chats
       for (let i = 0; i < 10; i++) {
         await store.upsertChat({ id: `concurrent-${i}`, userId: 'alice' });
@@ -220,7 +244,9 @@ describe('Delete Chat', () => {
 
     it('should not affect concurrent reads of other chats', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create chats
       for (let i = 0; i < 5; i++) {
         const engine = new ContextEngine({

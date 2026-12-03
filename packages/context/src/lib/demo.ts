@@ -1,4 +1,5 @@
 import { openai } from '@ai-sdk/openai';
+import { open } from '@zukhruf/sqlite-open';
 
 import { input, printer } from '@deepagents/agent';
 
@@ -35,10 +36,14 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   });
 }
 
+using db = open('./demo-context.sqlite');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+
 const context = new ContextEngine({
   chatId: 'demo-chat',
   userId: 'demo-user',
-  store: new SqliteContextStore('./demo-context.sqlite'),
+  store: new SqliteContextStore(db),
 });
 context.set(
   reminder('make sure to list learn about available file system tools', {

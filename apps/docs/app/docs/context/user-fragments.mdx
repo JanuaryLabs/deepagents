@@ -126,6 +126,8 @@ correction('revenue calculation', 'Must exclude refunds and chargebacks');
 Here is a full setup using `ContextEngine` with multiple user fragments:
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import {
   ContextEngine,
   SqliteContextStore,
@@ -139,7 +141,10 @@ import {
   user,
 } from '@deepagents/context';
 
-const store = new SqliteContextStore('./chat.db');
+const db = open('./chat.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',

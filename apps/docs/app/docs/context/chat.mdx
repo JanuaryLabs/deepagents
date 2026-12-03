@@ -10,6 +10,8 @@ A chat is the top-level container for a conversation. It holds messages, branche
 Chats are created automatically when `ContextEngine` first initializes (on `save()` or `resolve()`). You provide a `chatId` and `userId`:
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import {
   ContextEngine,
   SqliteContextStore,
@@ -19,7 +21,10 @@ import {
   user,
 } from '@deepagents/context';
 
-const store = new SqliteContextStore('./app.db');
+const db = open('./app.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 
 const context = new ContextEngine({
   store,
@@ -232,7 +237,10 @@ Each call to `trackUsage()` adds to the running total. Concurrent calls are safe
 ### Shared Store, User-Scoped Queries
 
 ```typescript
-const store = new SqliteContextStore('./app.db');
+const db = open('./app.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 
 function getUserChats(userId: string) {
   return store.listChats({ userId, limit: 50 });
@@ -262,6 +270,7 @@ async function deleteUserChat(chatId: string, userId: string) {
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { open } from '@zukhruf/sqlite-open';
 import { generateText } from 'ai';
 
 import {
@@ -273,7 +282,10 @@ import {
   user,
 } from '@deepagents/context';
 
-const store = new SqliteContextStore('./chats.db');
+const db = open('./chats.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 
 async function sendMessage(chatId: string, userId: string, text: string) {
   const context = new ContextEngine({ store, chatId, userId }).set(

@@ -5,12 +5,26 @@ import assert from 'node:assert';
 import {
   ContextEngine,
   PostgresContextStore,
+  PostgresStoreDatabase,
+  type PostgresStoreOptions,
   XmlRenderer,
   assistantText,
   user,
 } from '@deepagents/context';
 
 import { buildSandbox } from '../helpers/build-sandbox.ts';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresContextTables(
+  options: PostgresStoreOptions,
+): Promise<PostgresStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresContextStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -21,9 +35,11 @@ describe('User Chat Management', () => {
     it('should list only chats belonging to specific user', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       const aliceChat1 = new ContextEngine({
         store,
         chatId: 'alice-list-1',
@@ -66,9 +82,11 @@ describe('User Chat Management', () => {
     it('should return empty array for user with no chats', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       const noChats = await store.listChats({
         userId: 'nonexistent-user-xyz',
       });
@@ -80,9 +98,11 @@ describe('User Chat Management', () => {
     it('should isolate conversation history per user', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       const aliceEngine = new ContextEngine({
         store,
         chatId: 'alice-iso-private',
@@ -114,9 +134,11 @@ describe('User Chat Management', () => {
     it('should include userId in ChatInfo when listing', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       await new ContextEngine({
         store,
         chatId: 'chatinfo-test',
@@ -132,9 +154,11 @@ describe('User Chat Management', () => {
     it('should handle userId with special characters', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       const specialUserIds = [
         'user@example.com',
         'user-with-dashes',
@@ -154,9 +178,11 @@ describe('User Chat Management', () => {
     it('should handle userId with unicode characters', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       const unicodeUserIds = ['用户123', 'пользователь', 'المستخدم'];
 
       for (const userId of unicodeUserIds) {
@@ -176,9 +202,11 @@ describe('User Chat Management', () => {
     it('should handle very long userId strings', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       const longUserId = 'u'.repeat(200);
 
       await store.upsertChat({ id: 'long-user-chat', userId: longUserId });
@@ -191,9 +219,11 @@ describe('User Chat Management', () => {
     it('should handle pagination correctly with userId filter', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       for (let i = 0; i < 10; i++) {
         await store.upsertChat({
           id: `page-alice-${i}`,
@@ -249,9 +279,11 @@ describe('User Chat Management', () => {
       it(`should give ${userId} its own 5 chats when chats for different users are created concurrently`, async () => {
         await using container = await testPostgres.database();
 
-        const store = await PostgresContextStore.create({
-          pool: container.pool(),
-        });
+        const store = await PostgresContextStore.open(
+          await withPostgresContextTables({
+            pool: container.pool(),
+          }),
+        );
         const createPromises = users.flatMap((owner, userIndex) =>
           Array.from({ length: 5 }, (_, i) =>
             store.upsertChat({
@@ -280,9 +312,11 @@ describe('Message Upsert', () => {
   it('should update FTS/tsvector index on upsert', async () => {
     await using container = await testPostgres.database();
 
-    const store = await PostgresContextStore.create({
-      pool: container.pool(),
-    });
+    const store = await PostgresContextStore.open(
+      await withPostgresContextTables({
+        pool: container.pool(),
+      }),
+    );
     await store.upsertChat({ id: 'upsert-fts-chat', userId: 'user-1' });
 
     await store.addMessage({

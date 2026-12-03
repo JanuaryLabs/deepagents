@@ -4,6 +4,7 @@ import pMemoize from 'p-memoize';
 import type { Notification, Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
+import { assertSqlIdentifier } from '../sql-identifier.ts';
 import { parseJson } from '../store/columns.ts';
 import { lockSchemaDDL } from '../store/postgres-schema-lock.ts';
 import type { StreamChange, StreamChangeSource } from './change-source.ts';
@@ -110,8 +111,8 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
   private constructor(options: PostgresNotifyChangeSourceOptions) {
     const schema = options.schema ?? 'public';
     const channel = options.channel ?? DEFAULT_POSTGRES_STREAM_CHANGES_CHANNEL;
-    assertIdentifier(schema, 'schema');
-    assertIdentifier(channel, 'channel');
+    assertSqlIdentifier(schema, 'schema');
+    assertSqlIdentifier(channel, 'channel');
     this.#schema = schema;
     this.#channel = channel;
     this.#pool = options.pool;
@@ -258,10 +259,4 @@ function parsePayload(
 
 function quoteIdentifier(value: string): string {
   return `"${value.replaceAll('"', '""')}"`;
-}
-
-function assertIdentifier(value: string, label: string): void {
-  if (!/^[a-zA-Z_]\w*$/.test(value)) {
-    throw new Error(`Invalid ${label} name: "${value}"`);
-  }
 }

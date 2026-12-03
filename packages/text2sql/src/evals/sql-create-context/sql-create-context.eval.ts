@@ -1,4 +1,5 @@
 import { open } from '@zukhruf/sqlite-open';
+import { mkdirSync } from 'node:fs';
 import OpenAI from 'openai';
 import z from 'zod';
 
@@ -180,6 +181,10 @@ const evalDataset = rangeSelection
   ? dataset(DATASET).pick(rangeSelection.indexes)
   : dataset(DATASET);
 
+mkdirSync('.evals', { recursive: true });
+const storeDatabase = open('.evals/store.sqlite');
+RunStore.declaration.apply(storeDatabase, { rows: 'keep' });
+
 const run = evaluate({
   name: suiteName,
   models: EVAL_MODELS.map((m) => ({ name: m.name, model: m.input.model })),
@@ -211,7 +216,7 @@ const run = evaluate({
   scorers: { sql: sqlSemanticMatch },
   reporters: [consoleReporter(), jsonReporter()],
   maxConcurrency: 5,
-  store: new RunStore('.evals/store.sqlite'),
+  store: new RunStore(storeDatabase),
 });
 
 // Default behavior is failed-only to support iterative debugging loops.

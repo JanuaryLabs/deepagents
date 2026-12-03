@@ -137,6 +137,7 @@ async function serve(
   const directory = resources.use(
     await new TemporaryFiles().directory('react-genai-zukhruf-'),
   );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
   const storage = resources.use(
     await EmbeddedAgentStorage.open({ directory: directory.path }),
   );

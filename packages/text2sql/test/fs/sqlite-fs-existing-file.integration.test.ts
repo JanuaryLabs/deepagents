@@ -10,9 +10,10 @@ describe('SqliteFs on an existing file', () => {
   it('adds a column a table lacks and keeps its rows', async () => {
     await using database = await sqlite.database();
     // No release made an fs_entries table without symlinkTarget. The short
-    // table is written by hand, to see the store bring a table up to its
-    // declaration. The index and fs_chunks are the text the previous release
-    // wrote, unindented, so only fs_entries differs from the declaration.
+    // table is written by hand, to see the host's apply bring a table up to
+    // its declaration. The index and fs_chunks are the text the previous
+    // release wrote, unindented, so only fs_entries differs from the
+    // declaration.
     database.connection.exec(`
 CREATE TABLE fs_entries (
   path TEXT PRIMARY KEY,
@@ -35,9 +36,12 @@ INSERT INTO fs_entries (path, type, mode, size, mtime) VALUES
 INSERT INTO fs_chunks (path, chunkIndex, data) VALUES
   ('/old.txt', 0, CAST('old content' AS BLOB));
 `);
-    database.connection.close();
 
-    const sqliteFs = new SqliteFs({ dbPath: database.path, root: '/' });
+    SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+    const sqliteFs = new SqliteFs({
+      database: database.connection,
+      root: '/',
+    });
     await sqliteFs.symlink('/old.txt', '/link.txt');
 
     assert.strictEqual(await sqliteFs.readFile('/old.txt'), 'old content');

@@ -1,9 +1,12 @@
 import type { LanguageModelV4FunctionTool } from '@ai-sdk/provider';
 import { TemporaryFiles } from '@zukhruf/fs';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -39,6 +42,13 @@ import {
 } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
 
 function toolCallResponse(toolName: string, input: unknown) {
   return toolCallResult({
@@ -89,9 +99,11 @@ function functionTools(tools: unknown): LanguageModelV4FunctionTool[] {
 
 function harness() {
   const store = new InMemoryContextStore();
-  const streamStore = new SqliteStreamStore(':memory:');
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStore = new SqliteStreamStore(streamStoreDatabase);
   const streams = streamsFor(streamStore);
-  const mailboxStore = new SqliteMailboxStore(':memory:');
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
   return {
     store,
@@ -100,8 +112,8 @@ function harness() {
     mailboxStore,
     queue,
     [Symbol.dispose]() {
-      streamStore.close();
-      mailboxStore.close();
+      streamStoreDatabase.close();
+      mailboxStoreDatabase.close();
     },
   };
 }
@@ -198,9 +210,11 @@ test('a team injects root guidance, spawn guidance, namespace, and wait bounds',
 
 test('wait_agent clamps a below-minimum timeout and reports it to the model', async () => {
   const store = new InMemoryContextStore();
-  const streamStore = new SqliteStreamStore(':memory:');
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStore = new SqliteStreamStore(streamStoreDatabase);
   const streams = streamsFor(streamStore);
-  const mailboxStore = new SqliteMailboxStore(':memory:');
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
   const conversation = { chatId: 'root-chat', userId: 'user-1' };
   let runtime: AgentHost;
@@ -268,8 +282,8 @@ test('wait_agent clamps a below-minimum timeout and reports it to the model', as
     try {
       await delivery;
     } finally {
-      streamStore.close();
-      mailboxStore.close();
+      streamStoreDatabase.close();
+      mailboxStoreDatabase.close();
     }
   }
 });

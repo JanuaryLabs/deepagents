@@ -1,6 +1,9 @@
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { type UIMessage, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
 
@@ -29,6 +32,13 @@ import {
 } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
 
 /** Message metadata the turn executor writes for delivered mail. */
 const communicationMessageMetadataSchema = z.object({
@@ -114,9 +124,11 @@ async function runtimeHarness(options?: {
   toolApproval?: AgentDeclaration['toolApproval'];
 }) {
   const contextStore = options?.contextStore ?? new InMemoryContextStore();
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore =
-    options?.mailboxStore ?? new SqliteMailboxStore(':memory:');
-  const streamStore = new SqliteStreamStore(':memory:');
+    options?.mailboxStore ?? new SqliteMailboxStore(mailboxStoreDatabase);
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStore = new SqliteStreamStore(streamStoreDatabase);
   const queue = options?.queue ?? new ManualTurnQueue();
   const runtimeSetup = new AgentRuntime({
     ...declaration(options?.model ?? textModel()),
@@ -140,8 +152,8 @@ async function runtimeHarness(options?: {
     streamStore,
     mailboxStore,
     close() {
-      mailboxStore.close();
-      streamStore.close();
+      mailboxStoreDatabase.close();
+      streamStoreDatabase.close();
     },
   };
 }
@@ -305,8 +317,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       },
     });
     const contextStore = new InMemoryContextStore();
-    const mailboxStore = new SqliteMailboxStore(':memory:');
-    const streamStore = new SqliteStreamStore(':memory:');
+    const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+    const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+    const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+    const streamStore = new SqliteStreamStore(streamStoreDatabase);
     const queue = new ManualTurnQueue();
     const runtimeOptions = {
       store: contextStore,
@@ -359,8 +373,8 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       );
       assert.equal(await mailboxStore.hasPending(researcher), false);
     } finally {
-      mailboxStore.close();
-      streamStore.close();
+      mailboxStoreDatabase.close();
+      streamStoreDatabase.close();
     }
   });
 
@@ -373,8 +387,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       },
     });
     const contextStore = new InMemoryContextStore();
-    const mailboxStore = new SqliteMailboxStore(':memory:');
-    const streamStore = new SqliteStreamStore(':memory:');
+    const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+    const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+    const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+    const streamStore = new SqliteStreamStore(streamStoreDatabase);
     const queue = new ManualTurnQueue();
     const runtimeOptions = {
       store: contextStore,
@@ -418,15 +434,17 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       assert.match(JSON.stringify(prompts[1]), /second triggered task/);
       assert.equal(await mailboxStore.hasPending(researcher), false);
     } finally {
-      mailboxStore.close();
-      streamStore.close();
+      mailboxStoreDatabase.close();
+      streamStoreDatabase.close();
     }
   });
 
   it('does not wake an idle target when queue-only mail commits after the durable turn handoff', async () => {
     const contextStore = new InMemoryContextStore();
-    const mailboxStore = new SqliteMailboxStore(':memory:');
-    const streamStore = new SqliteStreamStore(':memory:');
+    const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+    const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+    const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+    const streamStore = new SqliteStreamStore(streamStoreDatabase);
     const queue = new ManualTurnQueue();
     const runtimeOptions = {
       store: contextStore,
@@ -469,8 +487,8 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       );
       assert.equal(await mailboxStore.hasPending(researcher), true);
     } finally {
-      mailboxStore.close();
-      streamStore.close();
+      mailboxStoreDatabase.close();
+      streamStoreDatabase.close();
     }
   });
 

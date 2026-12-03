@@ -1,22 +1,23 @@
-import { Declaration } from '@zukhruf/sqlite-drift';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 
-import { statements } from './ddl.sqlite.ts';
+import { declaration } from './ddl.sqlite.ts';
 import { AdmittedMessageStore } from './store.ts';
-
-const tables = new Declaration(statements, { rows: 'keep' });
 
 const digestRowSchema = z.object({ digest: z.string() }).optional();
 
 /** SQLite digests of admitted messages, on the connection it is given. */
 export class SqliteAdmittedMessageStore extends AdmittedMessageStore {
+  /** The table of the store; the host applies it with `rows: 'keep'` before the store opens. */
+  static readonly declaration = declaration;
+
   readonly #database: DatabaseSync;
 
+  /** Throws `SchemaDriftError` when the database does not store the declaration; runs no DDL. */
   constructor(database: DatabaseSync) {
     super();
+    declaration.check(database);
     this.#database = database;
-    tables.apply(database);
   }
 
   override async digestOf(turnId: string): Promise<string | undefined> {

@@ -106,7 +106,7 @@ async function advisoryWaiters(pool: Pool): Promise<number> {
   return rows[0]?.waiting ?? 0;
 }
 
-test('create refuses a PgBoss on another database than the pool, naming both databases', async () => {
+test('open refuses a PgBoss on another database than the pool, naming both databases', async () => {
   await using resources = new AsyncDisposableStack();
   const storesDatabase = resources.use(await testPostgres.database());
   const bossDatabase = resources.use(await testPostgres.database());
@@ -116,7 +116,7 @@ test('create refuses a PgBoss on another database than the pool, naming both dat
     (await db.query<{ name: string }>('SELECT current_database() AS name'))
       .rows[0]?.name;
 
-  const failure = await PostgresAgentStorage.create({ pool, boss }).catch(
+  const failure = await PostgresAgentStorage.open({ pool, boss }).catch(
     (error: unknown) => error,
   );
 
@@ -134,7 +134,8 @@ test('an admission whose work throws leaves none of its chat, stream, mail and t
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await using storage = await PostgresAgentStorage.create({
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using storage = await PostgresAgentStorage.open({
     pool: database.pool(),
     boss,
   });
@@ -164,7 +165,8 @@ test('a session terminated in the middle of an admission leaves none of its writ
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await using storage = await PostgresAgentStorage.create({
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using storage = await PostgresAgentStorage.open({
     pool: database.pool(),
     boss,
   });
@@ -222,11 +224,12 @@ test('two storages on separate pools admit one tree in turn: the second starts a
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await using first = await PostgresAgentStorage.create({
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using first = await PostgresAgentStorage.open({
     pool: database.pool(),
     boss,
   });
-  await using second = await PostgresAgentStorage.create({
+  await using second = await PostgresAgentStorage.open({
     pool: database.pool(),
     boss,
   });
@@ -276,11 +279,12 @@ test('an admission to another tree runs while one tree is held', async (t) => {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await using first = await PostgresAgentStorage.create({
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using first = await PostgresAgentStorage.open({
     pool: database.pool(),
     boss,
   });
-  await using second = await PostgresAgentStorage.create({
+  await using second = await PostgresAgentStorage.open({
     pool: database.pool(),
     boss,
   });
@@ -332,12 +336,13 @@ test('two storages on one database whose turn queues differ each keep their sand
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await using first = await PostgresAgentStorage.create({
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using first = await PostgresAgentStorage.open({
     pool: database.pool(),
     boss,
     queue: { queue: 'tree-a' },
   });
-  await using second = await PostgresAgentStorage.create({
+  await using second = await PostgresAgentStorage.open({
     pool: database.pool(),
     boss,
     queue: { queue: 'tree-b' },

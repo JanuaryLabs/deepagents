@@ -51,7 +51,8 @@ const traceSummaries = z.array(z.record(z.string(), z.unknown()));
 /** These turns never use the sandbox; the toolkit only needs a real one to start. */
 const unusedSandbox = defineSandbox(new VirtualSandboxEnvironment());
 
-function openStorage(directory: string) {
+async function openStorage(directory: string) {
+  await EmbeddedAgentStorage.install({ directory: join(directory, 'storage') });
   return EmbeddedAgentStorage.open({ directory: join(directory, 'storage') });
 }
 

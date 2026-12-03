@@ -34,6 +34,7 @@ import {
 import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
 import {
   type ScheduledTaskTransaction,
+  ScheduledTasks,
   schedules,
   schedulesCapabilities,
 } from '@deepagents/experimental/zukhruf/schedules';
@@ -43,6 +44,22 @@ import {
   textResult,
   toolCallResult,
 } from '../../../testing/stream-results.fixture.ts';
+
+/** Installs the storage in its directory, as a host does before the first open, then opens it. */
+async function openEmbeddedStorage(
+  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+) {
+  await EmbeddedAgentStorage.install(options);
+  return EmbeddedAgentStorage.open(options);
+}
+
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
 
 const MOUNT = '/zukhruf/v1';
 
@@ -94,7 +111,7 @@ const storages = [
         await new TemporaryFiles().directory('zukhruf-'),
       );
       const storage = resources.use(
-        await EmbeddedAgentStorage.open({ directory: directory.path }),
+        await openEmbeddedStorage({ directory: directory.path }),
       );
       const transaction: ScheduledTaskTransaction = (operation) =>
         storage.queueDatabase.transaction((tx) => operation(fromPglite(tx)));
@@ -111,7 +128,7 @@ const storages = [
       resources.defer(() => boss.stop({ graceful: false }));
       const pool = database.pool();
       const storage = resources.use(
-        await PostgresAgentStorage.create({
+        await openPostgresStorage({
           pool,
           boss,
           queue: { pollingIntervalSeconds: 0.5 },
@@ -858,6 +875,7 @@ void describe.each(storages, ({ name, open }) =>
     test(`${name}: an archived session runs nothing on its own: a schedules run that targets it fails with the session archived, and a cron occurrence of it that falls due is skipped while its availability follow-up finishes without a retry and the cron is kept; once unarchived, the next schedules run and the cron's next occurrence run in it`, async (t) => {
       await using resources = new AsyncDisposableStack();
       const { storage, boss, transaction } = await open(resources);
+      await ScheduledTasks.install({ boss, transaction });
       const scheduled = schedules({
         queue: `scheduled-${randomUUID()}`,
         reconciliationIntervalMs: 50,

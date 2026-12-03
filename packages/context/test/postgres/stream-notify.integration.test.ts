@@ -6,12 +6,26 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   PostgresNotifyChangeSource,
+  PostgresStoreDatabase,
   PostgresStreamStore,
+  type PostgresStreamStoreOptions,
   type StreamChange,
   type StreamChunkData,
   type StreamData,
   StreamManager,
 } from '@deepagents/context';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresStreamTables(
+  options: PostgresStreamStoreOptions,
+): Promise<PostgresStreamStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresStreamStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
 
 const POSTGRES_18 = { image: 'postgres:18-alpine' };
 
@@ -65,10 +79,12 @@ async function withNotifySource<T>(
   await using container = await testPostgres.database();
 
   const schema = testSchema();
-  const store = await PostgresStreamStore.create({
-    pool: container.pool(),
-    schema,
-  });
+  const store = await PostgresStreamStore.open(
+    await withPostgresStreamTables({
+      pool: container.pool(),
+      schema,
+    }),
+  );
   const source = await PostgresNotifyChangeSource.create({
     pool: container.pool(),
     schema,
@@ -95,10 +111,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
   it('installs its triggers while other sources install them at the same time', async (t) => {
     await using container = await testPostgres.database();
     const schema = testSchema();
-    const store = await PostgresStreamStore.create({
-      pool: container.pool(),
-      schema,
-    });
+    const store = await PostgresStreamStore.open(
+      await withPostgresStreamTables({
+        pool: container.pool(),
+        schema,
+      }),
+    );
 
     const results = await Promise.allSettled(
       Array.from({ length: 3 }, () =>
@@ -147,10 +165,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
   it('opens on installed triggers while other sources open at the same time', async (t) => {
     await using container = await testPostgres.database();
     const schema = testSchema();
-    const store = await PostgresStreamStore.create({
-      pool: container.pool(),
-      schema,
-    });
+    const store = await PostgresStreamStore.open(
+      await withPostgresStreamTables({
+        pool: container.pool(),
+        schema,
+      }),
+    );
     const initial = await PostgresNotifyChangeSource.create({
       pool: container.pool(),
       schema,
@@ -262,10 +282,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       await store.createStream(other);
 
       const otherSchema = testSchema();
-      const otherStore = await PostgresStreamStore.create({
-        pool: database.pool(),
-        schema: otherSchema,
-      });
+      const otherStore = await PostgresStreamStore.open(
+        await withPostgresStreamTables({
+          pool: database.pool(),
+          schema: otherSchema,
+        }),
+      );
       const otherSource = await PostgresNotifyChangeSource.create({
         pool: database.pool(),
         schema: otherSchema,
@@ -327,7 +349,9 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
 
     const schema = testSchema();
     const pool = container.pool({ max: 1 });
-    const store = await PostgresStreamStore.create({ pool, schema });
+    const store = await PostgresStreamStore.open(
+      await withPostgresStreamTables({ pool, schema }),
+    );
     const source = await PostgresNotifyChangeSource.create({ pool, schema });
 
     const ac = new AbortController();
@@ -367,7 +391,9 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     await using container = await testPostgres.database();
     const schema = testSchema();
     const pool = container.pool();
-    await PostgresStreamStore.create({ pool, schema });
+    await PostgresStreamStore.open(
+      await withPostgresStreamTables({ pool, schema }),
+    );
     const source = await PostgresNotifyChangeSource.create({ pool, schema });
     const iterator = source
       .subscribe('listening-at-close', new AbortController().signal)
@@ -389,7 +415,9 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
 
     const schema = testSchema();
     const pool = container.pool({ max: 1 });
-    const store = await PostgresStreamStore.create({ pool, schema });
+    const store = await PostgresStreamStore.open(
+      await withPostgresStreamTables({ pool, schema }),
+    );
     const source = await PostgresNotifyChangeSource.create({ pool, schema });
 
     const blocker = await pool.connect();
@@ -464,7 +492,9 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       // Above one connect through an SSH forward to a remote engine.
       connectionTimeoutMillis: 2_000,
     });
-    const store = await PostgresStreamStore.create({ pool, schema });
+    const store = await PostgresStreamStore.open(
+      await withPostgresStreamTables({ pool, schema }),
+    );
     const source = await PostgresNotifyChangeSource.create({ pool, schema });
     // Holds the pool's only connection, so the LISTEN setup cannot connect.
     const blocker = await pool.connect();

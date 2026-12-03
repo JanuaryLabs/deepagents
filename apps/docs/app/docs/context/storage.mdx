@@ -14,15 +14,25 @@ The storage system persists conversation history using a graph-based model. Mess
 
 File-based persistence using the built-in `node:sqlite` module in Node.js 24.9.0 or later.
 
-When given a file path, `SqliteContextStore` opens it through
-`@zukhruf/sqlite-open`, enabling write-ahead logging (WAL) and a five-second
-busy timeout. If you pass an existing connection, the store preserves its
-journal mode and busy timeout.
+`SqliteContextStore` takes a `DatabaseSync` you open. `open()` of
+`@zukhruf/sqlite-open` enables write-ahead logging (WAL) and a five-second busy
+timeout; the store preserves the journal mode and busy timeout of the
+connection you give it, and never closes it.
+
+The store declares its tables in two `SqliteDeclaration`s of
+`@zukhruf/schema-drift`. Your code applies them before it constructs the
+store, at deploy or at start; the constructor only checks the database and
+runs no DDL:
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import { ContextEngine, SqliteContextStore } from '@deepagents/context';
 
-const store = new SqliteContextStore('./chat.db');
+const db = open('./chat.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',
@@ -33,17 +43,25 @@ const context = new ContextEngine({
 **Requirements:**
 
 - Node.js 24.9.0 or later (uses `node:sqlite` and its prepared statement cache)
-- No additional packages needed
+- `npm install @zukhruf/sqlite-open`
 
 **Features:**
 
-- Creates the database file and its tables on first use. Schema updates preserve
-  chats, messages, branches, and checkpoints.
+- `declaration` holds the chats, messages, branches, and checkpoints tables.
+  Applying it with `rows: 'keep'` brings an older database to the declared
+  shape and keeps its rows.
 - FTS5 full-text search
 - Single file, easy to back up
 
-If the `messages_fts` schema changes, the store recreates the search table empty.
-Stored messages remain available through history APIs, but the store does not
+When the database lacks a declared table, or stores an older shape of one,
+`new SqliteContextStore(db)` throws `SchemaDriftError`, which names each
+missing or stale object. Apply the declarations, then construct the store
+again.
+
+`searchDeclaration` holds the `messages_fts` virtual table. A virtual table
+cannot keep its rows, so it is applied with `rows: 'replace'`: when its
+declared shape changes, applying it recreates the search table empty. Stored
+messages remain available through history APIs, but the store does not
 automatically repopulate the search table from those messages.
 
 </Tab>
@@ -54,10 +72,21 @@ Production-ready persistence with PostgreSQL.
 ```typescript
 import pg from 'pg';
 
-import { ContextEngine, PostgresContextStore } from '@deepagents/context';
+import {
+  ContextEngine,
+  PostgresContextStore,
+  PostgresStoreDatabase,
+} from '@deepagents/context';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const store = await PostgresContextStore.create({ pool });
+
+// At deploy or at start: make the schema store the declared tables.
+await PostgresContextStore.declaration().apply(
+  new PostgresStoreDatabase(pool).session,
+  { rows: 'keep' },
+);
+
+const store = await PostgresContextStore.open({ pool });
 
 const context = new ContextEngine({
   store,
@@ -87,17 +116,27 @@ await pool.end();
 Scope all tables under a specific PostgreSQL schema for multi-tenant isolation:
 
 ```typescript
-const store = await PostgresContextStore.create({ pool, schema: 'tenant_one' });
+await PostgresContextStore.declaration('tenant_one').apply(
+  new PostgresStoreDatabase(pool, 'tenant_one').session,
+  { rows: 'keep' },
+);
+const store = await PostgresContextStore.open({ pool, schema: 'tenant_one' });
 ```
 
-The store creates the schema if it does not exist and qualifies all table and index names with the schema prefix.
+Applying the declaration creates the schema if it does not exist and qualifies all table and index names with the schema prefix.
 
-### Opening the store
+### Applying the declaration and opening the store
 
-Open the store with `PostgresContextStore.create()`. It creates the schema
-objects before it returns, so the store is ready to use. A transaction-scoped
-advisory lock serializes initialization for callers opening the same schema.
-If initialization fails, the factory rejects with the error.
+`PostgresContextStore.declaration(schema)` is a `PostgresDeclaration` of
+`@zukhruf/schema-drift`: the schema, its tables and indexes, and the ledger of
+`@zukhruf/schema-drift` in the same schema. Your code applies it when it
+chooses, at deploy or at start, with a role that may create in the schema.
+`apply` runs in one transaction, and `rows: 'keep'` brings an older schema to
+the declared shape and keeps its chats, messages, branches, and checkpoints.
+
+`PostgresContextStore.open()` only checks the schema and runs no DDL. When an
+object is missing or stale, it rejects with `SchemaDriftError`, which names
+each one.
 
 ### The pool is the host's
 
@@ -112,25 +151,30 @@ creates a pool of its own, which also means a pool from another copy of `pg`
 Enterprise persistence with Microsoft SQL Server.
 
 ```typescript
-import { ContextEngine, SqlServerContextStore } from '@deepagents/context';
+import mssql from 'mssql';
 
-// Connection string
-const store = await SqlServerContextStore.create({
-  pool: 'Server=localhost;Database=mydb;User Id=sa;Password=secret;TrustServerCertificate=true',
-});
+import {
+  ContextEngine,
+  SqlServerContextStore,
+  sqlServerSession,
+} from '@deepagents/context';
 
-// Or config object
-const store = await SqlServerContextStore.create({
-  pool: {
-    server: 'localhost',
-    database: 'mydb',
-    user: 'sa',
-    password: 'secret',
-    options: {
-      trustServerCertificate: true,
-    },
+const pool = await new mssql.ConnectionPool({
+  server: 'localhost',
+  database: 'mydb',
+  user: 'sa',
+  password: 'secret',
+  options: {
+    trustServerCertificate: true,
   },
+}).connect();
+
+// At deploy or at start: make the schema store the declared tables.
+await SqlServerContextStore.declaration().apply(sqlServerSession(pool), {
+  rows: 'keep',
 });
+
+const store = await SqlServerContextStore.open({ pool });
 
 const context = new ContextEngine({
   store,
@@ -138,15 +182,15 @@ const context = new ContextEngine({
   userId: 'user-001',
 });
 
-// Close connection when done
-await store.close();
+// The pool is yours: close it when done.
+await pool.close();
 ```
 
 **Requirements:**
 
 - `npm install mssql`
 - SQL Server 2016+
-- A connection pool with at least two connections available during initialization
+- A connection pool with at least two connections available during `open()`
 
 **Features:**
 
@@ -155,10 +199,20 @@ await store.close();
 - Falls back to LIKE search if FTS unavailable
 - Enterprise integration
 
-`SqlServerContextStore.create()` holds a schema-specific application lock while
-creating the schema objects. The lock uses one pooled connection, and the DDL
-runs through other connections because full-text DDL cannot run inside a user
-transaction. The lock is released when initialization succeeds or fails.
+`SqlServerContextStore.declaration(schema)` (default `'dbo'`) is a
+`SqlServerDeclaration` of `@zukhruf/schema-drift`: the schema, its tables and
+indexes, and the ledger. Your code applies it through `sqlServerSession(pool)`
+with a connected `ConnectionPool`. `open()` also accepts a connection string or
+a config object for `pool`; the store then owns that pool and `store.close()`
+closes it.
+
+`SqlServerContextStore.open()` checks the declared objects and rejects with
+`SchemaDriftError` when one is missing or stale. A declaration cannot hold the
+full-text catalog and index of `messages_fts`, so `open()` still creates them
+when they are missing. It holds a schema-specific application lock while it
+does: the lock uses one pooled connection, and the full-text DDL runs through
+other connections because it cannot run inside a user transaction. The lock is
+released when the open succeeds or fails.
 
 </Tab>
 <Tab value="In-Memory">
@@ -300,9 +354,9 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 All table and index names are qualified with the configured schema (defaults to `public`). The example below uses `public` as the schema:
 
 ```sql
-CREATE SCHEMA IF NOT EXISTS "public";
+CREATE SCHEMA "public";
 
-CREATE TABLE IF NOT EXISTS "public"."chats" (
+CREATE TABLE "public"."chats" (
   id TEXT PRIMARY KEY,
   userId TEXT NOT NULL,
   title TEXT,
@@ -311,26 +365,29 @@ CREATE TABLE IF NOT EXISTS "public"."chats" (
   updatedAt BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT
 );
 
-CREATE INDEX IF NOT EXISTS "idx_public_chats_updatedAt" ON "public"."chats"(updatedAt);
-CREATE INDEX IF NOT EXISTS "idx_public_chats_userId" ON "public"."chats"(userId);
-CREATE INDEX IF NOT EXISTS "idx_public_chats_metadata" ON "public"."chats" USING GIN (metadata);
+CREATE INDEX "idx_chats_updatedAt" ON "public"."chats"(updatedAt);
 
-CREATE TABLE IF NOT EXISTS "public"."messages" (
+CREATE INDEX "idx_chats_userId" ON "public"."chats"(userId);
+
+CREATE INDEX "idx_chats_metadata" ON "public"."chats" USING GIN (metadata);
+
+CREATE TABLE "public"."messages" (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   parentId TEXT,
   name TEXT NOT NULL,
   type TEXT,
-  payload JSONB NOT NULL,
+  data JSONB NOT NULL,
   createdAt BIGINT NOT NULL,
   FOREIGN KEY (chatId) REFERENCES "public"."chats"(id) ON DELETE CASCADE,
   FOREIGN KEY (parentId) REFERENCES "public"."messages"(id)
 );
 
-CREATE INDEX IF NOT EXISTS "idx_public_messages_chatId" ON "public"."messages"(chatId);
-CREATE INDEX IF NOT EXISTS "idx_public_messages_parentId" ON "public"."messages"(parentId);
+CREATE INDEX "idx_messages_chatId" ON "public"."messages"(chatId);
 
-CREATE TABLE IF NOT EXISTS "public"."branches" (
+CREATE INDEX "idx_messages_parentId" ON "public"."messages"(parentId);
+
+CREATE TABLE "public"."branches" (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -342,10 +399,11 @@ CREATE TABLE IF NOT EXISTS "public"."branches" (
   UNIQUE(chatId, name)
 );
 
-CREATE INDEX IF NOT EXISTS "idx_public_branches_chatId" ON "public"."branches"(chatId);
-CREATE INDEX IF NOT EXISTS "idx_public_branches_headMessageId" ON "public"."branches"(headMessageId);
+CREATE INDEX "idx_branches_chatId" ON "public"."branches"(chatId);
 
-CREATE TABLE IF NOT EXISTS "public"."checkpoints" (
+CREATE INDEX "idx_branches_headMessageId" ON "public"."branches"(headMessageId);
+
+CREATE TABLE "public"."checkpoints" (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -356,32 +414,21 @@ CREATE TABLE IF NOT EXISTS "public"."checkpoints" (
   UNIQUE(chatId, name)
 );
 
-CREATE INDEX IF NOT EXISTS "idx_public_checkpoints_chatId" ON "public"."checkpoints"(chatId);
-CREATE INDEX IF NOT EXISTS "idx_public_checkpoints_messageId" ON "public"."checkpoints"(messageId);
+CREATE INDEX "idx_checkpoints_chatId" ON "public"."checkpoints"(chatId);
 
-CREATE TABLE IF NOT EXISTS "public"."messages_fts" (
+CREATE INDEX "idx_checkpoints_messageId" ON "public"."checkpoints"(messageId);
+
+CREATE TABLE "public"."messages_fts" (
   messageId TEXT PRIMARY KEY REFERENCES "public"."messages"(id) ON DELETE CASCADE,
   chatId TEXT NOT NULL,
   name TEXT NOT NULL,
   content TEXT NOT NULL,
-  content_vector TSVECTOR
+  content_vector TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
 );
 
-CREATE INDEX IF NOT EXISTS "idx_public_messages_fts_vector" ON "public"."messages_fts" USING GIN(content_vector);
-CREATE INDEX IF NOT EXISTS "idx_public_messages_fts_chatId" ON "public"."messages_fts"(chatId);
+CREATE INDEX "idx_messages_fts_vector" ON "public"."messages_fts" USING GIN(content_vector);
 
-CREATE OR REPLACE FUNCTION "public"."messages_fts_update_vector"() RETURNS TRIGGER AS $$
-BEGIN
-  NEW.content_vector := to_tsvector('english', NEW.content);
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS "public_messages_fts_vector_update" ON "public"."messages_fts";
-CREATE TRIGGER "public_messages_fts_vector_update"
-  BEFORE INSERT OR UPDATE ON "public"."messages_fts"
-  FOR EACH ROW
-  EXECUTE FUNCTION "public"."messages_fts_update_vector"();
+CREATE INDEX "idx_messages_fts_chatId" ON "public"."messages_fts"(chatId);
 ```
 
 </Tab>
@@ -390,106 +437,82 @@ CREATE TRIGGER "public_messages_fts_vector_update"
 All table and index names are qualified with the configured schema (defaults to `dbo`). The example below uses `dbo` as the schema:
 
 <pre>
-  <code className="language-sql">{`IF OBJECT_ID('[dbo].[chats]', 'U') IS NULL
-BEGIN
-  CREATE TABLE [dbo].[chats]${''}(
-    id NVARCHAR(255) PRIMARY KEY,
-    userId NVARCHAR(255) NOT NULL,
-    title NVARCHAR(MAX),
-    metadata NVARCHAR(MAX),
-    createdAt BIGINT NOT NULL DEFAULT DATEDIFF_BIG(ms, '1970-01-01', GETUTCDATE()),
-    updatedAt BIGINT NOT NULL DEFAULT DATEDIFF_BIG(ms, '1970-01-01', GETUTCDATE())
-  );
-END;
+  <code className="language-sql">{`CREATE SCHEMA [dbo];
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_chats_updatedAt' AND object_id = OBJECT_ID('[dbo].[chats]'))
-  CREATE INDEX [idx_dbo_chats_updatedAt] ON [dbo].[chats]${''}(updatedAt);
+CREATE TABLE [dbo].[chats] (
+  id NVARCHAR(255) PRIMARY KEY,
+  userId NVARCHAR(255) NOT NULL,
+  title NVARCHAR(MAX),
+  metadata NVARCHAR(MAX),
+  createdAt BIGINT NOT NULL DEFAULT DATEDIFF_BIG(ms, '1970-01-01', GETUTCDATE()),
+  updatedAt BIGINT NOT NULL DEFAULT DATEDIFF_BIG(ms, '1970-01-01', GETUTCDATE())
+);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_chats_userId' AND object_id = OBJECT_ID('[dbo].[chats]'))
-  CREATE INDEX [idx_dbo_chats_userId] ON [dbo].[chats]${''}(userId);
+CREATE INDEX [idx_dbo_chats_updatedAt] ON [dbo].[chats]${''}(updatedAt);
 
-IF OBJECT_ID('[dbo].[messages]', 'U') IS NULL
-BEGIN
-  CREATE TABLE [dbo].[messages]${''}(
-    id NVARCHAR(255) PRIMARY KEY,
-    chatId NVARCHAR(255) NOT NULL,
-    parentId NVARCHAR(255),
-    name NVARCHAR(255) NOT NULL,
-    type NVARCHAR(255),
-    payload NVARCHAR(MAX) NOT NULL,
-    createdAt BIGINT NOT NULL,
-    FOREIGN KEY (chatId) REFERENCES [dbo].[chats]${''}(id) ON DELETE CASCADE,
-    FOREIGN KEY (parentId) REFERENCES [dbo].[messages]${''}(id)
-  );
-END;
+CREATE INDEX [idx_dbo_chats_userId] ON [dbo].[chats]${''}(userId);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_messages_chatId' AND object_id = OBJECT_ID('[dbo].[messages]'))
-  CREATE INDEX [idx_dbo_messages_chatId] ON [dbo].[messages]${''}(chatId);
+CREATE TABLE [dbo].[messages] (
+  id NVARCHAR(255) PRIMARY KEY,
+  chatId NVARCHAR(255) NOT NULL,
+  parentId NVARCHAR(255),
+  name NVARCHAR(255) NOT NULL,
+  type NVARCHAR(255),
+  data NVARCHAR(MAX) NOT NULL,
+  createdAt BIGINT NOT NULL,
+  FOREIGN KEY (chatId) REFERENCES [dbo].[chats]${''}(id) ON DELETE CASCADE,
+  FOREIGN KEY (parentId) REFERENCES [dbo].[messages]${''}(id)
+);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_messages_parentId' AND object_id = OBJECT_ID('[dbo].[messages]'))
-  CREATE INDEX [idx_dbo_messages_parentId] ON [dbo].[messages]${''}(parentId);
+CREATE INDEX [idx_dbo_messages_chatId] ON [dbo].[messages]${''}(chatId);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_messages_chatId_parentId' AND object_id = OBJECT_ID('[dbo].[messages]'))
-  CREATE INDEX [idx_dbo_messages_chatId_parentId] ON [dbo].[messages]${''}(chatId, parentId);
+CREATE INDEX [idx_dbo_messages_parentId] ON [dbo].[messages]${''}(parentId);
 
-IF OBJECT_ID('[dbo].[branches]', 'U') IS NULL
-BEGIN
-  CREATE TABLE [dbo].[branches]${''}(
-    id NVARCHAR(255) PRIMARY KEY,
-    chatId NVARCHAR(255) NOT NULL,
-    name NVARCHAR(255) NOT NULL,
-    headMessageId NVARCHAR(255),
-    isActive BIT NOT NULL DEFAULT 0,
-    createdAt BIGINT NOT NULL,
-    FOREIGN KEY (chatId) REFERENCES [dbo].[chats]${''}(id) ON DELETE CASCADE,
-    FOREIGN KEY (headMessageId) REFERENCES [dbo].[messages]${''}(id),
-    CONSTRAINT [UQ_dbo_branches_chatId_name] UNIQUE(chatId, name)
-  );
-END;
+CREATE INDEX [idx_dbo_messages_chatId_parentId] ON [dbo].[messages]${''}(chatId, parentId);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_branches_chatId' AND object_id = OBJECT_ID('[dbo].[branches]'))
-  CREATE INDEX [idx_dbo_branches_chatId] ON [dbo].[branches]${''}(chatId);
+CREATE TABLE [dbo].[branches] (
+  id NVARCHAR(255) PRIMARY KEY,
+  chatId NVARCHAR(255) NOT NULL,
+  name NVARCHAR(255) NOT NULL,
+  headMessageId NVARCHAR(255),
+  isActive BIT NOT NULL DEFAULT 0,
+  createdAt BIGINT NOT NULL,
+  FOREIGN KEY (chatId) REFERENCES [dbo].[chats]${''}(id) ON DELETE CASCADE,
+  FOREIGN KEY (headMessageId) REFERENCES [dbo].[messages]${''}(id),
+  CONSTRAINT [UQ_dbo_branches_chatId_name] UNIQUE(chatId, name)
+);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_branches_chatId_isActive' AND object_id = OBJECT_ID('[dbo].[branches]'))
-  CREATE INDEX [idx_dbo_branches_chatId_isActive] ON [dbo].[branches]${''}(chatId, isActive);
+CREATE INDEX [idx_dbo_branches_chatId] ON [dbo].[branches]${''}(chatId);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_branches_headMessageId' AND object_id = OBJECT_ID('[dbo].[branches]'))
-  CREATE INDEX [idx_dbo_branches_headMessageId] ON [dbo].[branches]${''}(headMessageId);
+CREATE INDEX [idx_dbo_branches_chatId_isActive] ON [dbo].[branches]${''}(chatId, isActive);
 
-IF OBJECT_ID('[dbo].[checkpoints]', 'U') IS NULL
-BEGIN
-  CREATE TABLE [dbo].[checkpoints]${''}(
-    id NVARCHAR(255) PRIMARY KEY,
-    chatId NVARCHAR(255) NOT NULL,
-    name NVARCHAR(255) NOT NULL,
-    messageId NVARCHAR(255) NOT NULL,
-    createdAt BIGINT NOT NULL,
-    FOREIGN KEY (chatId) REFERENCES [dbo].[chats]${''}(id) ON DELETE CASCADE,
-    FOREIGN KEY (messageId) REFERENCES [dbo].[messages]${''}(id),
-    CONSTRAINT [UQ_dbo_checkpoints_chatId_name] UNIQUE(chatId, name)
-  );
-END;
+CREATE INDEX [idx_dbo_branches_headMessageId] ON [dbo].[branches]${''}(headMessageId);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_checkpoints_chatId' AND object_id = OBJECT_ID('[dbo].[checkpoints]'))
-  CREATE INDEX [idx_dbo_checkpoints_chatId] ON [dbo].[checkpoints]${''}(chatId);
+CREATE TABLE [dbo].[checkpoints] (
+  id NVARCHAR(255) PRIMARY KEY,
+  chatId NVARCHAR(255) NOT NULL,
+  name NVARCHAR(255) NOT NULL,
+  messageId NVARCHAR(255) NOT NULL,
+  createdAt BIGINT NOT NULL,
+  FOREIGN KEY (chatId) REFERENCES [dbo].[chats]${''}(id) ON DELETE CASCADE,
+  FOREIGN KEY (messageId) REFERENCES [dbo].[messages]${''}(id),
+  CONSTRAINT [UQ_dbo_checkpoints_chatId_name] UNIQUE(chatId, name)
+);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_checkpoints_messageId' AND object_id = OBJECT_ID('[dbo].[checkpoints]'))
-  CREATE INDEX [idx_dbo_checkpoints_messageId] ON [dbo].[checkpoints]${''}(messageId);
+CREATE INDEX [idx_dbo_checkpoints_chatId] ON [dbo].[checkpoints]${''}(chatId);
 
-IF OBJECT_ID('[dbo].[messages_fts]', 'U') IS NULL
-BEGIN
-  CREATE TABLE [dbo].[messages_fts]${''}(
-    messageId NVARCHAR(255) NOT NULL,
-    chatId NVARCHAR(255) NOT NULL,
-    name NVARCHAR(255) NOT NULL,
-    content NVARCHAR(MAX) NOT NULL,
-    CONSTRAINT [PK_dbo_messages_fts] PRIMARY KEY (messageId),
-    FOREIGN KEY (messageId) REFERENCES [dbo].[messages]${''}(id) ON DELETE CASCADE
-  );
-END;
+CREATE INDEX [idx_dbo_checkpoints_messageId] ON [dbo].[checkpoints]${''}(messageId);
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_dbo_messages_fts_chatId' AND object_id = OBJECT_ID('[dbo].[messages_fts]'))
-  CREATE INDEX [idx_dbo_messages_fts_chatId] ON [dbo].[messages_fts]${''}(chatId);
+CREATE TABLE [dbo].[messages_fts] (
+  messageId NVARCHAR(255) NOT NULL,
+  chatId NVARCHAR(255) NOT NULL,
+  name NVARCHAR(255) NOT NULL,
+  content NVARCHAR(MAX) NOT NULL,
+  CONSTRAINT [PK_dbo_messages_fts] PRIMARY KEY (messageId),
+  FOREIGN KEY (messageId) REFERENCES [dbo].[messages]${''}(id) ON DELETE CASCADE
+);
+
+CREATE INDEX [idx_dbo_messages_fts_chatId] ON [dbo].[messages_fts]${''}(chatId);
 
 GO
 
@@ -733,10 +756,12 @@ const graph = await store.getGraph('chat-001');
 One database, multiple users. You can isolate tenants with the `schema` option:
 
 ```typescript
-const store = await PostgresContextStore.create({
-  pool, // the host's pg.Pool
-  schema: `tenant_${tenantId}`,
-});
+const schema = `tenant_${tenantId}`;
+await PostgresContextStore.declaration(schema).apply(
+  new PostgresStoreDatabase(pool, schema).session, // the host's pg.Pool
+  { rows: 'keep' },
+);
+const store = await PostgresContextStore.open({ pool, schema });
 
 const context = new ContextEngine({
   store,
@@ -751,8 +776,8 @@ const chats = await store.listChats({ userId });
 Or use a single schema with user-scoped chat IDs:
 
 ```typescript
-const store = await PostgresContextStore.create({
-  pool, // the host's pg.Pool
+const store = await PostgresContextStore.open({
+  pool, // the host's pg.Pool, its 'public' schema applied
 });
 
 const context = new ContextEngine({
@@ -767,8 +792,17 @@ const context = new ContextEngine({
 Isolate conversations by user:
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+import { mkdirSync } from 'node:fs';
+
+import { SqliteContextStore } from '@deepagents/context';
+
 function getStoreForUser(userId: string) {
-  return new SqliteContextStore(`./var/users/${userId}/context.db`);
+  mkdirSync(`./var/users/${userId}`, { recursive: true });
+  const db = open(`./var/users/${userId}/context.db`);
+  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+  return new SqliteContextStore(db);
 }
 
 const store = getStoreForUser('user-123');

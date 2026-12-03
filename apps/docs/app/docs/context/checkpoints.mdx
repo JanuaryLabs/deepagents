@@ -22,6 +22,8 @@ Checkpoints persist in the database. Create them with `checkpoint()`; return to 
 ## Creating Checkpoints
 
 ```typescript
+import { open } from '@zukhruf/sqlite-open';
+
 import {
   ContextEngine,
   SqliteContextStore,
@@ -31,7 +33,10 @@ import {
   user,
 } from '@deepagents/context';
 
-const store = new SqliteContextStore('./chat.db');
+const db = open('./chat.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',

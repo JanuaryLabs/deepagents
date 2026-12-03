@@ -6,7 +6,7 @@
 
 ## The steps
 
-1. Open the store on your `pg` Pool with `PostgresAccountStore.create({ pool })`, and create the account manager with `createClaudeAccounts({ store, clock, onChange })`.
+1. Install the account tables on your `pg` Pool with `PostgresAccountStore.install({ pool })`, at deploy or at start; then open the store with `PostgresAccountStore.open({ pool })`, and create the account manager with `createClaudeAccounts({ store, clock, onChange })`.
 2. When a user starts connecting, call `accounts.connect(owner)`, using your application's user ID as `owner`.
 3. Show `authorizationUrl` to the user. The user signs in at claude.ai, and Claude shows a code.
 4. Give the code to `accounts.complete(owner, code)`. If the state stays `pending`, show its `message` and ask for the code again.
@@ -28,8 +28,9 @@ import {
 } from '@deepagents/experimental/providers/claude';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+await PostgresAccountStore.install({ pool }); // at deploy or at start
 const accounts = createClaudeAccounts({
-  store: await PostgresAccountStore.create({ pool }),
+  store: await PostgresAccountStore.open({ pool }),
   clock: globalThis,
   onChange: (owner, state) => console.log(`[${owner}] ${state.status}`),
 });

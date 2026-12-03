@@ -5,9 +5,23 @@ import { setTimeout } from 'node:timers/promises';
 
 import {
   PostgresNotifyChangeSource,
+  PostgresStoreDatabase,
   PostgresStreamStore,
+  type PostgresStreamStoreOptions,
   StreamManager,
 } from '@deepagents/context';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresStreamTables(
+  options: PostgresStreamStoreOptions,
+): Promise<PostgresStreamStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresStreamStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -15,7 +29,9 @@ describe('StreamManager.watch on Postgres', () => {
   it('a watch nobody reads takes no connection, so it cannot read after its store closes', async () => {
     await using database = await testPostgres.database();
     const pool = database.pool();
-    const store = await PostgresStreamStore.create({ pool });
+    const store = await PostgresStreamStore.open(
+      await withPostgresStreamTables({ pool }),
+    );
     const changeSource = await PostgresNotifyChangeSource.create({ pool });
     try {
       const streams = new StreamManager({ store, changeSource });
