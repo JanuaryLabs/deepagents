@@ -10,32 +10,32 @@ import { walkSteps } from '../steps.ts';
 export type CodexTurnAbortReason =
   'interrupted' | 'replaced' | 'review_ended' | (string & {});
 
-/** A Codex turn ended before it completed: a `turn_aborted` event. */
+/** A Codex turn that ended before it completed: a `turn_aborted` event. */
 export interface CodexInterrupt {
-  readonly kind: 'interrupt';
   /** The trajectory that holds the step: a subagent's own id for a subagent. */
   readonly trajectoryId: string;
   readonly stepId: number;
   readonly reason: CodexTurnAbortReason;
 }
 
-export type CodexSignal = CodexInterrupt;
-
-/** The marks in a Codex trajectory, its subagents' included, that a turn was stopped, in step order. */
-export function codexSignals(trajectory: Trajectory): CodexSignal[] {
-  const signals: CodexSignal[] = [];
-  for (const { trajectoryId, step } of walkSteps(trajectory)) {
-    if (step.source !== 'system') continue;
+/**
+ * Each turn that ended before it completed, in the trajectory and its
+ * subagents, in step order: the system steps `CodexAdapter` makes from
+ * `turn_aborted` events (ADR 0003).
+ */
+export function codexInterrupts(trajectory: Trajectory): CodexInterrupt[] {
+  return [...walkSteps(trajectory)].flatMap(({ trajectoryId, step }) => {
+    if (step.source !== 'system') return [];
     const event = record(record(step.extra?.codex)?.event_msg);
-    if (event?.type !== 'turn_aborted') continue;
-    signals.push({
-      kind: 'interrupt',
-      trajectoryId,
-      stepId: step.step_id,
-      reason: typeof event.reason === 'string' ? event.reason : '',
-    });
-  }
-  return signals;
+    if (event?.type !== 'turn_aborted') return [];
+    return [
+      {
+        trajectoryId,
+        stepId: step.step_id,
+        reason: typeof event.reason === 'string' ? event.reason : '',
+      },
+    ];
+  });
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

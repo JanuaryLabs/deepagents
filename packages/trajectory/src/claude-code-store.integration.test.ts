@@ -90,6 +90,39 @@ test('sessions() gives each session the first cwd its transcript records, as the
   assert.deepEqual(listed, [[A, '/work/one']]);
 });
 
+test('sessions() gives each session the first entrypoint its head records, so a headless sdk-cli run is known before its transcript is read', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const write = async (id: string, entrypoint: string, iso: string) => {
+    const path = join(dir.path, 'projects', '-work-one', `${id}.jsonl`);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(
+      path,
+      [
+        { type: 'permission-mode', permissionMode: 'default', sessionId: id },
+        { ...typed(id, 'first'), entrypoint },
+        { ...typed(id, 'later'), uuid: 'u-later', entrypoint: 'cli' },
+      ]
+        .map((entry) => JSON.stringify(entry))
+        .join('\n') + '\n',
+    );
+    await touch(path, iso);
+  };
+  await write(A, 'sdk-cli', '2026-11-27T00:00:00Z');
+  await write(B, 'cli', '2026-11-26T00:00:00Z');
+
+  const listed = await Array.fromAsync(
+    new ClaudeCodeStore({ root: dir.path }).sessions({
+      since: new Date('2026-11-01T00:00:00Z'),
+    }),
+    ({ session, entrypoint }) => [session.sessionId, entrypoint],
+  );
+
+  assert.deepEqual(listed, [
+    [A, 'sdk-cli'],
+    [B, 'cli'],
+  ]);
+});
+
 test('a cwd behind a 60 KB entry, still inside the first 64 KB, is read', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   await transcript(dir.path, '-work-one', A, [
@@ -131,7 +164,7 @@ test("a cwd that only an entry past the transcript's first 64 KB records is not 
 });
 
 test(
-  'a transcript the process cannot read is still listed, with no cwd',
+  'a transcript the process cannot read is still listed, with no cwd and no entrypoint',
   { skip: runsAsRoot },
   async () => {
     await using dir = await new TemporaryFiles().directory('trajectory-');
@@ -146,10 +179,10 @@ test(
         }).sessions({
           since: new Date('2026-11-01T00:00:00Z'),
         }),
-        ({ session, cwd }) => [session.sessionId, cwd],
+        ({ session, cwd, entrypoint }) => [session.sessionId, cwd, entrypoint],
       );
 
-      assert.deepEqual(listed, [[A, undefined]]);
+      assert.deepEqual(listed, [[A, undefined, undefined]]);
     } finally {
       await chmod(locked, 0o600);
     }

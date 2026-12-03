@@ -40,16 +40,21 @@ export {
 } from './claude-code/memory.ts';
 export {
   type ClaudeCodeAnswer,
-  type ClaudeCodeDenial,
-  type ClaudeCodeHookRefusal,
+  type ClaudeCodeHookDenial,
   type ClaudeCodeInterrupt,
   type ClaudeCodePermissionDecision,
-  type ClaudeCodeSignal,
+  type ClaudeCodePermissionDenial,
+  type ClaudeCodePrompt,
+  type ClaudeCodeToolDenial,
   type ClaudeCodeToolDenialKind,
-  claudeCodeSignals,
-} from './claude-code/signals.ts';
+  claudeCodeAnswers,
+  claudeCodeInterrupts,
+  claudeCodePrompts,
+  claudeCodeToolDenials,
+} from './claude-code/readers.ts';
 export {
   type ClaudeCodeChain,
+  type ClaudeCodeEntrypoint,
   type ClaudeCodeSessionInfo,
   ClaudeCodeStore,
 } from './claude-code/store.ts';
@@ -63,10 +68,13 @@ export {
 } from './codex/memory.ts';
 export {
   type CodexInterrupt,
-  type CodexSignal,
   type CodexTurnAbortReason,
-  codexSignals,
-} from './codex/signals.ts';
+  codexInterrupts,
+} from './codex/interrupts.ts';
 export { CodexStore } from './codex/store.ts';
-export { type CodexSubagentThread, CodexThread } from './codex/thread.ts';
+export {
+  type CodexSessionSource,
+  type CodexSubagentThread,
+  CodexThread,
+} from './codex/thread.ts';
 export { SessionReadError } from './errors.ts';
