@@ -72,6 +72,41 @@ export function codexPrompts(trajectory: Trajectory): CodexPrompt[] {
   );
 }
 
+/** A skill the thread loaded, located at the system step that holds its body. */
+export interface CodexLoadedSkill {
+  readonly trajectoryId: string;
+  readonly stepId: number;
+  readonly name: string;
+  /** The `SKILL.md` path the message names; undefined when it names none. */
+  readonly skillFile: string | undefined;
+}
+
+/** The message Codex injects when the user names a skill: `<skill><name>…</name><path>…/SKILL.md</path>` and its body. */
+const SKILL_MESSAGE =
+  /^\s*<skill>\s*<name>([^<]+)<\/name>\s*(?:<path>([^<]+)<\/path>)?/;
+
+/**
+ * Each skill the thread loaded, in the trajectory and its subagents, in step
+ * order: the system steps `CodexAdapter` makes from the injected `<skill>`
+ * user message (`skills.selected_skill_instructions`).
+ */
+export function codexLoadedSkills(trajectory: Trajectory): CodexLoadedSkill[] {
+  return [...walkSteps(trajectory)].flatMap(({ trajectoryId, step }) => {
+    if (step.source !== 'system' || typeof step.message !== 'string') return [];
+    if (record(step.extra?.codex)?.role !== 'user') return [];
+    const [, name, skillFile] = SKILL_MESSAGE.exec(step.message) ?? [];
+    if (name === undefined) return [];
+    return [
+      {
+        trajectoryId,
+        stepId: step.step_id,
+        name: name.trim(),
+        skillFile: skillFile?.trim(),
+      },
+    ];
+  });
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return isRecord(value) ? value : undefined;
 }

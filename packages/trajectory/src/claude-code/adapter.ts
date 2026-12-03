@@ -246,6 +246,9 @@ function personStep(entry: Entry, stepId: number): Step {
     ...identity(entry),
     ...(typeof origin === 'string' ? { origin } : {}),
     ...(isMeta ? { is_meta: true } : {}),
+    ...(typeof entry.sourceToolUseID === 'string'
+      ? { source_tool_use_id: entry.sourceToolUseID }
+      : {}),
   };
   const source = typeof origin === 'string' || !isMeta ? 'user' : 'system';
   return {

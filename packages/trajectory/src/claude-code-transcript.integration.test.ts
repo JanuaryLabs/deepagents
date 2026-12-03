@@ -9,6 +9,7 @@ import {
   ClaudeCodeSession,
   claudeCodeAnswers,
   claudeCodeInterrupts,
+  claudeCodeLoadedSkills,
   claudeCodePrompts,
   claudeCodeToolDenials,
 } from '@deepagents/trajectory';
@@ -386,6 +387,54 @@ test('rows the user did not type are no prompt: bash output, an interrupt, a hea
     prompts.map(({ stepId, form }) => ({ stepId, form })),
     [{ stepId: 1, form: 'typed' }],
   );
+});
+
+test('a skill loads through the Skill tool, named by the call and linked to it, or through a slash command the user typed, named by the command; each on the step that holds its body', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const body = (directory: string, fields: Record<string, unknown>) =>
+    typed(`Base directory for this skill: ${directory}\n\n# The skill`, {
+      origin: undefined,
+      isMeta: true,
+      ...fields,
+    });
+  const transcript = await session(dir.path, [
+    ...call(
+      'toolu-skill',
+      'Skill',
+      { skill: 'coding:remove-code', args: 'the old reader' },
+      {
+        text: 'Launching skill: coding:remove-code',
+        toolUseResult: { success: true, commandName: 'coding:remove-code' },
+      },
+    ),
+    body('/plugins/coding/skills/remove-code', {
+      uuid: 'u-body-1',
+      sourceToolUseID: 'toolu-skill',
+    }),
+    typed(
+      '<command-message>wait-what</command-message>\n<command-name>/wait-what</command-name>',
+      { uuid: 'u-command' },
+    ),
+    body('/home/skills/wait-what', { uuid: 'u-body-2' }),
+  ]);
+
+  const skills = claudeCodeLoadedSkills(await read(transcript));
+
+  assert.deepEqual(skills, [
+    {
+      trajectoryId: SESSION,
+      stepId: 3,
+      name: 'coding:remove-code',
+      skillFile: '/plugins/coding/skills/remove-code/SKILL.md',
+      toolCallId: 'toolu-skill',
+    },
+    {
+      trajectoryId: SESSION,
+      stepId: 5,
+      name: 'wait-what',
+      skillFile: '/home/skills/wait-what/SKILL.md',
+    },
+  ]);
 });
 
 async function read(transcript: string) {

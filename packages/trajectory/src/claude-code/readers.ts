@@ -106,6 +106,69 @@ export type ClaudeCodePrompt =
       readonly text: string;
     });
 
+/** A skill the session loaded, located at the step that holds its body. */
+export interface ClaudeCodeLoadedSkill extends Located {
+  /** The `Skill` call's `skill` (`coding:remove-code`), or the command the user typed (`wait-what`). */
+  readonly name: string;
+  readonly skillFile: string;
+  /** The `Skill` call that loaded it; absent when the user typed the command. */
+  readonly toolCallId?: string;
+}
+
+/** The first line Claude Code writes before a skill's body (CLI 2.1.335). */
+const SKILL_DIRECTORY = /^Base directory for this skill: (.+)$/;
+
+/**
+ * Each skill the session loaded, in the trajectory and its subagents, in step
+ * order. Claude Code injects a skill's body as an `isMeta` row that opens
+ * with the skill's directory: after the result of the `Skill` call that
+ * loaded it, naming that call in `sourceToolUseID`, or after the user's
+ * `/name` row.
+ */
+export function claudeCodeLoadedSkills(
+  trajectory: Trajectory,
+): ClaudeCodeLoadedSkill[] {
+  const skills: ClaudeCodeLoadedSkill[] = [];
+  const previous = new Map<string, Step>();
+  const calls = new Map<string, Record<string, unknown>>();
+  for (const { trajectoryId, step } of walkSteps(trajectory)) {
+    const before = previous.get(trajectoryId);
+    previous.set(trajectoryId, step);
+    if (step.source === 'agent') {
+      for (const call of step.tool_calls ?? []) {
+        calls.set(call.tool_call_id, call.arguments);
+      }
+      continue;
+    }
+    const claudeCode = record(step.extra?.claude_code);
+    if (claudeCode?.is_meta !== true || typeof step.message !== 'string') {
+      continue;
+    }
+    const directory = SKILL_DIRECTORY.exec(
+      step.message.split('\n', 1)[0] ?? '',
+    )?.[1];
+    if (directory === undefined) continue;
+    const toolCallId = claudeCode.source_tool_use_id;
+    const called =
+      typeof toolCallId === 'string' ? calls.get(toolCallId)?.skill : undefined;
+    const typed =
+      before?.source === 'user' && typeof before.message === 'string'
+        ? /<command-name>\/?([^<\s]+)<\/command-name>/.exec(before.message)?.[1]
+        : undefined;
+    skills.push({
+      trajectoryId,
+      stepId: step.step_id,
+      name:
+        typeof called === 'string'
+          ? called
+          : (typed ?? directory.split('/').at(-1) ?? directory),
+      skillFile: `${directory}/SKILL.md`,
+      ...(typeof toolCallId === 'string' ? { toolCallId } : {}),
+    });
+  }
+  return skills;
+}
+
 /** The two rows Claude Code writes when the user stops it (CLI 2.1.335 constants). */
 const INTERRUPTS = new Map<string, ClaudeCodeInterrupt['during']>([
   ['[Request interrupted by user]', 'response'],
