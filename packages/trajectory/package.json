@@ -34,6 +34,7 @@
   },
   "dependencies": {
     "@alwaysmeticulous/agent-traces": "3.2.0",
+    "@zukhruf/sqlite-open": "^0.8.325",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

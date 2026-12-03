@@ -44,6 +44,13 @@ export {
   ClaudeCodeStore,
 } from './claude-code/store.ts';
 export { CodexAdapter } from './codex/adapter.ts';
+export {
+  CodexMemoryBank,
+  type CodexMemoryCitation,
+  type CodexMemoryVersion,
+  type CodexThreadMemory,
+  type CodexThreadMemoryBase,
+} from './codex/memory.ts';
 export { CodexStore } from './codex/store.ts';
 export { type CodexSubagentThread, CodexThread } from './codex/thread.ts';
 export { SessionReadError } from './errors.ts';

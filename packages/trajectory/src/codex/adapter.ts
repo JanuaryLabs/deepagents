@@ -6,9 +6,7 @@ import {
   convertCodexSession,
   parseRolloutFileName,
 } from '@alwaysmeticulous/agent-traces';
-import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { zstdDecompressSync } from 'node:zlib';
 
 import type { Adapter, ReadOptions, ReadResult } from '../adapter.ts';
 import {
@@ -20,6 +18,7 @@ import {
   type Trajectory,
 } from '../atif.ts';
 import { SessionReadError } from '../errors.ts';
+import { rolloutText } from './rollout.ts';
 import type { CodexThread } from './thread.ts';
 
 /** The converter version meticulous records in what it builds. */
@@ -39,14 +38,14 @@ export class CodexAdapter implements Adapter<CodexThread> {
     thread: CodexThread,
     options: ReadOptions = {},
   ): Promise<ReadResult> {
-    const root = await Promise.all(thread.rolloutPaths.map(rolloutText));
+    const root = await Promise.all(thread.rolloutPaths.map(rolloutFile));
     const subagents =
       options.subagents === false
         ? []
         : await Promise.all(
             thread.subagents.map(async (subagent) => ({
               threadId: subagent.threadId,
-              files: await Promise.all(subagent.rolloutPaths.map(rolloutText)),
+              files: await Promise.all(subagent.rolloutPaths.map(rolloutFile)),
             })),
           );
     const { trajectory } = convertCodexSession(
@@ -70,18 +69,8 @@ export class CodexAdapter implements Adapter<CodexThread> {
   }
 }
 
-async function rolloutText(path: string): Promise<RolloutFileText> {
-  let text: string;
-  try {
-    const bytes = await readFile(path);
-    text = (path.endsWith('.zst') ? zstdDecompressSync(bytes) : bytes).toString(
-      'utf8',
-    );
-  } catch (cause) {
-    throw new SessionReadError(path, 'could not read or decode the rollout', {
-      cause,
-    });
-  }
+async function rolloutFile(path: string): Promise<RolloutFileText> {
+  const text = await rolloutText(path);
   const name = basename(path).replace(/\.zst$/, '');
   return { rolloutId: parseRolloutFileName(name)?.rolloutId ?? name, text };
 }

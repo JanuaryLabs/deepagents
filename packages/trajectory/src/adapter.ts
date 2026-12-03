@@ -41,7 +41,11 @@ export type DiagnosticCode =
   /** A memory file whose name or description is missing or empty, or whose type is not one of the four. */
   | 'invalid_memory_field'
   /** A write to a memory file whose `before` is not the previous write's `after` in the same activity walk: the file changed outside the tools in between. */
-  | 'memory_changed_outside_tools';
+  | 'memory_changed_outside_tools'
+  /** A Codex `stage1_outputs` row that does not fit its version's record: a blank summary, a v1 row without its raw memory, a time that is not whole seconds. */
+  | 'invalid_memory_row'
+  /** A Codex `memory_citation` without its entries list or `rolloutIds`, or with an entry that lacks its path, lines or note. */
+  | 'invalid_memory_citation';
 
 export interface Diagnostic {
   code: DiagnosticCode;

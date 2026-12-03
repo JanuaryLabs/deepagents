@@ -186,6 +186,56 @@ for await (const thread of store.threads({ since })) {
 }
 ```
 
+## Read Codex memory
+
+Codex keeps one memory record per thread in sqlite (`stage1_outputs`), one
+database per memory version, beside a folder of files its consolidation agent
+writes ([ADR 0011](./docs/adr/0011-the-package-also-reads-the-memory-that-agents-keep-between-sessions.md)).
+A v1 record carries the thread's raw memory; a v2 record does not.
+
+```ts
+const store = new CodexStore({ root: join(homedir(), '.codex') });
+const bank = store.memories('v1'); // memories_1.sqlite and memories/
+const { threads, diagnostics } = await bank.threads();
+for (const memory of threads) {
+  // threadId, rolloutSummary, slug, sourceUpdatedAt, generatedAt, usageCount, lastUsage
+  if (memory.version === 'v1') console.log(memory.rawMemory);
+  const thread = await store.thread(memory.threadId); // the thread it was made from
+}
+const summary = await bank.summary(); // memory_summary.md, put into each session
+const handbook = await bank.handbook(); // MEMORY.md
+```
+
+A bank opens at any paths:
+
+```ts
+const bank = new CodexMemoryBank({
+  version: 'v2',
+  database: '/backup/memories_v2_1.sqlite',
+  folder: '/backup/memories_v2',
+});
+```
+
+A missing database is a bank with no thread. A row with a blank summary, a v1
+row without its raw memory, or a time that is not whole Unix seconds is an
+`invalid_memory_row` diagnostic, never a record.
+
+Codex records a memory read as a `memory_citation` on an agent message, which
+meticulous drops, so `citations()` reads the thread's rollout files itself:
+
+```ts
+const { citations } = await bank.citations(thread);
+for (const { path, lineStart, lineEnd, note, threadIds } of citations) {
+  // path is relative to the bank folder, such as MEMORY.md
+}
+```
+
+It reads the thread's own rollouts; pass a subagent from `thread.subagents` to
+read its. On ~/.codex on 2026-12-03: 7 v1 records and 0 v2 records; each v1
+`threadId` resolved with `thread()` (6 of 7 only in `archived_sessions/` as
+`.jsonl.zst`), in 26 to 82 ms each; the 392 threads changed since 2026-11-01
+hold 197 citation entries in 56 threads, read in 3.1 s.
+
 ## Write your own adapter
 
 ```ts
@@ -234,7 +284,9 @@ export type DiagnosticCode =
   | 'unreadable_subagent'  // a subagent transcript that cannot be read
   | 'invalid_memory_frontmatter' // a memory file with no --- fence, or YAML that does not parse to a mapping
   | 'invalid_memory_field'       // a memory's name or description is missing or empty, or its type is not one of the four
-  | 'memory_changed_outside_tools'; // a memory write whose before is not the previous write's after
+  | 'memory_changed_outside_tools' // a memory write whose before is not the previous write's after
+  | 'invalid_memory_row'           // a Codex stage1_outputs row that does not fit its version's record
+  | 'invalid_memory_citation';     // a Codex memory_citation without entries or rolloutIds, or an entry without path, lines or note
 
 // Claude Code.
 export class ClaudeCodeStore {
@@ -287,7 +339,7 @@ export interface ClaudeCodeMemory {
   readonly name: string;
   readonly description: string;
   readonly type: ClaudeCodeMemoryType;
-  readonly body: string; // the text after the closing ---
+  readonly body: string; // the text after the closing --- and the blank lines that follow it
   readonly layout: 'metadata' | 'flat'; // metadata.type (current template) or a top-level type (older)
   readonly originSessionId: string | undefined; // undefined on files the CLI never stamped
   readonly modified: Date | undefined;
@@ -305,6 +357,35 @@ export class ClaudeCodeAdapter implements Adapter<ClaudeCodeSession | ClaudeCode
 export class CodexStore {
   constructor(options: { root: string }); // the folder that holds sessions/ and archived_sessions/
   threads(options: { since: Date }): AsyncIterable<CodexThread>;
+  thread(threadId: string): Promise<CodexThread | undefined>; // sessions/ or archived_sessions/, .jsonl or .jsonl.zst, with its subagents
+  memories(version: CodexMemoryVersion): CodexMemoryBank; // memories{,_v2}_1.sqlite and memories{,_v2}/
+}
+export type CodexMemoryVersion = 'v1' | 'v2';
+export class CodexMemoryBank {
+  constructor(options: { version: CodexMemoryVersion; database: string; folder: string });
+  threads(): Promise<{ threads: CodexThreadMemory[]; diagnostics: Diagnostic[] }>; // newest source_updated_at first; a missing database is none
+  summary(): Promise<string | undefined>; // memory_summary.md
+  handbook(): Promise<string | undefined>; // MEMORY.md
+  citations(thread: CodexThread | CodexSubagentThread): Promise<{ citations: CodexMemoryCitation[]; diagnostics: Diagnostic[] }>; // its own rollouts
+}
+export type CodexThreadMemory =
+  | (CodexThreadMemoryBase & { version: 'v1'; rawMemory: string })
+  | (CodexThreadMemoryBase & { version: 'v2' });
+export interface CodexThreadMemoryBase {
+  readonly threadId: string;
+  readonly rolloutSummary: string;
+  readonly slug: string | undefined; // undefined for a null or empty rollout_slug
+  readonly sourceUpdatedAt: Date;
+  readonly generatedAt: Date;
+  readonly usageCount: number; // 0 when no message cited it
+  readonly lastUsage: Date | undefined;
+}
+export interface CodexMemoryCitation {
+  readonly path: string; // relative to the bank folder
+  readonly lineStart: number;
+  readonly lineEnd: number;
+  readonly note: string;
+  readonly threadIds: readonly string[]; // the message's rolloutIds
 }
 export class CodexThread {
   constructor(threadId: string, rolloutPaths: readonly string[], subagents?: readonly CodexSubagentThread[]);
@@ -340,6 +421,11 @@ export class SessionReadError extends Error { readonly path: string } // missing
 | `ClaudeCodeMemoryFolder.activity(t)`      | Walks the trajectory's steps, then each subagent's, depth first. Reads `Read`, `Write` and `Edit` calls whose `file_path` is in the folder, with their results from `extra.claude_code.tool_use_result`, and `relevant_memories` attachments. Applies an edit's `structuredPatch` to `originalFile`. Over 33 sessions of two projects since 2026-11-26: 34 s, 100 events. |
 | `ClaudeCodeAdapter.read(s)`               | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.                                                                           |
 | `CodexStore.threads({ since })`           | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent with meticulous's rule: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`.                                                             |
+| `CodexStore.thread(id)`                   | Lists the rollout file names, takes those that carry the id, and reads the `session_meta` only of rollouts whose UUIDv7 id time lies between the thread's id time and the last change of the threads found so far, to find the threads under it. A `.jsonl.zst` beside its `.jsonl` is skipped, as Codex skips it.                                                        |
+| `CodexStore.memories(v)`                  | Builds the bank at `memories_1.sqlite` and `memories/` (v1) or `memories_v2_1.sqlite` and `memories_v2/` (v2); touches no disk.                                                                                                                                                                                                                                           |
+| `CodexMemoryBank.threads()`               | Opens the database read-only with `@zukhruf/sqlite-open` for one `SELECT` over `stage1_outputs` and closes it; reads times as Unix seconds.                                                                                                                                                                                                                               |
+| `CodexMemoryBank.summary()`, `handbook()` | Reads `memory_summary.md` or `MEMORY.md` in the folder; undefined when the file is not there.                                                                                                                                                                                                                                                                             |
+| `CodexMemoryBank.citations(t)`            | Reads each rollout of the thread whole (decoding `.zst`), and parses each line that holds `"memory_citation"`: an `item_completed` `AgentMessage` item, or a legacy `agent_message` event.                                                                                                                                                                                |
 | `CodexAdapter.read(t)`                    | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, then calls meticulous's `convertCodexSession`, and writes `schema_version: ATIF-v1.8`.                                                                                                                                                                                                                              |
 
 Speed, measured on this Mac on 2026-11-27 (a measurement, not a test: the
