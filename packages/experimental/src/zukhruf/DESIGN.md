@@ -1151,14 +1151,15 @@ const traceTelemetry: AgentPluginDefinition<TracePlugin> = {
   every 0.5 s, for the sandbox idle stop), `settleQueue(name)` (one follow-up's settle intents, see
   Settle follow-ups), plus `admit(tree, work)`, which runs `work` with the four parts and the settle
   intents bound to one unit
-  (`AdmissionScope`) while no other admission to the tree runs. `PostgresAgentStorage.create({
-pool, boss, schema?, queue?, changeSource? })` builds the stores on the host pool and the turn
-  queue on PgBoss, throws `AgentStorageDatabaseMismatchError` when `current_database()` or
+  (`AdmissionScope`) while no other admission to the tree runs. `PostgresAgentStorage.open({
+pool, boss, schema?, queue?, changeSource? })` checks the stores' tables, which the host made
+  first with `PostgresAgentStorage.install({ pool, schema })` (a `SchemaDriftError` when it did not), builds
+  the turn queue on PgBoss, throws `AgentStorageDatabaseMismatchError` when `current_database()` or
   `pg_control_system().system_identifier` differ between the pool and `boss.getDb()`, and admits
   in one `postgresTransaction` under `pg_advisory_xact_lock(hashtextextended('zukhruf:agent-tree:'
   - [schema, userId, treeId]))`, so a session that dies mid-admission leaves nothing. It borrows
 the pool and PgBoss and is `AsyncDisposable`only for the`PostgresNotifyChangeSource`it opens
-when no`changeSource`is given. Every turn push admits through it (see Residency in the parity section). `EmbeddedAgentStorage.open({ directory, queue? })`owns its parts for one process: the
+when no`changeSource`is given. Every turn push admits through it (see Residency in the parity section). `EmbeddedAgentStorage.open({ directory, queue? })`, after the host ran `EmbeddedAgentStorage.install({ directory })`(it checks the tables and throws`SchemaDriftError` without them), owns its parts for one process: the
 context, stream and mailbox stores and a`zukhruf_turn_outbox` table on one SQLite connection
 (`zukhruf.sqlite`), and pg-boss on PGlite (`zukhruf.queue`). Its `admit`is one`BEGIN IMMEDIATE`on that connection; the scope's stores are the raw SQLite stores and its`queue.push` inserts an
 outbox row (`getTurnActivity`reports`queued` while one waits). Every call through the storage's
