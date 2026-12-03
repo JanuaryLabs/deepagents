@@ -1,6 +1,6 @@
 # A CLI prints a trajectory as JSON for callers in other languages
 
-Status: decided on 2026-11-28 from the leaders, under Ezz's standing rule to follow the leading tools.
+Status: decided on 2026-11-28 from the leaders, under Ezz's standing rule to follow the leading tools. Amended on 2026-12-04: `@alwaysmeticulous/agent-traces` is no longer a dependency (ADR 0003's status), so the bin bundles no third-party converter; its runtime dependencies are the package's own.
 
 ## Context
 
