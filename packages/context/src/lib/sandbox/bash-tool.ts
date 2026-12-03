@@ -1,4 +1,4 @@
-import { experimental_createBashTool } from '@ai-sdk/tool-bash';
+import { createBashTool as createAiSdkBashTool } from '@ai-sdk/tool-bash';
 import { tool } from 'ai';
 import fg from 'fast-glob';
 import { BashTransformPipeline, TeePlugin } from 'just-bash';
@@ -140,18 +140,27 @@ export async function createBashTool<SANDBOX extends SandboxSession>(
   const maxOutputLength = options.maxOutputLength ?? DEFAULT_MAX_OUTPUT_LENGTH;
   const initialFiles = await listInitialFiles(options);
 
-  const aiSdkBash = await experimental_createBashTool({
-    sandbox,
-    workingDirectory,
-    maxOutputLength,
-  });
+  const aiSdkBash = createAiSdkBashTool({ workingDirectory, maxOutputLength });
+  if (workingDirectory !== undefined) {
+    const created = await sandbox.run({
+      command: `mkdir -p -- ${shellQuote(workingDirectory)}`,
+      maxOutputLength,
+    });
+    if (created.exitCode !== 0) {
+      throw new Error(`Failed to create working directory: ${created.stderr}`);
+    }
+  }
+  const aiSdkDescription =
+    typeof aiSdkBash.description === 'function'
+      ? aiSdkBash.description({ context: {}, experimental_sandbox: sandbox })
+      : aiSdkBash.description;
   await uploadInitialFiles(sandbox, workingDirectory, initialFiles);
 
   const experimentalTeeTransform = options.experimentalTeeTransform ?? false;
 
   const bash: WrappedBashTool = tool({
     description: [
-      aiSdkBash.description,
+      aiSdkDescription,
       experimentalTeeTransform &&
         `Pipeline stdout is captured under ${TEE_OUTPUT_DIR}/. Use the returned teeFiles paths to inspect full intermediate output.`,
       options.extraInstructions,

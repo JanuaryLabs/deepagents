@@ -20,14 +20,14 @@
     }
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.123",
+    "@ai-sdk/openai": "^4.0.129",
     "@deepagents/context": "*",
     "@deepagents/experimental": "*",
-    "ai": "^7.0.181",
+    "ai": "^7.1.0",
     "microsandbox": "^0.7.16"
   },
   "devDependencies": {
-    "ai": "^7.0.181",
+    "ai": "^7.1.0",
     "just-bash": "^3.6.0"
   }
 }
