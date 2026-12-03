@@ -9,7 +9,7 @@ import {
   CodexAdapter,
   CodexStore,
   SessionReadError,
-  codexSignals,
+  codexInterrupts,
 } from '@deepagents/trajectory';
 
 const PARENT = '01a1c0a0-17fa-7391-bf50-b4ae0fb14929';
@@ -152,7 +152,7 @@ test('a .jsonl.zst rollout that does not decode throws SessionReadError naming i
   );
 });
 
-test('an interrupted Codex turn is a system step at its place in the thread and an interrupt signal with its reason; a completed turn is neither', async () => {
+test('an interrupted Codex turn is a system step at its place in the thread and an interrupt with its reason; a completed turn is neither', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const first = conversation(PARENT);
   const at = (second: number) =>
@@ -254,13 +254,8 @@ test('an interrupted Codex turn is a system step at its place in the thread and 
       [5, 'agent', 'Done.'],
     ],
   );
-  assert.deepEqual(codexSignals(trajectory), [
-    {
-      kind: 'interrupt',
-      trajectoryId: PARENT,
-      stepId: 3,
-      reason: 'interrupted',
-    },
+  assert.deepEqual(codexInterrupts(trajectory), [
+    { trajectoryId: PARENT, stepId: 3, reason: 'interrupted' },
   ]);
 });
 
@@ -294,20 +289,52 @@ test('a Codex turn interrupted before its prompt was recorded reads as one inter
 
   const { trajectory } = await new CodexAdapter().read(thread);
 
-  assert.deepEqual(codexSignals(trajectory), [
-    {
-      kind: 'interrupt',
-      trajectoryId: PARENT,
-      stepId: 1,
-      reason: 'interrupted',
-    },
-    {
-      kind: 'interrupt',
-      trajectoryId: `agent-${CHILD}`,
-      stepId: 1,
-      reason: 'interrupted',
-    },
+  assert.deepEqual(codexInterrupts(trajectory), [
+    { trajectoryId: PARENT, stepId: 1, reason: 'interrupted' },
+    { trajectoryId: `agent-${CHILD}`, stepId: 1, reason: 'interrupted' },
   ]);
+});
+
+test('a Codex thread gives how it ran from its session_meta: a codex exec run is source exec, originator codex_exec', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const [meta, ...rest] = conversation(PARENT);
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      {
+        ...meta,
+        payload: { ...meta.payload, source: 'exec', originator: 'codex_exec' },
+      },
+      ...rest,
+    ],
+    { zst: true },
+  );
+  await rollout(
+    dir.path,
+    'sessions',
+    CHILD,
+    conversation(CHILD, { parent: PARENT }),
+    {
+      zst: false,
+    },
+  );
+
+  const [listed] = await threads(dir.path);
+  const found = await new CodexStore({ root: dir.path }).thread(PARENT);
+
+  assert.deepEqual(
+    [listed, found].map((thread) => [
+      thread?.threadId,
+      thread?.source,
+      thread?.originator,
+    ]),
+    [
+      [PARENT, 'exec', 'codex_exec'],
+      [PARENT, 'exec', 'codex_exec'],
+    ],
+  );
 });
 
 async function threads(root: string) {

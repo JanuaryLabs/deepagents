@@ -23,6 +23,8 @@ interface Thread {
   threadId: string;
   parentId: string | null;
   rollouts: Rollout[];
+  source: string | undefined;
+  originator: string | undefined;
 }
 
 /**
@@ -160,7 +162,11 @@ async function add(
     threadId,
     parentId: null,
     rollouts: [],
+    source: undefined,
+    originator: undefined,
   };
+  thread.source ??= meta?.source ?? undefined;
+  thread.originator ??= meta?.originator ?? undefined;
   thread.rollouts.push({
     path,
     rolloutId: named?.rolloutId ?? threadId,
@@ -184,6 +190,7 @@ function codexThread(root: Thread, members: Thread[]): CodexThread {
         threadId: member.threadId,
         rolloutPaths: ordered(member),
       })),
+    { source: root.source, originator: root.originator },
   );
 }
 

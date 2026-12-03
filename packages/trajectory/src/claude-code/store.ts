@@ -18,7 +18,19 @@ export interface ClaudeCodeSessionInfo {
   readonly session: ClaudeCodeSession;
   /** The first `cwd` an entry in the transcript's first 64 KB records; undefined when none does or the transcript cannot be read. */
   readonly cwd: string | undefined;
+  /** How the session ran: the first `entrypoint` in the same 64 KB, read as `cwd` is. `sdk-cli` is a headless run (`claude -p`, the Agent SDK). */
+  readonly entrypoint: ClaudeCodeEntrypoint | undefined;
 }
+
+/** Claude Code's `entrypoint` (CLI 2.1.335). The CLI adds values over time, so any other string can appear. */
+export type ClaudeCodeEntrypoint =
+  | 'cli'
+  | 'sdk-cli'
+  | 'sdk-ts'
+  | 'sdk-py'
+  | 'claude-vscode'
+  | 'claude-desktop'
+  | (string & {});
 
 /** How much of a transcript a listing reads: the Agent SDK's lite read takes the same 64 KB. */
 const HEAD_BYTES = 64 * 1024;
@@ -37,7 +49,7 @@ export class ClaudeCodeStore {
 
   /**
    * Each main transcript (`projects/<project>/<id>.jsonl`) changed at or after
-   * `since`, newest first, with the first `cwd` of its first 64 KB (ADR 0008's
+   * `since`, newest first, with the first `cwd` and `entrypoint` of its first 64 KB (ADR 0008's
    * amendment). It never reads a whole transcript, and subagent transcripts are
    * not sessions.
    */
@@ -57,7 +69,7 @@ export class ClaudeCodeStore {
     for (const { path } of found.toSorted((a, b) => b.changed - a.changed)) {
       yield {
         session: ClaudeCodeSession.fromTranscriptPath(path),
-        cwd: await headCwd(path),
+        ...(await head(path)),
       };
     }
   }
@@ -190,30 +202,37 @@ async function derivedFrom(path: string): Promise<string[]> {
 }
 
 /**
- * The first `cwd` an entry of the transcript's first 64 KB records. A line the
- * limit cuts is not read; a transcript the process cannot open (gone since the
- * listing saw it, or locked) records none.
+ * The first `cwd` and the first `entrypoint` that entries of the transcript's
+ * first 64 KB record. A line the limit cuts is not read; a transcript the
+ * process cannot open (gone since the listing saw it, or locked) records none.
  */
-async function headCwd(path: string): Promise<string | undefined> {
+async function head(
+  path: string,
+): Promise<Pick<ClaudeCodeSessionInfo, 'cwd' | 'entrypoint'>> {
   await using file = await open(path).catch((error: unknown) => {
     const code = isRecord(error) ? error.code : undefined;
     if (code === 'ENOENT' || code === 'EACCES') return undefined;
     throw error;
   });
-  if (file === undefined) return undefined;
-  const head = Buffer.alloc(HEAD_BYTES);
-  const { bytesRead } = await file.read(head, 0, HEAD_BYTES, 0);
-  for (const line of head.toString('utf8', 0, bytesRead).split('\n')) {
-    if (!line.includes('"cwd"')) continue;
+  if (file === undefined) return { cwd: undefined, entrypoint: undefined };
+  let cwd: string | undefined;
+  let entrypoint: string | undefined;
+  const bytes = Buffer.alloc(HEAD_BYTES);
+  const { bytesRead } = await file.read(bytes, 0, HEAD_BYTES, 0);
+  for (const line of bytes.toString('utf8', 0, bytesRead).split('\n')) {
+    if (cwd !== undefined && entrypoint !== undefined) break;
+    if (!line.includes('"cwd"') && !line.includes('"entrypoint"')) continue;
     let entry: unknown;
     try {
       entry = JSON.parse(line);
     } catch {
       continue;
     }
-    if (isRecord(entry) && typeof entry.cwd === 'string') return entry.cwd;
+    if (!isRecord(entry)) continue;
+    if (typeof entry.cwd === 'string') cwd ??= entry.cwd;
+    if (typeof entry.entrypoint === 'string') entrypoint ??= entry.entrypoint;
   }
-  return undefined;
+  return { cwd, entrypoint };
 }
 
 /** A folder's entries, or none when the folder does not exist or is not a folder. */

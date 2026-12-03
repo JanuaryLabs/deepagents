@@ -7,12 +7,15 @@ import { join } from 'node:path';
 import {
   ClaudeCodeAdapter,
   ClaudeCodeSession,
-  claudeCodeSignals,
+  claudeCodeAnswers,
+  claudeCodeInterrupts,
+  claudeCodePrompts,
+  claudeCodeToolDenials,
 } from '@deepagents/trajectory';
 
 const SESSION = '7f1c2a90-0000-4000-8000-000000000041';
 
-test('a PreToolUse hook that denies a call is a hook_refusal with its event, tool and reason', async () => {
+test('a PreToolUse hook that denies a call is a hook tool denial with its event, tool and reason', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const transcript = await session(dir.path, [
     ...call(
@@ -32,11 +35,11 @@ test('a PreToolUse hook that denies a call is a hook_refusal with its event, too
     ),
   ]);
 
-  const signals = await signalsOf(transcript);
+  const denials = claudeCodeToolDenials(await read(transcript));
 
-  assert.deepEqual(signals, [
+  assert.deepEqual(denials, [
     {
-      kind: 'hook_refusal',
+      kind: 'hook',
       trajectoryId: SESSION,
       stepId: 2,
       toolCallId: 'toolu-1',
@@ -51,7 +54,7 @@ test('a PreToolUse hook that denies a call is a hook_refusal with its event, too
 void test.each(
   [
     {
-      name: "a call denied by don't ask mode is a denial whose decision names the mode",
+      name: "a call denied by don't ask mode is a permission denial whose decision names the mode",
       text: "Permission to use Bash has been denied because Claude Code is running in don't ask mode.",
       toolDenialKind: 'permission-rule',
       permissionDecision: {
@@ -62,7 +65,7 @@ void test.each(
       },
     },
     {
-      name: 'a call the auto mode classifier blocks is a denial whose decision names its category',
+      name: 'a call the auto mode classifier blocks is a permission denial whose decision names its category',
       text: 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].',
       toolDenialKind: 'automode-blocked',
       permissionDecision: {
@@ -74,7 +77,7 @@ void test.each(
       },
     },
     {
-      name: 'a call denied by a settings rule is a denial whose decision names the rule source',
+      name: 'a call denied by a settings rule is a permission denial whose decision names the rule source',
       text: 'Permission to use Bash with command rm -rf build has been denied.',
       toolDenialKind: 'permission-rule',
       permissionDecision: {
@@ -86,7 +89,7 @@ void test.each(
       },
     },
     {
-      name: 'a call the user rejects at the prompt is a denial with no decision',
+      name: 'a call the user rejects at the prompt is a permission denial with no decision',
       text: "The user doesn't want to proceed with this tool use. The tool use was rejected.",
       toolDenialKind: 'user-rejected',
       toolUseResult: 'User rejected tool use',
@@ -110,11 +113,11 @@ void test.each(
         ),
       ]);
 
-      const signals = await signalsOf(transcript);
+      const denials = claudeCodeToolDenials(await read(transcript));
 
-      assert.deepEqual(signals, [
+      assert.deepEqual(denials, [
         {
-          kind: 'denial',
+          kind: 'permission',
           trajectoryId: SESSION,
           stepId: 2,
           toolCallId: 'toolu-1',
@@ -127,7 +130,7 @@ void test.each(
     }),
 );
 
-test('a call that succeeds is no signal, though its permission decision is kept', async () => {
+test('a call that succeeds is no tool denial, though its permission decision is kept', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const transcript = await session(dir.path, [
     ...call(
@@ -145,9 +148,9 @@ test('a call that succeeds is no signal, though its permission decision is kept'
     ),
   ]);
 
-  const signals = await signalsOf(transcript);
+  const denials = claudeCodeToolDenials(await read(transcript));
 
-  assert.deepEqual(signals, []);
+  assert.deepEqual(denials, []);
 });
 
 test('an Esc during a reply is an interrupt during the response, and a rejected call then Esc is a denial and an interrupt during tool use', async () => {
@@ -174,28 +177,19 @@ test('an Esc during a reply is an interrupt during the response, and a rejected 
     }),
   ]);
 
-  const signals = await signalsOf(transcript);
+  const trajectory = await read(transcript);
 
+  assert.deepEqual(claudeCodeInterrupts(trajectory), [
+    { trajectoryId: SESSION, stepId: 3, during: 'response' },
+    { trajectoryId: SESSION, stepId: 6, during: 'tool_use' },
+  ]);
   assert.deepEqual(
-    signals.map(({ kind, stepId }) => ({ kind, stepId })),
-    [
-      { kind: 'interrupt', stepId: 3 },
-      { kind: 'denial', stepId: 5 },
-      { kind: 'interrupt', stepId: 6 },
-    ],
+    claudeCodeToolDenials(trajectory).map(({ kind, stepId }) => ({
+      kind,
+      stepId,
+    })),
+    [{ kind: 'permission', stepId: 5 }],
   );
-  assert.deepEqual(signals[0], {
-    kind: 'interrupt',
-    trajectoryId: SESSION,
-    stepId: 3,
-    during: 'response',
-  });
-  assert.deepEqual(signals[2], {
-    kind: 'interrupt',
-    trajectoryId: SESSION,
-    stepId: 6,
-    during: 'tool_use',
-  });
 });
 
 test('a typed prompt that quotes the interrupt sentence is no interrupt', async () => {
@@ -204,9 +198,9 @@ test('a typed prompt that quotes the interrupt sentence is no interrupt', async 
     typed('[Request interrupted by user]', { uuid: 'u-typed-2' }),
   ]);
 
-  const signals = await signalsOf(transcript);
+  const interrupts = claudeCodeInterrupts(await read(transcript));
 
-  assert.deepEqual(signals, []);
+  assert.deepEqual(interrupts, []);
 });
 
 test('an answered AskUserQuestion is an answer with each question, its answer and the notes the user added, in question order', async () => {
@@ -250,11 +244,10 @@ test('an answered AskUserQuestion is an answer with each question, its answer an
     ),
   ]);
 
-  const signals = await signalsOf(transcript);
+  const answers = claudeCodeAnswers(await read(transcript));
 
-  assert.deepEqual(signals, [
+  assert.deepEqual(answers, [
     {
-      kind: 'answer',
       trajectoryId: SESSION,
       stepId: 2,
       toolCallId: 'toolu-1',
@@ -273,11 +266,133 @@ test('an answered AskUserQuestion is an answer with each question, its answer an
   ]);
 });
 
-async function signalsOf(transcript: string) {
+test('what the user typed is a prompt in one of three forms: typed text without its pasted blocks, a slash command, a ! bash command', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const transcript = await session(dir.path, [
+    typed(
+      'I am answering him\n\n\n<pasted_content id="d6f6">\nHey, see this from my side.\n</pasted_content id="d6f6">\n\nkeep it short',
+      { uuid: 'u-typed-2' },
+    ),
+    typed(
+      '<command-name>/reload-skills</command-name>\n            <command-message>reload-skills</command-message>\n            <command-args></command-args>',
+      { uuid: 'u-command-1', origin: undefined },
+    ),
+    typed(
+      '<command-message>wait-what</command-message>\n<command-name>/wait-what</command-name>\n<command-args>the last reply</command-args>',
+      { uuid: 'u-command-2' },
+    ),
+    typed('<bash-input>brew upgrade llama.cpp</bash-input>', {
+      uuid: 'u-bash-1',
+      origin: undefined,
+    }),
+    {
+      parentUuid: 'u-bash-1',
+      isSidechain: false,
+      type: 'attachment',
+      attachment: {
+        type: 'queued_command',
+        prompt: 'use the other file',
+        commandMode: 'prompt',
+        origin: { kind: 'human' },
+      },
+      uuid: 'u-queued-1',
+      timestamp: '2026-12-03T10:00:05.000Z',
+      cwd: '/work',
+      sessionId: SESSION,
+      version: '2.1.335',
+    },
+  ]);
+
+  const prompts = claudeCodePrompts(await read(transcript));
+
+  assert.deepEqual(prompts, [
+    {
+      form: 'typed',
+      trajectoryId: SESSION,
+      stepId: 1,
+      text: 'do the work',
+      pasted: [],
+    },
+    {
+      form: 'typed',
+      trajectoryId: SESSION,
+      stepId: 2,
+      text: 'I am answering him\n\n\n\n\nkeep it short',
+      pasted: ['Hey, see this from my side.'],
+    },
+    {
+      form: 'command',
+      trajectoryId: SESSION,
+      stepId: 3,
+      text: '/reload-skills',
+      name: '/reload-skills',
+      args: '',
+    },
+    {
+      form: 'command',
+      trajectoryId: SESSION,
+      stepId: 4,
+      text: '/wait-what the last reply',
+      name: '/wait-what',
+      args: 'the last reply',
+    },
+    {
+      form: 'bash',
+      trajectoryId: SESSION,
+      stepId: 5,
+      text: 'brew upgrade llama.cpp',
+    },
+    {
+      form: 'typed',
+      trajectoryId: SESSION,
+      stepId: 6,
+      text: 'use the other file',
+      pasted: [],
+    },
+  ]);
+});
+
+test('rows the user did not type are no prompt: bash output, an interrupt, a headless prompt, and what a plugin, a peer or a task notification sent', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const transcript = await session(dir.path, [
+    typed('<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>', {
+      uuid: 'u-stdout',
+      origin: undefined,
+    }),
+    interrupt('[Request interrupted by user]', { rowSource: 'harness' }),
+    typed('summarise the repo', {
+      uuid: 'u-sdk',
+      origin: undefined,
+      promptSource: 'sdk',
+    }),
+    typed(
+      '<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>',
+      { uuid: 'u-plugin', origin: { kind: 'plugin' } },
+    ),
+    typed('Another Claude session sent a message: hello', {
+      uuid: 'u-peer',
+      origin: { kind: 'peer' },
+      isMeta: true,
+    }),
+    typed('<task-notification>done</task-notification>', {
+      uuid: 'u-task',
+      origin: { kind: 'task-notification' },
+    }),
+  ]);
+
+  const prompts = claudeCodePrompts(await read(transcript));
+
+  assert.deepEqual(
+    prompts.map(({ stepId, form }) => ({ stepId, form })),
+    [{ stepId: 1, form: 'typed' }],
+  );
+});
+
+async function read(transcript: string) {
   const { trajectory } = await new ClaudeCodeAdapter().read(
     ClaudeCodeSession.fromTranscriptPath(transcript),
   );
-  return claudeCodeSignals(trajectory);
+  return trajectory;
 }
 
 /** A main transcript that opens with a typed prompt, then holds the entries given. */
