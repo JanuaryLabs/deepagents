@@ -137,9 +137,11 @@ export class PostgresAgentStorage
   }
 
   /**
-   * Makes `schema` store the tables of every store the storage opens, keeping
-   * their rows. The host runs it before `open`, at deploy or at start, with a
-   * role that may create in the schema.
+   * Makes `schema` store the tables of every store the storage opens, and the
+   * triggers that notify stream readers, keeping their rows. The host runs it
+   * before `open`, at deploy or at start, with a role that may create in the
+   * schema. It installs the triggers also for a host that opens with its own
+   * `changeSource`.
    */
   static async install(
     options: Pick<PostgresAgentStorageOptions, 'pool' | 'schema'>,
@@ -150,7 +152,7 @@ export class PostgresAgentStorage
     );
     for (const declaration of [
       PostgresContextStore.declaration(schema),
-      PostgresStreamStore.declaration(schema),
+      PostgresNotifyChangeSource.declaration(schema),
       PostgresMailboxStore.declaration(schema),
       PostgresDeletedConversationStore.declaration(schema),
       PostgresAdmittedMessageStore.declaration(schema),
@@ -199,7 +201,7 @@ export class PostgresAgentStorage
     let changeSource = options.changeSource;
     let ownedChangeSource: PostgresNotifyChangeSource | undefined;
     if (changeSource === undefined) {
-      ownedChangeSource = await PostgresNotifyChangeSource.create({
+      ownedChangeSource = await PostgresNotifyChangeSource.open({
         pool,
         schema,
       });

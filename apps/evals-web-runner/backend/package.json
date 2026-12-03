@@ -21,7 +21,7 @@
     "@ai-sdk/openai-compatible": "^3.0.94",
     "@ai-sdk/provider": "^4.0.39",
     "p-memoize": "^8.0.0",
-    "@zukhruf/sqlite-open": "^0.8.325"
+    "@zukhruf/sqlite-open": "^0.8.331"
   },
   "devDependencies": {
     "@sdk-it/openapi": "^0.52.2"
