@@ -10,6 +10,7 @@ import {
   CodexStore,
   SessionReadError,
   codexInterrupts,
+  codexLoadedSkills,
   codexPrompts,
 } from '@deepagents/trajectory';
 
@@ -612,6 +613,58 @@ test('codexPrompts lists only what the user typed: not a heartbeat, a subagent n
     'fix the failing test',
   );
   assert.equal(first?.trajectoryId, PARENT);
+});
+
+test('a skill Codex injects when the user names it is a loaded skill with the name and SKILL.md path its message carries', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const lines = conversation(PARENT);
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      ...lines,
+      {
+        timestamp: '2026-11-20T10:07:00.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          id: 'm-skill',
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: '<skill>\n<name>doc-gardener</name>\n<path>/work/.codex/skills/doc-gardener/SKILL.md</path>\n---\nname: doc-gardener\n---\nKeep the docs current.\n</skill>',
+            },
+          ],
+          internal_chat_message_metadata_passthrough: {
+            turn_id: `turn-${PARENT}`,
+            content_item_kinds: ['skills.selected_skill_instructions'],
+          },
+        },
+      },
+    ],
+    { zst: false },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  const skills = codexLoadedSkills(trajectory);
+  assert.deepEqual(
+    skills.map(({ name, skillFile }) => ({ name, skillFile })),
+    [
+      {
+        name: 'doc-gardener',
+        skillFile: '/work/.codex/skills/doc-gardener/SKILL.md',
+      },
+    ],
+  );
+  assert.equal(
+    trajectory.steps.find((step) => step.step_id === skills[0]?.stepId)?.source,
+    'system',
+  );
 });
 
 async function threads(root: string) {

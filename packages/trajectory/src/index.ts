@@ -42,6 +42,7 @@ export {
   type ClaudeCodeAnswer,
   type ClaudeCodeHookDenial,
   type ClaudeCodeInterrupt,
+  type ClaudeCodeLoadedSkill,
   type ClaudeCodePermissionDecision,
   type ClaudeCodePermissionDenial,
   type ClaudeCodePrompt,
@@ -49,6 +50,7 @@ export {
   type ClaudeCodeToolDenialKind,
   claudeCodeAnswers,
   claudeCodeInterrupts,
+  claudeCodeLoadedSkills,
   claudeCodePrompts,
   claudeCodeToolDenials,
 } from './claude-code/readers.ts';
@@ -68,9 +70,11 @@ export {
 } from './codex/memory.ts';
 export {
   type CodexInterrupt,
+  type CodexLoadedSkill,
   type CodexPrompt,
   type CodexTurnAbortReason,
   codexInterrupts,
+  codexLoadedSkills,
   codexPrompts,
 } from './codex/readers.ts';
 export { CodexStore } from './codex/store.ts';

@@ -178,7 +178,7 @@ over 7 days: 233 sessions read in full in 22.1 s; a raw text prefilter took
 
 ## What the user did in a session
 
-Six readers give, in step order, what one trajectory and its subagents
+Eight readers give, in step order, what one trajectory and its subagents
 record about the user's own actions. Each item names its trajectory and step,
 so the steps around it are one lookup away.
 
@@ -196,16 +196,18 @@ for (const prompt of claudeCodePrompts(trajectory)) {
 }
 ```
 
-| Reader                     | From                                                                                                                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claudeCodePrompts(t)`     | `typed`: a user step with origin `human`, its `<pasted_content>` blocks apart; `command`: a `<command-name>` row; `bash`: a `<bash-input>` row. A plugin, peer or headless row is none.                 |
-| `claudeCodeInterrupts(t)`  | the user row `[Request interrupted by user]` (`response`) or `… for tool use]` (`tool_use`), which has no origin                                                                                        |
-| `claudeCodeToolDenials(t)` | a result with a `toolDenialKind`: kind `hook` when its `permissionDecision.reasonType` is `hook` (`event` from `reasonCode` `hook:<event>`), else kind `permission`                                     |
-| `claudeCodeAnswers(t)`     | an AskUserQuestion result's `answers` and the `notes` of its `annotations`                                                                                                                              |
-| `codexInterrupts(t)`       | a `turn_aborted` event, with Codex's `reason` (`interrupted`, `replaced`, `review_ended`)                                                                                                               |
-| `codexPrompts(t)`          | a user step `CodexAdapter` made from a typed message (`content_item_kinds` `user.text` or `user.image`, or an older message with no kinds and no injected tag); no `origin_kind`, no compaction summary |
+| Reader                      | From                                                                                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claudeCodePrompts(t)`      | `typed`: a user step with origin `human`, its `<pasted_content>` blocks apart; `command`: a `<command-name>` row; `bash`: a `<bash-input>` row. A plugin, peer or headless row is none.                 |
+| `claudeCodeInterrupts(t)`   | the user row `[Request interrupted by user]` (`response`) or `… for tool use]` (`tool_use`), which has no origin                                                                                        |
+| `claudeCodeToolDenials(t)`  | a result with a `toolDenialKind`: kind `hook` when its `permissionDecision.reasonType` is `hook` (`event` from `reasonCode` `hook:<event>`), else kind `permission`                                     |
+| `claudeCodeAnswers(t)`      | an AskUserQuestion result's `answers` and the `notes` of its `annotations`                                                                                                                              |
+| `codexInterrupts(t)`        | a `turn_aborted` event, with Codex's `reason` (`interrupted`, `replaced`, `review_ended`)                                                                                                               |
+| `codexPrompts(t)`           | a user step `CodexAdapter` made from a typed message (`content_item_kinds` `user.text` or `user.image`, or an older message with no kinds and no injected tag); no `origin_kind`, no compaction summary |
+| `claudeCodeLoadedSkills(t)` | the `isMeta` row that opens with `Base directory for this skill:`; named by the `Skill` call its `sourceToolUseID` names (`toolCallId`), else by the `/name` row before it                              |
+| `codexLoadedSkills(t)`      | the system step of an injected `<skill><name>…</name><path>…</path>` user message (`skills.selected_skill_instructions`)                                                                                |
 
-Measured on 2026-12-03, each reader matches the raw rows one for one: over 213
+Measured on 2026-12-03 and 2026-12-04, each reader matches the raw rows one for one (loaded skills: 491 Claude Code, 450 of them linked to their `Skill` call, and 216 Codex): over 213
 Claude Code transcripts of 3 days, 391 tool denials, 57 interrupts and 528
 answers; over 248, 775 typed prompts, 61 commands and 44 bash commands; over
 593 Codex threads since 2026-10-01, 311 interrupts for 311 `turn_aborted`
@@ -375,6 +377,8 @@ export interface ClaudeCodePermissionDecision { decision: 'reject'; source: stri
 export function claudeCodeAnswers(trajectory: Trajectory): { trajectoryId: string; stepId: number; toolCallId: string; answers: { question: string; answer: string; notes?: string }[] }[];
 export function codexInterrupts(trajectory: Trajectory): { trajectoryId: string; stepId: number; reason: CodexTurnAbortReason }[];
 export function codexPrompts(trajectory: Trajectory): { form: 'typed'; trajectoryId: string; stepId: number; text: string }[];
+export function claudeCodeLoadedSkills(trajectory: Trajectory): { trajectoryId: string; stepId: number; name: string; skillFile: string; toolCallId?: string }[]; // stepId: the step that holds the body
+export function codexLoadedSkills(trajectory: Trajectory): { trajectoryId: string; stepId: number; name: string; skillFile: string | undefined }[];
 export type CodexTurnAbortReason = 'interrupted' | 'replaced' | 'review_ended' | (string & {});
 export type ClaudeCodeMemoryActivity = // trajectoryId: the step's trajectory_id, or session_id when it has none
   | { kind: 'read'; path: string; trajectoryId: string; stepId: number; toolCallId: string }
