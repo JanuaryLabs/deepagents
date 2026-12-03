@@ -20,6 +20,6 @@
 - **Memory index**: a memory folder's `MEMORY.md`, one line per memory. Claude Code loads its first 200 lines and 25,000 characters into each session.
 - **Memory bank**: one version (v1 or v2) of Codex memory: a sqlite database with one record per thread, plus the folder of files Codex writes from it (`rollout_summaries/`, `MEMORY.md`, `memory_summary.md`).
 - **Memory summary** and **handbook**: a memory bank's two model-written files: `memory_summary.md`, which Codex puts into each session, and `MEMORY.md`, which v1 requires and v2 may not have.
-- **Memory activity**: what one trajectory did to a memory folder's files: a read, or a write (created, updated, edited) with the text before and after.
+- **Memory activity**: what one trajectory did to a memory folder's files: a read (a `Read` call), a recall (a `relevant_memories` attachment put the memory in context with no tool call), or a write (created, updated, edited) with the text before and after.
 - **Memory citation**: a Codex agent message's note that it used lines of a memory file (`memory_citation`). It is Codex's record of a memory read.
 - **Origin session**: the session that created a memory: Claude Code's `metadata.originSessionId`, Codex's `thread_id`.
