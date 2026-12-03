@@ -1,4 +1,4 @@
-import { experimental_createBashTool } from '@ai-sdk/tool-bash';
+import { createBashTool } from '@ai-sdk/tool-bash';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
@@ -1063,7 +1063,7 @@ void describe.each(
       });
 
       describe('official tool and lifecycle', { skip }, () => {
-        it('lets the official bash tool run a real command through the session', async () => {
+        it('lets the official bash tool run a real command in the session it gets as experimental_sandbox', async () => {
           await using sandbox = await open();
           const official = `${(await sandbox.run({ command: 'pwd' })).stdout.trimEnd()}/official`;
           await sandbox.writeTextFile({
@@ -1071,13 +1071,15 @@ void describe.each(
             content: 'from the session',
           });
 
-          const bash = await experimental_createBashTool({
-            sandbox,
-            workingDirectory: official,
-          });
+          const bash = createBashTool({ workingDirectory: official });
           const result = await bash.execute(
             { command: 'pwd; cat notes.txt; echo written > out.txt' },
-            { toolCallId: 'call-1', messages: [], context: {} },
+            {
+              toolCallId: 'call-1',
+              messages: [],
+              context: {},
+              experimental_sandbox: sandbox,
+            },
           );
 
           assert.deepEqual(result, {
@@ -1090,7 +1092,12 @@ void describe.each(
             'written\n',
           );
           assert.ok(sandbox.description.length > 0);
-          assert.ok(String(bash.description).includes(sandbox.description));
+          assert.ok(typeof bash.description === 'function');
+          assert.ok(
+            bash
+              .description({ context: {}, experimental_sandbox: sandbox })
+              .includes(sandbox.description),
+          );
         });
 
         it('tolerates repeated disposal through both dispose paths', async () => {
