@@ -178,7 +178,7 @@ over 7 days: 233 sessions read in full in 22.1 s; a raw text prefilter took
 
 ## What the user did in a session
 
-Five readers give, in step order, what one trajectory and its subagents
+Six readers give, in step order, what one trajectory and its subagents
 record about the user's own actions. Each item names its trajectory and step,
 so the steps around it are one lookup away.
 
@@ -196,13 +196,14 @@ for (const prompt of claudeCodePrompts(trajectory)) {
 }
 ```
 
-| Reader                     | From                                                                                                                                                                                    |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claudeCodePrompts(t)`     | `typed`: a user step with origin `human`, its `<pasted_content>` blocks apart; `command`: a `<command-name>` row; `bash`: a `<bash-input>` row. A plugin, peer or headless row is none. |
-| `claudeCodeInterrupts(t)`  | the user row `[Request interrupted by user]` (`response`) or `… for tool use]` (`tool_use`), which has no origin                                                                        |
-| `claudeCodeToolDenials(t)` | a result with a `toolDenialKind`: kind `hook` when its `permissionDecision.reasonType` is `hook` (`event` from `reasonCode` `hook:<event>`), else kind `permission`                     |
-| `claudeCodeAnswers(t)`     | an AskUserQuestion result's `answers` and the `notes` of its `annotations`                                                                                                              |
-| `codexInterrupts(t)`       | a `turn_aborted` event, with Codex's `reason` (`interrupted`, `replaced`, `review_ended`)                                                                                               |
+| Reader                     | From                                                                                                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claudeCodePrompts(t)`     | `typed`: a user step with origin `human`, its `<pasted_content>` blocks apart; `command`: a `<command-name>` row; `bash`: a `<bash-input>` row. A plugin, peer or headless row is none.                 |
+| `claudeCodeInterrupts(t)`  | the user row `[Request interrupted by user]` (`response`) or `… for tool use]` (`tool_use`), which has no origin                                                                                        |
+| `claudeCodeToolDenials(t)` | a result with a `toolDenialKind`: kind `hook` when its `permissionDecision.reasonType` is `hook` (`event` from `reasonCode` `hook:<event>`), else kind `permission`                                     |
+| `claudeCodeAnswers(t)`     | an AskUserQuestion result's `answers` and the `notes` of its `annotations`                                                                                                                              |
+| `codexInterrupts(t)`       | a `turn_aborted` event, with Codex's `reason` (`interrupted`, `replaced`, `review_ended`)                                                                                                               |
+| `codexPrompts(t)`          | a user step `CodexAdapter` made from a typed message (`content_item_kinds` `user.text` or `user.image`, or an older message with no kinds and no injected tag); no `origin_kind`, no compaction summary |
 
 Measured on 2026-12-03, each reader matches the raw rows one for one: over 213
 Claude Code transcripts of 3 days, 391 tool denials, 57 interrupts and 528
@@ -255,7 +256,7 @@ row without its raw memory, or a time that is not whole Unix seconds is an
 `invalid_memory_row` diagnostic, never a record.
 
 Codex records a memory read as a `memory_citation` on an agent message, which
-meticulous drops, so `citations()` reads the thread's rollout files itself:
+no trajectory step holds, so `citations()` reads the thread's rollout files itself:
 
 ```ts
 const { citations } = await bank.citations(thread);
@@ -373,6 +374,7 @@ export type ClaudeCodeToolDenialKind = 'permission-rule' | 'user-rejected' | 'au
 export interface ClaudeCodePermissionDecision { decision: 'reject'; source: string; reasonType?: string; reasonCode?: string; ruleSource?: string; classifierCategory?: string }
 export function claudeCodeAnswers(trajectory: Trajectory): { trajectoryId: string; stepId: number; toolCallId: string; answers: { question: string; answer: string; notes?: string }[] }[];
 export function codexInterrupts(trajectory: Trajectory): { trajectoryId: string; stepId: number; reason: CodexTurnAbortReason }[];
+export function codexPrompts(trajectory: Trajectory): { form: 'typed'; trajectoryId: string; stepId: number; text: string }[];
 export type CodexTurnAbortReason = 'interrupted' | 'replaced' | 'review_ended' | (string & {});
 export type ClaudeCodeMemoryActivity = // trajectoryId: the step's trajectory_id, or session_id when it has none
   | { kind: 'read'; path: string; trajectoryId: string; stepId: number; toolCallId: string }
@@ -474,18 +476,18 @@ export class SessionReadError extends Error { readonly path: string } // missing
 | `ClaudeCodeMemoryFolder.activity(t)`         | Walks the trajectory's steps, then each subagent's, depth first. Reads `Read`, `Write` and `Edit` calls whose `file_path` is in the folder, with their results from `extra.claude_code.tool_use_result`, and `relevant_memories` attachments. Applies an edit's `structuredPatch` to `originalFile`. Over 33 sessions of two projects since 2026-11-26: 34 s, 100 events. |
 | `claudeCodePrompts(t)` and the other readers | Walk the trajectory's steps, then each subagent's. Read `origin` and the fixed tags of user steps, `tool_denial_kind`, `permission_decision` and `tool_use_result` from a result's `extra.claude_code`, and `extra.codex.event_msg` of a Codex system step. No I/O.                                                                                                       |
 | `ClaudeCodeAdapter.read(s)`                  | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.                                                                           |
-| `CodexStore.threads({ since })`              | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent with meticulous's rule: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`.                                                             |
+| `CodexStore.threads({ since })`              | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`. Subagents come sorted by thread id.                                                |
 | `CodexStore.thread(id)`                      | Lists the rollout file names, takes those that carry the id, and reads the `session_meta` only of rollouts whose UUIDv7 id time lies between the thread's id time and the last change of the threads found so far, to find the threads under it. A `.jsonl.zst` beside its `.jsonl` is skipped, as Codex skips it.                                                        |
 | `CodexStore.memories(v)`                     | Builds the bank at `memories_1.sqlite` and `memories/` (v1) or `memories_v2_1.sqlite` and `memories_v2/` (v2); touches no disk.                                                                                                                                                                                                                                           |
 | `CodexMemoryBank.threads()`                  | Opens the database read-only with `@zukhruf/sqlite-open` for one `SELECT` over `stage1_outputs` and closes it; reads times as Unix seconds.                                                                                                                                                                                                                               |
 | `CodexMemoryBank.summary()`, `handbook()`    | Reads `memory_summary.md` or `MEMORY.md` in the folder; undefined when the file is not there.                                                                                                                                                                                                                                                                             |
 | `CodexMemoryBank.citations(t)`               | Reads each rollout of the thread whole (decoding `.zst`), and parses each line that holds `"memory_citation"`: an `item_completed` `AgentMessage` item, or a legacy `agent_message` event.                                                                                                                                                                                |
-| `CodexAdapter.read(t)`                       | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, then calls meticulous's `convertCodexSession`, and writes `schema_version: ATIF-v1.8`. Puts each `turn_aborted` event back as a system step at its time, which meticulous drops (ADR 0003).                                                                                                                         |
+| `CodexAdapter.read(t)`                       | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, reads every rollout line itself and maps it by the [mapping table](#codex-rollout-line--atif); a `history_base` chain marks lines a revert replaced, `subagent_history_start_ordinal` marks inherited history.                                                                                                      |
 
 Speed, measured on this Mac on 2026-11-27 (a measurement, not a test: the
 repo's `no-wall-clock-bound` rule forbids timing bounds in tests):
 
-- meticulous converts 3 MB plus 6 subagents in 34 ms;
+- `CodexAdapter` reads all 593 Codex threads since 2026-10-01 in 9.5 s (2026-12-04; meticulous, which it replaced, took 12.9 s);
 - a whole-file read of 24 h of transcripts (835 files, 311k entries) takes 3.7 s warm.
 
 ## Claude Code entry → ATIF
@@ -507,6 +509,25 @@ repo's `no-wall-clock-bound` rule forbids timing bounds in tests):
 
 Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 `cwd`, `entrypoint` and `prompt_id`, so a consumer can join back to the raw line.
+
+## Codex rollout line → ATIF
+
+| Line                                                                                                                    | Becomes                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_meta` (first per file)                                                                                         | the thread's version, cwd, branch, source, originator and subagent fields; its `subagent_history_start_ordinal` marks the lines before it as copied context |
+| `turn_context`                                                                                                          | ends the agent step; its `model` and `effort` hold for the next agent steps                                                                                 |
+| `response_item` `message` `assistant`, `reasoning`, a tool call                                                         | an agent step (one per model response): message, reasoning, `tool_calls`, `extra.message_ids`, `phases`                                                     |
+| tool call output                                                                                                        | a result on the step that issued the call, `is_error` from the exec events or the output's exit-code header, `duration_ms`; with no call, a system step     |
+| `message` `user` typed (`user.text`, `user.image`)                                                                      | a user step, `extra.codex {role, content_item_kinds}`                                                                                                       |
+| `message` `user` with a kept kind (`multi_agent.*`, `shell.user_command`), `agent_message`, `inter_agent_communication` | a user step with `extra.origin_kind`                                                                                                                        |
+| `message` `user` generated (`user.heartbeat`, …)                                                                        | a system step with `extra.codex`; it ends the agent step as a prompt does                                                                                   |
+| `message` `user` context (AGENTS.md, environment, skills, …), `developer`, `system`                                     | a system step with `extra.codex {role, content_item_kinds}`                                                                                                 |
+| `compacted`                                                                                                             | a user step marked `is_compact_summary`                                                                                                                     |
+| `event_msg` `task_started`, `task_complete`                                                                             | end the agent step                                                                                                                                          |
+| `event_msg` `turn_aborted`                                                                                              | ends the agent step; a system step with `extra.codex.event_msg`                                                                                             |
+| `token_count`, `token_usage_record`                                                                                     | the agent step's `metrics` (one per new total; a usage record wins over its `token_count`)                                                                  |
+| `exec_command_end`, `patch_apply_end`, `item_completed`, `collab_agent_spawn_end`                                       | failure, duration and spawn facts for the results and the subagent links                                                                                    |
+| any other line                                                                                                          | a counted `unmapped_entry` diagnostic; a line that is not JSON with a type and a payload is `invalid_json_line` or `partial_last_line`                      |
 
 ## Errors
 
@@ -530,14 +551,14 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 
 ## Why not an npm package
 
-| Package                                | Why it fails                                                                                                                                                                                                                                 |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@alwaysmeticulous/agent-traces` 3.2.0 | Used here for Codex only. Its Claude converter reads only `user` and `assistant` lines: it drops `queued_command` prompts, system rows, attachments, `toolUseResult` and `/clear` chains, with no extension points. Its output is ATIF v1.7. |
-| `@letta-ai/trajectory` 0.4.4           | Closed set of sources, a closed schema with no extra slot, and its own format rather than ATIF.                                                                                                                                              |
-| `atifact` 0.16.0                       | Reads `claude -p` stream-json only, not stored sessions.                                                                                                                                                                                     |
-| `@kontourai/thread` 0.7.0              | Its own format, and young.                                                                                                                                                                                                                   |
-| `@anthropic-ai/claude-agent-sdk`       | Claude only; one reader per agent was rejected. Its messages drop attachments and system rows; its raw store API is alpha.                                                                                                                   |
-| franken-agent-detection (crate)        | Rust only, and it also drops attachments, system rows and `toolUseResult`.                                                                                                                                                                   |
+| Package                                | Why it fails                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@alwaysmeticulous/agent-traces` 3.2.0 | Used for Codex until 2026-12-04, then replaced by our own Codex adapter (ADR 0003 status). Its Claude converter reads only `user` and `assistant` lines, with no extension points; its Codex converter merges an interrupt into a plain turn boundary, reads a heartbeat as a typed prompt and drops `content_item_kinds`. Its output is ATIF v1.7. |
+| `@letta-ai/trajectory` 0.4.4           | Closed set of sources, a closed schema with no extra slot, and its own format rather than ATIF.                                                                                                                                                                                                                                                     |
+| `atifact` 0.16.0                       | Reads `claude -p` stream-json only, not stored sessions.                                                                                                                                                                                                                                                                                            |
+| `@kontourai/thread` 0.7.0              | Its own format, and young.                                                                                                                                                                                                                                                                                                                          |
+| `@anthropic-ai/claude-agent-sdk`       | Claude only; one reader per agent was rejected. Its messages drop attachments and system rows; its raw store API is alpha.                                                                                                                                                                                                                          |
+| franken-agent-detection (crate)        | Rust only, and it also drops attachments, system rows and `toolUseResult`.                                                                                                                                                                                                                                                                          |
 
 ## Who uses what
 

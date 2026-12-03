@@ -38,6 +38,40 @@ export function codexInterrupts(trajectory: Trajectory): CodexInterrupt[] {
   });
 }
 
+/** What the user typed in a Codex thread. Codex records no slash command, and a `!` command almost never (1 in every rollout up to 2026-12-03), so typed text is the one form. */
+export interface CodexPrompt {
+  readonly form: 'typed';
+  /** The trajectory that holds the step: a subagent's own id for a subagent. */
+  readonly trajectoryId: string;
+  readonly stepId: number;
+  readonly text: string;
+}
+
+/**
+ * Each prompt the user typed, in the trajectory and its subagents, in step
+ * order: the user steps `CodexAdapter` makes from typed messages. An injected
+ * event (a subagent notification, another agent's message) carries an
+ * `origin_kind` and a compaction summary is marked; neither is typed.
+ * Generated and context messages are system steps.
+ */
+export function codexPrompts(trajectory: Trajectory): CodexPrompt[] {
+  return [...walkSteps(trajectory)].flatMap(({ trajectoryId, step }) =>
+    step.source === 'user' &&
+    typeof step.message === 'string' &&
+    step.extra?.origin_kind === undefined &&
+    step.extra?.is_compact_summary !== true
+      ? [
+          {
+            form: 'typed',
+            trajectoryId,
+            stepId: step.step_id,
+            text: step.message,
+          },
+        ]
+      : [],
+  );
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return isRecord(value) ? value : undefined;
 }

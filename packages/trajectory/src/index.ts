@@ -68,9 +68,11 @@ export {
 } from './codex/memory.ts';
 export {
   type CodexInterrupt,
+  type CodexPrompt,
   type CodexTurnAbortReason,
   codexInterrupts,
-} from './codex/interrupts.ts';
+  codexPrompts,
+} from './codex/readers.ts';
 export { CodexStore } from './codex/store.ts';
 export {
   type CodexSessionSource,

@@ -1,8 +1,3 @@
-import {
-  CODEX_ROLLOUT_DIRS,
-  parseRolloutFileName,
-  parseSessionMetaLine,
-} from '@alwaysmeticulous/agent-traces';
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -10,6 +5,11 @@ import { createInterface } from 'node:readline';
 import { createZstdDecompress } from 'node:zlib';
 
 import { CodexMemoryBank, type CodexMemoryVersion } from './memory.ts';
+import {
+  CODEX_ROLLOUT_DIRS,
+  parseRolloutFileName,
+  parseSessionMetaLine,
+} from './session-meta.ts';
 import { CodexThread } from './thread.ts';
 
 interface Rollout {
@@ -42,8 +42,8 @@ export class CodexStore {
   /**
    * Each root thread with a rollout changed at or after `since`, newest first.
    * A rollout is `.jsonl` or `.jsonl.zst`. It reads each rollout's first line
-   * (`session_meta`) to group a subagent thread under its parent, as
-   * meticulous does: the parent is the meta's `session_id` when it differs
+   * (`session_meta`) to group a subagent thread under its parent: the
+   * parent is the meta's `session_id` when it differs
    * from the thread id, else its `parent_thread_id`, followed while the parent
    * is among the files, so an orphan is its own root.
    */
@@ -155,7 +155,7 @@ async function add(
   path: string,
   changed: number,
 ): Promise<void> {
-  const named = parseRolloutFileName(basename(path).replace(/\.zst$/, ''));
+  const named = parseRolloutFileName(basename(path));
   const meta = parseSessionMetaLine(await firstLine(path));
   const threadId = meta?.threadId ?? named?.threadId ?? basename(path);
   const thread = threads.get(threadId) ?? {
@@ -165,8 +165,8 @@ async function add(
     source: undefined,
     originator: undefined,
   };
-  thread.source ??= meta?.source ?? undefined;
-  thread.originator ??= meta?.originator ?? undefined;
+  thread.source ??= meta?.source;
+  thread.originator ??= meta?.originator;
   thread.rollouts.push({
     path,
     rolloutId: named?.rolloutId ?? threadId,
@@ -186,6 +186,7 @@ function codexThread(root: Thread, members: Thread[]): CodexThread {
     ordered(root),
     members
       .filter((member) => member !== root)
+      .toSorted((a, b) => a.threadId.localeCompare(b.threadId))
       .map((member) => ({
         threadId: member.threadId,
         rolloutPaths: ordered(member),
@@ -218,7 +219,7 @@ function lastChange(threads: Thread[]): number {
 
 /** The thread id a rollout's file name carries; undefined when the name is not a rollout's. */
 function namedThreadId(path: string): string | undefined {
-  return parseRolloutFileName(basename(path).replace(/\.zst$/, ''))?.threadId;
+  return parseRolloutFileName(basename(path))?.threadId;
 }
 
 /** The Unix milliseconds a UUIDv7 carries in its first 48 bits; undefined for another id. */
@@ -227,7 +228,7 @@ function idTime(id: string | undefined): number | undefined {
   return Number.parseInt(id.replaceAll('-', '').slice(0, 12), 16);
 }
 
-/** A thread's original rollout precedes those a revert wrote (meticulous's `compareRollouts`). */
+/** A thread's original rollout precedes those a revert wrote, each in name-time order. */
 function ordered(thread: Thread): string[] {
   return thread.rollouts
     .toSorted(
@@ -240,7 +241,7 @@ function ordered(thread: Thread): string[] {
     .map((rollout) => rollout.path);
 }
 
-/** Follows parents while they're among the files, so an orphan is its own root (meticulous's `findRootId`). */
+/** Follows parents while they're among the files, so an orphan is its own root. */
 function rootOf(threadId: string, threads: Map<string, Thread>): string {
   const seen = new Set([threadId]);
   let current = threadId;
