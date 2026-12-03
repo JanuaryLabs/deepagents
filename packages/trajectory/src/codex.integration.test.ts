@@ -1,7 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { mkdir, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
@@ -10,6 +10,7 @@ import {
   CodexStore,
   SessionReadError,
   codexInterrupts,
+  codexPrompts,
 } from '@deepagents/trajectory';
 
 const PARENT = '01a1c0a0-17fa-7391-bf50-b4ae0fb14929';
@@ -52,7 +53,7 @@ test('threads({ since }) lists rollouts from sessions and archived_sessions, .js
   assert.deepEqual(listed, [PARENT, ARCHIVED]);
 });
 
-test('a Codex thread reads as ATIF-v1.8: the typed prompt is a user step, injected context is dropped, and the call pairs with its output', async () => {
+test('a Codex thread reads as ATIF-v1.8: the typed prompt is a user step, injected context is a system step, and the call pairs with its output', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   await rollout(dir.path, 'sessions', PARENT, conversation(PARENT), {
     zst: true,
@@ -67,11 +68,12 @@ test('a Codex thread reads as ATIF-v1.8: the typed prompt is a user step, inject
   assert.deepEqual(
     trajectory.steps.map((step) => [step.source, step.message]),
     [
+      ['system', '# AGENTS.md instructions for /work'],
       ['user', 'fix the failing test'],
       ['agent', 'Running the tests.'],
     ],
   );
-  const agent = trajectory.steps[1];
+  const agent = trajectory.steps[2];
   assert.ok(agent.source === 'agent');
   assert.deepEqual(
     agent.tool_calls?.map((call) => [call.tool_call_id, call.function_name]),
@@ -247,15 +249,21 @@ test('an interrupted Codex turn is a system step at its place in the thread and 
   assert.deepEqual(
     trajectory.steps.map((step) => [step.step_id, step.source, step.message]),
     [
-      [1, 'user', 'fix the failing test'],
-      [2, 'agent', 'Running the tests.'],
-      [3, 'system', ''],
-      [4, 'user', 'use the other file'],
-      [5, 'agent', 'Done.'],
+      [1, 'system', '# AGENTS.md instructions for /work'],
+      [2, 'user', 'fix the failing test'],
+      [3, 'agent', 'Running the tests.'],
+      [
+        4,
+        'system',
+        '<turn_aborted>\nThe previous turn was interrupted on purpose. Any running unified exec processes may still be running in the background. If any tools/commands were aborted, they may have partially executed.\n</turn_aborted>',
+      ],
+      [5, 'system', ''],
+      [6, 'user', 'use the other file'],
+      [7, 'agent', 'Done.'],
     ],
   );
   assert.deepEqual(codexInterrupts(trajectory), [
-    { trajectoryId: PARENT, stepId: 3, reason: 'interrupted' },
+    { trajectoryId: PARENT, stepId: 5, reason: 'interrupted' },
   ]);
 });
 
@@ -335,6 +343,275 @@ test('a Codex thread gives how it ran from its session_meta: a codex exec run is
       [PARENT, 'exec', 'codex_exec'],
     ],
   );
+});
+
+test('a user message is a user step only when Codex marks it typed (user.text); a heartbeat, injected context and a developer message are system steps that keep their content_item_kinds', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const [meta, turnContext] = conversation(PARENT);
+  const message = (
+    role: string,
+    text: string,
+    kinds: string[] | undefined,
+    second: number,
+  ) => ({
+    timestamp: `2026-11-20T10:03:${String(second).padStart(2, '0')}.000Z`,
+    type: 'response_item',
+    payload: {
+      type: 'message',
+      id: `m-${second}`,
+      role,
+      content: [{ type: 'input_text', text }],
+      ...(kinds
+        ? {
+            internal_chat_message_metadata_passthrough: {
+              turn_id: `turn-${PARENT}`,
+              content_item_kinds: kinds,
+            },
+          }
+        : {}),
+    },
+  });
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      meta,
+      turnContext,
+      message('developer', '<permissions instructions>sandboxed', undefined, 1),
+      message(
+        'user',
+        '<heartbeat>\n<automation_id>weekly-audit</automation_id>\n</heartbeat>',
+        ['user.heartbeat'],
+        2,
+      ),
+      message(
+        'user',
+        '<environment_context>\n<cwd>/work</cwd>\n</environment_context>',
+        ['environments.environment_context'],
+        3,
+      ),
+      message('user', 'rename the helper', ['user.text'], 4),
+    ],
+    { zst: false },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  assert.deepEqual(
+    trajectory.steps.map((step) => [step.source, step.extra?.codex]),
+    [
+      ['system', { role: 'developer' }],
+      ['system', { role: 'user', content_item_kinds: ['user.heartbeat'] }],
+      [
+        'system',
+        {
+          role: 'user',
+          content_item_kinds: ['environments.environment_context'],
+        },
+      ],
+      ['user', { role: 'user', content_item_kinds: ['user.text'] }],
+    ],
+  );
+});
+
+test('every rollout line becomes a step, feeds one, or is a counted diagnostic: unused event types are unmapped entries and a bad line names its file and line', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const lines = conversation(PARENT);
+  const path = await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      ...lines,
+      {
+        timestamp: '2026-11-20T10:04:00.000Z',
+        type: 'event_msg',
+        payload: { type: 'thread_settings_applied' },
+      },
+      {
+        timestamp: '2026-11-20T10:04:01.000Z',
+        type: 'event_msg',
+        payload: { type: 'thread_settings_applied' },
+      },
+      {
+        timestamp: '2026-11-20T10:04:02.000Z',
+        type: 'world_state',
+        payload: {},
+      },
+    ],
+    { zst: false },
+  );
+  const text = await readFile(path, 'utf8');
+  await writeFile(path, `${text}{"type":"event_msg","payload":{"ty\n`);
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { diagnostics } = await new CodexAdapter().read(thread);
+
+  assert.deepEqual(
+    diagnostics.map(({ code, line, entryType, count }) => ({
+      code,
+      line,
+      entryType,
+      count,
+    })),
+    [
+      {
+        code: 'invalid_json_line',
+        line: lines.length + 4,
+        entryType: undefined,
+        count: undefined,
+      },
+      {
+        code: 'unmapped_entry',
+        line: undefined,
+        entryType: 'event_msg:thread_settings_applied',
+        count: 2,
+      },
+      {
+        code: 'unmapped_entry',
+        line: undefined,
+        entryType: 'world_state',
+        count: 1,
+      },
+    ],
+  );
+});
+
+test('a tool output longer than 256 KB is kept whole, not truncated', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const lines = conversation(PARENT);
+  const long = 'x'.repeat(300_000);
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    lines.map((line) =>
+      line.type === 'response_item' &&
+      line.payload.type === 'custom_tool_call_output'
+        ? {
+            ...line,
+            payload: {
+              ...line.payload,
+              output: [{ type: 'input_text', text: long }],
+            },
+          }
+        : line,
+    ),
+    { zst: false },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  const agent = trajectory.steps.find((step) => step.source === 'agent');
+  const [result] = agent?.observation?.results ?? [];
+  assert.equal(result?.content, long);
+  assert.deepEqual(result?.extra, { is_error: false, duration_ms: 1000 });
+});
+
+test('an output whose call is not in the thread is a system step that keeps its own line flags: inherited history stays copied context', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const [meta, turnContext, , prompt] = conversation(PARENT);
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      {
+        ...meta,
+        payload: { ...meta.payload, subagent_history_start_ordinal: 3 },
+      },
+      turnContext,
+      {
+        timestamp: '2026-11-20T10:05:00.000Z',
+        ordinal: 2,
+        type: 'response_item',
+        payload: {
+          type: 'function_call_output',
+          call_id: 'call-of-the-parent',
+          output: 'inherited',
+        },
+      },
+      prompt,
+    ],
+    { zst: false },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  const orphan = trajectory.steps.find((step) => step.source === 'system');
+  assert.equal(orphan?.is_copied_context, true);
+  assert.deepEqual(orphan?.observation?.results, [
+    {
+      content: 'inherited',
+      extra: { is_error: false, orphan_tool_call_id: 'call-of-the-parent' },
+    },
+  ]);
+});
+
+test('codexPrompts lists only what the user typed: not a heartbeat, a subagent notification, a compaction summary or injected context', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const lines = conversation(PARENT);
+  const userMessage = (text: string, kinds: string[], second: number) => ({
+    timestamp: `2026-11-20T10:06:${String(second).padStart(2, '0')}.000Z`,
+    type: 'response_item',
+    payload: {
+      type: 'message',
+      id: `m-6-${second}`,
+      role: 'user',
+      content: [{ type: 'input_text', text }],
+      internal_chat_message_metadata_passthrough: {
+        turn_id: `turn-${PARENT}`,
+        content_item_kinds: kinds,
+      },
+    },
+  });
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      ...lines,
+      userMessage('<heartbeat>\n</heartbeat>', ['user.heartbeat'], 1),
+      userMessage(
+        '<subagent_notification>done</subagent_notification>',
+        ['multi_agent.subagent_notification'],
+        2,
+      ),
+      {
+        timestamp: '2026-11-20T10:06:03.000Z',
+        type: 'compacted',
+        payload: { message: 'summary of the work so far' },
+      },
+      userMessage('now run the linter', ['user.text'], 4),
+    ],
+    { zst: false },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  assert.deepEqual(
+    codexPrompts(trajectory).map(({ form, text }) => ({ form, text })),
+    [
+      { form: 'typed', text: 'fix the failing test' },
+      { form: 'typed', text: 'now run the linter' },
+    ],
+  );
+  const [first] = codexPrompts(trajectory);
+  assert.equal(
+    trajectory.steps.find((step) => step.step_id === first?.stepId)?.message,
+    'fix the failing test',
+  );
+  assert.equal(first?.trajectoryId, PARENT);
 });
 
 async function threads(root: string) {
