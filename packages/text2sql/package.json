@@ -97,7 +97,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@ai-sdk/groq": "^4.0.86",
+    "@ai-sdk/groq": "^4.0.91",
     "@deepagents/agent": "7.16.0",
     "@deepagents/context": "7.16.0",
     "@google-cloud/bigquery": "9.6.1",
@@ -107,7 +107,7 @@
     "@zukhruf/schema-drift": "^0.8.331",
     "@zukhruf/sqlite-open": "^0.8.331",
     "@zukhruf/sqlite-transaction": "^0.8.331",
-    "ai": "^7.0.181",
+    "ai": "^7.1.0",
     "cac": "7.0.0",
     "dedent": "1.7.2",
     "just-bash": "^3.6.0",
@@ -120,8 +120,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@ai-sdk/openai": "^4.0.123",
-    "@ai-sdk/react": "^4.0.186",
+    "@ai-sdk/openai": "^4.0.129",
+    "@ai-sdk/react": "^4.0.195",
     "@deepagents/evals": "7.16.0",
     "@duckdb/node-api": "^2.0.1-r.1",
     "@google-cloud/bigquery": "^9.6.1",

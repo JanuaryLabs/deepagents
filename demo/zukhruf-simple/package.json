@@ -21,8 +21,8 @@
     }
   },
   "dependencies": {
-    "@ai-sdk/mcp": "2.0.104",
-    "@ai-sdk/openai": "^4.0.123",
+    "@ai-sdk/mcp": "2.0.110",
+    "@ai-sdk/openai": "^4.0.129",
     "@deepagents/compaction": "*",
     "@deepagents/context": "*",
     "@deepagents/devtool": "*",
@@ -33,7 +33,7 @@
     "microsandbox": "^0.7.16"
   },
   "devDependencies": {
-    "ai": "^7.0.181",
+    "ai": "^7.1.0",
     "just-bash": "^3.6.0"
   }
 }
