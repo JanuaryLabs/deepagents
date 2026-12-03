@@ -15,7 +15,7 @@ export interface ClaudeCodeMemory {
   readonly name: string;
   readonly description: string;
   readonly type: ClaudeCodeMemoryType;
-  /** The text after the closing `---`, as written. */
+  /** The text after the closing `---`, without the blank lines that separate it from the frontmatter: Claude Code strips them when it rewrites a memory. */
   readonly body: string;
   /** `metadata` (the current template: `metadata.type`) or `flat` (the older one: a top-level `type`). */
   readonly layout: 'metadata' | 'flat';
@@ -422,7 +422,7 @@ function parseMemory(
     name,
     description,
     type,
-    body: content.slice(fence[0].length),
+    body: content.slice(fence[0].length).replace(/^\n+/, ''),
     layout,
     originSessionId:
       typeof stamps?.originSessionId === 'string'
