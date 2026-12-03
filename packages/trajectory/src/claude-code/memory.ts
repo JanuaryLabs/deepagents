@@ -106,7 +106,7 @@ function parseMemory(
   text: string,
   changed: Date,
 ): ClaudeCodeMemory | Diagnostic {
-  const content = text.replace(/^﻿/, '');
+  const content = text.replace(/^\uFEFF/, '');
   const fence = FENCE.exec(content);
   if (fence === null) {
     return {
