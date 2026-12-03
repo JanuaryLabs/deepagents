@@ -1,3 +1,4 @@
+import { type StructuredPatchHunk, applyPatch } from 'diff';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import YAML from 'yaml';
@@ -268,7 +269,7 @@ function callActivity(
   if (tool === 'Edit') {
     const after =
       before !== null && Array.isArray(result.structuredPatch)
-        ? (applyPatch(before, result.structuredPatch) ?? null)
+        ? (patched(before, result.structuredPatch) ?? null)
         : null;
     return { kind: 'edited', toolCallId, after, before };
   }
@@ -283,43 +284,32 @@ function inFolder(value: unknown, folder: string): string | undefined {
 }
 
 /**
- * Applies the CLI's `structuredPatch` (jsdiff hunks) to `text`. Undefined
- * when a context or removed line does not match the text, or a hunk carries a
- * no-newline marker, so the result would be a guess.
+ * The CLI's `structuredPatch` is jsdiff's hunk list, so jsdiff applies it to
+ * `text`, with no fuzz. Undefined when a hunk is not jsdiff's shape or does
+ * not apply, so the result would be a guess.
  */
-function applyPatch(text: string, hunks: unknown[]): string | undefined {
-  const lines = text.split('\n');
-  const out: string[] = [];
-  let at = 0;
-  for (const value of hunks) {
-    const hunk = record(value);
-    if (
-      typeof hunk?.oldStart !== 'number' ||
-      typeof hunk.oldLines !== 'number' ||
-      !Array.isArray(hunk.lines)
-    ) {
-      return undefined;
-    }
-    const start = hunk.oldLines === 0 ? hunk.oldStart : hunk.oldStart - 1;
-    if (start < at || start > lines.length) return undefined;
-    out.push(...lines.slice(at, start));
-    at = start;
-    for (const line of hunk.lines) {
-      if (typeof line !== 'string') return undefined;
-      const body = line.slice(1);
-      if (line.startsWith('+')) {
-        out.push(body);
-      } else if (line.startsWith('-') || line.startsWith(' ')) {
-        if (lines[at] !== body) return undefined;
-        if (line.startsWith(' ')) out.push(body);
-        at++;
-      } else {
-        return undefined;
-      }
-    }
-  }
-  out.push(...lines.slice(at));
-  return out.join('\n');
+function patched(text: string, hunks: unknown[]): string | undefined {
+  if (!hunks.every(isHunk)) return undefined;
+  const result = applyPatch(text, {
+    oldFileName: undefined,
+    newFileName: undefined,
+    oldHeader: undefined,
+    newHeader: undefined,
+    hunks,
+  });
+  return result === false ? undefined : result;
+}
+
+function isHunk(value: unknown): value is StructuredPatchHunk {
+  const hunk = record(value);
+  return (
+    typeof hunk?.oldStart === 'number' &&
+    typeof hunk.oldLines === 'number' &&
+    typeof hunk.newStart === 'number' &&
+    typeof hunk.newLines === 'number' &&
+    Array.isArray(hunk.lines) &&
+    hunk.lines.every((line) => typeof line === 'string')
+  );
 }
 
 /**
