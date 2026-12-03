@@ -185,7 +185,8 @@ which applies the declarations of every store it opens with rows `'keep'`, and
 `open` only checks them, rejecting with `SchemaDriftError` of
 `@zukhruf/schema-drift` when a table is missing or stale. On PostgreSQL,
 `PostgresAgentStorage.install({ pool, schema })` makes the schema store the
-tables, with a role that may create in it, and
+tables and the triggers that notify stream readers (also when you open with
+your own `changeSource`), with a role that may create in it, and
 `PostgresAgentStorage.open({ pool, boss })` opens the stores on the host's
 pool and the turn queue on PgBoss, refuses a PgBoss on another database with
 `AgentStorageDatabaseMismatchError`, and admits in one transaction under a

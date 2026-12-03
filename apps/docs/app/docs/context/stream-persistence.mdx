@@ -177,15 +177,23 @@ import {
 } from '@deepagents/context';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-await PostgresStreamStore.declaration().apply(
+// At deploy or at start: the stream tables with the notify triggers on them.
+await PostgresNotifyChangeSource.declaration().apply(
   new PostgresStoreDatabase(pool).session,
   { rows: 'keep' },
 );
 const store = await PostgresStreamStore.open({ pool });
-const changeSource = await PostgresNotifyChangeSource.create({ pool });
+const changeSource = await PostgresNotifyChangeSource.open({ pool });
 
 const manager = new StreamManager({ store, changeSource });
 ```
+
+`PostgresNotifyChangeSource.declaration(schema?, channel?)` holds the
+statements of `PostgresStreamStore.declaration(schema?)` and adds the functions
+and triggers that notify the channel, so apply it in place of the stream
+store's, never beside it. Both `open` calls only check the schema: they throw
+`SchemaDriftError` when an object is missing or stale and run no DDL, so the
+role that opens them needs no CREATE right.
 
 Both borrow your `pg.Pool` and never end it. `changeSource.close()` releases its
 LISTEN connection; end the pool yourself at shutdown.

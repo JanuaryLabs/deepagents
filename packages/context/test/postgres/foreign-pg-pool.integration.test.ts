@@ -26,12 +26,12 @@ async function withPostgresContextTables(
   return options;
 }
 
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withPostgresStreamTables(
+/** Applies the notify source's declaration, which holds the stream store's, as a host does before it opens them. */
+async function withNotifyTables(
   options: PostgresStreamStoreOptions,
 ): Promise<PostgresStreamStoreOptions> {
   const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresStreamStore.declaration(database.schema).apply(
+  await PostgresNotifyChangeSource.declaration(database.schema).apply(
     database.session,
     { rows: 'keep' },
   );
@@ -70,10 +70,10 @@ test('the Postgres stores run on a host pool from another pg copy and leave it o
     await store.createChat({ id: 'chat-1', userId: 'user-1' });
     const chat = await store.getChat('chat-1');
     const streams = await PostgresStreamStore.open(
-      await withPostgresStreamTables({ pool }),
+      await withNotifyTables({ pool }),
     );
     const missing = await streams.getStreamStatus('no-such-stream');
-    const changes = await PostgresNotifyChangeSource.create({ pool });
+    const changes = await PostgresNotifyChangeSource.open({ pool });
     await changes.close();
     const acquiredByStores = acquiredFromHostPool;
 

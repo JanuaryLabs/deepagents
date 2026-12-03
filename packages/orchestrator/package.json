@@ -46,7 +46,7 @@
     "zod": "^4.6.7",
     "@deepagents/toolbox": "7.16.0",
     "@tavily/core": "^0.7.6",
-    "@zukhruf/async": "^0.8.325",
+    "@zukhruf/async": "^0.8.331",
     "dedent": "^1.7.2"
   },
   "peerDependencies": {},

@@ -15,8 +15,6 @@ import type {
 import rrulePackage from 'rrule';
 import { z } from 'zod';
 
-import { lockSchemaDDL } from '@deepagents/context';
-
 import { pgBossNotifications } from '../../queue/pg-boss-notifications.ts';
 
 const { rrulestr } = rrulePackage;
@@ -24,9 +22,10 @@ const { rrulestr } = rrulePackage;
 export const SCHEDULE_CHANGES_CHANNEL = 'zukhruf_schedule_changes';
 
 /**
- * The tables of Scheduled Tasks. Its queries name them unqualified, so they
- * live where an unqualified name resolves on the default search path:
- * `public`, with the ledger of schema-drift beside them.
+ * The tables of Scheduled Tasks, with the function and triggers that publish
+ * their changes on SCHEDULE_CHANGES_CHANNEL. Its queries name the tables
+ * unqualified, so they live where an unqualified name resolves on the default
+ * search path: `public`, with the ledger of schema-drift beside them.
  */
 const declaration = new PostgresDeclaration(
   [
@@ -85,14 +84,7 @@ const declaration = new PostgresDeclaration(
     `CREATE INDEX zukhruf_scheduled_runs_pending_review
   ON public.zukhruf_scheduled_runs (owner_id, finished_at DESC, id)
   WHERE review_status = 'pending_review'`,
-  ],
-  { ledgerSchema: 'public' },
-);
-
-// @zukhruf/schema-drift declares no trigger, so the function and triggers that
-// publish schedule changes are made here, when Scheduled Tasks initialize.
-const CHANGE_TRIGGERS_DDL = `
-  CREATE OR REPLACE FUNCTION zukhruf_publish_schedule_change()
+    `CREATE FUNCTION public.zukhruf_publish_schedule_change()
   RETURNS trigger AS $$
   BEGIN
     IF TG_TABLE_NAME = 'zukhruf_scheduled_tasks' THEN
@@ -118,16 +110,16 @@ const CHANGE_TRIGGERS_DDL = `
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
   END;
-  $$ LANGUAGE plpgsql;
-
-  CREATE OR REPLACE TRIGGER zukhruf_scheduled_tasks_changed
-    AFTER INSERT OR UPDATE OR DELETE ON zukhruf_scheduled_tasks
-    FOR EACH ROW EXECUTE FUNCTION zukhruf_publish_schedule_change();
-
-  CREATE OR REPLACE TRIGGER zukhruf_scheduled_runs_changed
-    AFTER INSERT OR UPDATE OR DELETE ON zukhruf_scheduled_runs
-    FOR EACH ROW EXECUTE FUNCTION zukhruf_publish_schedule_change();
-`;
+  $$ LANGUAGE plpgsql`,
+    `CREATE TRIGGER zukhruf_scheduled_tasks_changed
+  AFTER INSERT OR UPDATE OR DELETE ON public.zukhruf_scheduled_tasks
+  FOR EACH ROW EXECUTE FUNCTION public.zukhruf_publish_schedule_change()`,
+    `CREATE TRIGGER zukhruf_scheduled_runs_changed
+  AFTER INSERT OR UPDATE OR DELETE ON public.zukhruf_scheduled_runs
+  FOR EACH ROW EXECUTE FUNCTION public.zukhruf_publish_schedule_change()`,
+  ],
+  { ledgerSchema: 'public' },
+);
 
 /** A schema-drift session over pg-boss's `Db`; its transaction is the host's. */
 function session(
@@ -447,8 +439,9 @@ export class ScheduledTasks<ExecutionConfig extends object> {
   }
 
   /**
-   * Makes the database of `boss` store the tables of Scheduled Tasks, keeping
-   * their rows, in one transaction of `transaction`. The host runs it before
+   * Makes the database of `boss` store the tables of Scheduled Tasks and the
+   * triggers that publish their changes, keeping their rows, in one
+   * transaction of `transaction`. The host runs it before
    * `initialize`, at deploy or at start.
    */
   static async install(
@@ -461,12 +454,12 @@ export class ScheduledTasks<ExecutionConfig extends object> {
   }
 
   /**
-   * Checks the tables (`SchemaDriftError` when `install` has not made them),
-   * makes the triggers that publish schedule changes, and creates the queue.
+   * Checks the tables and the triggers that publish schedule changes
+   * (`SchemaDriftError` when `install` has not made them), and creates the
+   * queue.
    */
   async initialize(): Promise<void> {
     await declaration.check(session(this.#database, this.#transaction));
-    await this.#database.executeSql(lockSchemaDDL(CHANGE_TRIGGERS_DDL));
     if (this.#queueOptions) {
       await this.#boss.createQueue(this.#queue, this.#queueOptions);
     } else {

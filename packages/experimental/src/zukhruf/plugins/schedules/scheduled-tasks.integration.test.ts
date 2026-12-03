@@ -1,4 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
+import { untilAborted } from '@zukhruf/async';
+import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
@@ -537,6 +539,75 @@ test('rolling back schedule creation rolls back its pg-boss wake', async () => {
   );
   assert.deepEqual(await scheduled.list('owner-1'), []);
   assert.deepEqual(await boss.findJobs(queue), []);
+});
+
+test('a second install keeps the triggers that publish schedule changes', async (t) => {
+  await using harness = await pgliteHarness();
+  const { boss, database, scheduled } = harness;
+  const transaction: ScheduledTaskTransaction = (operation) =>
+    database.transaction((tx) => operation(fromPglite(tx)));
+  await ScheduledTasks.install({ boss, transaction });
+  const ac = new AbortController();
+  const changes = (await scheduled.subscribeChanges('owner-1', ac.signal))[
+    Symbol.asyncIterator
+  ]();
+  try {
+    const next = changes.next();
+    const task = await scheduled.create('owner-1', {
+      idempotencyKey: 'installed-twice',
+      name: 'Installed twice',
+      prompt: 'Announce me',
+      recurrence: futureRecurrence(60_000, 'FREQ=DAILY;COUNT=1'),
+      timezone: 'UTC',
+      executionConfig: { destination: 'changes' },
+    });
+
+    assert.deepEqual(await untilAborted(next, t.signal), {
+      value: { type: 'change', resource: 'schedule-task', id: task.id },
+      done: false,
+    });
+  } finally {
+    ac.abort();
+    await changes.return?.();
+  }
+});
+
+test('initialize refuses a database whose schedule change trigger was dropped, and does not make it again', async () => {
+  await using harness = await pgliteHarness();
+  const { boss, database, executor, queue } = harness;
+  await database.exec(
+    'DROP TRIGGER zukhruf_scheduled_tasks_changed ON public.zukhruf_scheduled_tasks',
+  );
+  const restarted = new ScheduledTasks({
+    executionConfigSchema: testExecutionConfigSchema,
+    boss,
+    queue,
+    reconciliationIntervalMs: 50,
+    transaction: (operation) =>
+      database.transaction((tx) => operation(fromPglite(tx))),
+    executor,
+  });
+
+  const failure = await restarted.initialize().catch((error: unknown) => error);
+  const { rows } = await database.query<{ tgname: string }>(
+    `SELECT tgname FROM pg_trigger
+     WHERE tgrelid = 'public.zukhruf_scheduled_tasks'::regclass AND NOT tgisinternal`,
+  );
+
+  assert.ok(failure instanceof SchemaDriftError, `${failure}`);
+  assert.deepEqual(
+    { objects: failure.objects, triggers: rows },
+    {
+      objects: [
+        {
+          name: 'public.zukhruf_scheduled_tasks.zukhruf_scheduled_tasks_changed',
+          kind: 'trigger',
+          drift: 'missing',
+        },
+      ],
+      triggers: [],
+    },
+  );
 });
 
 test('a queued run survives coordinator and pg-boss restart', async (t) => {

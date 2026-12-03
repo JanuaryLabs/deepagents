@@ -1,4 +1,5 @@
 import { Lock } from '@zukhruf/async';
+import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { EventEmitter, on } from 'node:events';
 import pMemoize from 'p-memoize';
 import type { Notification, Pool, PoolClient } from 'pg';
@@ -6,11 +7,11 @@ import { z } from 'zod';
 
 import { assertSqlIdentifier } from '../sql-identifier.ts';
 import { parseJson } from '../store/columns.ts';
-import { lockSchemaDDL } from '../store/postgres-schema-lock.ts';
+import { PostgresStoreDatabase } from '../store/postgres-store-database.ts';
 import type { StreamChange, StreamChangeSource } from './change-source.ts';
 import {
   DEFAULT_POSTGRES_STREAM_CHANGES_CHANNEL,
-  postgresStreamNotifyDDL,
+  declaration,
 } from './ddl.stream.postgres-notify.ts';
 
 export interface PostgresNotifyChangeSourceOptions {
@@ -118,17 +119,30 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
     this.#pool = options.pool;
   }
 
-  /** Opens the source: installs the notify triggers before it returns. */
-  static async create(
+  /**
+   * The stream store's schema, tables and indexes with the functions and
+   * triggers that notify `channel`, and the ledger of @zukhruf/schema-drift in
+   * the same schema. The host applies it with rows 'keep', in place of
+   * `PostgresStreamStore.declaration`, before the first source opens.
+   */
+  static declaration(
+    schema = 'public',
+    channel = DEFAULT_POSTGRES_STREAM_CHANGES_CHANNEL,
+  ): PostgresDeclaration {
+    return declaration(schema, channel);
+  }
+
+  /**
+   * Checks the stream tables and the notify functions and triggers of
+   * `channel`, and gives the source. Throws SchemaDriftError when one is
+   * missing or stale, and runs no DDL.
+   */
+  static async open(
     options: PostgresNotifyChangeSourceOptions,
   ): Promise<PostgresNotifyChangeSource> {
     const source = new PostgresNotifyChangeSource(options);
-    await source.#pool.query(
-      lockSchemaDDL(
-        postgresStreamNotifyDDL(source.#schema, source.#channel),
-        source.#schema,
-      ),
-    );
+    const database = new PostgresStoreDatabase(source.#pool, source.#schema);
+    await declaration(source.#schema, source.#channel).check(database.session);
     return source;
   }
 
@@ -239,7 +253,7 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
   }
 }
 
-/** What the notify triggers in ddl.stream.postgres-notify.ts send. */
+/** What the notify triggers of ddl.stream.postgres-notify.ts send. */
 const notificationPayload = z.object({
   schema: z.string(),
   streamId: z.string(),

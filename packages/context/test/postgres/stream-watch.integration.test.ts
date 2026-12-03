@@ -11,12 +11,12 @@ import {
   StreamManager,
 } from '@deepagents/context';
 
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withPostgresStreamTables(
+/** Applies the notify source's declaration, which holds the stream store's, as a host does before it opens them. */
+async function withNotifyTables(
   options: PostgresStreamStoreOptions,
 ): Promise<PostgresStreamStoreOptions> {
   const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresStreamStore.declaration(database.schema).apply(
+  await PostgresNotifyChangeSource.declaration(database.schema).apply(
     database.session,
     { rows: 'keep' },
   );
@@ -30,9 +30,9 @@ describe('StreamManager.watch on Postgres', () => {
     await using database = await testPostgres.database();
     const pool = database.pool();
     const store = await PostgresStreamStore.open(
-      await withPostgresStreamTables({ pool }),
+      await withNotifyTables({ pool }),
     );
-    const changeSource = await PostgresNotifyChangeSource.create({ pool });
+    const changeSource = await PostgresNotifyChangeSource.open({ pool });
     try {
       const streams = new StreamManager({ store, changeSource });
       await streams.register('turn-1');
