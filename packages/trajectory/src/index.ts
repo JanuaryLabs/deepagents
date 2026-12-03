@@ -32,6 +32,7 @@ export {
 } from './claude-code/session.ts';
 export {
   type ClaudeCodeMemory,
+  type ClaudeCodeMemoryActivity,
   ClaudeCodeMemoryFolder,
   type ClaudeCodeMemoryIndex,
   type ClaudeCodeMemoryRead,

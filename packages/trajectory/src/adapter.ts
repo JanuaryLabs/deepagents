@@ -39,7 +39,9 @@ export type DiagnosticCode =
   /** A memory file with no `---` fenced frontmatter, or frontmatter that is not a YAML mapping. */
   | 'invalid_memory_frontmatter'
   /** A memory file whose name or description is missing or empty, or whose type is not one of the four. */
-  | 'invalid_memory_field';
+  | 'invalid_memory_field'
+  /** A write to a memory file whose `before` is not the previous write's `after` in the same activity walk: the file changed outside the tools in between. */
+  | 'memory_changed_outside_tools';
 
 export interface Diagnostic {
   code: DiagnosticCode;
