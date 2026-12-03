@@ -13,6 +13,9 @@ export function declaration(schema: string): PostgresDeclaration {
       `CREATE INDEX zukhruf_admitted_messages_chat
   ON "${schema}".zukhruf_admitted_messages (chat_id)`,
     ],
-    { ledgerSchema: schema },
+    {
+      name: '@deepagents/experimental/admitted-messages',
+      ledgerSchema: schema,
+    },
   );
 }

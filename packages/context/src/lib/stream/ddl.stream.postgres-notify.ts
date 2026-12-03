@@ -67,6 +67,6 @@ AFTER UPDATE OF status ON "${schema}"."streams"
 FOR EACH ROW
 EXECUTE FUNCTION "${schema}"."notify_stream_status_update"()`,
     ],
-    { ledgerSchema: schema },
+    { name: '@deepagents/context/stream', ledgerSchema: schema },
   );
 }

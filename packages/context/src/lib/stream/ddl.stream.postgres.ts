@@ -35,6 +35,6 @@ export function declaration(schema: string): PostgresDeclaration {
       `CREATE INDEX "idx_streams_status_created_at_id"
   ON "${schema}"."streams"(status, created_at, id)`,
     ],
-    { ledgerSchema: schema },
+    { name: '@deepagents/context/stream', ledgerSchema: schema },
   );
 }
