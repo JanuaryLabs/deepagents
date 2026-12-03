@@ -19,6 +19,14 @@ import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
 import { ownerEvents } from '../../../testing/owner-events.fixture.ts';
 import { textResult } from '../../../testing/stream-results.fixture.ts';
 
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
+
 const MOUNT = '/zukhruf/v1';
 
 const testPostgres = new Postgres({ environment: process.env });
@@ -33,7 +41,7 @@ async function postgresHost(
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
   const storage = resources.use(
-    await PostgresAgentStorage.create({
+    await openPostgresStorage({
       pool: database.pool(),
       boss,
       queue: { pollingIntervalSeconds: 0.5 },

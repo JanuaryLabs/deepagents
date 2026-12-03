@@ -1,3 +1,4 @@
+import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type {
   BufferEncoding,
   CpOptions,
@@ -11,10 +12,10 @@ import * as path from 'node:path';
 import type { Pool, PoolClient, QueryResult } from 'pg';
 import z from 'zod';
 
-import { lockSchemaDDL } from '@deepagents/context';
+import { PostgresStoreDatabase } from '@deepagents/context';
 
 import { bigintColumn, entryType } from '../columns.ts';
-import { postgresFsDDL } from './ddl.postgres-fs.ts';
+import { declaration } from './ddl.postgres-fs.ts';
 
 interface ReadFileOptions {
   encoding?: BufferEncoding | null;
@@ -91,12 +92,8 @@ export class PostgresFs implements IFileSystem {
   #root: string;
   #schema: string;
 
-  private constructor(options: PostgresFsOptions) {
+  private constructor(options: PostgresFsOptions, schema: string) {
     this.#chunkSize = options.chunkSize ?? 1024 * 1024;
-    const schema = options.schema ?? 'public';
-    if (!/^[a-zA-Z_]\w*$/.test(schema)) {
-      throw new Error(`Invalid schema name: "${schema}"`);
-    }
     this.#schema = schema;
     const normalizedRoot = this.#normalizeRoot(options.root);
     this.#root = normalizedRoot === '/' ? '' : normalizedRoot;
@@ -107,21 +104,32 @@ export class PostgresFs implements IFileSystem {
     return `"${this.#schema}"."${name}"`;
   }
 
-  /** Opens the file system: creates its tables and its root directories. */
-  static async create(options: PostgresFsOptions): Promise<PostgresFs> {
-    const fs = new PostgresFs(options);
+  /**
+   * The tables of the file system in `schema`. The host applies them with
+   * rows 'keep' before it opens a file system.
+   */
+  static declaration(schema = 'public'): PostgresDeclaration {
+    return declaration(schema);
+  }
+
+  /**
+   * Opens the file system: checks its tables and writes its root directories.
+   * Throws SchemaDriftError when the schema does not store the declaration.
+   */
+  static async open(options: PostgresFsOptions): Promise<PostgresFs> {
+    const schema = options.schema ?? 'public';
+    await PostgresFs.declaration(schema).check(
+      new PostgresStoreDatabase(options.pool, schema).session,
+    );
+    const fs = new PostgresFs(options, schema);
     await fs.#initialize();
     return fs;
   }
 
-  // The schema lock is held until this transaction commits, so concurrent
-  // openers also create the root directories one at a time.
+  // ON CONFLICT DO NOTHING lets openers that race write the same root
+  // directories; the transaction writes each opener's parents and root at once.
   async #initialize(): Promise<void> {
     await this.#useTransaction(async (client) => {
-      await client.query(
-        lockSchemaDDL(postgresFsDDL(this.#schema), this.#schema),
-      );
-
       await this.#ensureDirectory(client, '/');
 
       if (this.#root) {

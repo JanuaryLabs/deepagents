@@ -1,6 +1,8 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { test } from '@zukhruf/parameterized-test';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { StreamHarness } from '@zukhruf/testing/streams';
 import { simulateReadableStream } from 'ai';
@@ -8,6 +10,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -27,6 +30,8 @@ import {
 } from '@deepagents/experimental/zukhruf/http';
 import {
   type ScheduleTarget,
+  type ScheduledTaskTransaction,
+  ScheduledTasks,
   schedules,
   schedulesCapabilities,
 } from '@deepagents/experimental/zukhruf/schedules';
@@ -41,6 +46,13 @@ import { ControlledAgentStorage } from '../../../testing/controlled-agent-storag
 import { ControlledTurnQueue } from '../../../testing/controlled-turn-queue.fixture.ts';
 import { streamsFor } from '../../../testing/streams-for.fixture.ts';
 import { usage } from '../../../testing/usage.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
 
 const MOUNT = '/zukhruf/v1';
 const SCHEDULES = `${MOUNT}/schedules`;
@@ -95,11 +107,15 @@ async function harness(options: { withSchedules?: boolean } = {}) {
   );
   boss.on('error', () => {});
   await boss.start();
-  const streamStore = resources.adopt(
-    new SqliteStreamStore(':memory:'),
-    (value) => value.close(),
+  const transaction: ScheduledTaskTransaction = (operation) =>
+    database.transaction((tx) => operation(fromPglite(tx)));
+  await ScheduledTasks.install({ boss, transaction });
+  const streamStore = new SqliteStreamStore(
+    resources.use(installed(SqliteStreamStore.declaration)),
   );
-  const mailboxStore = resources.use(new SqliteMailboxStore(':memory:'));
+  const mailboxStore = new SqliteMailboxStore(
+    resources.use(installed(SqliteMailboxStore.declaration)),
+  );
   const scheduled = schedules({
     queue: `scheduled-http-${randomUUID()}`,
     queueOptions: { notify: true },
@@ -126,9 +142,7 @@ async function harness(options: { withSchedules?: boolean } = {}) {
     clock: globalThis,
     bindings: [
       schedulesCapabilities.boss.bind(boss),
-      schedulesCapabilities.transaction.bind((operation) =>
-        database.transaction((tx) => operation(fromPglite(tx))),
-      ),
+      schedulesCapabilities.transaction.bind(transaction),
     ],
   }));
   const runtime = await runtimeSetup.initialize(stack);

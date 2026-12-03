@@ -1,19 +1,20 @@
-import { Declaration } from '@zukhruf/sqlite-drift';
 import type { DatabaseSync } from 'node:sqlite';
 
-import { statements } from './ddl.sqlite.ts';
+import { declaration } from './ddl.sqlite.ts';
 import { DeletedConversationStore } from './store.ts';
-
-const tables = new Declaration(statements, { rows: 'keep' });
 
 /** SQLite tombstones of deleted chats, on the connection it is given. */
 export class SqliteDeletedConversationStore extends DeletedConversationStore {
+  /** The table of the store; the host applies it with `rows: 'keep'` before the store opens. */
+  static readonly declaration = declaration;
+
   readonly #database: DatabaseSync;
 
+  /** Throws `SchemaDriftError` when the database does not store the declaration; runs no DDL. */
   constructor(database: DatabaseSync) {
     super();
+    declaration.check(database);
     this.#database = database;
-    tables.apply(database);
   }
 
   override async has(chatId: string): Promise<boolean> {

@@ -1,5 +1,5 @@
 import { Lock } from '@zukhruf/async';
-import { Declaration } from '@zukhruf/sqlite-drift';
+import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import type { DatabaseSync } from 'node:sqlite';
 import type { PgBoss } from 'pg-boss';
 import { v7 as uuidv7 } from 'uuid';
@@ -19,11 +19,10 @@ import type { Wake } from '../queue/wake-scheduler.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
 import type { SqliteAdmissionGate } from './sqlite-admission-gate.ts';
 
-// SQLite stores the text of each CREATE and @zukhruf/sqlite-drift compares
-// it, so the text after each object name must stay byte-identical.
-const tables = new Declaration(
-  [
-    `CREATE TABLE zukhruf_turn_outbox (
+// SQLite stores the text of each CREATE and @zukhruf/schema-drift compares
+// its tokens, so a change of a token after an object name is drift.
+const declaration = new SqliteDeclaration([
+  `CREATE TABLE zukhruf_turn_outbox (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id TEXT NOT NULL UNIQUE,
     chat_id TEXT NOT NULL,
@@ -31,9 +30,9 @@ const tables = new Declaration(
     stream_id TEXT NOT NULL,
     turn TEXT NOT NULL
   )`,
-    `CREATE INDEX zukhruf_turn_outbox_conversation
+  `CREATE INDEX zukhruf_turn_outbox_conversation
     ON zukhruf_turn_outbox (chat_id, user_id, sequence)`,
-    `CREATE TABLE zukhruf_settle_outbox (
+  `CREATE TABLE zukhruf_settle_outbox (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id TEXT NOT NULL UNIQUE,
     queue TEXT NOT NULL,
@@ -41,7 +40,7 @@ const tables = new Declaration(
     user_id TEXT NOT NULL,
     intent TEXT NOT NULL
   )`,
-    `CREATE TABLE zukhruf_wake_outbox (
+  `CREATE TABLE zukhruf_wake_outbox (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id TEXT NOT NULL UNIQUE,
     queue TEXT NOT NULL,
@@ -50,9 +49,7 @@ const tables = new Declaration(
     run_at INTEGER NOT NULL,
     data TEXT NOT NULL
   )`,
-  ],
-  { rows: 'keep' },
-);
+]);
 
 const outboxRowSchema = z.object({ jobId: z.string(), turn: z.string() });
 
@@ -117,11 +114,15 @@ function parseIdleWake(text: string): SandboxIdleWake {
  * and writes in the admission's transaction.
  */
 export class TurnOutbox {
+  /** The three outbox tables; the host applies them with `rows: 'keep'` before the outbox opens. */
+  static readonly declaration = declaration;
+
   readonly #database: DatabaseSync;
 
+  /** Throws `SchemaDriftError` when the database does not store the declaration; runs no DDL. */
   constructor(database: DatabaseSync) {
+    declaration.check(database);
     this.#database = database;
-    tables.apply(database);
   }
 
   add(turn: TurnRef): void {

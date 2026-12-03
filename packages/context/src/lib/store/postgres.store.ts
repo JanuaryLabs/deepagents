@@ -1,9 +1,9 @@
+import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { bigintColumn, jsonObject } from './columns.ts';
-import { storeDDL } from './ddl.postgres.ts';
-import { lockSchemaDDL } from './postgres-schema-lock.ts';
+import { declaration } from './ddl.postgres.ts';
 import { PostgresStoreDatabase } from './postgres-store-database.ts';
 import type { PostgresTransaction } from './postgres-transaction.ts';
 import type {
@@ -208,14 +208,24 @@ export class PostgresContextStore extends ContextStore {
     this.#database = database;
   }
 
-  /** Opens the store: creates its schema objects before it returns. */
-  static async create(
+  /**
+   * The schema, tables and indexes of the store, with the ledger of
+   * @zukhruf/schema-drift in the same schema. The host applies it with rows
+   * 'keep' before the first store opens.
+   */
+  static declaration(schema = 'public'): PostgresDeclaration {
+    return declaration(schema);
+  }
+
+  /**
+   * Checks the objects of the schema and gives the store. Throws
+   * SchemaDriftError when one is missing or stale, and runs no DDL.
+   */
+  static async open(
     options: PostgresStoreOptions,
   ): Promise<PostgresContextStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.query(
-      lockSchemaDDL(storeDDL(database.schema), database.schema),
-    );
+    await declaration(database.schema).check(database.session);
     return new PostgresContextStore(database);
   }
 

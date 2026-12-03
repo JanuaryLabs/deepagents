@@ -153,7 +153,7 @@ display a loading state.
 
 ### Local database
 
-The backend keeps its data in one SQLite file. `EVALS_DB_PATH` sets the path of that file. When `EVALS_DB_PATH` is not set, the path is `.evals/store.db` in the working directory of the backend. To debug, open this file and examine the data.
+The backend keeps its data in one SQLite file. `EVALS_DB_PATH` sets the path of that file. When `EVALS_DB_PATH` is not set, the path is `.evals/store.db` in the working directory of the backend. At start, `src/store.ts` opens the file and applies `RunStore.declaration` with rows `'keep'`, so an older file gets the declared tables and keeps its runs; `RunStore` itself only checks the tables. To debug, open this file and examine the data.
 
 ## UI skills
 

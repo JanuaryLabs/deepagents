@@ -5,6 +5,7 @@ import type {
 import { createClock } from '@sinonjs/fake-timers';
 import { Latch } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
@@ -12,6 +13,7 @@ import { type UIMessage, isToolUIPart, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { z } from 'zod';
@@ -21,6 +23,7 @@ import {
   type ContextStore,
   InMemoryContextStore,
   PostgresContextStore,
+  PostgresStoreDatabase,
   SqliteContextStore,
   SqliteStreamStore,
   type StoredChatData,
@@ -61,6 +64,21 @@ import { textResult } from '../../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../../testing/streams-for.fixture.ts';
 import { usage } from '../../../testing/usage.fixture.ts';
 import { userTurn } from '../../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
+/** Installs the storage in its directory, as a host does before the first open, then opens it. */
+async function openEmbeddedStorage(
+  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+) {
+  await EmbeddedAgentStorage.install(options);
+  return EmbeddedAgentStorage.open(options);
+}
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -396,8 +414,10 @@ function disposableHarness(
   scheduler: RecordingWakeScheduler,
   store: ContextStore = new InMemoryContextStore(),
 ) {
-  const streamStore = new SqliteStreamStore(':memory:');
-  const mailboxStore = new SqliteMailboxStore(':memory:');
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const streams = streamsFor(streamStore);
   const settleQueues = new ControlledSettleQueues();
   const queue = new SchedulingTurnQueue(settleQueues);
@@ -408,8 +428,8 @@ function disposableHarness(
     queue,
     settleQueues,
     [Symbol.dispose]() {
-      streamStore.close();
-      mailboxStore.close();
+      streamStoreDatabase.close();
+      mailboxStoreDatabase.close();
     },
   };
 }
@@ -1481,7 +1501,7 @@ test('retry after enqueue-before-dispatch-clear executes one scheduled turn', as
 test('retry after claim-before-enqueue executes one scheduled turn', async (t) => {
   const scheduler = new RecordingWakeScheduler();
   await using directory = await new TemporaryFiles().directory('zukhruf-');
-  await using embedded = await EmbeddedAgentStorage.open({
+  await using embedded = await openEmbeddedStorage({
     directory: directory.path,
   });
   const storage = new FailingTurnPushStorage(embedded);
@@ -2530,6 +2550,10 @@ test('a dynamic wake remains usable across a context-store restart', async () =>
   );
   const databasePath = join(directory.path, 'context.sqlite');
   const firstDatabase = open(databasePath);
+  SqliteContextStore.declaration.apply(firstDatabase, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(firstDatabase, {
+    rows: 'replace',
+  });
   const firstStore = new SqliteContextStore(firstDatabase);
   const scheduler = new RecordingWakeScheduler();
   using h = disposableHarness(scheduler, firstStore);
@@ -2597,6 +2621,10 @@ test('a cron wake remains usable across a context-store restart', async () => {
   );
   const databasePath = join(directory.path, 'context.sqlite');
   const firstDatabase = open(databasePath);
+  SqliteContextStore.declaration.apply(firstDatabase, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(firstDatabase, {
+    rows: 'replace',
+  });
   const firstStore = new SqliteContextStore(firstDatabase);
   const scheduler = new RecordingWakeScheduler();
   using h = disposableHarness(scheduler, firstStore);
@@ -2712,10 +2740,14 @@ test('a recurring cron does not fire when its first occurrence is beyond its sev
 test('duplicate wake delivery across runtimes advances PostgreSQL state once', async () => {
   await using container = await testPostgres.database();
 
-  const firstStore = await PostgresContextStore.create({
+  await PostgresContextStore.declaration().apply(
+    new PostgresStoreDatabase(container.pool()).session,
+    { rows: 'keep' },
+  );
+  const firstStore = await PostgresContextStore.open({
     pool: container.pool(),
   });
-  const secondStore = await PostgresContextStore.create({
+  const secondStore = await PostgresContextStore.open({
     pool: container.pool(),
   });
   const scheduler = new RecordingWakeScheduler();

@@ -5,7 +5,23 @@ import { randomUUID } from 'node:crypto';
 import { describe, it } from 'node:test';
 import pg from 'pg';
 
-import { PostgresContextStore } from '@deepagents/context';
+import {
+  PostgresContextStore,
+  PostgresStoreDatabase,
+  type PostgresStoreOptions,
+} from '@deepagents/context';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresContextTables(
+  options: PostgresStoreOptions,
+): Promise<PostgresStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresContextStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -25,7 +41,9 @@ describe('PostgreSQL ContextStore Integration', () => {
       });
       await blocker.connect();
       try {
-        const store = await PostgresContextStore.create({ pool });
+        const store = await PostgresContextStore.open(
+          await withPostgresContextTables({ pool }),
+        );
         await store.createChat({ id: 'chat-tx', userId: 'user-1' });
         await blocker.query('BEGIN');
         await blocker.query(
@@ -61,19 +79,23 @@ describe('PostgreSQL ContextStore Integration', () => {
     it('opens an existing schema while other stores open it at the same time', async () => {
       await using container = await testPostgres.database();
       const schema = `open_${randomUUID().replaceAll('-', '_')}`;
-      const initial = await PostgresContextStore.create({
-        pool: container.pool(),
-        schema,
-      });
+      const initial = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+          schema,
+        }),
+      );
 
-      // Reopening an existing schema deadlocks only when the openers' DDL
-      // overlaps, so six openers make the overlap dependable.
+      // Each opener applies the declaration first, as every host process does
+      // at start, so six at once make the overlap of their applies dependable.
       const results = await Promise.allSettled(
-        Array.from({ length: 6 }, () =>
-          PostgresContextStore.create({
-            pool: container.pool(),
-            schema,
-          }),
+        Array.from({ length: 6 }, async () =>
+          PostgresContextStore.open(
+            await withPostgresContextTables({
+              pool: container.pool(),
+              schema,
+            }),
+          ),
         ),
       );
       const stores = results.flatMap((result) =>
@@ -97,11 +119,13 @@ describe('PostgreSQL ContextStore Integration', () => {
       const schema = `open_${randomUUID().replaceAll('-', '_')}`;
 
       const results = await Promise.allSettled(
-        Array.from({ length: 3 }, () =>
-          PostgresContextStore.create({
-            pool: container.pool(),
-            schema,
-          }),
+        Array.from({ length: 3 }, async () =>
+          PostgresContextStore.open(
+            await withPostgresContextTables({
+              pool: container.pool(),
+              schema,
+            }),
+          ),
         ),
       );
       const stores = results.flatMap((result) =>
@@ -126,12 +150,16 @@ describe('PostgreSQL ContextStore Integration', () => {
     it('serializes concurrent chat updaters from independent stores', async () => {
       await using container = await testPostgres.database();
 
-      const first = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
-      const second = await PostgresContextStore.create({
-        pool: container.pool(),
-      });
+      const first = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
+      const second = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: container.pool(),
+        }),
+      );
       await first.createChat({ id: 'chat-cas', userId: 'user-1' });
       await Promise.all([
         first.updateChat('chat-cas', (chat) => ({
@@ -157,9 +185,11 @@ describe('PostgreSQL ContextStore Integration', () => {
       it('should filter by string metadata value', async () => {
         await using container = await testPostgres.database();
 
-        const store = await PostgresContextStore.create({
-          pool: container.pool(),
-        });
+        const store = await PostgresContextStore.open(
+          await withPostgresContextTables({
+            pool: container.pool(),
+          }),
+        );
         await store.createChat({
           id: 'chat-meta-string',
           userId: 'user-meta-test',
@@ -184,9 +214,11 @@ describe('PostgreSQL ContextStore Integration', () => {
       it('should filter by boolean metadata value', async () => {
         await using container = await testPostgres.database();
 
-        const store = await PostgresContextStore.create({
-          pool: container.pool(),
-        });
+        const store = await PostgresContextStore.open(
+          await withPostgresContextTables({
+            pool: container.pool(),
+          }),
+        );
         await store.createChat({
           id: 'chat-meta-bool-true',
           userId: 'user-bool-test',
@@ -219,9 +251,11 @@ describe('PostgreSQL ContextStore Integration', () => {
       it('should filter by number metadata value', async () => {
         await using container = await testPostgres.database();
 
-        const store = await PostgresContextStore.create({
-          pool: container.pool(),
-        });
+        const store = await PostgresContextStore.open(
+          await withPostgresContextTables({
+            pool: container.pool(),
+          }),
+        );
         await store.createChat({
           id: 'chat-meta-num-1',
           userId: 'user-num-test',

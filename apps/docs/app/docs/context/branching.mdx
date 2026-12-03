@@ -38,6 +38,7 @@ Create a new branch from a specific message and switch to it.
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { open } from '@zukhruf/sqlite-open';
 import { generateText } from 'ai';
 
 import {
@@ -49,7 +50,10 @@ import {
   user,
 } from '@deepagents/context';
 
-const store = new SqliteContextStore('./chat.db');
+const db = open('./chat.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',

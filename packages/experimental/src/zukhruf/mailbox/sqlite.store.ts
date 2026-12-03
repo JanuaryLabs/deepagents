@@ -1,11 +1,9 @@
-import { Declaration } from '@zukhruf/sqlite-drift';
-import { open } from '@zukhruf/sqlite-open';
 import { transaction } from '@zukhruf/sqlite-transaction';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 
 import { communicationSchema } from './communication-schema.ts';
-import { statements } from './ddl.sqlite.ts';
+import { declaration } from './ddl.sqlite.ts';
 import {
   type MailboxEndTurnResult,
   type MailboxEnqueueResult,
@@ -17,8 +15,6 @@ import {
   InterAgentCommunicationTypes,
 } from './types.ts';
 
-const tables = new Declaration(statements, { rows: 'keep' });
-
 const mailboxItemRowsSchema = z.array(
   z.object({
     sequence: z.number(),
@@ -29,14 +25,21 @@ const mailboxItemRowsSchema = z.array(
   }),
 );
 
-/** SQLite-backed mailbox for durable cross-process delivery. */
-export class SqliteMailboxStore extends MailboxStore implements Disposable {
-  #database: DatabaseSync;
+/**
+ * SQLite-backed mailbox for durable cross-process delivery, on the connection
+ * it is given; the caller owns and closes the connection.
+ */
+export class SqliteMailboxStore extends MailboxStore {
+  /** The mailbox tables; the host applies them with `rows: 'keep'` before the store opens. */
+  static readonly declaration = declaration;
 
-  constructor(pathOrDb: string | DatabaseSync) {
+  readonly #database: DatabaseSync;
+
+  /** Throws `SchemaDriftError` when the database does not store the declaration; runs no DDL. */
+  constructor(database: DatabaseSync) {
     super();
-    this.#database = typeof pathOrDb === 'string' ? open(pathOrDb) : pathOrDb;
-    tables.apply(this.#database);
+    declaration.check(database);
+    this.#database = database;
   }
 
   override async beginTurn(
@@ -260,14 +263,5 @@ export class SqliteMailboxStore extends MailboxStore implements Disposable {
       },
       { mode: 'immediate' },
     );
-  }
-
-  close(): void {
-    if (!this.#database.isOpen) return;
-    this.#database.close();
-  }
-
-  [Symbol.dispose](): void {
-    this.close();
   }
 }

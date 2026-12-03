@@ -1,6 +1,7 @@
 import { describe, it } from '@zukhruf/parameterized-test';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
+import type { DatabaseSync } from 'node:sqlite';
 
 import {
   ContextEngine,
@@ -12,6 +13,13 @@ import {
 
 import { buildSandbox } from '../helpers/build-sandbox.ts';
 
+/** Applies the context store's declarations, as a host does before it opens the store. */
+function withContextTables(db: DatabaseSync): DatabaseSync {
+  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+  return db;
+}
+
 const sqlite = new Sqlite();
 
 const renderer = new XmlRenderer();
@@ -20,7 +28,9 @@ describe('Metadata Filtering', () => {
   describe('listChats with metadata filter', () => {
     it('should filter chats by metadata string field', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create chats with different metadata
       await store.upsertChat({
         id: 'chat-1',
@@ -51,7 +61,9 @@ describe('Metadata Filtering', () => {
 
     it('should filter chats by metadata number field', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await store.upsertChat({
         id: 'chat-1',
         userId: 'user-1',
@@ -78,7 +90,9 @@ describe('Metadata Filtering', () => {
 
     it('should filter chats by metadata boolean field', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await store.upsertChat({
         id: 'chat-1',
         userId: 'user-1',
@@ -104,7 +118,9 @@ describe('Metadata Filtering', () => {
 
     it('should combine userId and metadata filters', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await store.upsertChat({
         id: 'alice-1',
         userId: 'alice',
@@ -134,7 +150,9 @@ describe('Metadata Filtering', () => {
 
     it('should return empty array when no chats match metadata filter', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await store.upsertChat({
         id: 'chat-1',
         userId: 'user-1',
@@ -150,7 +168,9 @@ describe('Metadata Filtering', () => {
 
     it('should return empty array when filtering by non-existent metadata key', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await store.upsertChat({
         id: 'chat-1',
         userId: 'user-1',
@@ -166,7 +186,9 @@ describe('Metadata Filtering', () => {
 
     it('should include metadata in ChatInfo response', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await store.upsertChat({
         id: 'chat-1',
         userId: 'user-1',
@@ -185,7 +207,9 @@ describe('Metadata Filtering', () => {
 
     it('should handle chats without metadata when filtering', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await store.upsertChat({
         id: 'chat-with-metadata',
         userId: 'user-1',
@@ -207,7 +231,9 @@ describe('Metadata Filtering', () => {
 
     it('should support pagination with metadata filter', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create 5 chats with same metadata
       for (let i = 0; i < 5; i++) {
         await store.upsertChat({
@@ -252,7 +278,9 @@ describe('User Chat Management', () => {
   describe('Chat Creation with userId', () => {
     it('should require userId when creating ContextEngine', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       assert.throws(
         () =>
           new ContextEngine({
@@ -269,7 +297,9 @@ describe('User Chat Management', () => {
   describe('Listing Chats by User', () => {
     it('should list only chats belonging to a specific user', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create chats for different users
       const aliceChat1 = new ContextEngine({
         store,
@@ -315,7 +345,9 @@ describe('User Chat Management', () => {
 
     it('should return all chats when no userId filter is provided', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create chats for different users
       await new ContextEngine({
         store,
@@ -342,7 +374,9 @@ describe('User Chat Management', () => {
 
     it('should return empty array for user with no chats', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await new ContextEngine({
         store,
         chatId: 'chat-1',
@@ -357,7 +391,9 @@ describe('User Chat Management', () => {
   describe('Pagination', () => {
     it('should support limit option', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create 5 chats for same user
       for (let i = 0; i < 5; i++) {
         await new ContextEngine({
@@ -376,7 +412,9 @@ describe('User Chat Management', () => {
 
     it('should support offset option for pagination', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create 5 chats for same user with different timestamps
       for (let i = 0; i < 5; i++) {
         const engine = new ContextEngine({
@@ -419,7 +457,9 @@ describe('User Chat Management', () => {
   describe('Multi-User Conversations', () => {
     it('should isolate conversation history per user', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Alice has a conversation
       const aliceEngine = new ContextEngine({
         store,
@@ -458,7 +498,9 @@ describe('User Chat Management', () => {
 
     it('should include userId in ChatInfo when listing', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await new ContextEngine({
         store,
         chatId: 'chat-1',
@@ -473,7 +515,9 @@ describe('User Chat Management', () => {
   describe('Chat CRUD with userId', () => {
     it('should preserve userId on chat update', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       const engine = new ContextEngine({
         store,
         chatId: 'updatable-chat',
@@ -496,7 +540,9 @@ describe('User Chat Management', () => {
 
     it('should return userId from upsertChat', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       const result = await store.upsertChat({
         id: 'new-chat',
         userId: 'test-user',
@@ -512,7 +558,9 @@ describe('User Chat Management', () => {
   describe('Security & Data Integrity', () => {
     it('should allow empty userId string (SQLite accepts it)', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Note: SQLite's NOT NULL constraint allows empty strings
       // This documents current behavior - consider adding app-level validation if needed
       await store.upsertChat({
@@ -538,7 +586,9 @@ describe('User Chat Management', () => {
       (userId) =>
         it(`should handle the userId ${userId} with special characters`, async () => {
           await using database = await sqlite.database();
-          const store = new SqliteContextStore(database.connection);
+          const store = new SqliteContextStore(
+            withContextTables(database.connection),
+          );
 
           await store.upsertChat({ id: `chat-${userId}`, userId });
           const chats = await store.listChats({ userId });
@@ -550,7 +600,9 @@ describe('User Chat Management', () => {
     void it.each(['用户123', 'пользователь', 'المستخدم', '🎉user'], (userId) =>
       it(`should handle the unicode userId ${userId}`, async () => {
         await using database = await sqlite.database();
-        const store = new SqliteContextStore(database.connection);
+        const store = new SqliteContextStore(
+          withContextTables(database.connection),
+        );
 
         await store.upsertChat({ id: `chat-${userId}`, userId });
         const chats = await store.listChats({ userId });
@@ -567,7 +619,9 @@ describe('User Chat Management', () => {
   describe('Edge Cases & Boundary Conditions', () => {
     it('should handle very long userId strings', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       const longUserId = 'u'.repeat(500); // 500 character userId
 
       await store.upsertChat({ id: 'long-user-chat', userId: longUserId });
@@ -579,7 +633,9 @@ describe('User Chat Management', () => {
 
     it('should handle pagination correctly with userId filter', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // Create 10 chats for alice
       for (let i = 0; i < 10; i++) {
         await store.upsertChat({ id: `alice-page-${i}`, userId: 'alice' });
@@ -631,7 +687,9 @@ describe('User Chat Management', () => {
   describe('userId Immutability & Validation', () => {
     it('should validate userId at TypeScript level (compile-time)', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       // This test documents that TypeScript enforces userId as required
       // The following would cause a compile error if uncommented:
       // await store.upsertChat({ id: 'no-user' }); // Error: Property 'userId' is missing
@@ -666,7 +724,9 @@ describe('User Chat Management', () => {
     void it.each(users, (userId) =>
       it(`should give ${userId} exactly 5 chats when chats for different users are created concurrently`, async () => {
         await using database = await sqlite.database();
-        const store = new SqliteContextStore(database.connection);
+        const store = new SqliteContextStore(
+          withContextTables(database.connection),
+        );
         await createConcurrently(store);
 
         const userChats = await store.listChats({ userId });
@@ -681,7 +741,9 @@ describe('User Chat Management', () => {
 
     it('should create all 25 chats when chats for different users are created concurrently', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(database.connection);
+      const store = new SqliteContextStore(
+        withContextTables(database.connection),
+      );
       await createConcurrently(store);
 
       const allChats = await store.listChats();

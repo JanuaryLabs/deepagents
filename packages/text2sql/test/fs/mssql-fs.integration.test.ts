@@ -1,22 +1,34 @@
 import { untilAborted } from '@zukhruf/async';
+import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import sql from 'mssql';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
 
+import { sqlServerSession } from '@deepagents/context';
 import { MssqlFs } from '@deepagents/text2sql';
 
 const testSqlServer = new SqlServer({ environment: process.env });
 
+async function install(
+  pool: sql.ConnectionPool,
+  schema = 'dbo',
+): Promise<void> {
+  await MssqlFs.declaration(schema).apply(sqlServerSession(pool), {
+    rows: 'keep',
+  });
+}
+
 describe('MssqlFs', () => {
   describe('opening', () => {
-    it('creates a new schema and root while other file systems open it at the same time', async () => {
+    it('creates a root while other file systems open the schema at the same time', async () => {
       await using container = await testSqlServer.database();
       const schema = `fs_${crypto.randomUUID().replaceAll('-', '_')}`;
+      await install(await container.pool(), schema);
 
       const results = await Promise.allSettled(
         Array.from({ length: 3 }, () =>
-          MssqlFs.create({
+          MssqlFs.open({
             pool: container.connectionString,
             schema,
             root: '/workspace/project',
@@ -43,7 +55,8 @@ describe('MssqlFs', () => {
     it('adds a root while other file systems add it at the same time', async () => {
       await using container = await testSqlServer.database();
       const schema = `fs_${crypto.randomUUID().replaceAll('-', '_')}`;
-      const initial = await MssqlFs.create({
+      await install(await container.pool(), schema);
+      const initial = await MssqlFs.open({
         pool: container.connectionString,
         schema,
         root: '/',
@@ -52,7 +65,7 @@ describe('MssqlFs', () => {
 
       const results = await Promise.allSettled(
         Array.from({ length: 3 }, () =>
-          MssqlFs.create({
+          MssqlFs.open({
             pool: container.connectionString,
             schema,
             root: '/workspace/project',
@@ -83,20 +96,21 @@ describe('MssqlFs', () => {
         container.connectionString,
       ).connect();
       try {
-        // Platform setup: a view where the DDL creates a table makes the open
-        // fail partway; no file-system operation can produce that state.
+        // Platform setup: a view where the declaration has a table makes the
+        // open's check fail; no file-system operation can produce that state.
         await pool.request().batch(`CREATE SCHEMA [${schema}]`);
         await pool
           .request()
           .batch(`CREATE VIEW [${schema}].[fs_entries] AS SELECT 1 AS path`);
         await assert.rejects(
-          MssqlFs.create({ pool, schema, root: '/' }),
-          /already an object named 'fs_entries'/,
+          MssqlFs.open({ pool, schema, root: '/' }),
+          SchemaDriftError,
         );
         await pool.request().batch(`DROP VIEW [${schema}].[fs_entries]`);
+        await install(pool, schema);
 
         const fs = await untilAborted(
-          MssqlFs.create({
+          MssqlFs.open({
             pool: container.connectionString,
             schema,
             root: '/',
@@ -120,7 +134,8 @@ describe('MssqlFs', () => {
       await using container = await testSqlServer.database();
 
       const chunkSize = 1024;
-      const fs = await MssqlFs.create({
+      await install(await container.pool());
+      const fs = await MssqlFs.open({
         pool: container.connectionString,
         root: '/',
         chunkSize,
@@ -147,7 +162,8 @@ describe('MssqlFs', () => {
     it('should prefix paths with root', async () => {
       await using container = await testSqlServer.database();
 
-      const fs = await MssqlFs.create({
+      await install(await container.pool());
+      const fs = await MssqlFs.open({
         pool: container.connectionString,
         root: '/prefix',
       });
@@ -174,7 +190,8 @@ describe('MssqlFs', () => {
     it('should create root directory structure on initialization', async () => {
       await using container = await testSqlServer.database();
 
-      const fs = await MssqlFs.create({
+      await install(await container.pool());
+      const fs = await MssqlFs.open({
         pool: container.connectionString,
         root: '/chat/123/results',
       });
@@ -197,9 +214,10 @@ describe('MssqlFs', () => {
 
       const pool = new sql.ConnectionPool(container.connectionString);
       await pool.connect();
+      await install(pool);
       try {
-        const fs1 = await MssqlFs.create({ pool, root: '/chat-1' });
-        const fs2 = await MssqlFs.create({ pool, root: '/chat-2' });
+        const fs1 = await MssqlFs.open({ pool, root: '/chat-1' });
+        const fs2 = await MssqlFs.open({ pool, root: '/chat-2' });
 
         await fs1.writeFile('/data.json', '{"chat": 1}');
         await fs2.writeFile('/data.json', '{"chat": 2}');
@@ -221,8 +239,9 @@ describe('MssqlFs', () => {
 
       const pool = new sql.ConnectionPool(container.connectionString);
       await pool.connect();
+      await install(pool);
       try {
-        const fs = await MssqlFs.create({ pool, root: '/' });
+        const fs = await MssqlFs.open({ pool, root: '/' });
         try {
           await fs.writeFile('/pool-test.txt', 'injected pool');
 
@@ -243,8 +262,9 @@ describe('MssqlFs', () => {
 
       const pool = new sql.ConnectionPool(container.connectionString);
       await pool.connect();
+      await install(pool);
       try {
-        const fs = await MssqlFs.create({ pool, root: '/' });
+        const fs = await MssqlFs.open({ pool, root: '/' });
         await fs.writeFile('/no-close.txt', 'data');
         await fs.close();
 
@@ -262,7 +282,8 @@ describe('MssqlFs', () => {
     it('should create tables in a custom schema', async () => {
       await using container = await testSqlServer.database();
 
-      const fs = await MssqlFs.create({
+      await install(await container.pool(), 'custom_fs_schema');
+      const fs = await MssqlFs.open({
         pool: container.connectionString,
         root: '/',
         schema: 'custom_fs_schema',
@@ -299,7 +320,8 @@ describe('MssqlFs', () => {
     it('should create schema in sys.schemas', async () => {
       await using container = await testSqlServer.database();
 
-      const fs = await MssqlFs.create({
+      await install(await container.pool(), 'ddl_created_fs_schema');
+      const fs = await MssqlFs.open({
         pool: container.connectionString,
         root: '/',
         schema: 'ddl_created_fs_schema',
@@ -328,11 +350,14 @@ describe('MssqlFs', () => {
         root: '/',
         schema: 'idempotent_fs_schema',
       };
-      // Open the same schema twice: the second open finds its tables made.
-      const first = await MssqlFs.create(options);
+      // A host applies on every start: the second apply finds its tables
+      // made, and a second open finds its root written.
+      await install(await container.pool(), options.schema);
+      await install(await container.pool(), options.schema);
+      const first = await MssqlFs.open(options);
       await first.close();
 
-      const fs = await MssqlFs.create(options);
+      const fs = await MssqlFs.open(options);
       try {
         await fs.writeFile('/test.txt', 'idempotent');
         const content = await fs.readFile('/test.txt');

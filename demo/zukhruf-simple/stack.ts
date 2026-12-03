@@ -3,9 +3,12 @@ import {
   defineStack,
 } from '@deepagents/experimental/zukhruf';
 
-export default defineStack(async (resources) => ({
-  storage: resources.use(
-    await EmbeddedAgentStorage.open({ directory: import.meta.dirname }),
-  ),
-  clock: globalThis,
-}));
+export default defineStack(async (resources) => {
+  await EmbeddedAgentStorage.install({ directory: import.meta.dirname });
+  return {
+    storage: resources.use(
+      await EmbeddedAgentStorage.open({ directory: import.meta.dirname }),
+    ),
+    clock: globalThis,
+  };
+});

@@ -3,12 +3,28 @@ import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { postgresTransaction } from '@deepagents/context';
+import {
+  PostgresStoreDatabase,
+  postgresTransaction,
+} from '@deepagents/context';
 import {
   PostgresMailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/experimental/zukhruf';
 
+/** Installs the mailbox tables in the schema, as a host does at deploy, then opens the store. */
+async function openPostgresMailbox(
+  options: Parameters<typeof PostgresMailboxStore.open>[0],
+) {
+  const { session, schema } = new PostgresStoreDatabase(
+    options.pool,
+    options.schema,
+  );
+  await PostgresMailboxStore.declaration(schema).apply(session, {
+    rows: 'keep',
+  });
+  return PostgresMailboxStore.open(options);
+}
 const testPostgres = new Postgres({ environment: process.env });
 
 const root = { chatId: 'root', userId: 'user-1' };
@@ -25,7 +41,7 @@ function mail(content: string) {
 test('mail written through a store bound to a transaction is gone when the transaction throws and kept when it commits', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const mailbox = await PostgresMailboxStore.create({ pool });
+  const mailbox = await openPostgresMailbox({ pool });
 
   await assert.rejects(
     postgresTransaction(pool, async (tx) => {
@@ -63,7 +79,7 @@ test('mail written through a store bound to a transaction is gone when the trans
 test('a nested transaction on a bound mailbox discards only its own mail', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const mailbox = await PostgresMailboxStore.create({ pool });
+  const mailbox = await openPostgresMailbox({ pool });
 
   await postgresTransaction(pool, async (tx) => {
     await mailbox.bind(tx).enqueue(mail('kept'));
@@ -86,8 +102,8 @@ test('a nested transaction on a bound mailbox discards only its own mail', async
 test("a bound store holds the recipient's lock until its transaction ends, so another worker's drain waits and then sees the mail", async (t) => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const mailbox = await PostgresMailboxStore.create({ pool });
-  const otherWorker = await PostgresMailboxStore.create({
+  const mailbox = await openPostgresMailbox({ pool });
+  const otherWorker = await openPostgresMailbox({
     pool: database.pool(),
   });
   let drained: Promise<string[]> | undefined;

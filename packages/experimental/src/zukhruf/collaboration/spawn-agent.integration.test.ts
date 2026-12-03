@@ -1,6 +1,9 @@
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
@@ -22,6 +25,13 @@ import {
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
 
 class ChildFaultTurnQueue extends ControlledTurnQueue {
   readonly attemptedTurns: TurnRef[] = [];
@@ -46,13 +56,15 @@ function agentPath(metadata: Record<string, unknown> | undefined) {
 
 test('concurrent identical spawn_agent calls reserve one canonical child path', async () => {
   const store = new InMemoryContextStore();
-  const streamStore = new SqliteStreamStore(':memory:');
-  const mailboxStore = new SqliteMailboxStore(':memory:');
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ChildFaultTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
-    streamStore.close();
-    mailboxStore.close();
+    streamStoreDatabase.close();
+    mailboxStoreDatabase.close();
   });
 
   let rootCalls = 0;
@@ -145,14 +157,16 @@ test('concurrent identical spawn_agent calls reserve one canonical child path', 
 
 test('spawn_agent retries an enqueue gap but does not restart a completed child path', async () => {
   const store = new InMemoryContextStore();
-  const streamStore = new SqliteStreamStore(':memory:');
-  const mailboxStore = new SqliteMailboxStore(':memory:');
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ChildFaultTurnQueue();
   queue.childPushFaults.push(new Error('queue unavailable'));
   using stores = new DisposableStack();
   stores.defer(() => {
-    streamStore.close();
-    mailboxStore.close();
+    streamStoreDatabase.close();
+    mailboxStoreDatabase.close();
   });
 
   let rootCalls = 0;

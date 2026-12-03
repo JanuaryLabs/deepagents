@@ -164,13 +164,14 @@ async function pgliteHarness(
     executor,
     afterTransaction: async () => {},
   };
-  configure?.(configurable);
   const transaction: ScheduledTaskTransaction = (operation) =>
     database.transaction(async (tx) => {
       const result = await operation(fromPglite(tx));
       await configurable.afterTransaction();
       return result;
     });
+  await ScheduledTasks.install({ boss, transaction });
+  configure?.(configurable);
   const scheduled = new ScheduledTasks({
     executionConfigSchema: testExecutionConfigSchema,
     boss,
@@ -548,6 +549,7 @@ test('a queued run survives coordinator and pg-boss restart', async (t) => {
   const firstBoss = new PgBoss({ db, backend: 'pglite', schedule: false });
   firstBoss.on('error', () => {});
   await firstBoss.start();
+  await ScheduledTasks.install({ boss: firstBoss, transaction });
   const first = new ScheduledTasks({
     executionConfigSchema: testExecutionConfigSchema,
     boss: firstBoss,
@@ -632,6 +634,7 @@ test('real PostgreSQL initializes while other instances initialize at the same t
   );
   try {
     await Promise.all(bosses.map((boss) => boss.start()));
+    await ScheduledTasks.install({ boss: bosses[0], transaction });
     const results = await Promise.allSettled(
       instances.map((instance) => instance.initialize()),
     );
@@ -689,6 +692,7 @@ test('real PostgreSQL competing workers launch one execution for one run', async
   };
   const executor = new TestExecutor();
   const queue = `scheduled-workers-${randomUUID()}`;
+  await ScheduledTasks.install({ boss: firstBoss, transaction });
   const first = new ScheduledTasks({
     executionConfigSchema: testExecutionConfigSchema,
     boss: firstBoss,
@@ -758,6 +762,7 @@ test('real PostgreSQL commits duplicate management calls as one schedule and run
   };
   const executor = new TestExecutor();
   const queue = `scheduled-postgres-${randomUUID()}`;
+  await ScheduledTasks.install({ boss, transaction });
   const scheduled = new ScheduledTasks({
     executionConfigSchema: testExecutionConfigSchema,
     boss,

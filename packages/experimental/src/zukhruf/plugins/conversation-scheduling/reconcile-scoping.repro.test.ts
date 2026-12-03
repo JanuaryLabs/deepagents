@@ -1,9 +1,11 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { createClock } from '@sinonjs/fake-timers';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { z } from 'zod';
 
@@ -28,6 +30,13 @@ import { ControlledTurnQueue } from '../../../testing/controlled-turn-queue.fixt
 import { streamsFor } from '../../../testing/streams-for.fixture.ts';
 import { usage } from '../../../testing/usage.fixture.ts';
 import { userTurn } from '../../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
 
 class RecordingWakeScheduler extends WakeScheduler<SchedulingWake> {
   readonly scheduled: Wake<SchedulingWake>[] = [];
@@ -125,15 +134,21 @@ function cronDefinition(
 
 test('one runtime neither discovers nor consumes another runtime cron', async () => {
   const database = open(':memory:');
+  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   const store = new SqliteContextStore(database);
   const schedulerA = new RecordingWakeScheduler();
   const schedulerB = new RecordingWakeScheduler();
   const queueA = new ControlledTurnQueue();
   const queueB = new ControlledTurnQueue();
-  const streamStoreA = new SqliteStreamStore(':memory:');
-  const streamStoreB = new SqliteStreamStore(':memory:');
-  const mailboxStoreA = new SqliteMailboxStore(':memory:');
-  const mailboxStoreB = new SqliteMailboxStore(':memory:');
+  const streamStoreADatabase = installed(SqliteStreamStore.declaration);
+  const streamStoreA = new SqliteStreamStore(streamStoreADatabase);
+  const streamStoreBDatabase = installed(SqliteStreamStore.declaration);
+  const streamStoreB = new SqliteStreamStore(streamStoreBDatabase);
+  const mailboxStoreADatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStoreA = new SqliteMailboxStore(mailboxStoreADatabase);
+  const mailboxStoreBDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStoreB = new SqliteMailboxStore(mailboxStoreBDatabase);
   const conversationA = {
     chatId: 'group:participant:A',
     userId: 'shared-user',
@@ -232,10 +247,10 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
   } finally {
     await workerA?.[Symbol.asyncDispose]();
     await workerB?.[Symbol.asyncDispose]();
-    mailboxStoreA.close();
-    mailboxStoreB.close();
-    streamStoreA.close();
-    streamStoreB.close();
+    mailboxStoreADatabase.close();
+    mailboxStoreBDatabase.close();
+    streamStoreADatabase.close();
+    streamStoreBDatabase.close();
     database.close();
   }
 });

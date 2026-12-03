@@ -113,30 +113,35 @@ or later for local persistence.
 
 ### Initialization
 
+The schema module builds two `SqliteDeclaration`s of `@zukhruf/schema-drift`,
+which the class exposes as statics. The host applies them to the database it
+opened; the constructor only checks them, then runs the connection PRAGMAs.
+
 ```typescript
-import { Declaration } from '@zukhruf/sqlite-drift';
-import { open } from '@zukhruf/sqlite-open';
 import type { DatabaseSync, SQLTagStore } from 'node:sqlite';
 
-import { SETUP, searchStatements, statements } from './ddl.sqlite.ts';
-
-const tables = new Declaration(statements, { rows: 'keep' });
-const search = new Declaration(searchStatements, { rows: 'replace' });
+import { SETUP, declaration, searchDeclaration } from './ddl.sqlite.ts';
 
 class SqliteContextStore extends ContextStore {
+  static readonly declaration = declaration;
+  static readonly searchDeclaration = searchDeclaration;
+
   #db: DatabaseSync;
   #sql: SQLTagStore;
 
-  constructor(pathOrDb: string | DatabaseSync) {
+  constructor(db: DatabaseSync) {
     super();
-    this.#db = typeof pathOrDb === 'string' ? open(pathOrDb) : pathOrDb;
+    declaration.check(db);
+    searchDeclaration.check(db);
+    this.#db = db;
     this.#db.exec(SETUP);
-    tables.apply(this.#db);
-    search.apply(this.#db);
     this.#sql = this.#db.createTagStore();
   }
 }
 ```
+
+`check` throws `SchemaDriftError` when a declared object is missing or stale,
+and runs no DDL.
 
 **Source:** `SqliteContextStore` in `packages/context/src/lib/store/sqlite.store.ts`.
 
@@ -208,34 +213,30 @@ The `PostgresContextStore` uses the `pg` package for PostgreSQL persistence.
 
 The host creates the `pg.Pool` and passes it as `options.pool`; the store
 borrows it and never ends it. Open the store with
-`await PostgresContextStore.create(options)`; it initializes the schema before
-returning.
+`await PostgresContextStore.open(options)`; it checks the schema before
+returning and runs no DDL.
 
 ```typescript
-import type { Pool } from 'pg';
-
-import { lockSchemaDDL } from '@deepagents/context';
+import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 
 class PostgresContextStore extends ContextStore {
-  #pool: Pool;
-  #schema: string;
+  readonly #database: PostgresStoreDatabase;
 
-  private constructor(options: PostgresStoreOptions) {
+  private constructor(database: PostgresStoreDatabase) {
     super();
-    this.#schema = options.schema ?? 'public';
-    this.#pool = options.pool;
+    this.#database = database;
   }
 
-  static async create(
+  static declaration(schema = 'public'): PostgresDeclaration {
+    return declaration(schema);
+  }
+
+  static async open(
     options: PostgresStoreOptions,
   ): Promise<PostgresContextStore> {
-    const store = new PostgresContextStore(options);
-    await store.#initialize();
-    return store;
-  }
-
-  async #initialize(): Promise<void> {
-    await this.#pool.query(lockSchemaDDL(storeDDL(this.#schema), this.#schema));
+    const database = new PostgresStoreDatabase(options.pool, options.schema);
+    await declaration(database.schema).check(database.session);
+    return new PostgresContextStore(database);
   }
 }
 ```
@@ -243,14 +244,26 @@ class PostgresContextStore extends ContextStore {
 The `schema` option scopes the store's tables and indexes to a PostgreSQL schema.
 It defaults to `'public'`.
 
-`lockSchemaDDL` prefixes the DDL with a transaction-scoped PostgreSQL advisory
-lock keyed by the schema. The store sends both as one parameterless query, so
-concurrent initializations of the same schema run one at a time. The lock is
-released when that transaction commits or rolls back.
+`PostgresContextStore.declaration(schema)` holds the schema, its tables and
+indexes, and the ledger of `@zukhruf/schema-drift` in the same schema. The host
+applies it, at deploy or at start, through the `session` of a
+`PostgresStoreDatabase` on its pool:
+
+```typescript
+await PostgresContextStore.declaration(schema).apply(
+  new PostgresStoreDatabase(pool, schema).session,
+  { rows: 'keep' },
+);
+```
+
+`apply` runs in one transaction. `open` only reads the catalog, so it takes no
+lock, and it rejects with `SchemaDriftError` when an object is missing or stale.
+`messages_fts.content_vector` is a generated column, so a write of `content`
+keeps the search vector current without a trigger.
 
 The store has no `close()`: it owns no connection, so the host ends the pool once every store that borrows it is done.
 
-**Source:** `#initialize` in `packages/context/src/lib/store/postgres.store.ts` and `packages/context/src/lib/store/postgres-schema-lock.ts`.
+**Source:** `open` in `packages/context/src/lib/store/postgres.store.ts` and `declaration` in `packages/context/src/lib/store/ddl.postgres.ts`.
 
 ### JSONB for metadata
 
@@ -276,7 +289,8 @@ CREATE TABLE messages_fts (
   "messageId" TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   "chatId" TEXT NOT NULL,
   name TEXT NOT NULL,
-  content_vector TSVECTOR NOT NULL
+  content TEXT NOT NULL,
+  content_vector TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
 );
 
 CREATE INDEX idx_messages_fts_vector ON messages_fts USING GIN(content_vector);
@@ -386,20 +400,23 @@ DELETE FROM chats WHERE id = ?
 
 ### Complete SQLite schema
 
-The schema module defines one `CREATE` statement per object. On each open, the
-store runs the connection PRAGMAs, then applies two `@zukhruf/sqlite-drift`
-declarations. The main tables use `rows: 'keep'` to preserve their rows during
-schema updates. The search table uses `rows: 'replace'`: if its schema changes,
-`messages_fts` is recreated empty. Stored messages remain available through history
-APIs, but the store does not automatically repopulate the search table from them.
+The schema module defines one `CREATE` statement per object in two
+`@zukhruf/schema-drift` declarations, and the host applies them. The main tables
+(`SqliteContextStore.declaration`) are applied with `rows: 'keep'` to preserve
+their rows during schema updates. A virtual table cannot keep its rows, so the
+search table (`SqliteContextStore.searchDeclaration`) is applied with
+`rows: 'replace'`: if its schema changes, `messages_fts` is recreated empty.
+Stored messages remain available through history APIs, but the store does not
+automatically repopulate the search table from them. On each construction, the
+store checks both declarations and runs the connection PRAGMAs.
 
 `node:sqlite` enables foreign keys by default, so the store does not set a
 foreign-key PRAGMA.
 
-When given a file path, the store uses `open` from `@zukhruf/sqlite-open`
-to enable write-ahead logging (WAL) and a five-second busy timeout. In-memory
-databases use the same timeout without WAL. When you pass an existing connection,
-the store preserves its journal mode and busy timeout; configure those when
+The store takes a connection the host opened. `open` from
+`@zukhruf/sqlite-open` enables write-ahead logging (WAL) and a five-second busy
+timeout; in-memory databases use the same timeout without WAL. The store
+preserves the connection's journal mode and busy timeout; configure those when
 opening the connection.
 
 ```sql
@@ -497,16 +514,17 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 
 ## Adapter comparison
 
-| Feature        | SQLite          | PostgreSQL                         | SQL Server                      |
-| -------------- | --------------- | ---------------------------------- | ------------------------------- |
-| Use case       | Local/embedded  | Production                         | Enterprise                      |
-| FTS            | FTS5 (built-in) | tsvector + GIN                     | Optional catalog                |
-| JSON           | TEXT            | JSONB                              | NVARCHAR                        |
-| Timestamps     | INTEGER         | BIGINT                             | BIGINT                          |
-| Connection     | Single file     | Pool                               | Pool                            |
-| Schema support | N/A             | `schema` option (default `public`) | `schema` option (default `dbo`) |
-| Opening        | Constructor     | `await create()`                   | `await create()`                |
-| Dependency     | `node:sqlite`   | `pg`                               | `mssql`                         |
+| Feature        | SQLite                                                   | PostgreSQL                                 | SQL Server                                 |
+| -------------- | -------------------------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| Use case       | Local/embedded                                           | Production                                 | Enterprise                                 |
+| FTS            | FTS5 (built-in)                                          | tsvector + GIN                             | Optional catalog                           |
+| JSON           | TEXT                                                     | JSONB                                      | NVARCHAR                                   |
+| Timestamps     | INTEGER                                                  | BIGINT                                     | BIGINT                                     |
+| Connection     | Single file                                              | Pool                                       | Pool                                       |
+| Schema support | N/A                                                      | `schema` option (default `public`)         | `schema` option (default `dbo`)            |
+| Schema         | `declaration` + `searchDeclaration`, applied by the host | `declaration(schema)`, applied by the host | `declaration(schema)`, applied by the host |
+| Opening        | Constructor (checks)                                     | `await open()` (checks)                    | `await open()` (checks)                    |
+| Dependency     | `node:sqlite`                                            | `pg`                                       | `mssql`                                    |
 
 ## Next steps
 

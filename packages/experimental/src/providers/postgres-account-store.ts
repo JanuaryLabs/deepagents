@@ -1,9 +1,10 @@
 import { Mutex } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
+import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-import { PostgresStoreDatabase, lockSchemaDDL } from '@deepagents/context';
+import { PostgresStoreDatabase } from '@deepagents/context';
 
 export type AccountProvider = 'claude' | 'codex';
 
@@ -58,21 +59,19 @@ const signInRow = z.object({
 });
 const stateRow = z.object({ state: z.string() });
 
-function accountDDL(schema: string) {
-  return `
-CREATE SCHEMA IF NOT EXISTS "${schema}";
-
-CREATE SEQUENCE IF NOT EXISTS "${schema}"."provider_account_fences" AS BIGINT CACHE 1;
-
-CREATE TABLE IF NOT EXISTS "${schema}"."provider_accounts" (
+/** The account tables in `schema`, with the ledger of schema-drift in the same schema. */
+function declaration(schema: string): PostgresDeclaration {
+  return new PostgresDeclaration(
+    [
+      `CREATE SCHEMA "${schema}"`,
+      `CREATE TABLE "${schema}".provider_accounts (
   provider TEXT NOT NULL,
   owner TEXT NOT NULL,
   tokens JSONB,
   fence BIGINT NOT NULL,
   PRIMARY KEY (provider, owner)
-);
-
-CREATE TABLE IF NOT EXISTS "${schema}"."provider_account_sign_ins" (
+)`,
+      `CREATE TABLE "${schema}".provider_account_sign_ins (
   provider TEXT NOT NULL,
   owner TEXT NOT NULL,
   state TEXT NOT NULL,
@@ -80,8 +79,10 @@ CREATE TABLE IF NOT EXISTS "${schema}"."provider_account_sign_ins" (
   fence BIGINT NOT NULL,
   expires_at BIGINT NOT NULL,
   PRIMARY KEY (provider, owner)
-);
-`;
+)`,
+    ],
+    { ledgerSchema: schema },
+  );
 }
 
 /**
@@ -95,32 +96,51 @@ CREATE TABLE IF NOT EXISTS "${schema}"."provider_account_sign_ins" (
 export class PostgresAccountStore {
   readonly #database: PostgresStoreDatabase;
   readonly #locks: Mutex;
-  readonly #sequence: string;
 
-  private constructor(database: PostgresStoreDatabase, pool: Pool) {
+  private constructor(database: PostgresStoreDatabase, locks: Mutex) {
     this.#database = database;
-    this.#sequence = database.table('provider_account_fences');
-    this.#locks = new Mutex(
-      new PostgresStore({
-        connect: () => pool.connect(),
-        sequence: this.#sequence,
-        // The mutex documentation's interval: a holder whose session ended
-        // learns it within 5 s; the fence refuses its writes until then.
-        heartbeatInterval: 5_000,
-        clock: globalThis,
-      }),
-    );
+    this.#locks = locks;
   }
 
-  /** Opens the store: creates its schema objects before it returns. */
-  static async create(
+  /** The two account tables in `schema`; `install` applies them with `rows: 'keep'`. */
+  static declaration(schema = 'public'): PostgresDeclaration {
+    return declaration(schema);
+  }
+
+  /**
+   * Makes `schema` store the account tables, keeping their rows, and installs
+   * the lock store whose fencing tokens are the accounts' fences. The host
+   * runs it before `open`, at deploy or at start, with a role that may create
+   * in the schema.
+   */
+  static async install(options: PostgresAccountStoreOptions): Promise<void> {
+    const { session, schema } = new PostgresStoreDatabase(
+      options.pool,
+      options.schema,
+    );
+    await declaration(schema).apply(session, { rows: 'keep' });
+    await PostgresStore.install(session, { schema });
+  }
+
+  /**
+   * Opens the store. Throws `SchemaDriftError` when `install` has not made
+   * the account tables or the lock store's sequence; runs no DDL.
+   */
+  static async open(
     options: PostgresAccountStoreOptions,
   ): Promise<PostgresAccountStore> {
-    const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.query(
-      lockSchemaDDL(accountDDL(database.schema), database.schema),
-    );
-    return new PostgresAccountStore(database, options.pool);
+    const { pool } = options;
+    const database = new PostgresStoreDatabase(pool, options.schema);
+    await declaration(database.schema).check(database.session);
+    const locks = await PostgresStore.open({
+      connect: () => pool.connect(),
+      schema: database.schema,
+      // The mutex documentation's interval: a holder whose session ended
+      // learns it within 5 s; the fence refuses its writes until then.
+      heartbeatInterval: 5_000,
+      clock: globalThis,
+    });
+    return new PostgresAccountStore(database, new Mutex(locks));
   }
 
   get #accounts() {
@@ -202,8 +222,10 @@ export class PostgresAccountStore {
 
   /**
    * Clears the tokens and ends any sign-in without waiting for the owner's
-   * lock. Its fence comes from the lock's own sequence, so it is newer than
-   * every lock already granted: a refresh in flight cannot save over it.
+   * lock. Its fence comes from the lock store's own sequence,
+   * `<schema>.zukhruf_mutex_tokens`, whose name @zukhruf/mutex fixes, so it is
+   * newer than every lock already granted: a refresh in flight cannot save
+   * over it.
    * Resolves with the state of the sign-in it ended.
    */
   async disconnect(
@@ -214,7 +236,7 @@ export class PostgresAccountStore {
       stateRow,
       `WITH cleared AS (
          UPDATE ${this.#accounts}
-         SET tokens = NULL, fence = nextval('${this.#sequence}'::regclass)
+         SET tokens = NULL, fence = nextval('${this.#database.table('zukhruf_mutex_tokens')}'::regclass)
          WHERE provider = $1 AND owner = $2
        )
        DELETE FROM ${this.#signIns}

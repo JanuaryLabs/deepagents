@@ -146,6 +146,7 @@ indexing:
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { open } from '@zukhruf/sqlite-open';
 
 import {
   ContextEngine,
@@ -159,7 +160,10 @@ import {
 } from '@deepagents/context';
 import { createSqlCommandHooks, instructions } from '@deepagents/text2sql';
 
-const store = new SqliteContextStore('./text2sql-chat.sqlite');
+const db = open('./text2sql-chat.sqlite');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const model = groq('openai/gpt-oss-20b');
 async function createThread(chatId: string, userId: string) {
   const backend = await createDockerSandbox({

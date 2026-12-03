@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PgBoss } from 'pg-boss';
 
-import { postgresTransaction } from '@deepagents/context';
+import {
+  PostgresStoreDatabase,
+  postgresTransaction,
+} from '@deepagents/context';
 import {
   InterAgentCommunicationTypes,
   PgBossTurnQueue,
@@ -13,6 +16,19 @@ import {
   createInterAgentCommunication,
 } from '@deepagents/experimental/zukhruf';
 
+/** Installs the mailbox tables in the schema, as a host does at deploy, then opens the store. */
+async function openPostgresMailbox(
+  options: Parameters<typeof PostgresMailboxStore.open>[0],
+) {
+  const { session, schema } = new PostgresStoreDatabase(
+    options.pool,
+    options.schema,
+  );
+  await PostgresMailboxStore.declaration(schema).apply(session, {
+    rows: 'keep',
+  });
+  return PostgresMailboxStore.open(options);
+}
 const testPostgres = new Postgres({ environment: process.env });
 
 function mailboxTurn(chatId: string, n: number): TurnRef {
@@ -121,7 +137,7 @@ test('mail and a wake turn admitted together run on the transaction client alone
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
   const queue = await PgBossTurnQueue.create(boss, { schema: 'pgboss' });
-  const mailbox = await PostgresMailboxStore.create({ pool });
+  const mailbox = await openPostgresMailbox({ pool });
   const child = { chatId: 'child', userId: 'user-1' };
 
   const inside = await postgresTransaction(pool, async (tx) => {

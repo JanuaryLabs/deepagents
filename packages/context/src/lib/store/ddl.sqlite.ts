@@ -1,9 +1,11 @@
+import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+
 // Context store schema for SQLite: a DAG of messages with branches and
 // checkpoints. SQLite stores the text of each CREATE and
-// @zukhruf/sqlite-drift compares it, so the text after each object name must
-// stay byte-identical to what earlier releases wrote.
+// @zukhruf/schema-drift compares its tokens, so a change after an object name
+// makes the object stale until the host applies the declaration again.
 
-// Session-level PRAGMAs, run on each connection before the schema is applied.
+// Session-level PRAGMAs, run on each connection the store is given.
 export const SETUP = `
 PRAGMA synchronous = NORMAL;
 PRAGMA cache_size = -64000;
@@ -11,7 +13,11 @@ PRAGMA temp_store = MEMORY;
 PRAGMA mmap_size = 268435456;
 `;
 
-export const statements = [
+/**
+ * The tables and indexes of the store. The host applies it with rows 'keep'
+ * before the first store opens.
+ */
+export const declaration = new SqliteDeclaration([
   // createdAt/updatedAt: DEFAULT for insert, inline SET for updates
   `CREATE TABLE chats (
   id TEXT PRIMARY KEY,
@@ -74,13 +80,16 @@ export const statements = [
   // Deleting a message checks this foreign key; without the index the check
   // scans every chat's checkpoints
   `CREATE INDEX idx_checkpoints_messageId ON checkpoints(messageId)`,
-];
+]);
 
-// FTS5 table for full-text search over message content. The store fills it
-// when it inserts a message, so it is derived data and may be rebuilt.
-// messageId/chatId/name are UNINDEXED (stored but not searchable, used for
-// filtering/joining). Only 'content' is indexed for full-text search.
-export const searchStatements = [
+/**
+ * The FTS5 table for full-text search over message content. The store fills it
+ * when it inserts a message, so it is derived data: a virtual table cannot keep
+ * its rows, so the host applies this declaration with rows 'replace'.
+ * messageId/chatId/name are UNINDEXED (stored but not searchable, used for
+ * filtering/joining). Only 'content' is indexed for full-text search.
+ */
+export const searchDeclaration = new SqliteDeclaration([
   `CREATE VIRTUAL TABLE messages_fts USING fts5(
   messageId UNINDEXED,
   chatId UNINDEXED,
@@ -88,4 +97,4 @@ export const searchStatements = [
   content,
   tokenize='porter unicode61'
 )`,
-];
+]);

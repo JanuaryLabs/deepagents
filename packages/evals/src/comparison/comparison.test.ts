@@ -1,10 +1,17 @@
 import { open } from '@zukhruf/sqlite-open';
 import assert from 'node:assert';
+import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
 import { compareRuns } from '@deepagents/evals/comparison';
 import { RunStore } from '@deepagents/evals/store';
 import type { CaseData, ScoreData } from '@deepagents/evals/store';
+
+/** The host's part: apply the declaration, then construct the store. */
+function openStore(database: DatabaseSync): RunStore {
+  RunStore.declaration.apply(database, { rows: 'keep' });
+  return new RunStore(database);
+}
 
 function populateRun(
   store: RunStore,
@@ -49,7 +56,7 @@ function createRunInSuite(
 describe('compareRuns', () => {
   it('reports all cases as unchanged when runs have identical scores', () => {
     using database = open(':memory:');
-    const store = new RunStore(database);
+    const store = openStore(database);
     const baselineId = createRunInSuite(store, 'baseline', 'gpt-4');
     const candidateId = createRunInSuite(store, 'candidate', 'gpt-4');
 
@@ -83,7 +90,7 @@ describe('compareRuns', () => {
 
   it('detects improvement when candidate scores higher than baseline', () => {
     using database = open(':memory:');
-    const store = new RunStore(database);
+    const store = openStore(database);
     const baselineId = createRunInSuite(store, 'baseline', 'gpt-4');
     const candidateId = createRunInSuite(store, 'candidate', 'gpt-4');
 
@@ -115,7 +122,7 @@ describe('compareRuns', () => {
 
   it('detects regression when candidate scores lower and flags it', () => {
     using database = open(':memory:');
-    const store = new RunStore(database);
+    const store = openStore(database);
     const baselineId = createRunInSuite(store, 'baseline', 'gpt-4');
     const candidateId = createRunInSuite(store, 'candidate', 'gpt-4');
 
@@ -150,7 +157,7 @@ describe('compareRuns', () => {
 
   it('handles mixed results with improved, regressed, and unchanged cases', () => {
     using database = open(':memory:');
-    const store = new RunStore(database);
+    const store = openStore(database);
     const baselineId = createRunInSuite(store, 'baseline', 'gpt-4');
     const candidateId = createRunInSuite(store, 'candidate', 'gpt-4');
 
@@ -186,7 +193,7 @@ describe('compareRuns', () => {
 
   it('computes correct cost and token deltas between runs', () => {
     using database = open(':memory:');
-    const store = new RunStore(database);
+    const store = openStore(database);
     const baselineId = createRunInSuite(store, 'baseline', 'gpt-4');
     const candidateId = createRunInSuite(store, 'candidate', 'gpt-4');
 
@@ -218,7 +225,7 @@ describe('compareRuns', () => {
 
   it('treats delta at tolerance boundary as unchanged and beyond as changed', () => {
     using database = open(':memory:');
-    const store = new RunStore(database);
+    const store = openStore(database);
     const baselineId = createRunInSuite(store, 'baseline', 'gpt-4');
     const candidateId = createRunInSuite(store, 'candidate', 'gpt-4');
 

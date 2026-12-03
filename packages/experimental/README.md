@@ -179,13 +179,20 @@ and mailbox store on one database, the wakes of the sandbox idle stop on their
 own queue beside the turn queue, one queue per settle follow-up (the idle
 stop's arm and each plugin's `conversationAvailable`, recorded before the turn
 queue releases a settled turn), and `admit(tree, work)`, which runs `work`
-with all four bound to one unit under a per-tree lock. On PostgreSQL,
-`PostgresAgentStorage.create({ pool, boss })` builds the stores on the host's
+with all four bound to one unit under a per-tree lock. Neither storage creates
+the tables of its stores when it opens: the host first runs its `install`, at deploy or at start,
+which applies the declarations of every store it opens with rows `'keep'`, and
+`open` only checks them, rejecting with `SchemaDriftError` of
+`@zukhruf/schema-drift` when a table is missing or stale. On PostgreSQL,
+`PostgresAgentStorage.install({ pool, schema })` makes the schema store the
+tables, with a role that may create in it, and
+`PostgresAgentStorage.open({ pool, boss })` opens the stores on the host's
 pool and the turn queue on PgBoss, refuses a PgBoss on another database with
 `AgentStorageDatabaseMismatchError`, and admits in one transaction under a
 per-tree advisory lock. It borrows the pool and PgBoss; register it with
 `resources.use()` so the host closes the stream change source it opened.
-For one process, `EmbeddedAgentStorage.open({ directory })` keeps the stores in
+For one process, `EmbeddedAgentStorage.install({ directory })` then
+`EmbeddedAgentStorage.open({ directory })` keeps the stores in
 `<directory>/zukhruf.sqlite` and pg-boss on PGlite in `<directory>/zukhruf.queue`,
 and closes both. Its admissions run one at a time in one SQLite `BEGIN
 IMMEDIATE` transaction; a turn pushed inside one is an outbox row of that
@@ -197,8 +204,10 @@ callback receives JavaScript's native `AsyncDisposableStack`: use
 exposing a cleanup method. Backend choices and startup calls stay explicit.
 
 ```ts
+await PostgresAgentStorage.install({ pool }); // at deploy or at start
+
 const stack = defineStack(async (resources) => ({
-  storage: resources.use(await PostgresAgentStorage.create({ pool, boss })),
+  storage: resources.use(await PostgresAgentStorage.open({ pool, boss })),
   clock: globalThis,
   multiAgent: Team.codex({ maxConcurrentThreads: 4 }),
 }));
@@ -300,7 +309,7 @@ See session delete and archive in
 
 ```ts
 const stack = defineStack(async (resources) => ({
-  storage: resources.use(await PostgresAgentStorage.create({ pool, boss })),
+  storage: resources.use(await PostgresAgentStorage.open({ pool, boss })),
   clock: globalThis,
   conversationDataCleanup: async (conversations) => {
     for (const { chatId } of conversations) await removeChatVolume(chatId);

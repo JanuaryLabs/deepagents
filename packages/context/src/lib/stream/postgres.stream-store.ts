@@ -1,11 +1,11 @@
+import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { bigintColumn } from '../store/columns.ts';
-import { lockSchemaDDL } from '../store/postgres-schema-lock.ts';
 import { PostgresStoreDatabase } from '../store/postgres-store-database.ts';
 import type { PostgresTransaction } from '../store/postgres-transaction.ts';
-import { postgresStreamDDL } from './ddl.stream.postgres.ts';
+import { declaration } from './ddl.stream.postgres.ts';
 import { streamStatus, toStreamPart } from './rows.ts';
 import type {
   ListStreamIdsOptions,
@@ -65,14 +65,24 @@ export class PostgresStreamStore extends StreamStore {
     this.#database = database;
   }
 
-  /** Opens the store: creates its tables before it returns. */
-  static async create(
+  /**
+   * The schema, tables and indexes of the store, with the ledger of
+   * @zukhruf/schema-drift in the same schema. The host applies it with rows
+   * 'keep' before the first store opens.
+   */
+  static declaration(schema = 'public'): PostgresDeclaration {
+    return declaration(schema);
+  }
+
+  /**
+   * Checks the objects of the schema and gives the store. Throws
+   * SchemaDriftError when one is missing or stale, and runs no DDL.
+   */
+  static async open(
     options: PostgresStreamStoreOptions,
   ): Promise<PostgresStreamStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.query(
-      lockSchemaDDL(postgresStreamDDL(database.schema), database.schema),
-    );
+    await declaration(database.schema).check(database.session);
     return new PostgresStreamStore(database);
   }
 

@@ -3,6 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import {
   createProviderRegistry,
@@ -17,6 +18,7 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import { type TestContext, mock } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
@@ -41,6 +43,21 @@ import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.f
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { TestLocal } from '../../testing/test-local.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
+/** A database in memory that stores the context store's tables and search index, applied as a host applies them. */
+function installedContext(): DatabaseSync {
+  const database = open(':memory:');
+  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
+  return database;
+}
 
 // The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
 // the provider reads process.env, globalThis.fetch and @napi-rs/keyring, which
@@ -689,13 +706,17 @@ test('Zukhruf executes a host tool and persists history across queued turns', as
       pollingIntervalSeconds: 0.5,
       schema: 'pgboss',
     });
-    const streamStore = new SqliteStreamStore(resources.use(open(':memory:')));
+    const streamStore = new SqliteStreamStore(
+      resources.use(installed(SqliteStreamStore.declaration)),
+    );
     return {
       storage: new ControlledAgentStorage({
-        store: new SqliteContextStore(resources.use(open(':memory:'))),
+        store: new SqliteContextStore(resources.use(installedContext())),
         streams: streamsFor(streamStore),
         queue,
-        mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+        mailboxStore: new SqliteMailboxStore(
+          resources.use(installed(SqliteMailboxStore.declaration)),
+        ),
       }),
       clock: globalThis,
     };

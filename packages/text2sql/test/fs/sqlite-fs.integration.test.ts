@@ -1,3 +1,4 @@
+import { open } from '@zukhruf/sqlite-open';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
@@ -10,10 +11,13 @@ describe('SqliteFs', () => {
   describe('file operations', () => {
     it('rejects with the error SQLite ended the write transaction with', async () => {
       await using database = await sqlite.database();
-      const sqliteFs = new SqliteFs({ dbPath: database.path, root: '/' });
-      // SqliteFs opens its own connection, so a full disk cannot be staged
-      // on it. A RAISE(ROLLBACK) trigger makes SQLite end the transaction
-      // itself the same way.
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+      const sqliteFs = new SqliteFs({
+        database: database.connection,
+        root: '/',
+      });
+      // A full disk cannot be staged on a test database. A RAISE(ROLLBACK)
+      // trigger makes SQLite end the transaction itself the same way.
       database.connection.exec(`
         CREATE TRIGGER fail_chunk_write BEFORE INSERT ON fs_chunks
         BEGIN SELECT RAISE(ROLLBACK, 'chunk write failed'); END
@@ -29,7 +33,11 @@ describe('SqliteFs', () => {
   describe('large file chunking', () => {
     it('should handle files larger than chunk size', async () => {
       await using database = await sqlite.database();
-      const sqliteFs = new SqliteFs({ dbPath: database.path, root: '/' });
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+      const sqliteFs = new SqliteFs({
+        database: database.connection,
+        root: '/',
+      });
 
       // Create a 2MB file (larger than 1MB chunk size)
       const size = 2 * 1024 * 1024;
@@ -49,8 +57,9 @@ describe('SqliteFs', () => {
   describe('copy and move operations', () => {
     it('reads a file moved onto the path of a removed file as the moved file', async () => {
       await using database = await sqlite.database();
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
       const sqliteFs = new SqliteFs({
-        dbPath: database.path,
+        database: database.connection,
         root: '/',
         chunkSize: 4,
       });
@@ -67,7 +76,11 @@ describe('SqliteFs', () => {
   describe('path operations', () => {
     it('should resolve paths', async () => {
       await using database = await sqlite.database();
-      const sqliteFs = new SqliteFs({ dbPath: database.path, root: '/' });
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+      const sqliteFs = new SqliteFs({
+        database: database.connection,
+        root: '/',
+      });
 
       assert.strictEqual(sqliteFs.resolvePath('/home', 'user'), '/home/user');
       assert.strictEqual(sqliteFs.resolvePath('/home/user', '..'), '/home');
@@ -79,7 +92,11 @@ describe('SqliteFs', () => {
 
     it('should get all paths', async () => {
       await using database = await sqlite.database();
-      const sqliteFs = new SqliteFs({ dbPath: database.path, root: '/' });
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+      const sqliteFs = new SqliteFs({
+        database: database.connection,
+        root: '/',
+      });
 
       // Create some entries
       await sqliteFs.mkdir('/getall');
@@ -95,14 +112,15 @@ describe('SqliteFs', () => {
   describe('persistence', () => {
     it('should persist data across instances', async () => {
       await using database = await sqlite.database();
-      const dbPath = database.path;
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
 
       // Write with first instance
-      const fs1 = new SqliteFs({ dbPath, root: '/' });
+      const fs1 = new SqliteFs({ database: database.connection, root: '/' });
       await fs1.writeFile('/persist.txt', 'persistent data');
 
-      // Read with second instance
-      const fs2 = new SqliteFs({ dbPath, root: '/' });
+      // Read with second instance, over its own connection
+      using connection = open(database.path);
+      const fs2 = new SqliteFs({ database: connection, root: '/' });
       const content = await fs2.readFile('/persist.txt');
 
       assert.strictEqual(content, 'persistent data');
@@ -112,8 +130,11 @@ describe('SqliteFs', () => {
   describe('root option', () => {
     it('should prefix paths with root', async () => {
       await using database = await sqlite.database();
-      const dbPath = database.path;
-      const rootFs = new SqliteFs({ dbPath, root: '/prefix' });
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+      const rootFs = new SqliteFs({
+        database: database.connection,
+        root: '/prefix',
+      });
 
       // Write a file via the prefixed fs
       await rootFs.writeFile('/file.txt', 'prefixed content');
@@ -123,7 +144,7 @@ describe('SqliteFs', () => {
       assert.strictEqual(content, 'prefixed content');
 
       // Create another instance at root level to verify storage location
-      const rawFs = new SqliteFs({ dbPath, root: '/' });
+      const rawFs = new SqliteFs({ database: database.connection, root: '/' });
       const allPaths = rawFs.getAllPaths();
 
       // File should be stored at /prefix/file.txt internally
@@ -136,11 +157,14 @@ describe('SqliteFs', () => {
 
     it('should create root directory structure on initialization', async () => {
       await using database = await sqlite.database();
-      const dbPath = database.path;
-      const rootFs = new SqliteFs({ dbPath, root: '/chat/123/results' });
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+      const rootFs = new SqliteFs({
+        database: database.connection,
+        root: '/chat/123/results',
+      });
 
       // Verify root directory was created
-      const rawFs = new SqliteFs({ dbPath, root: '/' });
+      const rawFs = new SqliteFs({ database: database.connection, root: '/' });
       const allPaths = rawFs.getAllPaths();
 
       assert.ok(allPaths.includes('/chat'), 'Should have /chat');
@@ -153,11 +177,17 @@ describe('SqliteFs', () => {
 
     it('should isolate two instances with different roots', async () => {
       await using database = await sqlite.database();
-      const dbPath = database.path;
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
 
       // Create two filesystems with different roots
-      const fs1 = new SqliteFs({ dbPath, root: '/chat-1' });
-      const fs2 = new SqliteFs({ dbPath, root: '/chat-2' });
+      const fs1 = new SqliteFs({
+        database: database.connection,
+        root: '/chat-1',
+      });
+      const fs2 = new SqliteFs({
+        database: database.connection,
+        root: '/chat-2',
+      });
 
       // Write same filename to both
       await fs1.writeFile('/data.json', '{"chat": 1}');
@@ -168,7 +198,7 @@ describe('SqliteFs', () => {
       assert.strictEqual(await fs2.readFile('/data.json'), '{"chat": 2}');
 
       // Verify raw storage has both
-      const rawFs = new SqliteFs({ dbPath, root: '/' });
+      const rawFs = new SqliteFs({ database: database.connection, root: '/' });
       const allPaths = rawFs.getAllPaths();
       assert.ok(
         allPaths.includes('/chat-1/data.json'),
@@ -182,8 +212,11 @@ describe('SqliteFs', () => {
 
     it('should handle nested paths with root', async () => {
       await using database = await sqlite.database();
-      const dbPath = database.path;
-      const rootFs = new SqliteFs({ dbPath, root: '/artifacts' });
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+      const rootFs = new SqliteFs({
+        database: database.connection,
+        root: '/artifacts',
+      });
 
       // Create nested structure
       await rootFs.mkdir('/results', { recursive: true });
@@ -194,7 +227,7 @@ describe('SqliteFs', () => {
       assert.ok(await rootFs.exists('/results/query.json'));
 
       // Verify internal storage
-      const rawFs = new SqliteFs({ dbPath, root: '/' });
+      const rawFs = new SqliteFs({ database: database.connection, root: '/' });
       const allPaths = rawFs.getAllPaths();
       assert.ok(
         allPaths.includes('/artifacts/results'),
@@ -208,8 +241,11 @@ describe('SqliteFs', () => {
 
     it('should handle root directory reads correctly', async () => {
       await using database = await sqlite.database();
-      const dbPath = database.path;
-      const rootFs = new SqliteFs({ dbPath, root: '/myroot' });
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
+      const rootFs = new SqliteFs({
+        database: database.connection,
+        root: '/myroot',
+      });
 
       // Create some files in the root
       await rootFs.writeFile('/file1.txt', 'content1');
@@ -224,24 +260,33 @@ describe('SqliteFs', () => {
 
     it('should normalize root path variations', async () => {
       await using database = await sqlite.database();
-      const dbPath = database.path;
+      SqliteFs.declaration.apply(database.connection, { rows: 'keep' });
 
       // Trailing slash should be normalized
-      const fs1 = new SqliteFs({ dbPath, root: '/prefix/' });
+      const fs1 = new SqliteFs({
+        database: database.connection,
+        root: '/prefix/',
+      });
       await fs1.writeFile('/test.txt', 'content');
 
       // No leading slash should add one
-      const fs2 = new SqliteFs({ dbPath, root: 'prefix' });
+      const fs2 = new SqliteFs({
+        database: database.connection,
+        root: 'prefix',
+      });
       const content = await fs2.readFile('/test.txt');
       assert.strictEqual(content, 'content');
 
       // Relative path with ./ should normalize to /prefix
-      const fs3 = new SqliteFs({ dbPath, root: './prefix' });
+      const fs3 = new SqliteFs({
+        database: database.connection,
+        root: './prefix',
+      });
       const content3 = await fs3.readFile('/test.txt');
       assert.strictEqual(content3, 'content');
 
       // Verify actual storage path shows all variations access same data
-      const rawFs = new SqliteFs({ dbPath, root: '/' });
+      const rawFs = new SqliteFs({ database: database.connection, root: '/' });
       const allPaths = rawFs.getAllPaths();
       assert.ok(
         allPaths.includes('/prefix/test.txt'),

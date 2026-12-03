@@ -10,6 +10,7 @@ import { PgBoss } from 'pg-boss';
 
 import {
   PollingChangeSource,
+  PostgresStoreDatabase,
   PostgresStreamStore,
   type StreamPart,
 } from '@deepagents/context';
@@ -23,6 +24,14 @@ import {
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { textResult } from '../../testing/stream-results.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -152,7 +161,11 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
     await using container = await testPostgres.database();
 
     const pool = container.pool();
-    const streamStore = await PostgresStreamStore.create({ pool });
+    await PostgresStreamStore.declaration().apply(
+      new PostgresStoreDatabase(pool).session,
+      { rows: 'keep' },
+    );
+    const streamStore = await PostgresStreamStore.open({ pool });
 
     const boss = new PgBoss({
       connectionString: container.connectionString,
@@ -161,7 +174,7 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
     });
     boss.on('error', () => {});
     await boss.start();
-    await using storage = await PostgresAgentStorage.create({
+    await using storage = await openPostgresStorage({
       pool,
       boss,
       queue: { heartbeatSeconds: 10, pollingIntervalSeconds: 0.5 },

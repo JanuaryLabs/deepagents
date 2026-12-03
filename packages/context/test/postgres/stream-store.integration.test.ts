@@ -9,11 +9,25 @@ import type pg from 'pg';
 
 import {
   PollingChangeSource,
+  PostgresStoreDatabase,
   PostgresStreamStore,
+  type PostgresStreamStoreOptions,
   type StreamChunkData,
   type StreamData,
   StreamManager,
 } from '@deepagents/context';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresStreamTables(
+  options: PostgresStreamStoreOptions,
+): Promise<PostgresStreamStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresStreamStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
 
 const POSTGRES_18 = { image: 'postgres:18-alpine' };
 
@@ -71,12 +85,18 @@ function openStoreWithRetry(
   pool: pg.Pool,
   schema: string,
 ): Promise<PostgresStreamStore> {
-  return retryUntilReady(() => PostgresStreamStore.create({ pool, schema }), {
-    retries: 9,
-    minTimeout: 100,
-    maxRetryTime: Number.POSITIVE_INFINITY,
-    shouldRetry: ({ error }) => isTransientPostgresStartupError(error),
-  });
+  return retryUntilReady(
+    async () =>
+      PostgresStreamStore.open(
+        await withPostgresStreamTables({ pool, schema }),
+      ),
+    {
+      retries: 9,
+      minTimeout: 100,
+      maxRetryTime: Number.POSITIVE_INFINITY,
+      shouldRetry: ({ error }) => isTransientPostgresStartupError(error),
+    },
+  );
 }
 
 function isTransientPostgresStartupError(error: unknown): boolean {
@@ -95,11 +115,13 @@ describe('PostgreSQL StreamStore Integration', () => {
     const schema = testSchema();
 
     const results = await Promise.allSettled(
-      Array.from({ length: 3 }, () =>
-        PostgresStreamStore.create({
-          pool: container.pool(),
-          schema,
-        }),
+      Array.from({ length: 3 }, async () =>
+        PostgresStreamStore.open(
+          await withPostgresStreamTables({
+            pool: container.pool(),
+            schema,
+          }),
+        ),
       ),
     );
     const stores = results.flatMap((result) =>

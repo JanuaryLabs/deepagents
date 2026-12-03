@@ -1,10 +1,12 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
@@ -36,6 +38,13 @@ import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 import { WarningsRecorder } from '../../testing/warnings-recorder.fixture.ts';
 
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
 const QUESTION = 'How do I renew my passport in Jordan?';
 
 /** The test's stack over `store`, for a test that reads the store after its host is disposed. */
@@ -58,11 +67,13 @@ function stackOver(store: ContextStore) {
         }),
         store,
         streams: streamsFor(
-          resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
-            store.close(),
+          new SqliteStreamStore(
+            resources.use(installed(SqliteStreamStore.declaration)),
           ),
         ),
-        mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+        mailboxStore: new SqliteMailboxStore(
+          resources.use(installed(SqliteMailboxStore.declaration)),
+        ),
       }),
       clock: globalThis,
     };
@@ -626,6 +637,8 @@ test('setSessionTitle stores the trimmed title, and refuses an empty title and a
 
 test('setSessionTitle rejects with the store failure itself when the store fails, not as a missing session', async () => {
   const database = open(':memory:');
+  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   const runtime = new AgentRuntime(
     defineAgent({
       name: 'clerk',

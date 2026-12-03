@@ -1,9 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
 import { test } from '@zukhruf/parameterized-test';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import { PgBoss, fromPglite } from 'pg-boss';
 
 import {
@@ -27,6 +29,21 @@ import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.f
 import { textResult } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
+
+/** A database in memory that stores the context store's tables and search index, applied as a host applies them. */
+function installedContext(): DatabaseSync {
+  const database = open(':memory:');
+  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
+  return database;
+}
 
 const model = new MockLanguageModelV4({
   doStream: async () => textResult('hello from the stack'),
@@ -52,12 +69,16 @@ async function adapters(resources: AsyncDisposableStack) {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
-  const streamStore = new SqliteStreamStore(resources.use(open(':memory:')));
+  const streamStore = new SqliteStreamStore(
+    resources.use(installed(SqliteStreamStore.declaration)),
+  );
   return {
-    store: new SqliteContextStore(resources.use(open(':memory:'))),
+    store: new SqliteContextStore(resources.use(installedContext())),
     streams: streamsFor(streamStore),
     queue,
-    mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+    mailboxStore: new SqliteMailboxStore(
+      resources.use(installed(SqliteMailboxStore.declaration)),
+    ),
   };
 }
 

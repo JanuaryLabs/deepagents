@@ -80,7 +80,8 @@ import {
   createCodexAccounts,
 } from '@deepagents/experimental/providers/codex';
 
-const store = await PostgresAccountStore.create({ pool }); // the host's pg Pool
+await PostgresAccountStore.install({ pool }); // at deploy or at start
+const store = await PostgresAccountStore.open({ pool }); // the host's pg Pool
 const accounts = createCodexAccounts({
   store,
   onChange: (owner, state) => notify(owner, state),

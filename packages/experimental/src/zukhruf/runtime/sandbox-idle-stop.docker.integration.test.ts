@@ -40,6 +40,22 @@ import {
 } from '../../testing/stream-results.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
+/** Installs the storage in its directory, as a host does before the first open, then opens it. */
+async function openEmbeddedStorage(
+  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+) {
+  await EmbeddedAgentStorage.install(options);
+  return EmbeddedAgentStorage.open(options);
+}
+
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
+
 const testbed = new DockerTestbed({ environment: process.env });
 const defaults = await testbed.defaults();
 const testPostgres = new Postgres({ environment: process.env });
@@ -66,7 +82,7 @@ async function postgresStorage(
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
   const storage = resources.use(
-    await PostgresAgentStorage.create({ pool: database.pool(), boss }),
+    await openPostgresStorage({ pool: database.pool(), boss }),
   );
   return { storage, boss };
 }
@@ -80,7 +96,7 @@ const storages = [
         await new TemporaryFiles().directory('zukhruf-'),
       );
       const storage = resources.use(
-        await EmbeddedAgentStorage.open({ directory: directory.path }),
+        await openEmbeddedStorage({ directory: directory.path }),
       );
       return { storage, boss: storage.boss };
     },

@@ -1,7 +1,10 @@
 import { PGlite } from '@electric-sql/pglite';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
@@ -26,6 +29,13 @@ import { textResult } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
 
 /** The addressing every queued `TurnRef` payload carries. */
 const queuedTurnSchema = z.looseObject({
@@ -64,14 +74,16 @@ async function runtimeHarness(
   const boss = new PgBoss({ db: fromPglite(pglite), backend: 'pglite' });
   boss.on('error', () => {});
   await boss.start();
-  const mailboxStore = new SqliteMailboxStore(':memory:');
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const turnQueue = await PgBossTurnQueue.create(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
   const runtimeQueue =
     options?.turnQueue?.(turnQueue, mailboxStore) ?? turnQueue;
-  const streamStore = new SqliteStreamStore(':memory:');
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStore = new SqliteStreamStore(streamStoreDatabase);
   const runtimeSetup = new AgentRuntime(declaration);
   const runtimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage({
@@ -92,8 +104,8 @@ async function runtimeHarness(
     async [Symbol.asyncDispose]() {
       await boss.stop({ graceful: false });
       await pglite.close();
-      streamStore.close();
-      mailboxStore.close();
+      streamStoreDatabase.close();
+      mailboxStoreDatabase.close();
     },
   };
 }

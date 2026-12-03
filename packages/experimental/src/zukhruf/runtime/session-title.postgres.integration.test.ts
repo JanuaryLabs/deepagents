@@ -21,11 +21,19 @@ import { textResult } from '../../testing/stream-results.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
+/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
+async function openPostgresStorage(
+  options: Parameters<typeof PostgresAgentStorage.open>[0],
+) {
+  await PostgresAgentStorage.install(options);
+  return PostgresAgentStorage.open(options);
+}
+
 const testPostgres = new Postgres({ environment: process.env });
 
 const QUESTION = 'How do I renew my passport in Jordan?';
 
-type PostgresPool = Parameters<typeof PostgresAgentStorage.create>[0]['pool'];
+type PostgresPool = Parameters<typeof PostgresAgentStorage.open>[0]['pool'];
 
 function titleResult(title: string) {
   return {
@@ -62,7 +70,7 @@ async function host(
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
   const storage = resources.use(
-    await PostgresAgentStorage.create({
+    await openPostgresStorage({
       pool: database.pool(),
       boss,
       queue: { pollingIntervalSeconds: 0.5 },

@@ -1,15 +1,59 @@
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
+import sql from 'mssql';
+import type { DatabaseSync } from 'node:sqlite';
 
 import {
   type ContextStore,
   PostgresContextStore,
+  PostgresStoreDatabase,
+  type PostgresStoreOptions,
   SqlServerContextStore,
+  type SqlServerStoreOptions,
   SqliteContextStore,
+  sqlServerSession,
 } from '@deepagents/context';
 
 import { waitForFtsReady } from '../sqlserver/wait-for-fts-ready.ts';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresContextTables(
+  options: PostgresStoreOptions,
+): Promise<PostgresStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresContextStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withSqlServerContextTables(
+  options: SqlServerStoreOptions,
+): Promise<SqlServerStoreOptions> {
+  const pool =
+    options.pool instanceof sql.ConnectionPool
+      ? options.pool
+      : await new sql.ConnectionPool(options.pool).connect();
+  try {
+    await SqlServerContextStore.declaration(options.schema).apply(
+      sqlServerSession(pool),
+      { rows: 'keep' },
+    );
+  } finally {
+    if (pool !== options.pool) await pool.close();
+  }
+  return options;
+}
+
+/** Applies the context store's declarations, as a host does before it opens the store. */
+function withContextTables(db: DatabaseSync): DatabaseSync {
+  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+  return db;
+}
 
 /** A context store over a fresh database; disposal closes the store, then drops the database. */
 export interface OpenStore extends AsyncDisposable {
@@ -46,7 +90,7 @@ export const storeCases: readonly StoreCase[] = [
     async open() {
       const database = await sqlite.database();
       return {
-        store: new SqliteContextStore(database.connection),
+        store: new SqliteContextStore(withContextTables(database.connection)),
         searchable: async () => {},
         [Symbol.asyncDispose]: () => database.cleanup(),
       };
@@ -59,9 +103,11 @@ export const storeCases: readonly StoreCase[] = [
     async open() {
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await postgres.database());
-      const store = await PostgresContextStore.create({
-        pool: database.pool(),
-      });
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({
+          pool: database.pool(),
+        }),
+      );
       const owned = stack.move();
       return {
         store,
@@ -77,9 +123,11 @@ export const storeCases: readonly StoreCase[] = [
     async open() {
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await sqlServer.database());
-      const store = await SqlServerContextStore.create({
-        pool: database.connectionString,
-      });
+      const store = await SqlServerContextStore.open(
+        await withSqlServerContextTables({
+          pool: database.connectionString,
+        }),
+      );
       stack.defer(() => store.close());
       const owned = stack.move();
       return {

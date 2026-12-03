@@ -82,10 +82,10 @@ export class WhatsAppGroup implements AsyncDisposable {
     const participants: RunningParticipant[] = [];
 
     for (const [index, participant] of options.participants.entries()) {
+      const storageDirectory = join(directory.path, `participant-${index}`);
+      await EmbeddedAgentStorage.install({ directory: storageDirectory });
       const storage = resources.use(
-        await EmbeddedAgentStorage.open({
-          directory: join(directory.path, `participant-${index}`),
-        }),
+        await EmbeddedAgentStorage.open({ directory: storageDirectory }),
       );
       const runtime = new AgentRuntime(
         createParticipantAgent(participant, (message) =>

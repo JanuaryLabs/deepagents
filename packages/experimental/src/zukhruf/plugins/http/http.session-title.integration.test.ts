@@ -1,9 +1,12 @@
 import { PGlite } from '@electric-sql/pglite';
+import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -31,6 +34,13 @@ import {
 } from '../../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../../testing/streams-for.fixture.ts';
 import { usage } from '../../../testing/usage.fixture.ts';
+
+/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
+function installed(declaration: SqliteDeclaration): DatabaseSync {
+  const database = open(':memory:');
+  declaration.apply(database, { rows: 'keep' });
+  return database;
+}
 
 const MOUNT = '/zukhruf/v1';
 
@@ -67,11 +77,13 @@ function stack(store: ContextStore = new InMemoryContextStore()) {
         }),
         store,
         streams: streamsFor(
-          resources.adopt(new SqliteStreamStore(':memory:'), (store) =>
-            store.close(),
+          new SqliteStreamStore(
+            resources.use(installed(SqliteStreamStore.declaration)),
           ),
         ),
-        mailboxStore: resources.use(new SqliteMailboxStore(':memory:')),
+        mailboxStore: new SqliteMailboxStore(
+          resources.use(installed(SqliteMailboxStore.declaration)),
+        ),
       }),
       clock: globalThis,
     };

@@ -17,6 +17,14 @@ import {
   createClaudeAccounts,
 } from '@deepagents/experimental/providers/claude';
 
+/** Installs the account tables on the pool, as a host does at deploy, then opens the store. */
+async function openAccountStore(
+  options: Parameters<typeof PostgresAccountStore.open>[0],
+) {
+  await PostgresAccountStore.install(options);
+  return PostgresAccountStore.open(options);
+}
+
 const testPostgres = new Postgres({ environment: process.env });
 
 const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
@@ -118,7 +126,7 @@ test('signing in with the pasted code connects the account and authenticates its
   const changes: ClaudeConnectionState[] = [];
   const accounts = createClaudeAccounts({
     clock: createClock(),
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => changes.push(state),
   });
   await using requests = interceptWire((request) => {
@@ -173,7 +181,7 @@ test('signing in with the pasted code connects the account and authenticates its
 test('a code from another sign-in attempt keeps the sign-in pending without contacting Anthropic', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   await using requests = interceptWire((request) => {
@@ -204,7 +212,7 @@ test('a code from another sign-in attempt keeps the sign-in pending without cont
 test('Anthropic throttling keeps the sign-in retryable', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   let exchanges = 0;
@@ -231,7 +239,7 @@ test('Anthropic throttling keeps the sign-in retryable', async () => {
 test('a rejected code ends the sign-in without exposing the response body', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   await using _wire = interceptWire((request) => {
@@ -255,7 +263,7 @@ test('disconnecting while the code exchange is in flight saves nothing', async (
   const changes: ClaudeConnectionState[] = [];
   const accounts = createClaudeAccounts({
     clock: createClock(),
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => changes.push(state),
   });
   const exchanging = Promise.withResolvers<void>();
@@ -283,7 +291,7 @@ test('disconnecting while the code exchange is in flight saves nothing', async (
 test('concurrent requests on an expiring token refresh once and keep the account connected', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   let validRefreshToken = 'refresh-1';
@@ -335,7 +343,7 @@ test('a revoked refresh token disconnects the account and reports it', async () 
   const changes: ClaudeConnectionState[] = [];
   const accounts = createClaudeAccounts({
     clock: createClock(),
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => changes.push(state),
   });
   await using _wire = interceptWire((request) => {
@@ -372,7 +380,7 @@ test('a revoked refresh token fails the request only after reporting the disconn
   const changes: ClaudeConnectionState[] = [];
   const accounts = createClaudeAccounts({
     clock: createClock(),
-    store: await PostgresAccountStore.create({ pool }),
+    store: await openAccountStore({ pool }),
     onChange: (_owner, state) => changes.push(state),
   });
   // Another session holds the sign-in table, so reading the state to report waits.
@@ -425,7 +433,7 @@ test('a revoked refresh token fails the request only after reporting the disconn
 test('a failed refresh keeps the account and hides the token endpoint body', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   let refreshes = 0;
@@ -459,7 +467,7 @@ test('a failed refresh keeps the account and hides the token endpoint body', asy
 test('a rejected access token is refreshed once and the request retried', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   let refreshes = 0;
@@ -499,7 +507,7 @@ test('a rejected access token is refreshed once and the request retried', async 
 test('a request aborted while another request refreshes the token stops waiting for that refresh', async (t) => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   const refreshing = Promise.withResolvers<void>();
@@ -560,7 +568,7 @@ test('a request aborted while another request refreshes the token stops waiting 
 test('a retry aborted while another retry refreshes a rejected token stops waiting for that refresh', async (t) => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   const waitingAtApi = Promise.withResolvers<void>();
@@ -631,7 +639,7 @@ test('a retry aborted while another retry refreshes a rejected token stops waiti
 test('an access token still rejected after refresh fails the request but keeps the account', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   await using _wire = interceptWire((request) => {
@@ -659,7 +667,7 @@ test('an access token still rejected after refresh fails the request but keeps t
 test('a refresh finishing after a disconnect cannot reconnect the account', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   const refreshing = Promise.withResolvers<void>();
@@ -696,7 +704,7 @@ test('a refresh finishing after a disconnect cannot reconnect the account', asyn
 test('models are listed across every page for the connected account', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   await using requests = interceptWire((request) => {
@@ -743,7 +751,7 @@ test('models are listed across every page for the connected account', async () =
 test('a profile outage keeps the connection and a later read fills in the identity', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   let profileAvailable = false;
@@ -780,7 +788,7 @@ test('a profile outage keeps the connection and a later read fills in the identi
 test('each owner authenticates with its own account', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   await using requests = interceptWire((request) => {
@@ -813,7 +821,7 @@ test('each owner authenticates with its own account', async () => {
 test('owners sign in independently at the same time', async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   await using _wire = interceptWire((request) => {
@@ -849,7 +857,7 @@ test('owners sign in independently at the same time', async () => {
 test("disconnecting one owner does not disturb another owner's refresh", async () => {
   await using db = await testPostgres.database();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   const refreshing = Promise.withResolvers<void>();
@@ -898,7 +906,7 @@ test('a sign-in abandoned during the code exchange cannot report over a new sign
   const changes: ClaudeConnectionState[] = [];
   const accounts = createClaudeAccounts({
     clock: createClock(),
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => changes.push(state),
   });
   const exchanging = Promise.withResolvers<void>();
@@ -929,7 +937,7 @@ test('an abandoned sign-in expires after ten minutes', async () => {
   await using db = await testPostgres.database();
   const clock = createClock();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock,
   });
   await using requests = interceptWire(unexpected);
@@ -953,7 +961,7 @@ test('a token refreshes when the clock reaches its expiry margin, and the new to
   await using db = await testPostgres.database();
   const clock = createClock();
   const accounts = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock,
   });
   let issued = 0;
@@ -995,7 +1003,7 @@ test('a token refreshes when the clock reaches its expiry margin, and the new to
 test('unreadable stored tokens read as a disconnected account', async () => {
   await using db = await testPostgres.database();
   const pool = db.pool();
-  const store = await PostgresAccountStore.create({ pool });
+  const store = await openAccountStore({ pool });
   // A blob written by an older or broken writer of the database.
   await pool.query(
     `INSERT INTO provider_accounts (provider, owner, tokens, fence)
@@ -1015,7 +1023,7 @@ test('unreadable stored tokens read as a disconnected account', async () => {
 test('a store that cannot save ends the sign-in with an error instead of throwing', async () => {
   await using db = await testPostgres.database();
   const pool = db.pool();
-  const store = await PostgresAccountStore.create({ pool });
+  const store = await openAccountStore({ pool });
   // The database can refuse a write, for example a full disk or a revoked grant.
   await pool.query(`
     CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1043,11 +1051,11 @@ test('a store that cannot save ends the sign-in with an error instead of throwin
 test('two hosts refreshing one owner at once spend its refresh token once', async () => {
   await using db = await testPostgres.database();
   const hostA = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   const hostB = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   let validRefreshToken = 'refresh-1';
@@ -1103,11 +1111,11 @@ test('two hosts refreshing one owner at once spend its refresh token once', asyn
 test('a disconnect on one host wins over a refresh in flight on another', async () => {
   await using db = await testPostgres.database();
   const hostA = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   const hostB = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   const refreshing = Promise.withResolvers<void>();
@@ -1152,11 +1160,11 @@ test('a disconnect on one host wins over a refresh in flight on another', async 
 test('a sign-in started on one host completes on another', async () => {
   await using db = await testPostgres.database();
   const hostA = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   const hostB = createClaudeAccounts({
-    store: await PostgresAccountStore.create({ pool: db.pool() }),
+    store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
   await using requests = interceptWire((request) => {

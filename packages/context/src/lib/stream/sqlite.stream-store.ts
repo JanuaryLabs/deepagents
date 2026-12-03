@@ -1,11 +1,9 @@
-import { Declaration } from '@zukhruf/sqlite-drift';
-import { open } from '@zukhruf/sqlite-open';
 import { transaction } from '@zukhruf/sqlite-transaction';
 import type { DatabaseSync, SQLInputValue, SQLTagStore } from 'node:sqlite';
 import { z } from 'zod';
 
 import { parseJson } from '../store/columns.ts';
-import { SETUP, statements } from './ddl.stream.sqlite.ts';
+import { SETUP, declaration } from './ddl.stream.sqlite.ts';
 import { streamStatus, toStreamPart } from './rows.ts';
 import type {
   ListStreamIdsOptions,
@@ -16,8 +14,6 @@ import type {
   StreamUpdater,
 } from './stream-store.ts';
 import { StreamStore, collectStreamFailures } from './stream-store.ts';
-
-const tables = new Declaration(statements, { rows: 'keep' });
 
 // Row shapes as node:sqlite returns them for ddl.stream.sqlite.ts.
 
@@ -43,6 +39,12 @@ const chunkRow = z.object({
 });
 
 export class SqliteStreamStore extends StreamStore {
+  /**
+   * The tables and indexes of the store. The host applies it with rows
+   * 'keep' before the first store opens.
+   */
+  static readonly declaration = declaration;
+
   #db: DatabaseSync;
   #sql: SQLTagStore;
 
@@ -51,11 +53,15 @@ export class SqliteStreamStore extends StreamStore {
     this.#db.close();
   }
 
-  constructor(pathOrDb: string | DatabaseSync) {
+  /**
+   * Checks the tables of the database the host opened, and throws
+   * SchemaDriftError when one is missing or stale. Runs no DDL.
+   */
+  constructor(db: DatabaseSync) {
     super();
-    this.#db = typeof pathOrDb === 'string' ? open(pathOrDb) : pathOrDb;
+    declaration.check(db);
+    this.#db = db;
     this.#db.exec(SETUP);
-    tables.apply(this.#db);
     this.#sql = this.#db.createTagStore();
   }
 

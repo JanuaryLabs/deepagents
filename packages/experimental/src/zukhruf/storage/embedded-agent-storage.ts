@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { FileLock } from '@zukhruf/fs';
+import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -84,6 +85,28 @@ function emitWarning(error: unknown, directory: string): void {
   process.emitWarning(new EmbeddedStorageWarning(error, directory));
 }
 
+/** The tables of every store the storage opens on `zukhruf.sqlite`, whose rows `install` keeps. */
+const tables = new SqliteDeclaration([
+  ...SqliteContextStore.declaration.statements,
+  ...SqliteStreamStore.declaration.statements,
+  ...SqliteMailboxStore.declaration.statements,
+  ...SqliteDeletedConversationStore.declaration.statements,
+  ...SqliteAdmittedMessageStore.declaration.statements,
+  ...TurnOutbox.declaration.statements,
+]);
+
+/** Takes the directory's lock, or rejects with `EmbeddedAgentStorageInUseError`. */
+function lockDirectory(directory: string): FileLock {
+  // Two storages on one directory would run two relays and two writers. The
+  // kernel holds the lock, so a holder that dies, even by SIGKILL, frees it.
+  const lock = FileLock.open(join(directory, 'zukhruf.lock'));
+  if (!lock.tryLock()) {
+    lock[Symbol.dispose]();
+    throw new EmbeddedAgentStorageInUseError(directory);
+  }
+  return lock;
+}
+
 /**
  * Agent storage for one process: the context, stream and mailbox stores on
  * one SQLite connection, and the turn queue and sandbox idle wakes on
@@ -152,27 +175,49 @@ export class EmbeddedAgentStorage
   }
 
   /**
+   * Makes `zukhruf.sqlite` in `directory` store the tables of every store the
+   * storage opens, keeping their rows, and builds the context store's search
+   * index again. The host runs it before `open`, at deploy or at start.
+   * Rejects with `EmbeddedAgentStorageInUseError` while a storage has the
+   * directory open.
+   */
+  static async install(
+    options: Pick<EmbeddedAgentStorageOptions, 'directory'>,
+  ): Promise<void> {
+    await mkdir(options.directory, { recursive: true });
+    using resources = new DisposableStack();
+    resources.use(lockDirectory(options.directory));
+    const database = resources.use(
+      open(join(options.directory, 'zukhruf.sqlite')),
+    );
+    tables.apply(database, { rows: 'keep' });
+    SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
+  }
+
+  /**
    * Opens the storage in `directory` and pushes the turns its outbox still
-   * holds. Rejects with `EmbeddedAgentStorageInUseError` while another storage
-   * has the directory open.
+   * holds. Rejects with `SchemaDriftError` when `install` has not made the
+   * tables of this release, and with `EmbeddedAgentStorageInUseError` while
+   * another storage has the directory open.
    */
   static async open(
     options: EmbeddedAgentStorageOptions,
   ): Promise<EmbeddedAgentStorage> {
     await mkdir(options.directory, { recursive: true });
     await using resources = new AsyncDisposableStack();
-    // Two storages on one directory would run two relays and two writers. The
-    // kernel holds the lock, so a holder that dies, even by SIGKILL, frees it.
-    const lock = resources.use(
-      FileLock.open(join(options.directory, 'zukhruf.lock')),
-    );
-    if (!lock.tryLock()) {
-      throw new EmbeddedAgentStorageInUseError(options.directory);
-    }
+    resources.use(lockDirectory(options.directory));
     const database = resources.adopt(
       open(join(options.directory, 'zukhruf.sqlite')),
       (database) => database.close(),
     );
+    // Each store checks its tables here, before pg-boss starts.
+    const gate = new SqliteAdmissionGate(database);
+    const store = new SqliteContextStore(database);
+    const streamStore = new SqliteStreamStore(database);
+    const mailboxStore = new SqliteMailboxStore(database);
+    const deletedConversations = new SqliteDeletedConversationStore(database);
+    const admittedMessages = new SqliteAdmittedMessageStore(database);
+    const outbox = new TurnOutbox(database);
     const queueDatabase = resources.adopt(
       new PGlite(join(options.directory, 'zukhruf.queue')),
       (queueDatabase) => queueDatabase.close(),
@@ -197,12 +242,6 @@ export class EmbeddedAgentStorage
     });
     await sandboxIdleWakes.initialize();
 
-    const gate = new SqliteAdmissionGate(database);
-    const store = new SqliteContextStore(database);
-    const streamStore = new SqliteStreamStore(database);
-    const mailboxStore = new SqliteMailboxStore(database);
-    const deletedConversations = new SqliteDeletedConversationStore(database);
-    const outbox = new TurnOutbox(database);
     const relay = new OutboxRelay(gate, outbox, turns, boss);
     resources.defer(() => relay.between(async () => undefined));
     const queue = new OutboxTurnQueue({ gate, outbox, relay, queue: turns });
@@ -239,7 +278,7 @@ export class EmbeddedAgentStorage
           schedule: async (wake) => outbox.addWake(sandboxIdleQueue, wake),
         },
         deletedConversations,
-        admittedMessages: new SqliteAdmittedMessageStore(database),
+        admittedMessages,
       },
       relay,
       turnQueue: turns.queue,

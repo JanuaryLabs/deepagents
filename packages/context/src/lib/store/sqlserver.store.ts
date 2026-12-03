@@ -1,9 +1,14 @@
-import type { ConnectionPool, Transaction, config } from 'mssql';
+import type {
+  SqlServerDeclaration,
+  SqlServerSession,
+} from '@zukhruf/schema-drift/sqlserver';
+import type { ConnectionPool, Request, Transaction, config } from 'mssql';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 
+import { assertSqlIdentifier } from '../sql-identifier.ts';
 import { bigintColumn, parseJson, parseJsonObject } from './columns.ts';
-import { storeDDL } from './ddl.sqlserver.ts';
+import { declaration, fullTextDDL } from './ddl.sqlserver.ts';
 import { withSqlServerSchemaLock } from './sqlserver-schema-lock.ts';
 import type {
   BranchData,
@@ -153,6 +158,52 @@ function toMessage(row: z.output<typeof messageColumns>): MessageData {
   };
 }
 
+function bind(
+  request: Request,
+  parameters: Readonly<Record<string, unknown>>,
+): Request {
+  for (const [name, value] of Object.entries(parameters)) {
+    request.input(name, value);
+  }
+  return request;
+}
+
+/**
+ * The @zukhruf/schema-drift session over an mssql pool: queries on the pool,
+ * and a transaction of the pool. A host applies a declaration with
+ * `declaration.apply(sqlServerSession(pool), ...)`. apply runs with
+ * XACT_ABORT on, so an error rolls the transaction back in the server, and
+ * mssql then refuses a second rollback: the session rolls back only when the
+ * server did not.
+ */
+export function sqlServerSession(pool: ConnectionPool): SqlServerSession {
+  return {
+    query: async (sql, parameters) =>
+      (await bind(pool.request(), parameters).query(sql)).recordset ?? [],
+    transaction: async (work) => {
+      const transaction = pool.transaction();
+      let aborted = false;
+      transaction.on('rollback', (byServer: boolean) => {
+        aborted = byServer;
+      });
+      await transaction.begin();
+      try {
+        const inner: SqlServerSession = {
+          query: async (sql, parameters) =>
+            (await bind(transaction.request(), parameters).query(sql))
+              .recordset ?? [],
+          transaction: async (nested) => nested(inner),
+        };
+        await work(inner);
+        await transaction.commit();
+      } catch (error) {
+        if (!aborted) await transaction.rollback();
+        throw error;
+      }
+    },
+  };
+}
+
 export interface SqlServerStoreOptions {
   /**
    * SQL Server connection pool or configuration.
@@ -185,9 +236,7 @@ export class SqlServerContextStore extends ContextStore {
   private constructor(options: SqlServerStoreOptions) {
     super();
     const schema = options.schema ?? 'dbo';
-    if (!/^[a-zA-Z_]\w*$/.test(schema)) {
-      throw new Error(`Invalid schema name: "${schema}"`);
-    }
+    assertSqlIdentifier(schema, 'schema');
     this.#schema = schema;
     const mssql = SqlServerContextStore.#requireMssql();
     if (options.pool instanceof mssql.ConnectionPool) {
@@ -214,13 +263,26 @@ export class SqlServerContextStore extends ContextStore {
     return `[${this.#schema}].[${name}]`;
   }
 
-  /** Opens the store: connects a pool it owns and creates its schema objects before it returns. */
-  static async create(
+  /**
+   * The schema, tables and indexes of the store, with the ledger of
+   * @zukhruf/schema-drift in the same schema. The host applies it with rows
+   * 'keep' before the first store opens.
+   */
+  static declaration(schema = 'dbo'): SqlServerDeclaration {
+    return declaration(schema);
+  }
+
+  /**
+   * Connects a pool it owns, checks the objects of the schema and gives the
+   * store. Throws SchemaDriftError when one is missing or stale. The one DDL
+   * it runs is the full-text catalog and index, which no declaration holds.
+   */
+  static async open(
     options: SqlServerStoreOptions,
   ): Promise<SqlServerContextStore> {
     const store = new SqlServerContextStore(options);
     try {
-      await store.#initialize();
+      await store.#open();
     } catch (error) {
       await store.close();
       throw error;
@@ -228,33 +290,17 @@ export class SqlServerContextStore extends ContextStore {
     return store;
   }
 
-  async #initialize(): Promise<void> {
+  async #open(): Promise<void> {
     if (this.#ownsPool) {
       await this.#pool.connect();
     }
-
+    await declaration(this.#schema).check(sqlServerSession(this.#pool));
     await withSqlServerSchemaLock(
       SqlServerContextStore.#requireMssql(),
       this.#pool,
       this.#schema,
       async () => {
-        const schemaReq = this.#pool.request();
-        schemaReq.input('schema', this.#schema);
-        await schemaReq.query(`
-          IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = @schema)
-          BEGIN
-            DECLARE @sql NVARCHAR(MAX) = N'CREATE SCHEMA ' + QUOTENAME(@schema);
-            EXEC sp_executesql @sql;
-          END
-        `);
-
-        const ddl = storeDDL(this.#schema);
-        const batches = ddl.split(/\bGO\b/i).filter((b) => b.trim());
-        for (const batch of batches) {
-          if (batch.trim()) {
-            await this.#pool.request().batch(batch);
-          }
-        }
+        await this.#pool.request().batch(fullTextDDL(this.#schema));
       },
     );
   }

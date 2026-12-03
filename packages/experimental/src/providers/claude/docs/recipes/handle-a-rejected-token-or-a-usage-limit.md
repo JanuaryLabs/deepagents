@@ -72,8 +72,9 @@ function describe(error: unknown) {
 console.log('login:', await ask(claude('claude-haiku-5-5')));
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+await PostgresAccountStore.install({ pool }); // at deploy or at start
 const accounts = createClaudeAccounts({
-  store: await PostgresAccountStore.create({ pool }),
+  store: await PostgresAccountStore.open({ pool }),
   clock: globalThis,
 });
 const model = accounts.provider('user-42')('claude-haiku-5-5');

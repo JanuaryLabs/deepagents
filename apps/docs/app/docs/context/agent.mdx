@@ -169,6 +169,7 @@ server-side store and put only an opaque reference in `meta`.
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { open } from '@zukhruf/sqlite-open';
 import { InMemoryFs } from 'just-bash';
 
 import {
@@ -183,7 +184,10 @@ import {
 const sandbox = await createBashTool({
   sandbox: await createVirtualSandbox({ fs: new InMemoryFs() }),
 });
-const store = new SqliteContextStore('./chat.db');
+const db = open('./chat.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',
@@ -445,6 +449,7 @@ Returns type-safe structured data parsed against a Zod schema. Separate from `ag
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { open } from '@zukhruf/sqlite-open';
 import z from 'zod';
 
 import {
@@ -455,7 +460,10 @@ import {
   user,
 } from '@deepagents/context';
 
-const store = new SqliteContextStore('./chat.db');
+const db = open('./chat.db');
+SqliteContextStore.declaration.apply(db, { rows: 'keep' });
+SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const store = new SqliteContextStore(db);
 const context = new ContextEngine({
   store,
   chatId: 'extract-001',

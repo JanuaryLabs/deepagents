@@ -77,7 +77,8 @@ import {
   createClaudeAccounts,
 } from '@deepagents/experimental/providers/claude';
 
-const store = await PostgresAccountStore.create({ pool }); // the host's pg Pool
+await PostgresAccountStore.install({ pool }); // at deploy or at start
+const store = await PostgresAccountStore.open({ pool }); // the host's pg Pool
 const accounts = createClaudeAccounts({
   store,
   clock: globalThis,
@@ -97,9 +98,13 @@ const modelIds = await accounts.listModels(userId);
 
 Each owner (for example, your application's user ID) connects a Claude Pro or Max account
 through PKCE sign-in; neither Claude Code nor a local login is involved.
-`PostgresAccountStore.create({ pool, schema? })` creates its tables and
-sequence in `schema` (default `public`) on the host's `pg` Pool, which the store
-never ends. One store serves both the Claude and the ChatGPT accounts. Values
+The host runs `PostgresAccountStore.install({ pool, schema? })` first, at deploy
+or at start, with a role that may create in `schema` (default `public`): it
+makes the account tables and the sequence of the lock store of
+`@zukhruf/mutex`, keeping their rows. `PostgresAccountStore.open({ pool, schema? })`
+only checks them, rejecting with `SchemaDriftError` of `@zukhruf/schema-drift`
+when one is missing or stale, and runs no DDL. The store borrows the host's
+`pg` Pool and never ends it. One store serves both the Claude and the ChatGPT accounts. Values
 that do not parse as tokens read as `unauthenticated`.
 
 `state(owner)` and `onChange` report `unauthenticated`, `pending`

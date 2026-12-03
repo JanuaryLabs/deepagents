@@ -20,6 +20,14 @@ import {
 } from '../../testing/stream-results.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
+/** Installs the storage in its directory, as a host does before the first open, then opens it. */
+async function openEmbeddedStorage(
+  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+) {
+  await EmbeddedAgentStorage.install(options);
+  return EmbeddedAgentStorage.open(options);
+}
+
 const call = (toolName: string, input: unknown) =>
   toolCallResult({
     toolCallId: randomUUID(),
@@ -86,7 +94,7 @@ test("interrupt_agent records a queued child's own completion receipt as cancell
     ).initialize(
       defineStack(async () => ({
         storage: resources.use(
-          await EmbeddedAgentStorage.open({ directory: directory.path }),
+          await openEmbeddedStorage({ directory: directory.path }),
         ),
         clock: globalThis,
       })),
@@ -165,7 +173,7 @@ test("a crash after interrupt_agent's cancel admission keeps the queued child's 
     call('interrupt_agent', { target: 'queued' }),
   ];
   const storage = resources.use(
-    await EmbeddedAgentStorage.open({ directory: directory.path }),
+    await openEmbeddedStorage({ directory: directory.path }),
   );
   const cancel = storage.queue.cancel.bind(storage.queue);
   const queueCancel = t.mock.method(storage.queue, 'cancel', cancel);

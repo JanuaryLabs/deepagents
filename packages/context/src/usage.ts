@@ -567,7 +567,6 @@ async function main() {
 function engine(...fragments: ContextFragment[]) {
   const context = new ContextEngine({
     userId: 'demo-user',
-    // store: new SqliteContextStore('./context.sqlite'),
     store: new InMemoryContextStore(),
     chatId: 'demo-chat-1',
   });

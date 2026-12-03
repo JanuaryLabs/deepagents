@@ -8,8 +8,35 @@ import pg from 'pg';
 import {
   PostgresContextStore,
   PostgresNotifyChangeSource,
+  PostgresStoreDatabase,
+  type PostgresStoreOptions,
   PostgresStreamStore,
+  type PostgresStreamStoreOptions,
 } from '@deepagents/context';
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresContextTables(
+  options: PostgresStoreOptions,
+): Promise<PostgresStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresContextStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
+
+/** Applies the store's declaration, as a host does before it opens the store. */
+async function withPostgresStreamTables(
+  options: PostgresStreamStoreOptions,
+): Promise<PostgresStreamStoreOptions> {
+  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresStreamStore.declaration(database.schema).apply(
+    database.session,
+    { rows: 'keep' },
+  );
+  return options;
+}
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -37,10 +64,14 @@ test('the Postgres stores run on a host pool from another pg copy and leave it o
   let acquiredFromHostPool = 0;
   pool.on('acquire', () => acquiredFromHostPool++);
   try {
-    const store = await PostgresContextStore.create({ pool });
+    const store = await PostgresContextStore.open(
+      await withPostgresContextTables({ pool }),
+    );
     await store.createChat({ id: 'chat-1', userId: 'user-1' });
     const chat = await store.getChat('chat-1');
-    const streams = await PostgresStreamStore.create({ pool });
+    const streams = await PostgresStreamStore.open(
+      await withPostgresStreamTables({ pool }),
+    );
     const missing = await streams.getStreamStatus('no-such-stream');
     const changes = await PostgresNotifyChangeSource.create({ pool });
     await changes.close();

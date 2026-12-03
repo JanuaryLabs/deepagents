@@ -1,9 +1,11 @@
+import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+
 // SQLite-based filesystem schema for artifact storage. SQLite stores the text
-// of each CREATE and @zukhruf/sqlite-drift compares it, so the text after each
+// of each CREATE and @zukhruf/schema-drift compares it, so the text after each
 // object name must stay byte-identical to what earlier releases wrote.
 
-// Performance PRAGMAs (session-level, run on each connection before the
-// schema is applied).
+// Performance PRAGMAs (session-level, run on each connection the file system
+// gets).
 export const SETUP = `
 PRAGMA synchronous = NORMAL;
 PRAGMA cache_size = -64000;
@@ -11,7 +13,8 @@ PRAGMA temp_store = MEMORY;
 PRAGMA mmap_size = 268435456;
 `;
 
-export const statements = [
+/** The tables of SqliteFs. The host applies it; SqliteFs only checks it. */
+export const declaration = new SqliteDeclaration([
   // Filesystem entries table (files, directories, symlinks)
   `CREATE TABLE fs_entries (
   path TEXT PRIMARY KEY,            -- Normalized absolute path (e.g., '/results/uuid.json')
@@ -31,4 +34,4 @@ export const statements = [
   PRIMARY KEY (path, chunkIndex),
   FOREIGN KEY (path) REFERENCES fs_entries(path) ON DELETE CASCADE ON UPDATE CASCADE
 )`,
-];
+]);

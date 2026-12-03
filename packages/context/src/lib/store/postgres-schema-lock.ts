@@ -1,3 +1,5 @@
+import { assertSqlIdentifier } from '../sql-identifier.ts';
+
 /**
  * Prefixes schema DDL with a transaction-scoped advisory lock keyed by the
  * schema, so openers that race on the same schema run it one at a time.
@@ -9,9 +11,7 @@
  * back. Without `schema`, the lock is keyed by the session's `current_schema()`.
  */
 export function lockSchemaDDL(ddl: string, schema?: string): string {
-  if (schema !== undefined && !/^[a-zA-Z_]\w*$/.test(schema)) {
-    throw new Error(`Invalid schema name: "${schema}"`);
-  }
+  if (schema !== undefined) assertSqlIdentifier(schema, 'schema');
   const key =
     schema === undefined ? `coalesce(current_schema(), '')` : `'${schema}'`;
   return `SELECT pg_advisory_xact_lock(hashtextextended('deepagents:schema-ddl:' || ${key}, 0));\n${ddl}`;
