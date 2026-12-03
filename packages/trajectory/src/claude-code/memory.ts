@@ -384,7 +384,7 @@ function parseMemory(
     return {
       code: 'invalid_memory_frontmatter',
       path,
-      message: `the frontmatter is not valid YAML: ${error instanceof Error ? error.message : String(error)}`,
+      message: `the frontmatter is not valid YAML: ${Error.isError(error) ? error.message : String(error)}`,
     };
   }
   if (!isRecord(frontmatter)) {
