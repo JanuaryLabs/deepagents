@@ -1,7 +1,8 @@
 import { open, readFile, readdir, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { SessionReadError } from '../errors.ts';
+import { ClaudeCodeMemoryFolder } from './memory.ts';
 import { ClaudeCodeSession, placeInChain } from './session.ts';
 
 /** The segments of one Claude Code session across /clear, and the ids it names whose transcript is gone. */
@@ -122,6 +123,26 @@ export class ClaudeCodeStore {
     };
   }
 
+  /**
+   * Each `projects/<project>/memory` folder, with its project folder name. A
+   * project with no memory folder is skipped. A folder that
+   * `autoMemoryDirectory` moves elsewhere opens with `new
+   * ClaudeCodeMemoryFolder({ path })`.
+   */
+  async *memoryFolders(): AsyncIterable<{
+    project: string;
+    folder: ClaudeCodeMemoryFolder;
+  }> {
+    for (const project of await this.#projects()) {
+      const path = join(project, 'memory');
+      if (!(await isFolder(path))) continue;
+      yield {
+        project: basename(project),
+        folder: new ClaudeCodeMemoryFolder({ path }),
+      };
+    }
+  }
+
   async #projects(): Promise<string[]> {
     const projects = join(this.root, 'projects');
     const names = await listOrEmpty(projects);
@@ -209,6 +230,15 @@ async function listOrEmpty(path: string): Promise<string[]> {
 async function isFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
+  } catch (error) {
+    if (isRecord(error) && error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function isFolder(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
   } catch (error) {
     if (isRecord(error) && error.code === 'ENOENT') return false;
     throw error;
