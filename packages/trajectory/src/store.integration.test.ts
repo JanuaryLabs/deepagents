@@ -411,12 +411,16 @@ test('a consumer that holds a list of stores reads every session newest first, w
 
 /** A consumer's loop over the common contract: it imports no store or adapter class. */
 async function summarize(stores: readonly Store<unknown>[], since: Date) {
-  const listed: { store: Store<unknown>; listing: Listing<unknown> }[] = [];
-  for (const store of stores) {
-    for await (const listing of store.sessions({ since })) {
-      listed.push({ store, listing });
-    }
-  }
+  const listed = (
+    await Promise.all(
+      stores.map((store) =>
+        Array.fromAsync(store.sessions({ since }), (listing) => ({
+          store,
+          listing,
+        })),
+      ),
+    )
+  ).flat();
   const summaries = [];
   for (const { store, listing } of listed.toSorted(
     (a, b) => b.listing.changed.getTime() - a.listing.changed.getTime(),
