@@ -1,13 +1,14 @@
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 
 /** The tables of RunStore. The host applies it; RunStore only checks it. */
-export const declaration = new SqliteDeclaration([
-  `CREATE TABLE suites (
+export const declaration = new SqliteDeclaration(
+  [
+    `CREATE TABLE suites (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
 )`,
-  `CREATE TABLE runs (
+    `CREATE TABLE runs (
   id TEXT PRIMARY KEY,
   suite_id TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -19,9 +20,9 @@ export const declaration = new SqliteDeclaration([
   summary TEXT,
   FOREIGN KEY (suite_id) REFERENCES suites(id) ON DELETE CASCADE
 )`,
-  `CREATE INDEX idx_runs_suite_id ON runs(suite_id)`,
-  `CREATE INDEX idx_runs_started_at ON runs(started_at)`,
-  `CREATE TABLE cases (
+    `CREATE INDEX idx_runs_suite_id ON runs(suite_id)`,
+    `CREATE INDEX idx_runs_started_at ON runs(started_at)`,
+    `CREATE TABLE cases (
   id TEXT PRIMARY KEY,
   run_id TEXT NOT NULL,
   idx INTEGER NOT NULL,
@@ -34,8 +35,8 @@ export const declaration = new SqliteDeclaration([
   error TEXT,
   FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
 )`,
-  `CREATE INDEX idx_cases_run_id ON cases(run_id)`,
-  `CREATE TABLE scores (
+    `CREATE INDEX idx_cases_run_id ON cases(run_id)`,
+    `CREATE TABLE scores (
   id TEXT PRIMARY KEY,
   case_id TEXT NOT NULL,
   scorer_name TEXT NOT NULL,
@@ -43,8 +44,8 @@ export const declaration = new SqliteDeclaration([
   reason TEXT,
   FOREIGN KEY (case_id) REFERENCES cases(id) ON DELETE CASCADE
 )`,
-  `CREATE INDEX idx_scores_case_id ON scores(case_id)`,
-  `CREATE TABLE prompts (
+    `CREATE INDEX idx_scores_case_id ON scores(case_id)`,
+    `CREATE TABLE prompts (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 1,
@@ -52,6 +53,8 @@ export const declaration = new SqliteDeclaration([
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
   UNIQUE(name, version)
 )`,
-  `CREATE INDEX idx_prompts_created_at ON prompts(created_at)`,
-  `CREATE INDEX idx_prompts_name_version ON prompts(name, version DESC)`,
-]);
+    `CREATE INDEX idx_prompts_created_at ON prompts(created_at)`,
+    `CREATE INDEX idx_prompts_name_version ON prompts(name, version DESC)`,
+  ],
+  { name: '@deepagents/evals/store' },
+);
