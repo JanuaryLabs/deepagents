@@ -20,7 +20,7 @@ ADR 0012 keeps two limits. A new step kind is not ATIF, and a typed object in `e
 
 Majority: one contract that every source fills, with each source's own detail kept beside it.
 
-## Decision (proposed)
+## Decision
 
 1. **A common store interface.** `ClaudeCodeStore` and `CodexStore` implement it, and a consumer holds a list of stores without their agent names.
 
