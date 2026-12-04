@@ -14,9 +14,10 @@ PRAGMA mmap_size = 268435456;
 `;
 
 /** The tables of SqliteFs. The host applies it; SqliteFs only checks it. */
-export const declaration = new SqliteDeclaration([
-  // Filesystem entries table (files, directories, symlinks)
-  `CREATE TABLE fs_entries (
+export const declaration = new SqliteDeclaration(
+  [
+    // Filesystem entries table (files, directories, symlinks)
+    `CREATE TABLE fs_entries (
   path TEXT PRIMARY KEY,            -- Normalized absolute path (e.g., '/results/uuid.json')
   type TEXT NOT NULL,               -- 'file' | 'directory' | 'symlink'
   mode INTEGER NOT NULL,            -- Unix permissions (e.g., 0o644 = 420)
@@ -24,14 +25,16 @@ export const declaration = new SqliteDeclaration([
   mtime INTEGER NOT NULL,           -- Modified time (milliseconds since epoch)
   symlinkTarget TEXT                -- Target path for symlinks (NULL for files/dirs)
 )`,
-  `CREATE INDEX idx_fs_entries_type ON fs_entries(type)`,
-  // File content chunks table (for handling large files)
-  // Files are split into 1MB chunks to avoid SQLite BLOB performance issues
-  `CREATE TABLE fs_chunks (
+    `CREATE INDEX idx_fs_entries_type ON fs_entries(type)`,
+    // File content chunks table (for handling large files)
+    // Files are split into 1MB chunks to avoid SQLite BLOB performance issues
+    `CREATE TABLE fs_chunks (
   path TEXT NOT NULL,               -- Reference to fs_entries.path
   chunkIndex INTEGER NOT NULL,      -- 0-based chunk sequence
   data BLOB NOT NULL,               -- Chunk content (up to 1MB default)
   PRIMARY KEY (path, chunkIndex),
   FOREIGN KEY (path) REFERENCES fs_entries(path) ON DELETE CASCADE ON UPDATE CASCADE
 )`,
-]);
+  ],
+  { name: '@deepagents/text2sql/fs' },
+);

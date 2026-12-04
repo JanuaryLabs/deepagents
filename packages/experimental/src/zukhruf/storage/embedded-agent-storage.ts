@@ -86,14 +86,17 @@ function emitWarning(error: unknown, directory: string): void {
 }
 
 /** The tables of every store the storage opens on `zukhruf.sqlite`, whose rows `install` keeps. */
-const tables = new SqliteDeclaration([
-  ...SqliteContextStore.declaration.statements,
-  ...SqliteStreamStore.declaration.statements,
-  ...SqliteMailboxStore.declaration.statements,
-  ...SqliteDeletedConversationStore.declaration.statements,
-  ...SqliteAdmittedMessageStore.declaration.statements,
-  ...TurnOutbox.declaration.statements,
-]);
+const tables = new SqliteDeclaration(
+  [
+    ...SqliteContextStore.declaration.statements,
+    ...SqliteStreamStore.declaration.statements,
+    ...SqliteMailboxStore.declaration.statements,
+    ...SqliteDeletedConversationStore.declaration.statements,
+    ...SqliteAdmittedMessageStore.declaration.statements,
+    ...TurnOutbox.declaration.statements,
+  ],
+  { name: '@deepagents/experimental/embedded-agent-storage' },
+);
 
 /** Takes the directory's lock, or rejects with `EmbeddedAgentStorageInUseError`. */
 function lockDirectory(directory: string): FileLock {

@@ -21,8 +21,9 @@ import type { SqliteAdmissionGate } from './sqlite-admission-gate.ts';
 
 // SQLite stores the text of each CREATE and @zukhruf/schema-drift compares
 // its tokens, so a change of a token after an object name is drift.
-const declaration = new SqliteDeclaration([
-  `CREATE TABLE zukhruf_turn_outbox (
+const declaration = new SqliteDeclaration(
+  [
+    `CREATE TABLE zukhruf_turn_outbox (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id TEXT NOT NULL UNIQUE,
     chat_id TEXT NOT NULL,
@@ -30,9 +31,9 @@ const declaration = new SqliteDeclaration([
     stream_id TEXT NOT NULL,
     turn TEXT NOT NULL
   )`,
-  `CREATE INDEX zukhruf_turn_outbox_conversation
+    `CREATE INDEX zukhruf_turn_outbox_conversation
     ON zukhruf_turn_outbox (chat_id, user_id, sequence)`,
-  `CREATE TABLE zukhruf_settle_outbox (
+    `CREATE TABLE zukhruf_settle_outbox (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id TEXT NOT NULL UNIQUE,
     queue TEXT NOT NULL,
@@ -40,7 +41,7 @@ const declaration = new SqliteDeclaration([
     user_id TEXT NOT NULL,
     intent TEXT NOT NULL
   )`,
-  `CREATE TABLE zukhruf_wake_outbox (
+    `CREATE TABLE zukhruf_wake_outbox (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id TEXT NOT NULL UNIQUE,
     queue TEXT NOT NULL,
@@ -49,7 +50,9 @@ const declaration = new SqliteDeclaration([
     run_at INTEGER NOT NULL,
     data TEXT NOT NULL
   )`,
-]);
+  ],
+  { name: '@deepagents/experimental/turn-outbox' },
+);
 
 const outboxRowSchema = z.object({ jobId: z.string(), turn: z.string() });
 

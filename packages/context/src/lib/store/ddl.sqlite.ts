@@ -17,9 +17,10 @@ PRAGMA mmap_size = 268435456;
  * The tables and indexes of the store. The host applies it with rows 'keep'
  * before the first store opens.
  */
-export const declaration = new SqliteDeclaration([
-  // createdAt/updatedAt: DEFAULT for insert, inline SET for updates
-  `CREATE TABLE chats (
+export const declaration = new SqliteDeclaration(
+  [
+    // createdAt/updatedAt: DEFAULT for insert, inline SET for updates
+    `CREATE TABLE chats (
   id TEXT PRIMARY KEY,
   userId TEXT NOT NULL,
   title TEXT,
@@ -27,12 +28,12 @@ export const declaration = new SqliteDeclaration([
   createdAt INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
   updatedAt INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000)
 )`,
-  `CREATE INDEX idx_chats_updatedAt ON chats(updatedAt)`,
-  `CREATE INDEX idx_chats_userId ON chats(userId)`,
-  // Composite index for listChats(): WHERE userId = ? ORDER BY updatedAt DESC
-  `CREATE INDEX idx_chats_userId_updatedAt ON chats(userId, updatedAt DESC)`,
-  // Messages are the nodes of the DAG
-  `CREATE TABLE messages (
+    `CREATE INDEX idx_chats_updatedAt ON chats(updatedAt)`,
+    `CREATE INDEX idx_chats_userId ON chats(userId)`,
+    // Composite index for listChats(): WHERE userId = ? ORDER BY updatedAt DESC
+    `CREATE INDEX idx_chats_userId_updatedAt ON chats(userId, updatedAt DESC)`,
+    // Messages are the nodes of the DAG
+    `CREATE TABLE messages (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   parentId TEXT,
@@ -43,12 +44,12 @@ export const declaration = new SqliteDeclaration([
   FOREIGN KEY (chatId) REFERENCES chats(id) ON DELETE CASCADE,
   FOREIGN KEY (parentId) REFERENCES messages(id)
 )`,
-  `CREATE INDEX idx_messages_chatId ON messages(chatId)`,
-  `CREATE INDEX idx_messages_parentId ON messages(parentId)`,
-  // Composite index for recursive CTE parent traversal in getMessageChain()
-  `CREATE INDEX idx_messages_chatId_parentId ON messages(chatId, parentId)`,
-  // Branches point to head messages
-  `CREATE TABLE branches (
+    `CREATE INDEX idx_messages_chatId ON messages(chatId)`,
+    `CREATE INDEX idx_messages_parentId ON messages(parentId)`,
+    // Composite index for recursive CTE parent traversal in getMessageChain()
+    `CREATE INDEX idx_messages_chatId_parentId ON messages(chatId, parentId)`,
+    // Branches point to head messages
+    `CREATE TABLE branches (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -59,14 +60,14 @@ export const declaration = new SqliteDeclaration([
   FOREIGN KEY (headMessageId) REFERENCES messages(id),
   UNIQUE(chatId, name)
 )`,
-  `CREATE INDEX idx_branches_chatId ON branches(chatId)`,
-  // Composite index for getActiveBranch(): WHERE chatId = ? AND isActive = 1
-  `CREATE INDEX idx_branches_chatId_isActive ON branches(chatId, isActive)`,
-  // Deleting a message checks this foreign key; without the index the check
-  // scans every chat's branches
-  `CREATE INDEX idx_branches_headMessageId ON branches(headMessageId)`,
-  // Checkpoints point to message nodes
-  `CREATE TABLE checkpoints (
+    `CREATE INDEX idx_branches_chatId ON branches(chatId)`,
+    // Composite index for getActiveBranch(): WHERE chatId = ? AND isActive = 1
+    `CREATE INDEX idx_branches_chatId_isActive ON branches(chatId, isActive)`,
+    // Deleting a message checks this foreign key; without the index the check
+    // scans every chat's branches
+    `CREATE INDEX idx_branches_headMessageId ON branches(headMessageId)`,
+    // Checkpoints point to message nodes
+    `CREATE TABLE checkpoints (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -76,11 +77,13 @@ export const declaration = new SqliteDeclaration([
   FOREIGN KEY (messageId) REFERENCES messages(id),
   UNIQUE(chatId, name)
 )`,
-  `CREATE INDEX idx_checkpoints_chatId ON checkpoints(chatId)`,
-  // Deleting a message checks this foreign key; without the index the check
-  // scans every chat's checkpoints
-  `CREATE INDEX idx_checkpoints_messageId ON checkpoints(messageId)`,
-]);
+    `CREATE INDEX idx_checkpoints_chatId ON checkpoints(chatId)`,
+    // Deleting a message checks this foreign key; without the index the check
+    // scans every chat's checkpoints
+    `CREATE INDEX idx_checkpoints_messageId ON checkpoints(messageId)`,
+  ],
+  { name: '@deepagents/context/store' },
+);
 
 /**
  * The FTS5 table for full-text search over message content. The store fills it
@@ -89,12 +92,15 @@ export const declaration = new SqliteDeclaration([
  * messageId/chatId/name are UNINDEXED (stored but not searchable, used for
  * filtering/joining). Only 'content' is indexed for full-text search.
  */
-export const searchDeclaration = new SqliteDeclaration([
-  `CREATE VIRTUAL TABLE messages_fts USING fts5(
+export const searchDeclaration = new SqliteDeclaration(
+  [
+    `CREATE VIRTUAL TABLE messages_fts USING fts5(
   messageId UNINDEXED,
   chatId UNINDEXED,
   name UNINDEXED,
   content,
   tokenize='porter unicode61'
 )`,
-]);
+  ],
+  { name: '@deepagents/context/store-search' },
+);
