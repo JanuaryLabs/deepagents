@@ -4,8 +4,7 @@ import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createZstdDecompress } from 'node:zlib';
 
-import type { Trajectory } from '../atif.ts';
-import type { Listing, MemoryWrites, Store } from '../store.ts';
+import type { Listing, Store } from '../store.ts';
 import { CodexAdapter } from './adapter.ts';
 import { CodexMemoryBank, type CodexMemoryVersion } from './memory.ts';
 import {
@@ -77,12 +76,8 @@ export class CodexStore implements Store<CodexThread> {
   }
 
   /** Always no writes and no diagnostics: Codex has no memory folder that a session writes; it builds its memory bank itself (`memories()`, ADR 0011). */
-  memoryWrites(
-    _listing: Listing<CodexThread>,
-    _trajectory: Trajectory,
-  ): Promise<MemoryWrites> {
-    return Promise.resolve({ writes: [], diagnostics: [] });
-  }
+  readonly memoryWrites: Store<CodexThread>['memoryWrites'] = () =>
+    Promise.resolve({ writes: [], diagnostics: [] });
 
   async *#roots(
     sinceDate: Date,
