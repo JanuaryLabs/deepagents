@@ -17,6 +17,7 @@ import {
   type Trajectory,
 } from '../atif.ts';
 import { SessionReadError } from '../errors.ts';
+import { codexFacts } from './facts.ts';
 import { rolloutText } from './rollout.ts';
 import {
   type SessionMeta,
@@ -38,6 +39,7 @@ type Entry = Record<string, unknown>;
  */
 export class CodexAdapter implements Adapter<CodexThread> {
   readonly agent = 'codex';
+  readonly facts = codexFacts;
 
   async read(
     thread: CodexThread,

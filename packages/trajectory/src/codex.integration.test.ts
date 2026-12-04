@@ -831,3 +831,41 @@ async function touch(path: string, iso: string): Promise<void> {
   const time = new Date(iso);
   await utimes(path, time, time);
 }
+
+test('a Codex turn the user stopped or replaced is an interrupt fact, and a review that ended is not', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const reasons = ['interrupted', 'replaced', 'review_ended'] as const;
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      conversation(PARENT)[0],
+      ...reasons.flatMap((reason, index) => [
+        {
+          timestamp: `2026-11-20T10:0${index}:00.000Z`,
+          type: 'event_msg',
+          payload: { type: 'task_started', turn_id: `turn-${index}` },
+        },
+        {
+          timestamp: `2026-11-20T10:0${index}:01.000Z`,
+          type: 'event_msg',
+          payload: { type: 'turn_aborted', turn_id: `turn-${index}`, reason },
+        },
+      ]),
+    ],
+    { zst: false },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+  const adapter = new CodexAdapter();
+  const { trajectory } = await adapter.read(thread);
+
+  const facts = adapter.facts.interrupts(trajectory);
+
+  assert.deepEqual(
+    codexInterrupts(trajectory).map(({ reason }) => reason),
+    ['interrupted', 'replaced', 'review_ended'],
+  );
+  assert.equal(facts.length, 2);
+});

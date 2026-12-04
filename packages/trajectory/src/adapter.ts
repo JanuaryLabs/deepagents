@@ -1,4 +1,5 @@
 import type { Trajectory } from './atif.ts';
+import type { Facts } from './facts.ts';
 
 /**
  * The port: turns one located session of one agent into one ATIF trajectory
@@ -9,6 +10,8 @@ export interface Adapter<Session> {
   /** ATIF `agent.name`: `claude-code`, `codex`, … */
   readonly agent: string;
   read(session: Session, options?: ReadOptions): Promise<ReadResult>;
+  /** What the trajectories this adapter wrote record, in types no agent names (ADR 0013). */
+  readonly facts: Facts;
 }
 
 export interface ReadOptions {
@@ -36,6 +39,12 @@ export type DiagnosticCode =
   | 'unlinked_subagent'
   /** A subagent transcript that could not be read. */
   | 'unreadable_subagent'
+  /**
+   * A session that could not be read. No read returns it: `read()` throws
+   * `SessionReadError` for such a session (ADR 0009). It is the code a
+   * consumer gives that error when it keeps one list of diagnostics (ADR 0013).
+   */
+  | 'unreadable_session'
   /** A memory file with no `---` fenced frontmatter, or frontmatter that is not a YAML mapping. */
   | 'invalid_memory_frontmatter'
   /** A memory file whose name or description is missing or empty, or whose type is not one of the four. */

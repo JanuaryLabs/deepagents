@@ -1,7 +1,11 @@
 import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
+import type { Trajectory } from '../atif.ts';
 import { SessionReadError } from '../errors.ts';
+import type { MemoryWrite } from '../facts.ts';
+import type { Listing, MemoryWrites, Store } from '../store.ts';
+import { ClaudeCodeAdapter } from './adapter.ts';
 import { ClaudeCodeMemoryFolder } from './memory.ts';
 import { ClaudeCodeSession, placeInChain } from './session.ts';
 
@@ -13,9 +17,13 @@ export interface ClaudeCodeChain {
   readonly missing: readonly string[];
 }
 
-/** A listed session and what its transcript's head records, as the Claude Agent SDK's `listSessions` gives `SDKSessionInfo`. */
-export interface ClaudeCodeSessionInfo {
-  readonly session: ClaudeCodeSession;
+/**
+ * A listed session and what its transcript's head records, as the Claude
+ * Agent SDK's `listSessions` gives `SDKSessionInfo`. `id` is the session id,
+ * `changed` the transcript's mtime, and `headless` is `entrypoint: 'sdk-cli'`
+ * (ADR 0013).
+ */
+export interface ClaudeCodeSessionInfo extends Listing<ClaudeCodeSession> {
   /** The first `cwd` an entry in the transcript's first 64 KB records; undefined when none does or the transcript cannot be read. */
   readonly cwd: string | undefined;
   /** How the session ran: the first `entrypoint` in the same 64 KB, read as `cwd` is. `sdk-cli` is a headless run (`claude -p`, the Agent SDK). */
@@ -40,8 +48,9 @@ const HEAD_BYTES = 64 * 1024;
  * required, and nothing here reads the home folder, the environment or the
  * clock (ADR 0005).
  */
-export class ClaudeCodeStore {
+export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
   readonly root: string;
+  readonly adapter = new ClaudeCodeAdapter();
 
   constructor(options: { root: string }) {
     this.root = options.root;
@@ -66,12 +75,52 @@ export class ClaudeCodeStore {
         if (changed >= since) found.push({ path, changed });
       }
     }
-    for (const { path } of found.toSorted((a, b) => b.changed - a.changed)) {
+    for (const { path, changed } of found.toSorted(
+      (a, b) => b.changed - a.changed,
+    )) {
+      const session = ClaudeCodeSession.fromTranscriptPath(path);
+      const { cwd, entrypoint } = await head(path);
       yield {
-        session: ClaudeCodeSession.fromTranscriptPath(path),
-        ...(await head(path)),
+        session,
+        id: session.sessionId,
+        cwd,
+        entrypoint,
+        headless: entrypoint === 'sdk-cli',
+        changed: new Date(changed),
       };
     }
+  }
+
+  /**
+   * Each `Write` and `Edit` the trajectory made to its project's memory
+   * folder (`projects/<project>/memory`, beside the transcript), from
+   * `ClaudeCodeMemoryFolder.activity()`'s created, updated and edited events.
+   * A folder that `autoMemoryDirectory` moves elsewhere is not followed.
+   */
+  async memoryWrites(
+    listing: Listing<ClaudeCodeSession>,
+    trajectory: Trajectory,
+  ): Promise<MemoryWrites> {
+    const folder = new ClaudeCodeMemoryFolder({
+      path: join(dirname(listing.session.transcriptPath), 'memory'),
+    });
+    const { events, diagnostics } = folder.activity(trajectory);
+    const writes = events.flatMap((event): MemoryWrite[] =>
+      event.kind === 'read' || event.kind === 'recalled'
+        ? []
+        : [
+            {
+              trajectoryId: event.trajectoryId,
+              stepId: event.stepId,
+              toolCallId: event.toolCallId,
+              path: event.path,
+              kind: event.kind,
+              after: event.after,
+              before: event.before,
+            },
+          ],
+    );
+    return { writes, diagnostics };
   }
 
   /** The session whose transcript a project holds, or undefined when none does. */

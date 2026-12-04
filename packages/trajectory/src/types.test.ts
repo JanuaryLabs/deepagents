@@ -12,6 +12,7 @@ import {
   ClaudeCodeStore,
   CodexStore,
   CodexThread,
+  type Facts,
   type ReadResult,
   type Step,
   type SystemStep,
@@ -31,6 +32,24 @@ class GooseSession {
 
 class GooseAdapter implements Adapter<GooseSession> {
   readonly agent = 'goose';
+  readonly facts: Facts = {
+    interrupts: () => [],
+    toolDenials: () => [],
+    answers: () => [],
+    prompts: (trajectory) =>
+      trajectory.steps.flatMap((step) =>
+        step.source === 'user' && typeof step.message === 'string'
+          ? [
+              {
+                trajectoryId: trajectory.session_id ?? '',
+                stepId: step.step_id,
+                form: 'typed' as const,
+                text: step.message,
+              },
+            ]
+          : [],
+      ),
+  };
 
   async read(session: GooseSession): Promise<ReadResult> {
     const steps = session.prompts.map((prompt, index): Step => ({

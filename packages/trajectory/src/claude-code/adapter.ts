@@ -18,6 +18,7 @@ import {
   type Trajectory,
 } from '../atif.ts';
 import { SessionReadError } from '../errors.ts';
+import { claudeCodeFacts } from './facts.ts';
 import { ClaudeCodeSession, ClaudeCodeSubagent } from './session.ts';
 
 type Entry = Record<string, unknown>;
@@ -27,6 +28,7 @@ export class ClaudeCodeAdapter implements Adapter<
   ClaudeCodeSession | ClaudeCodeSubagent
 > {
   readonly agent = 'claude-code';
+  readonly facts = claudeCodeFacts;
 
   async read(
     session: ClaudeCodeSession | ClaudeCodeSubagent,

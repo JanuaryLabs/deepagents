@@ -1,0 +1,679 @@
+import { TemporaryFiles } from '@zukhruf/fs';
+import { test } from '@zukhruf/parameterized-test';
+import assert from 'node:assert/strict';
+import { mkdir, utimes, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+import {
+  ClaudeCodeStore,
+  CodexStore,
+  type Listing,
+  type Store,
+  claudeCodeAnswers,
+  claudeCodeInterrupts,
+  claudeCodePrompts,
+  claudeCodeToolDenials,
+  codexInterrupts,
+  codexPrompts,
+} from '@deepagents/trajectory';
+
+const SESSION = '7f1c2a90-0000-4000-8000-000000000051';
+const HEADLESS = '7f1c2a90-0000-4000-8000-000000000052';
+const THREAD = '01a1c0a0-17fa-7391-bf50-b4ae0fb14951';
+const CHILD = '01a1c0a0-17fa-7391-bf50-b4ae0fb14952';
+const EXEC = '01a1c0a0-17fa-7391-bf50-b4ae0fb14953';
+const SINCE = new Date('2026-01-01T00:00:00Z');
+
+test('ClaudeCodeStore lists each session as a Store listing: its id, first cwd, headless for sdk-cli only, and its transcript mtime as changed, newest first', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const typing = await transcript(dir.path, '-work-one', SESSION, [
+    typed('do the work', { cwd: '/work/one', entrypoint: 'cli' }),
+  ]);
+  const scripted = await transcript(dir.path, '-work-two', HEADLESS, [
+    typed('do the work', {
+      cwd: '/work/two',
+      entrypoint: 'sdk-cli',
+      sessionId: HEADLESS,
+    }),
+  ]);
+  await touch(typing, '2026-12-01T10:00:00.000Z');
+  await touch(scripted, '2026-12-02T10:00:00.000Z');
+  const store: Store<unknown> = new ClaudeCodeStore({ root: dir.path });
+
+  const listings = await Array.fromAsync(store.sessions({ since: SINCE }));
+
+  assert.deepEqual(listings.map(withoutSession), [
+    {
+      id: HEADLESS,
+      cwd: '/work/two',
+      headless: true,
+      changed: new Date('2026-12-02T10:00:00.000Z'),
+    },
+    {
+      id: SESSION,
+      cwd: '/work/one',
+      headless: false,
+      changed: new Date('2026-12-01T10:00:00.000Z'),
+    },
+  ]);
+});
+
+test('CodexStore lists each root thread as a Store listing: its id, session_meta cwd, headless for exec only, and changed as the newest rollout of the thread and its subagents, which orders the list', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const parent = await rollout(
+    dir.path,
+    THREAD,
+    meta(THREAD, { cwd: '/work/cli', source: 'cli' }),
+  );
+  const child = await rollout(
+    dir.path,
+    CHILD,
+    meta(CHILD, {
+      cwd: '/work/cli',
+      source: { subagent: { other: 'worker' } },
+      parent: THREAD,
+    }),
+  );
+  const exec = await rollout(
+    dir.path,
+    EXEC,
+    meta(EXEC, { cwd: '/work/exec', source: 'exec' }),
+  );
+  await touch(parent, '2026-12-01T10:00:00.000Z');
+  await touch(exec, '2026-12-02T10:00:00.000Z');
+  await touch(child, '2026-12-03T10:00:00.000Z');
+  const store: Store<unknown> = new CodexStore({ root: dir.path });
+
+  const listings = await Array.fromAsync(store.sessions({ since: SINCE }));
+
+  assert.deepEqual(listings.map(withoutSession), [
+    {
+      id: THREAD,
+      cwd: '/work/cli',
+      headless: false,
+      changed: new Date('2026-12-03T10:00:00.000Z'),
+    },
+    {
+      id: EXEC,
+      cwd: '/work/exec',
+      headless: true,
+      changed: new Date('2026-12-02T10:00:00.000Z'),
+    },
+  ]);
+});
+
+test("Claude Code's facts give each interrupt, hook and permission denial with the text the agent read, answer and prompt in types that name no agent", async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const questions = [
+    {
+      question: 'Which file?',
+      header: 'File',
+      options: [{ label: 'a.ts', description: 'The first.' }],
+      multiSelect: false,
+    },
+  ];
+  await transcript(dir.path, '-work', SESSION, [
+    typed('do the work'),
+    ...call(
+      'toolu-1',
+      'Bash',
+      { command: 'git add -A' },
+      {
+        text: 'PreToolUse:Bash hook error: Stage only in the command that commits.',
+        toolDenialKind: 'permission-rule',
+        permissionDecision: {
+          decision: 'reject',
+          source: 'hook',
+          reasonType: 'hook',
+          reasonCode: 'hook:PreToolUse',
+        },
+      },
+    ),
+    ...call(
+      'toolu-2',
+      'Edit',
+      { file_path: '/work/a.ts' },
+      {
+        text: "The user doesn't want to proceed with this tool use. The tool use was rejected.",
+        toolDenialKind: 'user-rejected',
+        toolUseResult: 'User rejected tool use',
+      },
+    ),
+    interrupt('[Request interrupted by user for tool use]'),
+    ...call(
+      'toolu-3',
+      'AskUserQuestion',
+      { questions },
+      {
+        text: 'The user answered: "Which file?"="a.ts".',
+        toolUseResult: {
+          questions,
+          answers: { 'Which file?': 'a.ts' },
+          annotations: { 'Which file?': { notes: 'the first one' } },
+        },
+      },
+    ),
+    typed(
+      '<command-name>/reload-skills</command-name>\n<command-message>reload-skills</command-message>\n<command-args></command-args>',
+      { uuid: 'u-command-1', origin: undefined },
+    ),
+    typed('<bash-input>npm test</bash-input>', {
+      uuid: 'u-bash-1',
+      origin: undefined,
+    }),
+  ]);
+  const store = new ClaudeCodeStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const { facts } = store.adapter;
+
+  assert.deepEqual(facts.interrupts(trajectory), [
+    { trajectoryId: SESSION, stepId: 4 },
+  ]);
+  assert.deepEqual(facts.toolDenials(trajectory), [
+    {
+      trajectoryId: SESSION,
+      stepId: 2,
+      toolCallId: 'toolu-1',
+      tool: 'Bash',
+      by: 'hook',
+      reason: 'Stage only in the command that commits.',
+    },
+    {
+      trajectoryId: SESSION,
+      stepId: 3,
+      toolCallId: 'toolu-2',
+      tool: 'Edit',
+      by: 'permission',
+      reason:
+        "The user doesn't want to proceed with this tool use. The tool use was rejected.",
+    },
+  ]);
+  assert.deepEqual(facts.answers(trajectory), [
+    {
+      trajectoryId: SESSION,
+      stepId: 5,
+      answers: [
+        { question: 'Which file?', answer: 'a.ts', notes: 'the first one' },
+      ],
+    },
+  ]);
+  assert.deepEqual(facts.prompts(trajectory), [
+    { trajectoryId: SESSION, stepId: 1, form: 'typed', text: 'do the work' },
+    {
+      trajectoryId: SESSION,
+      stepId: 6,
+      form: 'command',
+      text: '/reload-skills',
+    },
+    { trajectoryId: SESSION, stepId: 7, form: 'bash', text: 'npm test' },
+  ]);
+  assert.deepEqual(
+    [
+      facts.interrupts(trajectory),
+      facts.toolDenials(trajectory),
+      facts.answers(trajectory),
+      facts.prompts(trajectory),
+    ].map((found) => found.length),
+    [
+      claudeCodeInterrupts(trajectory),
+      claudeCodeToolDenials(trajectory),
+      claudeCodeAnswers(trajectory),
+      claudeCodePrompts(trajectory),
+    ].map((found) => found.length),
+  );
+});
+
+test("Codex's facts give each interrupt and typed prompt its readers find, and no tool denial or answer, which Codex does not record", async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  await rollout(dir.path, THREAD, [
+    ...meta(THREAD, { cwd: '/work', source: 'cli' }),
+    typedMessage('m-user-1', 'turn-1', 'fix the failing test'),
+    {
+      timestamp: '2026-11-20T10:00:05.000Z',
+      type: 'event_msg',
+      payload: {
+        type: 'turn_aborted',
+        turn_id: 'turn-1',
+        reason: 'interrupted',
+      },
+    },
+    typedMessage('m-user-2', 'turn-2', 'use the other file'),
+  ]);
+  const store = new CodexStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const { facts } = store.adapter;
+
+  const interrupts = codexInterrupts(trajectory);
+  assert.equal(interrupts.length, 1);
+  assert.deepEqual(
+    facts.interrupts(trajectory),
+    interrupts.map(({ trajectoryId, stepId }) => ({ trajectoryId, stepId })),
+  );
+  assert.deepEqual(facts.prompts(trajectory), [
+    {
+      trajectoryId: THREAD,
+      stepId: codexPrompts(trajectory)[0]?.stepId,
+      form: 'typed',
+      text: 'fix the failing test',
+    },
+    {
+      trajectoryId: THREAD,
+      stepId: codexPrompts(trajectory)[1]?.stepId,
+      form: 'typed',
+      text: 'use the other file',
+    },
+  ]);
+  assert.deepEqual(facts.toolDenials(trajectory), []);
+  assert.deepEqual(facts.answers(trajectory), []);
+});
+
+test("ClaudeCodeStore.memoryWrites gives each Write and Edit to the project's memory folder, and not a Read of it or a write elsewhere", async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const memory = join(dir.path, 'projects', '-work', 'memory');
+  const tabs = join(memory, 'tabs.md');
+  await transcript(dir.path, '-work', SESSION, [
+    typed('remember tabs'),
+    ...call(
+      'toolu-1',
+      'Write',
+      { file_path: tabs, content: 'Indent with tabs.\n' },
+      {
+        text: 'File created',
+        toolUseResult: {
+          type: 'create',
+          filePath: tabs,
+          content: 'Indent with tabs.\n',
+          structuredPatch: [],
+          originalFile: null,
+        },
+      },
+    ),
+    ...call(
+      'toolu-2',
+      'Edit',
+      { file_path: tabs },
+      {
+        text: 'File edited',
+        toolUseResult: {
+          filePath: tabs,
+          oldString: 'tabs',
+          newString: 'two tabs',
+          originalFile: 'Indent with tabs.\n',
+          structuredPatch: [
+            {
+              oldStart: 1,
+              oldLines: 1,
+              newStart: 1,
+              newLines: 1,
+              lines: ['-Indent with tabs.', '+Indent with two tabs.'],
+            },
+          ],
+        },
+      },
+    ),
+    ...call(
+      'toolu-3',
+      'Read',
+      { file_path: tabs },
+      { text: 'Indent with two tabs.', toolUseResult: { type: 'text' } },
+    ),
+    ...call(
+      'toolu-4',
+      'Write',
+      { file_path: '/work/notes.md', content: 'not memory' },
+      {
+        text: 'File created',
+        toolUseResult: {
+          type: 'create',
+          filePath: '/work/notes.md',
+          content: 'not memory',
+          structuredPatch: [],
+          originalFile: null,
+        },
+      },
+    ),
+  ]);
+  const store = new ClaudeCodeStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const { writes } = await store.memoryWrites(listing, trajectory);
+
+  assert.deepEqual(writes, [
+    {
+      trajectoryId: SESSION,
+      stepId: 2,
+      toolCallId: 'toolu-1',
+      path: tabs,
+      kind: 'created',
+      after: 'Indent with tabs.\n',
+      before: null,
+    },
+    {
+      trajectoryId: SESSION,
+      stepId: 3,
+      toolCallId: 'toolu-2',
+      path: tabs,
+      kind: 'edited',
+      after: 'Indent with two tabs.\n',
+      before: 'Indent with tabs.\n',
+    },
+  ]);
+});
+
+test('CodexStore.memoryWrites is empty: no Codex session writes a memory folder', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  await rollout(dir.path, THREAD, [
+    ...meta(THREAD, { cwd: '/work', source: 'cli' }),
+    typedMessage('m-user-1', 'turn-1', 'remember tabs'),
+  ]);
+  const store = new CodexStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const { writes } = await store.memoryWrites(listing, trajectory);
+
+  assert.deepEqual(writes, []);
+});
+
+test('a consumer that holds a list of stores reads every session newest first, with its facts and memory writes, and names no agent', async () => {
+  await using claudeHome = await new TemporaryFiles().directory('trajectory-');
+  await using codexHome = await new TemporaryFiles().directory('trajectory-');
+  const claudeTranscript = await transcript(claudeHome.path, '-work', SESSION, [
+    typed('typed in claude code'),
+  ]);
+  const codexRollout = await rollout(codexHome.path, THREAD, [
+    ...meta(THREAD, { cwd: '/work', source: 'cli' }),
+    typedMessage('m-user-1', 'turn-1', 'typed in codex'),
+  ]);
+  await touch(codexRollout, '2026-12-01T10:00:00.000Z');
+  await touch(claudeTranscript, '2026-12-02T10:00:00.000Z');
+  const stores: Store<unknown>[] = [
+    new CodexStore({ root: codexHome.path }),
+    new ClaudeCodeStore({ root: claudeHome.path }),
+  ];
+
+  const sessions = await summarize(stores, SINCE);
+
+  assert.deepEqual(sessions, [
+    { id: SESSION, prompts: ['typed in claude code'], memoryWrites: 0 },
+    { id: THREAD, prompts: ['typed in codex'], memoryWrites: 0 },
+  ]);
+});
+
+/** A consumer's loop over the common contract: it imports no store or adapter class. */
+async function summarize(stores: readonly Store<unknown>[], since: Date) {
+  const listed: { store: Store<unknown>; listing: Listing<unknown> }[] = [];
+  for (const store of stores) {
+    for await (const listing of store.sessions({ since })) {
+      listed.push({ store, listing });
+    }
+  }
+  const summaries = [];
+  for (const { store, listing } of listed.toSorted(
+    (a, b) => b.listing.changed.getTime() - a.listing.changed.getTime(),
+  )) {
+    const { trajectory } = await store.adapter.read(listing.session);
+    summaries.push({
+      id: listing.id,
+      prompts: store.adapter.facts.prompts(trajectory).map(({ text }) => text),
+      memoryWrites: (await store.memoryWrites(listing, trajectory)).writes
+        .length,
+    });
+  }
+  return summaries;
+}
+
+function withoutSession<Session>({
+  id,
+  cwd,
+  headless,
+  changed,
+}: Listing<Session>) {
+  return { id, cwd, headless, changed };
+}
+
+/** Writes a main transcript where Claude Code keeps it: `<root>/projects/<project>/<id>.jsonl`. */
+async function transcript(
+  root: string,
+  project: string,
+  id: string,
+  entries: Record<string, unknown>[],
+): Promise<string> {
+  const path = join(root, 'projects', project, `${id}.jsonl`);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(
+    path,
+    entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n',
+  );
+  return path;
+}
+
+function typed(text: string, overrides: Record<string, unknown> = {}) {
+  return {
+    parentUuid: null,
+    isSidechain: false,
+    type: 'user',
+    message: { role: 'user', content: text },
+    uuid: 'u-typed-1',
+    timestamp: '2026-12-03T10:00:00.000Z',
+    origin: { kind: 'human' },
+    cwd: '/work',
+    sessionId: SESSION,
+    version: '2.1.335',
+    ...overrides,
+  };
+}
+
+/** The user row Claude Code writes when the user stops it: a text block with no origin. */
+function interrupt(text: string) {
+  return {
+    parentUuid: 'u-typed-1',
+    isSidechain: false,
+    type: 'user',
+    message: { role: 'user', content: [{ type: 'text', text }] },
+    uuid: 'u-interrupt-1',
+    timestamp: '2026-12-03T10:00:03.000Z',
+    cwd: '/work',
+    sessionId: SESSION,
+    version: '2.1.335',
+    rowSource: 'harness',
+  };
+}
+
+/**
+ * One tool call as Claude Code 2.1.335 writes it: the assistant's tool_use
+ * entry, then the user entry with its result. A refused call's result is an
+ * error with Claude Code's `toolDenialKind` and `permissionDecision` beside it.
+ */
+function call(
+  id: string,
+  name: string,
+  input: Record<string, unknown>,
+  result: {
+    text: string;
+    toolUseResult?: unknown;
+    toolDenialKind?: string;
+    permissionDecision?: Record<string, unknown>;
+  },
+): Record<string, unknown>[] {
+  const common = {
+    isSidechain: false,
+    cwd: '/work',
+    sessionId: SESSION,
+    version: '2.1.335',
+  };
+  const refused = result.toolDenialKind !== undefined;
+  return [
+    {
+      ...common,
+      parentUuid: 'u-typed-1',
+      type: 'assistant',
+      message: {
+        model: 'claude-opus-5-5',
+        id: `msg-${id}`,
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'tool_use', id, name, input }],
+        stop_reason: 'tool_use',
+      },
+      uuid: `u-call-${id}`,
+      timestamp: '2026-12-03T10:00:01.000Z',
+    },
+    {
+      ...common,
+      parentUuid: `u-call-${id}`,
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [
+          {
+            tool_use_id: id,
+            type: 'tool_result',
+            content: result.text,
+            is_error: refused,
+          },
+        ],
+      },
+      uuid: `u-result-${id}`,
+      timestamp: '2026-12-03T10:00:02.000Z',
+      toolUseResult:
+        result.toolUseResult ??
+        (refused ? `Error: ${result.text}` : result.text),
+      ...(refused ? { toolDenialKind: result.toolDenialKind } : {}),
+      ...(result.permissionDecision
+        ? { permissionDecision: result.permissionDecision }
+        : {}),
+      sourceToolAssistantUUID: `u-call-${id}`,
+    },
+  ];
+}
+
+/** Writes a rollout where Codex keeps it: `<root>/sessions/2026/11/20/rollout-<time>-<thread id>.jsonl`. */
+async function rollout(
+  root: string,
+  threadId: string,
+  lines: Record<string, unknown>[],
+): Promise<string> {
+  const name = `rollout-2026-11-20T10-00-00-${threadId}.jsonl`;
+  const path = join(root, 'sessions', '2026', '11', '20', name);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(
+    path,
+    lines.map((line) => JSON.stringify(line)).join('\n') + '\n',
+  );
+  return path;
+}
+
+/** A rollout's first line, as Codex 0.167 writes it. */
+function meta(
+  threadId: string,
+  { cwd, source, parent }: { cwd: string; source: unknown; parent?: string },
+) {
+  return [
+    {
+      timestamp: '2026-11-20T10:00:00.000Z',
+      type: 'session_meta',
+      payload: {
+        session_id: parent ?? threadId,
+        id: threadId,
+        ...(parent ? { parent_thread_id: parent } : {}),
+        source,
+        timestamp: '2026-11-20T10:00:00.000Z',
+        cwd,
+        originator: 'codex_cli_rs',
+        cli_version: '0.167.0',
+        model_provider: 'openai',
+      },
+    },
+  ];
+}
+
+/** A message the user typed, as Codex marks it: `user.text`. */
+function typedMessage(id: string, turnId: string, text: string) {
+  return {
+    timestamp: '2026-11-20T10:00:01.000Z',
+    type: 'response_item',
+    payload: {
+      type: 'message',
+      id,
+      role: 'user',
+      content: [{ type: 'input_text', text }],
+      internal_chat_message_metadata_passthrough: {
+        turn_id: turnId,
+        content_item_kinds: ['user.text'],
+      },
+    },
+  };
+}
+
+async function touch(path: string, iso: string): Promise<void> {
+  const time = new Date(iso);
+  await utimes(path, time, time);
+}
+
+test('ClaudeCodeStore.memoryWrites keeps the diagnostic of a memory file that changed outside the tools', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const tabs = join(dir.path, 'projects', '-work', 'memory', 'tabs.md');
+  await transcript(dir.path, '-work', SESSION, [
+    typed('remember tabs'),
+    ...call(
+      'toolu-1',
+      'Write',
+      { file_path: tabs, content: 'Indent with tabs.\n' },
+      {
+        text: 'File created',
+        toolUseResult: {
+          type: 'create',
+          filePath: tabs,
+          content: 'Indent with tabs.\n',
+          structuredPatch: [],
+          originalFile: null,
+        },
+      },
+    ),
+    ...call(
+      'toolu-2',
+      'Edit',
+      { file_path: tabs },
+      {
+        text: 'File edited',
+        toolUseResult: {
+          filePath: tabs,
+          oldString: 'spaces',
+          newString: 'two spaces',
+          originalFile: 'Indent with spaces.\n',
+          structuredPatch: [
+            {
+              oldStart: 1,
+              oldLines: 1,
+              newStart: 1,
+              newLines: 1,
+              lines: ['-Indent with spaces.', '+Indent with two spaces.'],
+            },
+          ],
+        },
+      },
+    ),
+  ]);
+  const store = new ClaudeCodeStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const { writes, diagnostics } = await store.memoryWrites(listing, trajectory);
+
+  assert.equal(writes.length, 2);
+  assert.deepEqual(
+    diagnostics.map(({ code }) => code),
+    ['memory_changed_outside_tools'],
+  );
+});

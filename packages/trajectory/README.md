@@ -82,6 +82,46 @@ for await (const { session, cwd } of store.sessions({
 }
 ```
 
+## Read every agent the same way
+
+Each store implements `Store` and each adapter carries `facts`, so a loop over
+a list of stores names no agent, and a new agent is one more store in the list
+([ADR 0013](./docs/adr/0013-every-store-and-adapter-gives-the-same-facts-so-a-consumer-needs-no-agent-name.md)).
+
+```ts
+import type { Store } from '@deepagents/trajectory';
+
+async function* whatHappened(stores: Store<unknown>[], since: Date) {
+  for (const store of stores) {
+    for await (const listing of store.sessions({ since })) {
+      // listing.id, listing.cwd, listing.headless, listing.changed
+      const { trajectory } = await store.adapter.read(listing.session);
+      const { facts } = store.adapter;
+      yield {
+        id: listing.id,
+        interrupts: facts.interrupts(trajectory),
+        toolDenials: facts.toolDenials(trajectory), // by 'hook' | 'permission', reason: the text the agent read
+        answers: facts.answers(trajectory),
+        prompts: facts.prompts(trajectory), // form 'typed' | 'command' | 'bash'
+        memoryWrites: (await store.memoryWrites(listing, trajectory)).writes,
+      };
+    }
+  }
+}
+```
+
+The host builds the list once, with the roots it chose:
+`[new ClaudeCodeStore({ root }), new CodexStore({ root })]`. Merge the stores
+newest first by `listing.changed`, the time `since` compares. An agent that
+does not record a fact gives `[]`: Codex records no tool denial, no answered
+dialog and no memory write. Each per-agent reader below keeps every detail its
+agent records (`denialKind`, `during`, pasted blocks, …).
+
+Over one day of real sessions on 2026-12-04 (218 Claude Code sessions, and 8
+Codex threads over 7 days), each fact count equals its per-agent reader's:
+44 interrupts, 402 tool denials, 294 answers, 490 prompts and 81 memory writes
+in Claude Code; 3 interrupts and 25 prompts in Codex.
+
 ## Read Claude Code memory
 
 Claude Code keeps one memory per Markdown file with YAML frontmatter, beside a
@@ -276,15 +316,26 @@ hold 197 citation entries in 56 threads, read in 3.1 s.
 ## Write your own adapter
 
 ```ts
-import type { Adapter, ReadResult } from '@deepagents/trajectory';
+import type { Adapter, Facts, ReadResult } from '@deepagents/trajectory';
 
 class GooseAdapter implements Adapter<GooseSession> {
   readonly agent = 'goose';
+  readonly facts: Facts = {
+    // Read each fact from the extra your read() keeps; [] for a fact Goose does not record.
+    interrupts: () => [],
+    toolDenials: () => [],
+    answers: () => [],
+    prompts: (trajectory) => [],
+  };
   async read(session: GooseSession): Promise<ReadResult> {
     // Read the store, then return { trajectory, diagnostics } in ATIF v1.8.
   }
 }
 ```
+
+A `Store<GooseSession>` beside it (`adapter`, `sessions({ since })`,
+`memoryWrites(listing, trajectory)`) lets every loop over `Store[]` read Goose
+with no change.
 
 ## Read a transcript from another language
 
@@ -307,7 +358,34 @@ line of JSON on stdout, with subagents included ([ADR 0010](./docs/adr/0010-a-cl
 export interface Adapter<Session> {
   readonly agent: string; // ATIF agent.name: 'claude-code', 'codex', …
   read(session: Session, options?: ReadOptions): Promise<ReadResult>;
+  readonly facts: Facts;
 }
+
+// The common contract (ADR 0013).
+export interface Store<Session> {
+  readonly adapter: Adapter<Session>;
+  sessions(options: { since: Date }): AsyncIterable<Listing<Session>>; // newest first
+  memoryWrites(listing: Listing<Session>, trajectory: Trajectory): Promise<MemoryWrites>; // { writes, diagnostics }; no writes for an agent with no memory folder
+}
+export interface Listing<Session> {
+  readonly session: Session;
+  readonly id: string;
+  readonly cwd: string | undefined;
+  readonly headless: boolean; // Claude Code entrypoint 'sdk-cli', Codex source 'exec'
+  readonly changed: Date; // the change time since compares
+}
+export interface Facts {
+  interrupts(trajectory: Trajectory): Interrupt[];
+  toolDenials(trajectory: Trajectory): ToolDenial[];
+  answers(trajectory: Trajectory): Answer[];
+  prompts(trajectory: Trajectory): Prompt[];
+}
+// Each fact names its trajectoryId (a subagent's own id for a subagent) and stepId.
+export type Interrupt = { trajectoryId: string; stepId: number };
+export interface ToolDenial { trajectoryId; stepId; toolCallId: string; tool: string; by: 'hook' | 'permission'; reason: string } // reason: the text the agent read
+export interface Answer { trajectoryId; stepId; answers: readonly { question: string; answer: string; notes?: string }[] }
+export interface Prompt { trajectoryId; stepId; form: 'typed' | 'command' | 'bash'; text: string }
+export interface MemoryWrite { trajectoryId; stepId; toolCallId: string; path: string; kind: 'created' | 'updated' | 'edited'; after: string | null; before: string | null }
 export interface ReadOptions { subagents?: boolean } // default true
 export interface ReadResult { trajectory: Trajectory; diagnostics: Diagnostic[] }
 export interface Diagnostic { code: DiagnosticCode; path: string; line?: number; count?: number; entryType?: string; message: string }
@@ -319,6 +397,7 @@ export type DiagnosticCode =
   | 'orphan_tool_result'   // a result whose call is not in the transcript
   | 'unlinked_subagent'    // a subagent whose spawning call is not found
   | 'unreadable_subagent'  // a subagent transcript that cannot be read
+  | 'unreadable_session'   // no read returns it: the code a consumer gives a SessionReadError it keeps as a diagnostic
   | 'invalid_memory_frontmatter' // a memory file with no --- fence, or YAML that does not parse to a mapping
   | 'invalid_memory_field'       // a memory's name or description is missing or empty, or its type is not one of the four
   | 'memory_changed_outside_tools' // a memory write whose before is not the previous write's after
@@ -326,15 +405,17 @@ export type DiagnosticCode =
   | 'invalid_memory_citation';     // a Codex memory_citation without entries or rolloutIds, or an entry without path, lines or note
 
 // Claude Code.
-export class ClaudeCodeStore {
+export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
   constructor(options: { root: string }); // the folder that holds projects/
+  readonly adapter: ClaudeCodeAdapter;
   sessions(options: { since: Date }): AsyncIterable<ClaudeCodeSessionInfo>;
+  memoryWrites(listing: Listing<ClaudeCodeSession>, trajectory: Trajectory): Promise<MemoryWrites>; // writes to projects/<project>/memory beside the transcript
   session(sessionId: string): Promise<ClaudeCodeSession | undefined>;
   chain(session: ClaudeCodeSession): Promise<ClaudeCodeChain>;
   memoryFolders(): AsyncIterable<{ project: string; folder: ClaudeCodeMemoryFolder }>; // each projects/<project>/memory
 }
-export interface ClaudeCodeSessionInfo {
-  readonly session: ClaudeCodeSession;
+export interface ClaudeCodeSessionInfo extends Listing<ClaudeCodeSession> {
+  // id: the session id; headless: entrypoint 'sdk-cli'; changed: the transcript's mtime
   readonly cwd: string | undefined; // the first cwd of the transcript's first 64 KB; undefined when none, or unreadable
   readonly entrypoint: ClaudeCodeEntrypoint | undefined; // the first entrypoint of the same 64 KB: 'sdk-cli' is a headless run
 }
@@ -408,12 +489,15 @@ export interface ClaudeCodeMemoryIndex {
   readonly text: string;
   readonly loaded: string; // what Claude Code loads: first 200 lines, then cut at a line end before 25,000 characters
 }
-export class ClaudeCodeAdapter implements Adapter<ClaudeCodeSession | ClaudeCodeSubagent> { readonly agent = 'claude-code' }
+export class ClaudeCodeAdapter implements Adapter<ClaudeCodeSession | ClaudeCodeSubagent> { readonly agent = 'claude-code'; readonly facts: Facts }
 
 // Codex.
-export class CodexStore {
+export class CodexStore implements Store<CodexThread> {
   constructor(options: { root: string }); // the folder that holds sessions/ and archived_sessions/
+  readonly adapter: CodexAdapter;
   threads(options: { since: Date }): AsyncIterable<CodexThread>;
+  sessions(options: { since: Date }): AsyncIterable<Listing<CodexThread>>; // the threads() threads; cwd from session_meta; changed: the newest rollout of the thread and its subagents
+  memoryWrites(listing: Listing<CodexThread>, trajectory: Trajectory): Promise<MemoryWrites>; // always []
   thread(threadId: string): Promise<CodexThread | undefined>; // sessions/ or archived_sessions/, .jsonl or .jsonl.zst, with its subagents
   memories(version: CodexMemoryVersion): CodexMemoryBank; // memories{,_v2}_1.sqlite and memories{,_v2}/
 }
@@ -453,7 +537,7 @@ export class CodexThread {
   readonly originator: string | undefined; // session_meta: 'codex_exec', 'codex_sdk_ts', 'Codex Desktop', …
 }
 export interface CodexSubagentThread { readonly threadId: string; readonly rolloutPaths: readonly string[] }
-export class CodexAdapter implements Adapter<CodexThread> { readonly agent = 'codex' }
+export class CodexAdapter implements Adapter<CodexThread> { readonly agent = 'codex'; readonly facts: Facts } // toolDenials and answers are []
 
 // ATIF v1.8, ported from Harbor's models (docs/ported-from-harbor-atif.md).
 export const ATIF_SCHEMA_VERSION = 'ATIF-v1.8';
@@ -476,11 +560,14 @@ export class SessionReadError extends Error { readonly path: string } // missing
 | `ClaudeCodeStore.session(id)`                | Looks for `projects/*/<id>.jsonl`.                                                                                                                                                                                                                                                                                                                                        |
 | `ClaudeCodeStore.chain(s)`                   | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project.                                                                                                                                    |
 | `ClaudeCodeStore.memoryFolders()`            | Yields `projects/*/memory` for each project that has that folder.                                                                                                                                                                                                                                                                                                         |
+| `ClaudeCodeStore.memoryWrites(l, t)`         | Runs `ClaudeCodeMemoryFolder.activity(t)` on `projects/<project>/memory` beside the listing's transcript and keeps its created, updated and edited events; touches no disk.                                                                                                                                                                                               |
 | `ClaudeCodeMemoryFolder.read()`              | Reads each `*.md` file directly in the folder (not `team/`, `logs/` or other subfolders), strips a BOM, matches the `---` fences and parses the frontmatter with `yaml`. `MEMORY.md` is the index; other `MEMORY*.md` files are skipped. Read over 86 folders (2,678 memories, 40 diagnostics) in 534 ms on 2026-12-03.                                                   |
 | `ClaudeCodeMemoryFolder.activity(t)`         | Walks the trajectory's steps, then each subagent's, depth first. Reads `Read`, `Write` and `Edit` calls whose `file_path` is in the folder, with their results from `extra.claude_code.tool_use_result`, and `relevant_memories` attachments. Applies an edit's `structuredPatch` to `originalFile`. Over 33 sessions of two projects since 2026-11-26: 34 s, 100 events. |
 | `claudeCodePrompts(t)` and the other readers | Walk the trajectory's steps, then each subagent's. Read `origin` and the fixed tags of user steps, `tool_denial_kind`, `permission_decision` and `tool_use_result` from a result's `extra.claude_code`, and `extra.codex.event_msg` of a Codex system step. No I/O.                                                                                                       |
+| `adapter.facts.*(t)`                         | Calls the agent's own reader (`claudeCodeInterrupts`, `codexPrompts`, …) and keeps the common fields; `[]` for a fact the agent does not record.                                                                                                                                                                                                                          |
 | `ClaudeCodeAdapter.read(s)`                  | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.                                                                           |
 | `CodexStore.threads({ since })`              | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`. Subagents come sorted by thread id.                                                |
+| `CodexStore.sessions({ since })`             | The same walk as `threads()`, yielding each root thread with the `cwd` and `source` of its `session_meta` and the newest mtime among its and its subagents' rollouts.                                                                                                                                                                                                     |
 | `CodexStore.thread(id)`                      | Lists the rollout file names, takes those that carry the id, and reads the `session_meta` only of rollouts whose UUIDv7 id time lies between the thread's id time and the last change of the threads found so far, to find the threads under it. A `.jsonl.zst` beside its `.jsonl` is skipped, as Codex skips it.                                                        |
 | `CodexStore.memories(v)`                     | Builds the bank at `memories_1.sqlite` and `memories/` (v1) or `memories_v2_1.sqlite` and `memories_v2/` (v2); touches no disk.                                                                                                                                                                                                                                           |
 | `CodexMemoryBank.threads()`                  | Opens the database read-only with `@zukhruf/sqlite-open` for one `SELECT` over `stage1_outputs` and closes it; reads times as Unix seconds.                                                                                                                                                                                                                               |
@@ -538,6 +625,8 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 - `SessionReadError`: the transcript or rollout is missing or cannot be read or
   decoded. It has one class because the caller's next step is the same either
   way: a hook does not fire, and a miner logs and skips.
+- A consumer that keeps one list of diagnostics gives a `SessionReadError` the
+  code `unreadable_session`; no read returns that code itself.
 - A bad line never throws; it becomes a `Diagnostic`. The last line is often
   half-written while the agent runs.
 
