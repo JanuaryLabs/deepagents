@@ -4,6 +4,9 @@ import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createZstdDecompress } from 'node:zlib';
 
+import type { Trajectory } from '../atif.ts';
+import type { Listing, MemoryWrites, Store } from '../store.ts';
+import { CodexAdapter } from './adapter.ts';
 import { CodexMemoryBank, type CodexMemoryVersion } from './memory.ts';
 import {
   CODEX_ROLLOUT_DIRS,
@@ -25,6 +28,7 @@ interface Thread {
   rollouts: Rollout[];
   source: string | undefined;
   originator: string | undefined;
+  cwd: string | undefined;
 }
 
 /**
@@ -32,8 +36,9 @@ interface Thread {
  * The root is required, and nothing here reads the home folder, the
  * environment or the clock (ADR 0005).
  */
-export class CodexStore {
+export class CodexStore implements Store<CodexThread> {
   readonly root: string;
+  readonly adapter = new CodexAdapter();
 
   constructor(options: { root: string }) {
     this.root = options.root;
@@ -48,7 +53,41 @@ export class CodexStore {
    * is among the files, so an orphan is its own root.
    */
   async *threads(options: { since: Date }): AsyncIterable<CodexThread> {
-    const since = options.since.getTime();
+    for await (const { thread } of this.#roots(options.since)) yield thread;
+  }
+
+  /**
+   * The threads `threads()` lists, as the common listing (ADR 0013): `id` is
+   * the root thread's id, `cwd` its `session_meta` cwd, `headless` its
+   * `source: 'exec'`, and `changed` the newest mtime among the rollouts of
+   * the thread and every thread under it, the time `since` compares.
+   */
+  async *sessions(options: {
+    since: Date;
+  }): AsyncIterable<Listing<CodexThread>> {
+    for await (const { thread, root, changed } of this.#roots(options.since)) {
+      yield {
+        session: thread,
+        id: thread.threadId,
+        cwd: root.cwd,
+        headless: root.source === 'exec',
+        changed: new Date(changed),
+      };
+    }
+  }
+
+  /** Always no writes and no diagnostics: Codex has no memory folder that a session writes; it builds its memory bank itself (`memories()`, ADR 0011). */
+  memoryWrites(
+    _listing: Listing<CodexThread>,
+    _trajectory: Trajectory,
+  ): Promise<MemoryWrites> {
+    return Promise.resolve({ writes: [], diagnostics: [] });
+  }
+
+  async *#roots(
+    sinceDate: Date,
+  ): AsyncIterable<{ thread: CodexThread; root: Thread; changed: number }> {
+    const since = sinceDate.getTime();
     const threads = new Map<string, Thread>();
     for (const path of await this.#rolloutFiles()) {
       const changed = (await stat(path)).mtimeMs;
@@ -67,11 +106,11 @@ export class CodexStore {
         ...members.flatMap((member) => member.rollouts.map((r) => r.changed)),
       ),
     }));
-    for (const { rootId, members } of roots.toSorted(
+    for (const { rootId, members, changed } of roots.toSorted(
       (a, b) => b.changed - a.changed,
     )) {
       const root = members.find((member) => member.threadId === rootId);
-      if (root) yield codexThread(root, members);
+      if (root) yield { thread: codexThread(root, members), root, changed };
     }
   }
 
@@ -164,9 +203,11 @@ async function add(
     rollouts: [],
     source: undefined,
     originator: undefined,
+    cwd: undefined,
   };
   thread.source ??= meta?.source;
   thread.originator ??= meta?.originator;
+  thread.cwd ??= meta?.cwd;
   thread.rollouts.push({
     path,
     rolloutId: named?.rolloutId ?? threadId,

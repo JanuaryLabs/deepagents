@@ -84,3 +84,12 @@ export {
   CodexThread,
 } from './codex/thread.ts';
 export { SessionReadError } from './errors.ts';
+export type {
+  Answer,
+  Facts,
+  Interrupt,
+  MemoryWrite,
+  Prompt,
+  ToolDenial,
+} from './facts.ts';
+export type { Listing, MemoryWrites, Store } from './store.ts';
