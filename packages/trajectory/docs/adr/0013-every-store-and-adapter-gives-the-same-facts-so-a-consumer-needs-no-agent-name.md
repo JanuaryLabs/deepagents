@@ -1,6 +1,6 @@
 # Every store and adapter gives the same facts, so a consumer needs no agent name
 
-Status: Proposed 2026-12-04, for Ezz's review (neveragain #7209, deepagents #7197). It amends ADR 0012 and ADR 0008; no code until the ruling.
+Status: Accepted 2026-12-04 by Ezz (neveragain #7209, deepagents #7197). It amends ADR 0012 and ADR 0008.
 
 ## Context
 
