@@ -19,15 +19,6 @@ Claude Pro or Max PKCE sign-in instead. It follows the same provider protocol
 while Zukhruf owns task execution. See the
 [provider API and credential behavior](./src/providers/claude/README.md).
 
-## `@deepagents/experimental/coding-agent-reminders`
-
-`coding-agent-reminders` is an experimental event-aware reminder and guard
-framework for coding agents. It provides Claude Code hook types, predicates,
-context normalization, command I/O, and rule evaluation without prescribing a
-reminder catalog. See
-[`src/coding-agent-reminders/README.md`](./src/coding-agent-reminders/README.md)
-for the public API and lifecycle mapping.
-
 ## `@deepagents/experimental/zukhruf`
 
 Zukhruf provides a declaration API and a runtime for durable background agents,
