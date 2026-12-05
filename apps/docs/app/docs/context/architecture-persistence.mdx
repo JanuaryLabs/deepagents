@@ -113,9 +113,13 @@ or later for local persistence.
 
 ### Initialization
 
-The schema module builds two `SqliteDeclaration`s of `@zukhruf/schema-drift`,
-which the class exposes as statics. The host applies them to the database it
-opened; the constructor only checks them, then runs the connection PRAGMAs.
+The schema module exports two declarations, which the class exposes as statics.
+`declaration` is a `SqliteDeclaration` of `@zukhruf/schema-drift`.
+`searchDeclaration` is a `{ check, apply }` object that wraps a
+`SqliteDeclaration` of the search tables; its `apply` also gives each search row
+an older release wrote its `messages_fts_rowids` entry. The host applies both to
+the database it opened; the constructor only checks them, then runs the
+connection PRAGMAs.
 
 ```typescript
 import type { DatabaseSync, SQLTagStore } from 'node:sqlite';
@@ -151,10 +155,20 @@ and runs no DDL.
 Tagged queries bind interpolated values as parameters:
 
 ```typescript
-this.#sql.run`DELETE FROM messages_fts WHERE messageId = ${message.id}`;
-this.#sql.run`INSERT INTO messages_fts(messageId, chatId, name, content)
+const { lastInsertRowid } = this.#sql
+  .run`INSERT INTO messages_fts(messageId, chatId, name, content)
    VALUES (${message.id}, ${message.chatId}, ${message.name}, ${content})`;
+this.#sql.run`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
+   VALUES (${message.id}, ${lastInsertRowid})`;
 ```
+
+FTS5 finds a row fast only by its rowid; a `WHERE` on an `UNINDEXED` column
+scans every row of every chat. So `#insertMessage` looks up the message's FTS
+rowid in `messages_fts_rowids`: when it finds one, it updates that `messages_fts`
+row by rowid; otherwise it inserts the row and records its rowid, as above.
+`deleteChat` deletes each message's search row by the rowid it removes from
+`messages_fts_rowids`. `addMessage` and `addMessages` run `#insertMessage` in a
+transaction.
 
 Repeated tagged queries reuse prepared statements. Dynamic SQL, including
 `searchMessages` queries with optional role filters, still uses `prepare()`
@@ -401,13 +415,18 @@ DELETE FROM chats WHERE id = ?
 ### Complete SQLite schema
 
 The schema module defines one `CREATE` statement per object in two
-`@zukhruf/schema-drift` declarations, and the host applies them. The main tables
+declarations, and the host applies them. The main tables
 (`SqliteContextStore.declaration`) are applied with `rows: 'keep'` to preserve
-their rows during schema updates. A virtual table cannot keep its rows, so the
-search table (`SqliteContextStore.searchDeclaration`) is applied with
-`rows: 'replace'`: if its schema changes, `messages_fts` is recreated empty.
+their rows during schema updates. The search tables
+(`SqliteContextStore.searchDeclaration`) are the `messages_fts` virtual table
+and `messages_fts_rowids`, which maps each message to the rowid of its
+`messages_fts` row. A virtual table cannot keep its rows, so they are applied
+with `rows: 'replace'`: a table whose schema changes is recreated empty.
 Stored messages remain available through history APIs, but the store does not
-automatically repopulate the search table from them. On each construction, the
+automatically repopulate the search tables from them. After the tables, the
+search declaration's `apply` runs one immediate transaction: it keeps only the
+newest `messages_fts` row of each message and gives every `messages_fts` row
+without a `messages_fts_rowids` entry its entry. On each construction, the
 store checks both declarations and runs the connection PRAGMAs.
 
 `node:sqlite` enables foreign keys by default, so the store does not set a
@@ -488,6 +507,12 @@ CREATE TABLE checkpoints (
 
 CREATE INDEX idx_checkpoints_chatId ON checkpoints(chatId);
 CREATE INDEX idx_checkpoints_messageId ON checkpoints(messageId);
+
+-- Rowid of each message's FTS5 row
+CREATE TABLE messages_fts_rowids (
+  messageId TEXT PRIMARY KEY,
+  ftsRowid INTEGER NOT NULL
+) WITHOUT ROWID;
 
 -- FTS5 for full-text search
 CREATE VIRTUAL TABLE messages_fts USING fts5(
