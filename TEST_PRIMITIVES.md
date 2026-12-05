@@ -330,7 +330,7 @@ ran, as well as checking their exit code.
 
 ### Local and remote Docker tests
 
-The context, text2sql, and experimental Nx test targets default to the
+The context, text2sql, and agent Nx test targets default to the
 `limerence-dokploy` Docker context (Hetzner). Each project's `.env.test` sets
 this value when `DOCKER_CONTEXT` is unset or empty; a nonempty environment value
 takes precedence. For a run that uses `DOCKER_HOST`, also set

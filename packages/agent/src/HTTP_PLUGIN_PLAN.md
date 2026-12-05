@@ -103,9 +103,9 @@ leaves changes unstaged unless the user explicitly authorizes staging.
 - Move `index.ts`, `parse.ts`, `validator.ts`, and the HTTP integration test from
   `src/http/` to `src/plugins/http/`.
 - Update their internal relative imports to the core runtime and mailbox types.
-- Point the experimental build entry at `src/plugins/http/index.ts`.
-- Point the existing `./zukhruf/http` package export at
-  `dist/zukhruf/plugins/http/index.js` and its declaration file.
+- Point the build entry at `src/plugins/http/index.ts`.
+- Point the `./http` package export at `dist/plugins/http/index.js` and its
+  declaration file.
 - Remove the empty sibling `src/http/` path. Do not leave a forwarding barrel.
 
 ### Behavioral proof
