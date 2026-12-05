@@ -131,31 +131,38 @@ export class SandboxIdleStop implements SettleFollowUp {
       : undefined;
   }
 
-  /** Arms the chat's stop when the chat is idle after its latest turn. */
+  /**
+   * Arms the chat's stop when the chat is idle after its latest turn, inside
+   * its tree's admission. An archive marks the chat in an admission of its
+   * own and only then cancels the stop the latest turn armed, so the stop
+   * is either armed before the mark, and cancelled, or after it, due at once.
+   */
   async run(conversation: ConversationId): Promise<void> {
-    const thread = await this.#directory.load(conversation);
-    if (thread?.lastTurnId === undefined) return;
-    const sandbox = this.#stoppableSandbox(thread);
-    if (!sandbox) return;
-    const idleTime = idleTimeOf(thread, sandbox);
-    if (idleTime === false) return;
-    if ((await this.#conversationStatus.read(conversation)).type === 'active') {
-      return;
-    }
-    const stream = await this.#streams.getStream(thread.lastTurnId);
-    if (typeof stream?.finishedAt !== 'number') {
-      throw new UnfinishedIdleTurnError(
-        `SandboxIdleStop: the latest turn "${thread.lastTurnId}" of idle chat "${conversation.chatId}" has not finished`,
+    const member = await this.#directory.load(conversation);
+    if (!member) return;
+    await this.#residency.admit(member, async (admission) => {
+      const thread = await admission.directory.load(conversation);
+      if (thread?.lastTurnId === undefined) return;
+      const sandbox = this.#stoppableSandbox(thread);
+      if (!sandbox) return;
+      const idleTime = idleTimeOf(thread, sandbox);
+      if (idleTime === false) return;
+      const status = await conversationStatusOf(admission, conversation);
+      if (status.type === 'active') return;
+      const stream = await admission.streams.getStream(thread.lastTurnId);
+      if (typeof stream?.finishedAt !== 'number') {
+        throw new UnfinishedIdleTurnError(
+          `SandboxIdleStop: the latest turn "${thread.lastTurnId}" of idle chat "${conversation.chatId}" has not finished`,
+        );
+      }
+      await this.#wakes.schedule(
+        this.#toWake({
+          conversation: thread.conversation,
+          turnId: thread.lastTurnId,
+          scheduledFor: stream.finishedAt + idleTime,
+        }),
       );
-    }
-    const scheduledFor = stream.finishedAt + idleTime;
-    await this.#wakes.schedule(
-      this.#toWake({
-        conversation: thread.conversation,
-        turnId: thread.lastTurnId,
-        scheduledFor,
-      }),
-    );
+    });
   }
 
   /**

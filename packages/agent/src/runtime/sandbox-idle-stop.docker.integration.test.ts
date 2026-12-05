@@ -1,3 +1,4 @@
+import { Latch } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
@@ -166,6 +167,30 @@ async function bashOutput(turn: { stream: ReadableStream<UIMessageChunk> }) {
   return undefined;
 }
 
+/**
+ * How a turn that should pause for an approval ended: the tool call its
+ * approval request names, or the error a failed turn streamed instead.
+ */
+async function approvalRequest(turn: {
+  stream: ReadableStream<UIMessageChunk>;
+}) {
+  const chunks = await Array.fromAsync(turn.stream);
+  const failure = chunks.find((chunk) => chunk.type === 'error');
+  if (failure) return { type: failure.type, errorText: failure.errorText };
+  const request = chunks.find(
+    (chunk) => chunk.type === 'tool-approval-request',
+  );
+  const call = chunks.find(
+    (chunk) =>
+      chunk.type === 'tool-input-available' &&
+      chunk.toolCallId === request?.toolCallId,
+  );
+  return {
+    type: request?.type,
+    toolName: call?.type === 'tool-input-available' ? call.toolName : undefined,
+  };
+}
+
 const bashSucceeded = (stdout: string) => ({
   type: 'tool-output-available',
   output: { stdout, stderr: '', exitCode: 0 },
@@ -242,6 +267,34 @@ function reportAtLimit(t: TestContext, waitingFor: () => string): Disposable {
   };
 }
 
+/**
+ * Waits until `check` passes, as waitFor does; at the test's limit it names
+ * what the test waits for and why the last check failed.
+ */
+async function waitUntil<T>(
+  t: TestContext,
+  waitingFor: string,
+  check: () => T | Promise<T>,
+  options: { interval?: number } = {},
+): Promise<T> {
+  let lastFailure = 'no check ran';
+  using _ = reportAtLimit(
+    t,
+    () => `${waitingFor}; the last check: ${lastFailure}`,
+  );
+  return await waitFor(
+    async () => {
+      try {
+        return await check();
+      } catch (error) {
+        lastFailure = Error.isError(error) ? error.message : String(error);
+        throw error;
+      }
+    },
+    { signal: t.signal, ...options },
+  );
+}
+
 /** Waits for the next of the die events; no stop may ever come. */
 async function nextDie(
   events: Awaited<ReturnType<typeof dieEvents>>,
@@ -284,6 +337,22 @@ async function containerExited(
 
 async function idleJobStates(boss: PgBoss) {
   return (await boss.findJobs(IDLE_QUEUE)).map(({ state }) => state);
+}
+
+/**
+ * Waits until the idle queue holds no stop in 'created': every stop has been
+ * delivered or cancelled. At the test's limit it names the stops still armed.
+ */
+function armedStopsGone(boss: PgBoss, t: TestContext) {
+  return waitUntil(t, 'no stop armed on the idle queue', async () => {
+    const armed = (await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE))
+      .filter(({ state }) => state === 'created')
+      .map(
+        ({ id, data, startAfter }) =>
+          `${id} of chat ${data.conversation.chatId}, turn ${data.turnId ?? 'none'}, due ${startAfter.toISOString()}`,
+      );
+    assert.deepStrictEqual(armed, [], 'stops are still armed');
+  });
 }
 
 /** Every state the idle queue's jobs are seen in while the test waits `ms`. */
@@ -395,14 +464,11 @@ class RecordedWakes extends WakeScheduler<SandboxIdleWake> {
 
   /** The `nth` stop armed, counted from 0, once it is scheduled. */
   armed(t: TestContext, nth = 0) {
-    return waitFor(
-      () => {
-        const stop = this.scheduled[nth];
-        assert.ok(stop, `${this.scheduled.length} stops are armed`);
-        return stop;
-      },
-      { signal: t.signal },
-    );
+    return waitUntil(t, `stop ${nth} to be armed`, () => {
+      const stop = this.scheduled[nth];
+      assert.ok(stop, `${this.scheduled.length} stops are armed`);
+      return stop;
+    });
   }
 }
 
@@ -518,6 +584,23 @@ class DecoratedIdleWakesStorage<
     work: (scope: AdmissionScope) => Promise<T>,
   ): Promise<T> {
     return this.#inner.admit(tree, work);
+  }
+}
+
+/**
+ * Real idle wakes that hold each stop the runtime arms until the test opens
+ * the gate, then schedule it: a settle stays in the middle of arming its stop
+ * for as long as the test needs.
+ */
+class GatedWakes extends RecordedWakes {
+  /** The stops the runtime began to arm, in order. */
+  readonly arming: Wake<SandboxIdleWake>[] = [];
+  readonly gate = new Latch();
+
+  override async schedule(wake: Wake<SandboxIdleWake>) {
+    this.arming.push(wake);
+    await this.gate.wait();
+    await super.schedule(wake);
   }
 }
 
@@ -760,9 +843,13 @@ void describe.each(storages, ({ name, open }) =>
         );
         await host.work();
 
-        const paused = await bashOutput(
+        const paused = await approvalRequest(
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
+        assert.deepStrictEqual(paused, {
+          type: 'tool-approval-request',
+          toolName: 'bash',
+        });
         const jobs = await idleJobStatesDuring(boss, 3_000, t);
         const waiting = {
           status: await containerStatus(namespace),
@@ -774,9 +861,8 @@ void describe.each(storages, ({ name, open }) =>
 
         const container = await chatContainer(namespace);
         assert.deepStrictEqual(
-          { paused, waiting, continued },
+          { waiting, continued },
           {
-            paused: undefined,
             waiting: { status: 'running', jobs: [], head: 'active' },
             continued: bashSucceeded(`${container.id.slice(0, 12)}\n`),
           },
@@ -950,12 +1036,14 @@ void describe.each(storages, ({ name, open }) =>
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
         // The earlier stop is armed: still due, or already delivered.
-        await waitFor(
+        await waitUntil(
+          t,
+          "the earlier turn's stop to be armed or delivered",
           async () => {
             if ((await idleJobStates(boss)).length > 0) return;
             assert.equal(await containerStatus(namespace), 'exited');
           },
-          { signal: t.signal, interval: 10 },
+          { interval: 10 },
         );
         const later = await host.enqueue(
           conversation,
@@ -1120,13 +1208,17 @@ void describe.each(storages, ({ name, open }) =>
           { signal: t.signal },
         );
         // Cancelled, or delivered by now, the stop having run.
-        const settledStop = await waitFor(
+        const settledStop = await waitUntil(
+          t,
+          `the settled turn's stop ${settled.id} to be cancelled or delivered`,
           async () => {
             const [job] = await boss.findJobs(IDLE_QUEUE, { id: settled.id });
-            assert.ok(job?.state !== 'created' && job?.state !== 'active');
+            assert.ok(
+              job?.state !== 'created' && job?.state !== 'active',
+              `the stop is ${job?.state}`,
+            );
             return job?.state;
           },
-          { signal: t.signal },
         );
         const pastSettledStop = {
           settledStop,
@@ -1345,7 +1437,9 @@ void describe.each(storages, ({ name, open }) =>
         await host.archiveSession(conversation);
         await containerExited(namespace, t);
         // The archive's own stop is deleted once delivered.
-        const leftOnQueue = await waitFor(
+        const leftOnQueue = await waitUntil(
+          t,
+          "only the last turn's cancelled stop on the idle queue",
           async () => {
             const jobs = (await boss.findJobs(IDLE_QUEUE)).map(
               ({ id, state }) => ({ lastTurns: id === idleStop.id, state }),
@@ -1355,7 +1449,6 @@ void describe.each(storages, ({ name, open }) =>
             ]);
             return jobs;
           },
-          { signal: t.signal },
         );
         await host.unarchiveSession(conversation);
         const afterUnarchive = await containerStatus(namespace);
@@ -1381,6 +1474,68 @@ void describe.each(storages, ({ name, open }) =>
             container: container.id,
           },
         );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: archiving an idle chat while its last turn's settle arms the idle stop leaves that stop cancelled, not armed for idleTimeoutMs`, async (t) => {
+      const namespace = `archive-settle-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const root = defineAgent({
+          name: 'root',
+          model: bashEachTurn('hostname'),
+          instructions: [],
+          sandbox: defineSandbox(chatEnvironment(namespace), {
+            idleTimeoutMs: 600_000,
+          }),
+        });
+        const gated = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new GatedWakes(wakes),
+        );
+        await using host = await new AgentRuntime(root).initialize(
+          defineStack(async () => ({ storage: gated, clock: globalThis })),
+        );
+        await host.work();
+
+        // The turn's stream is read once the settle is let go: on the
+        // embedded storage the settle's admission holds every read.
+        const turn = await host.enqueue(
+          conversation,
+          userTurn('turn-1', 'first'),
+        );
+        const settleStop = await waitUntil(
+          t,
+          "the turn's settle to begin arming its stop",
+          () => {
+            const [stop] = gated.sandboxIdleWakes.arming;
+            assert.ok(stop, 'no stop is being armed');
+            return stop;
+          },
+        );
+        // The archive runs while the settle is held in the middle of arming,
+        // and waits for the tree's admission the settle holds.
+        const archiving = host.archiveSession(conversation);
+        const whileArming = await Promise.race([
+          archiving.then(() => 'archived' as const),
+          setTimeout(5_000, 'waiting' as const, { signal: t.signal }),
+        ]);
+        gated.sandboxIdleWakes.gate.open();
+        assert.equal(
+          whileArming,
+          'waiting',
+          "the archive ended before the settle's stop was armed",
+        );
+        await archiving;
+        await Array.fromAsync(turn.stream);
+        await gated.sandboxIdleWakes.armed(t);
+        await containerExited(namespace, t);
+
+        const [job] = await boss.findJobs(IDLE_QUEUE, { id: settleStop.id });
+        assert.equal(job?.state, 'cancelled');
       } finally {
         await removeNamespace(namespace);
       }
@@ -1450,7 +1605,9 @@ void describe.each(storages, ({ name, open }) =>
         await containerExited(namespace, t);
         // The second turn cancelled the first's stop as it started; every
         // other stop is deleted once delivered.
-        const leftOnQueue = await waitFor(
+        const leftOnQueue = await waitUntil(
+          t,
+          "only the first turn's cancelled stop on the idle queue",
           async () => {
             const jobs = (await boss.findJobs(IDLE_QUEUE)).map(
               ({ id, state }) => ({ firstTurns: id === firstStop.id, state }),
@@ -1460,7 +1617,6 @@ void describe.each(storages, ({ name, open }) =>
             ]);
             return jobs;
           },
-          { signal: t.signal },
         );
 
         assert.deepStrictEqual(
@@ -1525,20 +1681,26 @@ void describe.each(storages, ({ name, open }) =>
           (await host.enqueue(conversation, userTurn('turn-1', 'delegate')))
             .stream,
         );
-        const child = await waitFor(
+        const child = await waitUntil(
+          t,
+          'the worker to complete with its turns idle',
           async () => {
             const [session] = await host.listHistory(conversation.userId);
             const [worker] = session?.children ?? [];
-            assert.equal(worker?.state, 'completed');
-            assert.ok(worker);
+            assert.ok(worker, 'the session has no worker yet');
             const found = {
               chatId: worker.chatId,
               userId: conversation.userId,
             };
-            assert.equal(await storage.queue.getTurnActivity(found), 'idle');
+            assert.deepStrictEqual(
+              {
+                state: worker.state,
+                turns: await storage.queue.getTurnActivity(found),
+              },
+              { state: 'completed', turns: 'idle' },
+            );
             return found;
           },
-          { signal: t.signal },
         );
         const childStatus = async () =>
           (await (await chatContainer(childNamespace, child.chatId)).inspect())
@@ -1549,11 +1711,7 @@ void describe.each(storages, ({ name, open }) =>
         // its turns' idle stops, stay.
         await containerExited(childNamespace, t, child.chatId);
         // No engine event says that a job row left the created state.
-        await waitFor(
-          async () =>
-            assert.ok(!(await idleJobStates(boss)).includes('created')),
-          { signal: t.signal },
-        );
+        await armedStopsGone(boss, t);
         const stoppedByArchive = await childStatus();
         const childEvents = await dieEvents(childNamespace, child.chatId, t);
         try {
@@ -1618,9 +1776,8 @@ void describe.each(storages, ({ name, open }) =>
         );
         await host.archiveSession(conversation);
         await containerExited(namespace, t);
-        await waitFor(
-          async () => assert.deepStrictEqual(await idleJobStates(boss), []),
-          { signal: t.signal },
+        await waitUntil(t, 'an empty idle queue', async () =>
+          assert.deepStrictEqual(await idleJobStates(boss), []),
         );
 
         assert.deepStrictEqual(
@@ -1797,9 +1954,8 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
     );
     // The child's: the parent's turn has not settled, so arms none.
     const childStop = await recorded.sandboxIdleWakes.armed(t);
-    await waitFor(
-      async () => assert.deepStrictEqual(await idleJobStates(boss), []),
-      { signal: t.signal },
+    await waitUntil(t, "the child's stop to be delivered", async () =>
+      assert.deepStrictEqual(await idleJobStates(boss), []),
     );
     const soleStatus = async (namespace: string) =>
       (await namespaceContainers(namespace)).map(({ State }) => State);
