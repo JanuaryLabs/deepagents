@@ -22,6 +22,11 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./coding-agent-reminders": {
+      "types": "./dist/coding-agent-reminders/index.d.ts",
+      "import": "./dist/coding-agent-reminders/index.js",
+      "default": "./dist/coding-agent-reminders/index.js"
+    },
     "./providers/codex": {
       "types": "./dist/providers/codex/index.d.ts",
       "import": "./dist/providers/codex/index.js",
@@ -98,6 +103,7 @@
     "@deepagents/compaction": "7.16.0",
     "@deepagents/context": "7.16.0",
     "@deepagents/elements": "7.16.0",
+    "@deepagents/trajectory": "7.16.0",
     "@electric-sql/pglite": "^0.5.4",
     "@iarna/toml": "^2.2.5",
     "@napi-rs/keyring": "^2.1.0",
@@ -121,6 +127,7 @@
     "p-memoize": "^8.0.0",
     "pg-boss": "^12.40.0",
     "rrule": "^2.8.1",
+    "tiny-tfidf": "^1.0.0",
     "uuid": "^14.0.1",
     "yaml": "^2.9.0",
     "zod": "^4.6.7"

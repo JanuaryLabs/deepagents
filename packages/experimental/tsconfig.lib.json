@@ -19,10 +19,13 @@
       "path": "../elements/tsconfig.lib.json"
     },
     {
+      "path": "../compaction/tsconfig.lib.json"
+    },
+    {
       "path": "../context/tsconfig.lib.json"
     },
     {
-      "path": "../compaction/tsconfig.lib.json"
+      "path": "../trajectory/tsconfig.lib.json"
     }
   ]
 }
