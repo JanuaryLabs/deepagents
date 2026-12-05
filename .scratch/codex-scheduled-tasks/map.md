@@ -18,7 +18,7 @@ This feature must live alongside the current Claude Code-compatible scheduling p
 - Every occurrence creates a fresh root conversation by default. Targeting an existing conversation is explicit and intentionally reuses that conversation's transcript.
 - Fresh-root cross-run memory, if supported, is an explicit resource rather than implicit chat history.
 - The existing `WakeScheduler` may be reused as the clock only if its public contract fits; the new product domain must not be forced into the existing conversation-scoped coordinator.
-- The durable scheduling and fresh-session foundation is implemented in `@deepagents/experimental/zukhruf`. Product UI remains separate.
+- The durable scheduling and fresh-session foundation is implemented in `@deepagents/agent`. Product UI remains separate.
 
 ### Working language
 
@@ -30,8 +30,8 @@ This feature must live alongside the current Claude Code-compatible scheduling p
 
 ### Current implementation boundary
 
-- [`packages/experimental/src/zukhruf/SCHEDULING_PLAN.md`](../../packages/experimental/src/zukhruf/SCHEDULING_PLAN.md) documents the implemented conversation-owned scheduler and explicitly leaves customer automation outside its scope.
-- [`packages/experimental/src/zukhruf/DESIGN.md`](../../packages/experimental/src/zukhruf/DESIGN.md) remains authoritative for current Zukhruf runtime and scheduling behavior.
+- [`packages/agent/src/SCHEDULING_PLAN.md`](../../packages/agent/src/SCHEDULING_PLAN.md) documents the implemented conversation-owned scheduler and explicitly leaves customer automation outside its scope.
+- [`packages/agent/src/DESIGN.md`](../../packages/agent/src/DESIGN.md) remains authoritative for current Zukhruf runtime and scheduling behavior.
 - The host supplies callbacks for fresh-session launch, exact-turn observation, and exact-turn cancellation.
 - Existing staged and unstaged work is unrelated working state and must remain untouched when this map is implemented.
 
@@ -75,7 +75,7 @@ Reference documentation:
 4. Implement generic idempotent launch, inspection, cancellation races, and crash/restart reconciliation.
 5. Implement pause, resume, edit, schedule archive, explicit purge, and orthogonal run review operations.
 6. Prove behavior through the public package boundary on PGlite and real PostgreSQL, including rollback, competing workers, duplicate delivery, launch crash, restart, overlap, cancellation, and ownership isolation.
-7. Run `nx run @deepagents/experimental:typecheck` and `nx run @deepagents/experimental:test`, recording unrelated baseline failures separately.
+7. Run `nx run @deepagents/agent:typecheck` and `nx run @deepagents/agent:test`, recording unrelated baseline failures separately.
 
 ## Implemented host surface
 
