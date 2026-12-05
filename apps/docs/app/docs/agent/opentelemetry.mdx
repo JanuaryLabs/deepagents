@@ -1,0 +1,71 @@
+---
+title: OpenTelemetry
+description: Send every turn's AI SDK spans to your tracer provider
+---
+
+`openTelemetry({ tracerProvider })` sends each turn's AI SDK OpenTelemetry
+spans to the provider the host passes, so the host picks the resource, the
+span processors and the exporter.
+
+```ts title="agent.ts"
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+
+import { defineAgent } from '@deepagents/agent';
+import { openTelemetry } from '@deepagents/agent/opentelemetry';
+
+export const tracerProvider = new TracerProvider({
+  spanProcessors: [
+    new BatchSpanProcessor({ exporter: new OTLPTraceExporter() }),
+  ],
+});
+
+export default defineAgent({
+  // model, sandbox, instructions
+  plugins: [
+    openTelemetry({ tracerProvider, content: 'never', errorMessages: 'omit' }),
+  ],
+});
+```
+
+The plugin never flushes or shuts down the provider. Call
+`tracerProvider.shutdown()` at exit.
+
+| Option           | Values                            | Effect                                                                    |
+| ---------------- | --------------------------------- | ------------------------------------------------------------------------- |
+| `tracerProvider` | an OpenTelemetry `TracerProvider` | where the spans go                                                        |
+| `tracerName`     | string                            | instrumentation scope; default `@deepagents/agent/opentelemetry`          |
+| `content`        | `'per-call'` (default), `'never'` | `'never'` leaves prompts, messages, tool inputs and outputs off the spans |
+| `errorMessages`  | `'keep'` (default), `'omit'`      | `'omit'` keeps the error status and type, and drops message and stack     |
+
+## Span attributes
+
+Every span carries the turn's agent name, session id, user id, stream id and
+agent path, token usage, and the recording policy
+(`deepagents.record.inputs`, `deepagents.record.outputs`). An aborted turn's
+spans carry `deepagents.span.status: 'cancelled'`. A text generation's
+operation span also carries `deepagents.has_text` and, when the AI SDK reports
+one, `deepagents.stopped_by`.
+
+## One trace from request to turn
+
+A turn runs on a pg-boss worker, not in the request that enqueued it. Build the
+host's `PgBoss` with `openTelemetry.propagateContext` so a job carries the
+request's trace context and the turn's spans join that trace:
+
+```ts
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { PgBoss } from 'pg-boss';
+
+const boss = new PgBoss({
+  connectionString,
+  openTelemetry: {
+    propagateContext: true,
+    propagator: new W3CTraceContextPropagator(),
+    tracerProvider,
+  },
+});
+```
+
+The trace then reads: the request's `SERVER` span, `send` (`PRODUCER`),
+`process` (`CONSUMER`), `invoke_agent`.

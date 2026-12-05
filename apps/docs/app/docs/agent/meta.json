@@ -1,0 +1,19 @@
+{
+  "title": "Agent",
+  "root": true,
+  "pages": [
+    "index",
+    "---Core---",
+    "define-agent",
+    "stack",
+    "runtime",
+    "---Plugins---",
+    "http",
+    "schedules",
+    "mcp",
+    "uploads",
+    "opentelemetry",
+    "---Models---",
+    "providers"
+  ]
+}

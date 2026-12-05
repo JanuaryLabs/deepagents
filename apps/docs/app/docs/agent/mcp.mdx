@@ -1,0 +1,53 @@
+---
+title: MCP
+description: Give the agent the tools of an MCP server
+---
+
+`mcp({ name, connect })` contributes the tools of an AI SDK `MCPClient`. The
+host connects once during initialization, snapshots the server's tool catalog,
+and closes the client when it is disposed. Importing the declaration does not
+connect.
+
+```ts title="agent.ts"
+import { createMCPClient } from '@ai-sdk/mcp';
+import { StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio';
+
+import { defineAgent } from '@deepagents/agent';
+import { mcp } from '@deepagents/agent/mcp';
+
+const browser = mcp({
+  name: 'browser',
+  connect: ({ signal }) =>
+    createMCPClient({
+      transport: new StdioMCPTransport({
+        command: 'npx',
+        args: ['chrome-devtools-mcp@latest', '--isolated'],
+      }),
+      initializationOptions: { signal },
+    }),
+});
+
+export default defineAgent({
+  // model, sandbox, instructions
+  plugins: [browser],
+});
+```
+
+## Tool names
+
+The model sees each tool as `mcp__<name>__<tool>`, as Codex names MCP tools:
+characters outside `[A-Za-z0-9_]` become `_`, and a name over 128 characters,
+or one that two tools sanitize to, gets a 12-hex sha1 suffix. Calls reach the
+server under the tool's own name, so two servers that both expose `search` run
+side by side.
+
+## Timeouts
+
+| Option             | Default  | Bounds                                                                    |
+| ------------------ | -------- | ------------------------------------------------------------------------- |
+| `connectTimeoutMs` | `30000`  | connecting, and separately listing the tools; a miss fails initialization |
+| `toolTimeoutMs`    | `300000` | each call; a miss returns an error result the model reads                 |
+
+`connect` receives `{ signal }`, which aborts at the connect deadline. Pass it
+to `createMCPClient` as `initializationOptions.signal` so the handshake stops
+too. Cancelling the turn aborts a pending call at once.

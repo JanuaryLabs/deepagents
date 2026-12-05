@@ -1,0 +1,88 @@
+---
+title: Runtime
+description: Initialize a host, run workers, enqueue turns and observe conversations
+---
+
+`AgentRuntime` executes a declaration. `initialize(stack)` opens one stack and
+returns a ready `AgentHost` without starting workers; `host.work()` starts
+them.
+
+```ts title="run.ts"
+import { AgentRuntime } from '@deepagents/agent';
+
+import declaration from './agent.ts';
+import stack from './stack.ts';
+
+const runtime = new AgentRuntime(declaration);
+await using host = await runtime.initialize(stack);
+await using worker = await host.work({ concurrency: 4 });
+```
+
+Disposing the host waits for active work, stops workers, closes plugins, then
+releases the stack's registered resources in reverse order. Disposing a worker
+alone keeps the host.
+
+## Enqueue a turn
+
+A conversation is `{ chatId, userId }`. `enqueue` takes an AI SDK `UIMessage`
+and returns the turn's id and its stream. Turns of one conversation run in
+order.
+
+```ts
+const conversation = { chatId: crypto.randomUUID(), userId: 'local' };
+
+const turn = await host.enqueue(conversation, {
+  message: {
+    id: crypto.randomUUID(),
+    role: 'user',
+    parts: [{ type: 'text', text: 'List the numbers 1 through 20.' }],
+  },
+  trigger: 'submit-message',
+});
+```
+
+The turn runs on a worker, not in the caller. Cancelling the reader detaches
+from the stream; the turn keeps running.
+
+## Observe
+
+`host.observe(conversation)` reads one conversation.
+
+| Method              | Returns                                                    |
+| ------------------- | ---------------------------------------------------------- |
+| `resume()`          | the running turn's stream from its first chunk, or nothing |
+| `read()`            | `{ sessionId, messages, turns, status, archivedAt? }`      |
+| `status(streamId?)` | a turn's status                                            |
+| `cancel(streamId?)` | interrupts a turn, or the running one                      |
+
+```ts
+const resumed = await host.observe(conversation).resume();
+```
+
+`host.subscribeConversationStatus(signal)` yields every status change this
+process observes, subagents included:
+
+```ts
+const statusAbort = new AbortController();
+for await (const change of await host.subscribeConversationStatus(
+  statusAbort.signal,
+)) {
+  if (change.type !== 'change') continue;
+  console.log(change.conversation.chatId, change.status.type);
+}
+```
+
+## Sessions
+
+| Method                                 | Effect                                                                    |
+| -------------------------------------- | ------------------------------------------------------------------------- |
+| `listHistory(userId, { archived })`    | sessions, with a title or a preview of the first message                  |
+| `setSessionTitle(conversation, title)` | renames a session                                                         |
+| `archiveSession(conversation)`         | hides it, refuses new turns, interrupts running ones, stops its sandboxes |
+| `unarchiveSession(conversation)`       | brings it back                                                            |
+| `deleteSession(conversation)`          | deletes the session, its subagent chats and their sandboxes               |
+
+The runtime refuses with named errors from the main entry:
+`ConversationNotFoundError`, `TurnNotFoundError`, `StaleTurnError`,
+`AgentThreadLimitError`, `ConversationArchivedError`,
+`ConversationNotArchivedError` and `EmptySessionTitleError`.

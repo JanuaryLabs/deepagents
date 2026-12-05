@@ -1,0 +1,97 @@
+---
+title: Stack
+description: Compose storage, the clock, the team and plugin bindings in one recipe
+---
+
+A stack is a recipe the runtime runs once per host. It returns the
+infrastructure the host uses and registers on `resources`, a native
+`AsyncDisposableStack`, what the host should close.
+
+```ts title="stack.ts"
+import { EmbeddedAgentStorage, defineStack } from '@deepagents/agent';
+
+export default defineStack(async (resources) => {
+  await EmbeddedAgentStorage.install({ directory: import.meta.dirname });
+  return {
+    storage: resources.use(
+      await EmbeddedAgentStorage.open({ directory: import.meta.dirname }),
+    ),
+    clock: globalThis,
+  };
+});
+```
+
+Importing the recipe opens nothing. A startup failure releases what the recipe
+registered.
+
+| Field                       | Purpose                                                                |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `storage`                   | conversations, streams, turns and mail on one database                 |
+| `clock`                     | the time compaction reads; `globalThis` in a host                      |
+| `multiAgent`                | the collaboration `Team`; default `Team.codex()`                       |
+| `bindings`                  | host values for the capabilities a plugin requires                     |
+| `conversationStatusChanges` | status changes across processes                                        |
+| `conversationDataCleanup`   | removes what the host keeps per conversation when a session is deleted |
+
+## Storage
+
+Neither storage creates its tables when it opens. Run `install` first, at
+deploy or at start; `open` checks the tables and rejects with
+`SchemaDriftError` of `@zukhruf/schema-drift` when one is missing or stale.
+
+### Embedded
+
+`EmbeddedAgentStorage` keeps the stores in `<directory>/zukhruf.sqlite` and
+pg-boss on PGlite in `<directory>/zukhruf.queue`. One process opens a directory
+at a time.
+
+### PostgreSQL
+
+`PostgresAgentStorage` opens the stores on the host's `pg` pool and the turn
+queue on its `PgBoss`, which must reach the same database. It borrows both.
+
+```ts
+import { PostgresAgentStorage, defineStack } from '@deepagents/agent';
+
+await PostgresAgentStorage.install({ pool });
+
+export default defineStack(async (resources) => ({
+  storage: resources.use(await PostgresAgentStorage.open({ pool, boss })),
+  clock: globalThis,
+}));
+```
+
+## Team [#team]
+
+`multiAgent` sets the collaboration tools and guidance every agent of the tree
+gets. `Team.codex()` gives all six tools. `multiAgentMode: 'proactive'`
+delegates whenever parallel work helps; the default, `'explicitRequestOnly'`,
+spawns only when the user, AGENTS.md or a skill asks.
+
+```ts
+import { Spawning, Supervision, Team, Waiting } from '@deepagents/agent';
+
+const proactive = Team.codex({ multiAgentMode: 'proactive' });
+
+// No send_message or followup_task: agents spawn, wait, and get each child's final answer.
+const withoutMessaging = new Team(new Spawning())
+  .with(new Supervision())
+  .with(new Waiting());
+```
+
+## Session data cleanup
+
+`host.deleteSession` removes each sandbox, the mail, the streams and the chats.
+Data the host keeps per conversation is the host's to remove:
+
+```ts
+export default defineStack(async (resources) => ({
+  storage: resources.use(await PostgresAgentStorage.open({ pool, boss })),
+  clock: globalThis,
+  conversationDataCleanup: async (conversations) => {
+    for (const { chatId } of conversations) await removeChatVolume(chatId);
+  },
+}));
+```
+
+A rejection aborts the delete; a second call finishes it.

@@ -1,0 +1,94 @@
+---
+title: Providers
+description: Run models through a ChatGPT or Claude subscription sign-in
+---
+
+Two AI SDK providers call models through a subscription instead of an API key.
+Both return standard `LanguageModel`s; the runtime still owns tools, history
+and turns. Importing either reads no credentials and makes no request.
+
+## Local login
+
+`codex` uses the login of `codex login`; `claude` uses the Claude Code login
+or `CLAUDE_CODE_OAUTH_TOKEN`. Run the CLI as the same OS user as the
+application.
+
+```ts
+import { defineAgent } from '@deepagents/agent';
+import { claude } from '@deepagents/agent/providers/claude';
+import { codex } from '@deepagents/agent/providers/codex';
+
+const writer = defineAgent({
+  name: 'writer',
+  model: codex('gpt-5.5'),
+  // sandbox, instructions
+});
+
+const reviewer = defineAgent({
+  name: 'reviewer',
+  model: claude('claude-sonnet-4-6'),
+  // sandbox, instructions
+});
+```
+
+`codex.languageModel(id)`, `claude.languageModel(id)` and
+`createProviderRegistry({ codex, claude })` work too. Pass
+`createClaude({ env })` to read the Claude credentials from another
+environment.
+
+## Accounts per user
+
+An application that owns user accounts signs each user in to their own
+subscription. Accounts live in `PostgresAccountStore`, shared by every
+instance on the database: a sign-in started on one host finishes on another.
+
+```ts
+import {
+  PostgresAccountStore,
+  createCodexAccounts,
+} from '@deepagents/agent/providers/codex';
+
+await PostgresAccountStore.install({ pool });
+const store = await PostgresAccountStore.open({ pool });
+const accounts = createCodexAccounts({
+  store,
+  onChange: (owner, state) => notify(owner, state),
+});
+
+const pending = await accounts.connect(userId);
+if (pending.status !== 'pending') {
+  throw new Error('ChatGPT account is not awaiting sign-in');
+}
+// Show pending.userCode and open pending.verificationUrl.
+// Completion arrives through onChange as `connected` or `error`.
+
+const model = accounts.provider(userId)('gpt-5.5');
+```
+
+Claude uses PKCE: the user opens `authorizationUrl` and pastes back the code
+Claude shows.
+
+```ts
+import {
+  PostgresAccountStore,
+  createClaudeAccounts,
+} from '@deepagents/agent/providers/claude';
+
+const accounts = createClaudeAccounts({
+  store: await PostgresAccountStore.open({ pool }),
+  clock: globalThis,
+});
+
+const pending = await accounts.connect(userId);
+if (pending.status !== 'pending') {
+  throw new Error('Claude account is not awaiting sign-in');
+}
+// Open pending.authorizationUrl, then:
+await accounts.complete(userId, pastedCode);
+
+const model = accounts.provider(userId)('claude-sonnet-4-6');
+```
+
+Both account sets also expose `state`, `cancel`, `disconnect` and
+`listModels`. Failures throw `CodexAuthError` or `ClaudeAuthError` with a
+`code`.
