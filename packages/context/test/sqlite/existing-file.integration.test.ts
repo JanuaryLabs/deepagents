@@ -2,6 +2,7 @@ import { open } from '@zukhruf/sqlite-open';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
+import { z } from 'zod';
 
 import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
 
@@ -152,6 +153,57 @@ describe('SqliteContextStore on an existing file', () => {
       'msg-1',
       'msg-2',
     ]);
+  });
+
+  it('rewrites and deletes the search rows of messages the previous release wrote', async () => {
+    await using database = await sqlite.database();
+    database.connection.exec(PREVIOUS_RELEASE_CONTEXT_DDL);
+    database.connection.exec(`
+      INSERT INTO chats (id, userId, title, metadata, createdAt, updatedAt)
+        VALUES ('chat-1', 'user-1', 'Trip planning', NULL, 1793038911000, 1793038911000);
+      INSERT INTO messages (id, chatId, parentId, name, type, data, createdAt) VALUES
+        ('msg-1', 'chat-1', NULL, 'user', 'message', '${userMessage}', 1761480000000),
+        ('msg-2', 'chat-1', 'msg-1', 'assistant', 'message', '${assistantMessage}', 1761480001000);
+      INSERT INTO messages_fts (messageId, chatId, name, content) VALUES
+        ('msg-1', 'chat-1', 'user', '${userMessage}'),
+        ('msg-2', 'chat-1', 'assistant', '${assistantMessage}');
+    `);
+    database.connection.close();
+
+    using connection = open(database.path);
+    SqliteContextStore.declaration.apply(connection, { rows: 'keep' });
+    SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
+    const store = new SqliteContextStore(connection);
+
+    await store.addMessage({
+      id: 'msg-2',
+      chatId: 'chat-1',
+      parentId: 'msg-1',
+      name: 'assistant',
+      type: 'message',
+      data: 'The southern harbour runs the night ferry.',
+      createdAt: 1761480001000,
+    });
+    assert.deepStrictEqual(
+      (await store.searchMessages('chat-1', 'southern')).map(
+        (hit) => hit.message.id,
+      ),
+      ['msg-2'],
+    );
+    assert.deepStrictEqual(
+      (await store.searchMessages('chat-1', 'northern')).map(
+        (hit) => hit.message.id,
+      ),
+      [],
+    );
+
+    await store.deleteChat('chat-1');
+    const { rows } = z
+      .object({ rows: z.number() })
+      .parse(
+        connection.prepare('SELECT count(*) AS rows FROM messages_fts').get(),
+      );
+    assert.strictEqual(rows, 0);
   });
 
   it('adds a column a table lacks and keeps its rows', async () => {
