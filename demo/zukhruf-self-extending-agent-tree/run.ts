@@ -2,7 +2,7 @@ import { consumeStream, createUIMessageStream } from 'ai';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AgentRuntime } from '@deepagents/experimental/zukhruf';
+import { AgentRuntime } from '@deepagents/agent';
 
 import root from './agent.ts';
 import stack from './stack.ts';

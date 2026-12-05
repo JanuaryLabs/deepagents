@@ -1,8 +1,8 @@
 import { openai } from '@ai-sdk/openai';
 import { join } from 'node:path';
 
+import { defineAgent } from '@deepagents/agent';
 import { fileTelemetry } from '@deepagents/devtool/traces';
-import { defineAgent } from '@deepagents/experimental/zukhruf';
 
 import { groupChatHostDirectory } from './environment.ts';
 import instructions from './instructions.ts';

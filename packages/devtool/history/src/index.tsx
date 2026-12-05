@@ -21,11 +21,11 @@ import type {
   ChildActivity,
   ChildProgress,
   ConversationStatus,
-} from '@deepagents/experimental/zukhruf';
-import type { ConversationOwnerEvent } from '@deepagents/experimental/zukhruf/http';
-import type { ScheduledChange } from '@deepagents/experimental/zukhruf/schedules';
+} from '@deepagents/agent';
+import type { ConversationOwnerEvent } from '@deepagents/agent/http';
+import type { ScheduledChange } from '@deepagents/agent/schedules';
 
-export type { ConversationStatus } from '@deepagents/experimental/zukhruf';
+export type { ConversationStatus } from '@deepagents/agent';
 
 /** One event of the runtime's `GET /events`, as `ZukhrufChatTransport.events()` yields it. */
 export type RuntimeEvent =

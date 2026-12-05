@@ -1,16 +1,13 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
-import type { StreamStatus } from '@deepagents/context';
-import type {
-  AgentPluginDefinition,
-  ConversationId,
-} from '@deepagents/experimental/zukhruf';
+import type { AgentPluginDefinition, ConversationId } from '@deepagents/agent';
 import {
   type HttpEnv,
   type HttpRuntime,
   projectHttp,
-} from '@deepagents/experimental/zukhruf/http';
+} from '@deepagents/agent/http';
+import type { StreamStatus } from '@deepagents/context';
 
 import type {
   AgentTraceReader,

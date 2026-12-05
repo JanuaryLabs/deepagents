@@ -1,8 +1,8 @@
 import { realpathSync, statSync } from 'node:fs';
 import { join, parse } from 'node:path';
 
+import { defineSandbox } from '@deepagents/agent';
 import { DockerSandboxEnvironment } from '@deepagents/context';
-import { defineSandbox } from '@deepagents/experimental/zukhruf';
 
 export interface WorkspaceSandboxOptions {
   workspaceDirectory: string;

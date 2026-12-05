@@ -1,5 +1,5 @@
+import { defineInstructions } from '@deepagents/agent';
 import { role } from '@deepagents/context';
-import { defineInstructions } from '@deepagents/experimental/zukhruf';
 
 export default defineInstructions(
   role(`You are the Root Agent in a Self-Extending Agent Tree. Your

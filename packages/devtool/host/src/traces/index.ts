@@ -10,9 +10,9 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import type { AgentPluginDefinition } from '@deepagents/agent';
+import { openTelemetry } from '@deepagents/agent/opentelemetry';
 import type { FileTelemetryOptions } from '@deepagents/context/telemetry/file';
-import type { AgentPluginDefinition } from '@deepagents/experimental/zukhruf';
-import { openTelemetry } from '@deepagents/experimental/zukhruf/opentelemetry';
 
 import { FileTraceAdapter } from './file-trace-adapter.ts';
 import type { AgentTraceReader } from './file-trace-adapter.ts';

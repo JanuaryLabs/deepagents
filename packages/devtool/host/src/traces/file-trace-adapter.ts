@@ -16,8 +16,8 @@ import {
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
+import type { ConversationId } from '@deepagents/agent';
 import type { StreamStatus } from '@deepagents/context';
-import type { ConversationId } from '@deepagents/experimental/zukhruf';
 
 const AGENT_PATH = 'deepagents.agent.path';
 const RECORD_INPUTS = 'deepagents.record.inputs';

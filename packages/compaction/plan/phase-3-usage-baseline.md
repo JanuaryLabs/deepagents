@@ -11,8 +11,8 @@ discarded when invalid. See the [accounting definitions](./README.md).
 
 ## Owned files
 
-- `packages/experimental/src/zukhruf/runtime/compaction.ts`.
-- `packages/experimental/src/zukhruf/runtime/compaction.integration.test.ts`.
+- `packages/agent/src/runtime/compaction.ts`.
+- `packages/agent/src/runtime/compaction.integration.test.ts`.
 - Existing runtime/context call sites only if a reproduced lifecycle gap requires
   a change. No new persistence service, database, or usage middleware.
 
@@ -85,8 +85,8 @@ using existing integration fixtures. Add no test-only exports for private hooks.
 ## Verification
 
 ```sh
-npx nx run @deepagents/experimental:typecheck
-npx nx run @deepagents/experimental:test --args="--test-timeout=60000 src/zukhruf/runtime/compaction.integration.test.ts"
+npx nx run @deepagents/agent:typecheck
+npx nx run @deepagents/agent:test --args="--test-timeout=60000 src/runtime/compaction.integration.test.ts"
 ```
 
 Run any additional focused suite whose actual persistence/hook implementation

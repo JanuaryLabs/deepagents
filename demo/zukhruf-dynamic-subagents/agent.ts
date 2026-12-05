@@ -1,6 +1,6 @@
 import { openai } from '@ai-sdk/openai';
 
-import { defineAgent } from '@deepagents/experimental/zukhruf';
+import { defineAgent } from '@deepagents/agent';
 
 import instructions from './instructions.ts';
 import createWorkspaceSandbox from './sandbox.ts';

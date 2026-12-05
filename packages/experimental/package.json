@@ -26,61 +26,6 @@
       "types": "./dist/coding-agent-reminders/index.d.ts",
       "import": "./dist/coding-agent-reminders/index.js",
       "default": "./dist/coding-agent-reminders/index.js"
-    },
-    "./providers/codex": {
-      "types": "./dist/providers/codex/index.d.ts",
-      "import": "./dist/providers/codex/index.js",
-      "default": "./dist/providers/codex/index.js"
-    },
-    "./providers/claude": {
-      "types": "./dist/providers/claude/index.d.ts",
-      "import": "./dist/providers/claude/index.js",
-      "default": "./dist/providers/claude/index.js"
-    },
-    "./zukhruf": {
-      "types": "./dist/zukhruf/index.d.ts",
-      "import": "./dist/zukhruf/index.js",
-      "default": "./dist/zukhruf/index.js"
-    },
-    "./zukhruf/mcp": {
-      "types": "./dist/zukhruf/plugins/mcp/index.d.ts",
-      "import": "./dist/zukhruf/plugins/mcp/index.js",
-      "default": "./dist/zukhruf/plugins/mcp/index.js"
-    },
-    "./zukhruf/http": {
-      "types": "./dist/zukhruf/plugins/http/index.d.ts",
-      "import": "./dist/zukhruf/plugins/http/index.js",
-      "default": "./dist/zukhruf/plugins/http/index.js"
-    },
-    "./zukhruf/conversation-scheduling": {
-      "types": "./dist/zukhruf/plugins/conversation-scheduling/index.d.ts",
-      "import": "./dist/zukhruf/plugins/conversation-scheduling/index.js",
-      "default": "./dist/zukhruf/plugins/conversation-scheduling/index.js"
-    },
-    "./zukhruf/schedules": {
-      "types": "./dist/zukhruf/plugins/schedules/index.d.ts",
-      "import": "./dist/zukhruf/plugins/schedules/index.js",
-      "default": "./dist/zukhruf/plugins/schedules/index.js"
-    },
-    "./zukhruf/schedules/http": {
-      "types": "./dist/zukhruf/plugins/schedules/http.d.ts",
-      "import": "./dist/zukhruf/plugins/schedules/http.js",
-      "default": "./dist/zukhruf/plugins/schedules/http.js"
-    },
-    "./zukhruf/opentelemetry": {
-      "types": "./dist/zukhruf/plugins/opentelemetry/index.d.ts",
-      "import": "./dist/zukhruf/plugins/opentelemetry/index.js",
-      "default": "./dist/zukhruf/plugins/opentelemetry/index.js"
-    },
-    "./zukhruf/uploads": {
-      "types": "./dist/zukhruf/plugins/uploads/index.d.ts",
-      "import": "./dist/zukhruf/plugins/uploads/index.js",
-      "default": "./dist/zukhruf/plugins/uploads/index.js"
-    },
-    "./zukhruf/uploads/http": {
-      "types": "./dist/zukhruf/plugins/uploads/http.d.ts",
-      "import": "./dist/zukhruf/plugins/uploads/http.js",
-      "default": "./dist/zukhruf/plugins/uploads/http.js"
     }
   },
   "files": [
@@ -93,60 +38,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.114",
-    "@ai-sdk/code-mode": "^2.0.0",
-    "@ai-sdk/mcp": "^2.0.110",
-    "@ai-sdk/openai": "^4.0.129",
-    "@ai-sdk/otel": "^1.0.190",
-    "@ai-sdk/provider": "^4.0.40",
-    "@ai-sdk/provider-utils": "^5.0.88",
-    "@deepagents/compaction": "7.16.0",
     "@deepagents/context": "7.16.0",
-    "@deepagents/elements": "7.16.0",
     "@deepagents/trajectory": "7.16.0",
-    "@electric-sql/pglite": "^0.5.4",
-    "@iarna/toml": "^2.2.5",
-    "@napi-rs/keyring": "^2.1.0",
-    "@opencoredev/loginwithchatgpt-core": "^0.2.0",
-    "@opentelemetry/api": "1.9.1",
-    "@opentelemetry/semantic-conventions": "1.43.0",
-    "@sdk-it/hono": "^0.52.2",
-    "@zukhruf/async": "^0.8.346",
     "@zukhruf/fs": "^0.8.346",
-    "@zukhruf/mutex": "^0.8.346",
-    "@zukhruf/schema-drift": "^0.8.346",
-    "@zukhruf/sqlite-open": "^0.8.346",
-    "@zukhruf/sqlite-transaction": "^0.8.346",
-    "ai": "^7.1.0",
-    "atomically": "^2.1.1",
-    "cron-parser": "^5.10.6",
-    "cronstrue": "^3.24.0",
-    "fast-content-type-parse": "^4.0.1",
-    "hono": "^4.12.33",
-    "just-bash": "^3.6.0",
-    "p-memoize": "^8.0.0",
-    "pg-boss": "^12.40.0",
-    "rrule": "^2.8.1",
     "tiny-tfidf": "^1.0.0",
-    "uuid": "^14.0.1",
-    "yaml": "^2.9.0",
     "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@ai-sdk/provider": "^4.0.40",
-    "@opentelemetry/sdk-trace-base": "2.11.0",
-    "@sinonjs/fake-timers": "^15.4.0",
-    "@types/pg": "^8.20.0",
-    "@zukhruf/parameterized-test": "^0.8.346",
-    "just-bash": "^3.6.0",
-    "msw": "^3.0.8"
-  },
-  "peerDependencies": {
-    "pg": "^8.22.0"
-  },
-  "peerDependenciesMeta": {
-    "pg": {
-      "optional": true
-    }
   }
 }

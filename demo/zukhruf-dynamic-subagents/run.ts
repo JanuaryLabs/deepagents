@@ -1,7 +1,7 @@
 import { consumeStream, createUIMessageStream } from 'ai';
 import { parseArgs } from 'node:util';
 
-import { AgentRuntime } from '@deepagents/experimental/zukhruf';
+import { AgentRuntime } from '@deepagents/agent';
 
 import createCodingAgent from './agent.ts';
 import stack from './stack.ts';

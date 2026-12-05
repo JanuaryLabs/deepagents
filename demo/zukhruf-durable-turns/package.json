@@ -6,8 +6,8 @@
   "description": "Runnable showcase for Zukhruf durable independent agents: detach and resume a root turn, spawn a separate specialist chat, and consume its asynchronous FINAL_ANSWER.",
   "dependencies": {
     "@ai-sdk/openai": "^4.0.129",
+    "@deepagents/agent": "*",
     "@deepagents/context": "*",
-    "@deepagents/experimental": "*",
     "just-bash": "^3.6.0"
   }
 }

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type {
   ScheduledRunView,
   ScheduledTaskView,
-} from '@deepagents/experimental/zukhruf/schedules/http';
+} from '@deepagents/agent/schedules/http';
 
 import { queryClient } from './runtime-data.ts';
 

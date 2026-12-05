@@ -62,7 +62,7 @@ Adapters own transaction/locking mechanics:
 - [x] Preserve terminal-state protection for late completion, failure, and error chunks.
 - [x] Run focused SQLite, PostgreSQL, and Zukhruf integration tests.
 - [x] Run `nx run @deepagents/context:typecheck`.
-- [x] Run `nx run @deepagents/experimental:typecheck`.
+- [x] Run `nx run @deepagents/agent:typecheck`.
 - [x] Finish the full context and experimental test suites and record unrelated
       baseline failures separately.
 

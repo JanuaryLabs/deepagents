@@ -111,6 +111,7 @@
           "@deepagents/elements",
           "@deepagents/devtool-history",
           "@deepagents/evals",
+          "@deepagents/agent",
           "@deepagents/experimental",
           "@deepagents/trajectory",
           "@ai-sdk/otel",

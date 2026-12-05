@@ -48,7 +48,7 @@ Observed checks:
   public fail-closed behavior plus real Nx build/untagged/exclusion selection.
 - `nx run @deepagents/test:test`: all eight real lifecycle tests passed. Final
   test-package typecheck and lint executed successfully.
-- `nx run-many -t test -p @deepagents/context,@deepagents/experimental,@deepagents/text2sql --parallel=1`:
+- `nx run-many -t test -p @deepagents/context,@deepagents/agent,@deepagents/text2sql --parallel=1`:
   2,659 passed, one failed, one existing TODO. The sole failure was the unrelated
   stream test described below. All dependency builds completed; no cached test
   results were used. All containers created by the run were removed, including

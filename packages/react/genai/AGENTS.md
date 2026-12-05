@@ -12,7 +12,7 @@ interactive-element primitives for React hosts.
   render inside the host's tree, so this package gives none. See
   [README.md](./README.md#the-clock).
 - `ZukhrufChatTransport` is the package's one HTTP adapter: the client of the
-  Zukhruf session protocol (`@deepagents/experimental/zukhruf/http`). The host
+  Zukhruf session protocol (`@deepagents/agent/http`). The host
   builds it (`ZukhrufChatTransport.discover`) and injects it; it reads the
   protocol (`history()`, `open()`) and sends and streams turns. No component
   fetches on its own. Any other HTTP API, a product's included, belongs to the

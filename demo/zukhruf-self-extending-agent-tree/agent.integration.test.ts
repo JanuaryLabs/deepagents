@@ -4,14 +4,14 @@ import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { VirtualSandboxEnvironment } from '@deepagents/context';
-import declaration from '@deepagents/demo-zukhruf-self-extending-agent-tree';
 import {
   AgentRuntime,
   EmbeddedAgentStorage,
   defineSandbox,
   defineStack,
-} from '@deepagents/experimental/zukhruf';
+} from '@deepagents/agent';
+import { VirtualSandboxEnvironment } from '@deepagents/context';
+import declaration from '@deepagents/demo-zukhruf-self-extending-agent-tree';
 
 const usage = {
   inputTokens: {

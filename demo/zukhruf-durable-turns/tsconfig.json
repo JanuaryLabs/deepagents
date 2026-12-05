@@ -12,7 +12,7 @@
       "path": "../../packages/context"
     },
     {
-      "path": "../../packages/experimental"
+      "path": "../../packages/agent"
     }
   ]
 }

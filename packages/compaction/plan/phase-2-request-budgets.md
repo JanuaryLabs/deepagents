@@ -11,13 +11,13 @@ Phase 3. The [plan index](./README.md) owns the target-scope decision.
 
 ## Owned files
 
-- `packages/experimental/src/zukhruf/runtime/compaction.ts` and its existing
+- `packages/agent/src/runtime/compaction.ts` and its existing
   `compaction.integration.test.ts`.
-- `packages/experimental/src/zukhruf/agent.ts` for the runtime contract.
+- `packages/agent/src/agent.ts` for the runtime contract.
 - `packages/compaction/src/triggers.ts` for trigger-context documentation.
 - `packages/context/src/lib/agent.ts` and its preparation integration test only
   if the public-hook probe demonstrates missing effective settings.
-- `packages/experimental/src/zukhruf/runtime/agent-turn-executor.ts` only for
+- `packages/agent/src/runtime/agent-turn-executor.ts` only for
   necessary wiring; preserve its ownership boundaries.
 
 ## Work
@@ -78,8 +78,8 @@ Phase 3. The [plan index](./README.md) owns the target-scope decision.
 ```sh
 npx nx run @deepagents/compaction:typecheck
 npx nx run @deepagents/compaction:test
-npx nx run @deepagents/experimental:typecheck
-npx nx run @deepagents/experimental:test --args="--test-timeout=60000 src/zukhruf/runtime/compaction.integration.test.ts"
+npx nx run @deepagents/agent:typecheck
+npx nx run @deepagents/agent:test --args="--test-timeout=60000 src/runtime/compaction.integration.test.ts"
 ```
 
 If context preparation changed, also run its typecheck and focused integration
@@ -121,7 +121,7 @@ if its configuration changed; never silently run a different suite as proof.
   with its command override, retaining dependency builds:
 
 ```sh
-NX_DAEMON=false npx nx run @deepagents/experimental:test --command="node ../../tools/src/run-node-tests.ts ../../test-results/experimental-compaction.xml --experimental-test-module-mocks --test-timeout=60000 src/zukhruf/runtime/compaction.integration.test.ts"
+NX_DAEMON=false npx nx run @deepagents/agent:test --command="node ../../tools/src/run-node-tests.ts ../../test-results/experimental-compaction.xml --experimental-test-module-mocks --test-timeout=60000 src/runtime/compaction.integration.test.ts"
 ```
 
 - Next action: Phase 3, measured input usage. Reproduction already showed a

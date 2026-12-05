@@ -1,14 +1,11 @@
 import { fromPglite } from 'pg-boss';
 
-import {
-  EmbeddedAgentStorage,
-  defineStack,
-} from '@deepagents/experimental/zukhruf';
+import { EmbeddedAgentStorage, defineStack } from '@deepagents/agent';
 import {
   type ScheduledTaskTransaction,
   ScheduledTasks,
   schedulesCapabilities,
-} from '@deepagents/experimental/zukhruf/schedules';
+} from '@deepagents/agent/schedules';
 
 export default defineStack(async (resources) => {
   await EmbeddedAgentStorage.install({ directory: import.meta.dirname });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { defineTool } from '@deepagents/experimental/zukhruf';
+import { defineTool } from '@deepagents/agent';
 
 export default function replyToGroup(post: (message: string) => void) {
   return defineTool({

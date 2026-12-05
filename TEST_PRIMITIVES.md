@@ -343,7 +343,7 @@ nx run @deepagents/context:test
 # Use Docker Desktop for a run:
 DOCKER_CONTEXT=desktop-linux nx run @deepagents/context:test
 # Docker test projects run beside each other and beside other tasks:
-nx run-many -t test --projects=@deepagents/context,@deepagents/text2sql,@deepagents/experimental
+nx run-many -t test --projects=@deepagents/context,@deepagents/text2sql,@deepagents/agent
 ```
 
 For projects tagged `test:docker`, the `@zukhruf/nx/test` plugin adds

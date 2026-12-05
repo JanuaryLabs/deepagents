@@ -30,7 +30,7 @@ changes.
   chat through the `ZukhrufChatTransport` that `ZukhrufChatTransport.discover()` builds from that `GET /info` once per page load,
   and traces via `capabilities.traces.href`. Trace list/detail URLs carry no
   `userId`. The Traces links stay hidden when discovery omits `traces`.
-- The root `@deepagents/experimental/zukhruf` entry point is transport-neutral.
+- The root `@deepagents/agent` entry point is transport-neutral.
   Runtime plugin definitions return typed transport-neutral instances;
   `AgentHost.plugin(definition)` resolves the installed instance by exact
   definition identity. The `/zukhruf/http` transport plugin owns Hono, auth,
@@ -104,14 +104,14 @@ changes.
 
 Re-read these before changing their contracts:
 
-- `packages/experimental/src/zukhruf/DESIGN.md` — declaration/runtime split,
+- `packages/agent/src/DESIGN.md` — declaration/runtime split,
   conversation and turn lifetimes, durable execution, identity, and plugin
   boundaries. Read in full on 2026-08-22 before this plan was written.
-- `packages/experimental/src/zukhruf/runtime/agent-runtime.ts` — plugin host,
+- `packages/agent/src/runtime/agent-runtime.ts` — plugin host,
   lifecycle, and typed installed-plugin lookup.
-- `packages/experimental/src/zukhruf/plugins/http/index.ts` — the mount-neutral
+- `packages/agent/src/plugins/http/index.ts` — the mount-neutral
   authenticated protocol, Hono-derived discovery, and HTTP projection mounting.
-- `packages/experimental/src/zukhruf/runtime/agent-turn-executor.ts` — the point
+- `packages/agent/src/runtime/agent-turn-executor.ts` — the point
   where one declaration becomes one conversation-scoped durable turn.
 - `packages/context/src/lib/telemetry/*` — the built-in AI SDK lifecycle
   integrations, recording controls, JSONL record format, and file writer.
@@ -390,7 +390,7 @@ implementing, but the behavior is fixed:
 ### Phase 7 — One-server hard cutover (approved, implemented 2026-08-27; transport seam replaced in Phase 8)
 
 - [x] Add the original plugin HTTP contribution seam to
-      `@deepagents/experimental`; Phase 8 replaces it with transport-neutral
+      `@deepagents/agent`; Phase 8 replaces it with transport-neutral
       plugin instances and explicit projections.
 - [x] Add `fileTelemetry()` to the original trace child package; it contributes one
       AI SDK telemetry integration plus authenticated trace discovery and
@@ -417,7 +417,7 @@ implementing, but the behavior is fixed:
 - [x] Bind projections directly to typed plugin definitions through
       `AgentHost.plugin(definition)`; add no parallel capability registry.
 - [x] Move auth, discovery, session routes, validation, and SSE to
-      `@deepagents/experimental/zukhruf/http`.
+      `@deepagents/agent/http`.
 - [x] Add explicit HTTP projections and prove installed, absent,
       authenticated, duplicate, and invalid-path behavior.
 - [x] Move trace HTTP routes out of core into an explicit projection; Phase 11

@@ -1,4 +1,4 @@
-import { AgentRuntime } from '@deepagents/experimental/zukhruf';
+import { AgentRuntime } from '@deepagents/agent';
 
 import declaration from './agent.ts';
 

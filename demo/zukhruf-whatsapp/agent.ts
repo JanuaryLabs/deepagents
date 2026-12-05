@@ -1,5 +1,5 @@
+import { defineAgent } from '@deepagents/agent';
 import type { AgentModel } from '@deepagents/context';
-import { defineAgent } from '@deepagents/experimental/zukhruf';
 
 import participantInstructions from './instructions.ts';
 import sandbox from './sandbox.ts';

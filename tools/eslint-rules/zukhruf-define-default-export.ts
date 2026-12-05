@@ -1,11 +1,11 @@
 import type { Rule } from 'eslint';
 
-const entry = '@deepagents/experimental/zukhruf';
+const entry = '@deepagents/agent';
 const define = /^define[A-Z]/;
 
 /**
  * A Zukhruf app is loaded by import, so its layout holds only by a check:
- * each define* function of `@deepagents/experimental/zukhruf` is called once
+ * each define* function of `@deepagents/agent` is called once
  * per file, as the file's default export, or as the value its default-exported
  * function returns when the declaration takes arguments.
  */

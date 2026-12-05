@@ -1,3 +1,4 @@
+import { defineInstructions } from '@deepagents/agent';
 import {
   everyNToolCalls,
   or,
@@ -5,7 +6,6 @@ import {
   socraticPlan,
   toolCalled,
 } from '@deepagents/context';
-import { defineInstructions } from '@deepagents/experimental/zukhruf';
 
 export default defineInstructions(
   role('You are a concise, helpful assistant.'),

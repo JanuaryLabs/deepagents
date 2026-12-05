@@ -23,10 +23,10 @@
   "dependencies": {
     "@ai-sdk/mcp": "2.0.110",
     "@ai-sdk/openai": "^4.0.129",
+    "@deepagents/agent": "*",
     "@deepagents/compaction": "*",
     "@deepagents/context": "*",
     "@deepagents/devtool": "*",
-    "@deepagents/experimental": "*",
     "@hono/node-server": "^2.0.10",
     "chrome-devtools-mcp": "1.8.0",
     "hono": "^4.12.33",
