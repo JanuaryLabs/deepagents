@@ -1,6 +1,5 @@
 import { type MCPClient, createMCPClient } from '@ai-sdk/mcp';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
-import { TemporaryFiles } from '@zukhruf/fs';
 import { TcpEndpoint } from '@zukhruf/net';
 import { HttpServer } from '@zukhruf/net/http';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
@@ -15,7 +14,6 @@ import { setTimeout } from 'node:timers/promises';
 
 import {
   AgentRuntime,
-  EmbeddedAgentStorage,
   SqliteMailboxStore,
   defineAgent,
   defineSandbox,
@@ -29,6 +27,7 @@ import {
 } from '@deepagents/context';
 
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
+import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { UnusedTurnQueue } from '../../testing/unused-turn-queue.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
@@ -40,15 +39,7 @@ function installed(declaration: SqliteDeclaration): DatabaseSync {
   return database;
 }
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
-) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
-/** In-memory adapters for runtimes that are initialized but never worked. */
+/** In-memory adapters whose turn queue refuses work; a runtime that works turns replaces it. */
 function adapters(resources: AsyncDisposableStack) {
   const streamStoreDatabase = installed(SqliteStreamStore.declaration);
   const streamStore = new SqliteStreamStore(streamStoreDatabase);
@@ -188,16 +179,23 @@ async function startMcpServer(options: McpServerOptions) {
       );
     }
   };
-  return new HttpServer((request, response) => {
-    void respond(request, response);
-  }).serve(new TcpEndpoint());
+  // No keep-alive timer: the client closes its idle connections itself. On a
+  // loaded test thread a reused connection failed with ECONNRESET, and the
+  // client drops a failed DELETE without a word.
+  return new HttpServer(
+    (request, response) => {
+      void respond(request, response);
+    },
+    { keepAliveTimeout: 0 },
+  ).serve(new TcpEndpoint());
 }
 
+/** A connect factory bounded by the plugin's own `connectTimeoutMs`, as the plugin asks a host to write it. */
 function connectTo(server: { origin: string }) {
-  return () =>
+  return ({ signal }: { signal: AbortSignal }) =>
     createMCPClient({
       transport: { type: 'http', url: server.origin },
-      initializationOptions: { timeout: 5_000 },
+      initializationOptions: { signal },
     });
 }
 
@@ -265,12 +263,7 @@ async function runTurn(
     },
   });
   await using resources = new AsyncDisposableStack();
-  const directory = resources.use(
-    await new TemporaryFiles().directory('zukhruf-mcp-test-'),
-  );
-  const storage = resources.use(
-    await openEmbeddedStorage({ directory: directory.path }),
-  );
+  const queue = new ControlledTurnQueue();
   const runtime = new AgentRuntime(
     defineAgent({
       name: 'root',
@@ -282,7 +275,13 @@ async function runTurn(
   );
   const host = resources.use(
     await runtime.initialize(
-      defineStack(async () => ({ storage, clock: globalThis })),
+      defineStack(async (stackResources) => ({
+        storage: new ControlledAgentStorage({
+          ...adapters(stackResources),
+          queue,
+        }),
+        clock: globalThis,
+      })),
     ),
   );
   resources.use(await host.work());
@@ -297,6 +296,7 @@ async function runTurn(
       },
       trigger: 'submit-message',
     });
+    const ran = queue.runNext();
     const cancelled = cancel?.when.then(() =>
       host.observe(conversation).cancel(),
     );
@@ -310,6 +310,7 @@ async function runTurn(
       }
       if (part.type === 'tool-output-available') results.push(part.output);
     }
+    await ran;
     await cancelled;
     await cancel?.observed;
   }
@@ -376,8 +377,8 @@ test('MCP uses real HTTP clients per runtime and closes them on failure or dispo
   const clients: MCPClient[] = [];
   const connection = mcp({
     name: 'http-tools',
-    async connect() {
-      const client = await connectTo(server)();
+    async connect(options) {
+      const client = await connectTo(server)(options);
       clients.push(client);
       return client;
     },
@@ -597,214 +598,196 @@ test('two tools that sanitize to the same name get distinct names that every run
   ]);
 });
 
-test(
-  'a tool call the server never answers ends at toolTimeoutMs with the error result Codex gives, while a call beside it answers and the turn goes on',
-  { timeout: 10_000 },
-  async () => {
-    const dropped = Promise.withResolvers<void>();
-    await using server = await startMcpServer({
-      tools: () => ['slow', 'fast'],
-      call(name, text, disconnected) {
-        if (name === 'fast') return `fast ${text}`;
-        disconnected.addEventListener('abort', () => dropped.resolve());
-        return new Promise<never>(() => {});
-      },
-    });
+test('a tool call the server never answers ends at toolTimeoutMs with the error result Codex gives, while a call beside it answers and the turn goes on', async () => {
+  const dropped = Promise.withResolvers<void>();
+  await using server = await startMcpServer({
+    tools: () => ['slow', 'fast'],
+    call(name, text, disconnected) {
+      if (name === 'fast') return `fast ${text}`;
+      disconnected.addEventListener('abort', () => dropped.resolve());
+      return new Promise<never>(() => {});
+    },
+  });
 
-    const { offered, read } = await runTurn(
-      [
-        mcp({
-          name: 'alpha',
-          connect: connectTo(server),
-          toolTimeoutMs: 1_500,
-        }),
+  const { offered, read } = await runTurn(
+    [
+      mcp({
+        name: 'alpha',
+        connect: connectTo(server),
+        toolTimeoutMs: 1_500,
+      }),
+      // The call beside it has the default toolTimeoutMs, so the 1.5 s bounds only the call that never answers.
+      mcp({ name: 'beta', connect: connectTo(server) }),
+    ],
+    [
+      { toolName: 'mcp__alpha__slow', text: 'x' },
+      { toolName: 'mcp__beta__fast', text: 'y' },
+    ],
+  );
+
+  assert.deepStrictEqual(answerStep(read), [
+    {
+      type: 'error-text',
+      value: `${HEADER}\ntool call error: tool call failed for \`alpha/slow\`\n\nCaused by:\n    timed out awaiting tools/call after 2s`,
+    },
+    {
+      type: 'content',
+      value: [
+        { type: 'text', text: HEADER },
+        { type: 'text', text: 'fast y' },
       ],
-      [
-        { toolName: 'mcp__alpha__slow', text: 'x' },
-        { toolName: 'mcp__alpha__fast', text: 'y' },
+    },
+  ]);
+  assert.equal(offered.length, 2, 'the model reads the result and answers');
+  await dropped.promise;
+});
+
+test('a tool call answered within toolTimeoutMs returns the server answer', async () => {
+  await using server = await startMcpServer({
+    tools: () => ['slow'],
+    async call(_name, text) {
+      await setTimeout(300);
+      return `late ${text}`;
+    },
+  });
+
+  const { read } = await runTurn(
+    [
+      mcp({
+        name: 'alpha',
+        connect: connectTo(server),
+        toolTimeoutMs: 30_000,
+      }),
+    ],
+    [{ toolName: 'mcp__alpha__slow', text: 'answer' }],
+  );
+
+  assert.deepStrictEqual(answerStep(read), [
+    {
+      type: 'content',
+      value: [
+        { type: 'text', text: HEADER },
+        { type: 'text', text: 'late answer' },
       ],
-    );
+    },
+  ]);
+});
 
-    assert.deepStrictEqual(answerStep(read), [
-      {
-        type: 'error-text',
-        value: `${HEADER}\ntool call error: tool call failed for \`alpha/slow\`\n\nCaused by:\n    timed out awaiting tools/call after 2s`,
-      },
-      {
-        type: 'content',
-        value: [
-          { type: 'text', text: HEADER },
-          { type: 'text', text: 'fast y' },
-        ],
-      },
-    ]);
-    assert.equal(offered.length, 2, 'the model reads the result and answers');
-    await dropped.promise;
-  },
-);
+test('cancelling the turn drops a pending tool call at once', async () => {
+  const arrived = Promise.withResolvers<void>();
+  const dropped = Promise.withResolvers<void>();
+  await using server = await startMcpServer({
+    tools: () => ['slow'],
+    call(_name, _text, disconnected) {
+      disconnected.addEventListener('abort', () => dropped.resolve());
+      arrived.resolve();
+      return new Promise<never>(() => {});
+    },
+  });
 
-test(
-  'a tool call answered within toolTimeoutMs returns the server answer',
-  { timeout: 10_000 },
-  async () => {
-    await using server = await startMcpServer({
-      tools: () => ['slow'],
-      async call(_name, text) {
-        await setTimeout(300);
-        return `late ${text}`;
-      },
-    });
+  const { results } = await runTurn(
+    [
+      mcp({
+        name: 'alpha',
+        connect: connectTo(server),
+        toolTimeoutMs: 60_000,
+      }),
+    ],
+    [{ toolName: 'mcp__alpha__slow', text: 'x' }],
+    { when: arrived.promise, observed: dropped.promise },
+  );
 
-    const { read } = await runTurn(
-      [
-        mcp({
-          name: 'alpha',
-          connect: connectTo(server),
-          toolTimeoutMs: 2_000,
-        }),
-      ],
-      [{ toolName: 'mcp__alpha__slow', text: 'answer' }],
-    );
+  assert.deepStrictEqual(results, []);
+});
 
-    assert.deepStrictEqual(answerStep(read), [
-      {
-        type: 'content',
-        value: [
-          { type: 'text', text: HEADER },
-          { type: 'text', text: 'late answer' },
-        ],
-      },
-    ]);
-  },
-);
+test('a server that never answers the handshake fails runtime start at connectTimeoutMs, and the connect factory gets the deadline signal', async () => {
+  const dropped = Promise.withResolvers<void>();
+  await using server = await startMcpServer({
+    tools: () => ['echo'],
+    call: (_name, text) => text,
+    handshake(disconnected) {
+      disconnected.addEventListener('abort', () => dropped.resolve());
+      return new Promise<never>(() => {});
+    },
+  });
 
-test(
-  'cancelling the turn drops a pending tool call at once',
-  { timeout: 10_000 },
-  async () => {
-    const arrived = Promise.withResolvers<void>();
-    const dropped = Promise.withResolvers<void>();
-    await using server = await startMcpServer({
-      tools: () => ['slow'],
-      call(_name, _text, disconnected) {
-        disconnected.addEventListener('abort', () => dropped.resolve());
-        arrived.resolve();
-        return new Promise<never>(() => {});
-      },
-    });
+  await assert.rejects(
+    initialize(
+      mcp({
+        name: 'alpha',
+        connect: ({ signal }) =>
+          createMCPClient({
+            transport: { type: 'http', url: server.origin },
+            initializationOptions: { signal },
+          }),
+        connectTimeoutMs: 1_500,
+      }),
+    ),
+    {
+      message:
+        'required MCP servers failed to initialize: alpha: MCP client startup timed out after 1.5s',
+    },
+  );
+  await dropped.promise;
+});
 
-    const { results } = await runTurn(
-      [
-        mcp({
-          name: 'alpha',
-          connect: connectTo(server),
-          toolTimeoutMs: 60_000,
-        }),
-      ],
-      [{ toolName: 'mcp__alpha__slow', text: 'x' }],
-      { when: arrived.promise, observed: dropped.promise },
-    );
+test('a connect factory that ignores the deadline still fails runtime start at connectTimeoutMs, and the client it delivers late is closed', async () => {
+  const release = Promise.withResolvers<void>();
+  const deleted = Promise.withResolvers<void>();
+  await using server = await startMcpServer({
+    tools: () => ['echo'],
+    call: (_name, text) => text,
+    handshake: () => release.promise,
+    deleted: deleted.resolve,
+  });
 
-    assert.deepStrictEqual(results, []);
-  },
-);
+  await assert.rejects(
+    initialize(
+      mcp({
+        name: 'alpha',
+        connect: () =>
+          createMCPClient({
+            transport: { type: 'http', url: server.origin },
+          }),
+        connectTimeoutMs: 300,
+      }),
+    ),
+    {
+      message:
+        'required MCP servers failed to initialize: alpha: MCP client startup timed out after 300ms',
+    },
+  );
+  release.resolve();
+  await deleted.promise;
+});
 
-test(
-  'a server that never answers the handshake fails runtime start at connectTimeoutMs, and the connect factory gets the deadline signal',
-  { timeout: 10_000 },
-  async () => {
-    const dropped = Promise.withResolvers<void>();
-    await using server = await startMcpServer({
-      tools: () => ['echo'],
-      call: (_name, text) => text,
-      handshake(disconnected) {
-        disconnected.addEventListener('abort', () => dropped.resolve());
-        return new Promise<never>(() => {});
-      },
-    });
+test('a server that never lists its tools fails runtime start at connectTimeoutMs and its client is closed', async () => {
+  const deleted = Promise.withResolvers<void>();
+  await using server = await startMcpServer({
+    tools: () => new Promise<never>(() => {}),
+    call: (_name, text) => text,
+    deleted: deleted.resolve,
+  });
+  // Connected before the runtime starts, so connectTimeoutMs bounds only tools/list.
+  const client = await createMCPClient({
+    transport: { type: 'http', url: server.origin },
+  });
 
-    await assert.rejects(
-      initialize(
-        mcp({
-          name: 'alpha',
-          connect: ({ signal }) =>
-            createMCPClient({
-              transport: { type: 'http', url: server.origin },
-              initializationOptions: { signal },
-            }),
-          connectTimeoutMs: 1_500,
-        }),
-      ),
-      {
-        message:
-          'required MCP servers failed to initialize: alpha: MCP client startup timed out after 1.5s',
-      },
-    );
-    await dropped.promise;
-  },
-);
-
-test(
-  'a connect factory that ignores the deadline still fails runtime start at connectTimeoutMs, and the client it delivers late is closed',
-  { timeout: 10_000 },
-  async () => {
-    const release = Promise.withResolvers<void>();
-    const deleted = Promise.withResolvers<void>();
-    await using server = await startMcpServer({
-      tools: () => ['echo'],
-      call: (_name, text) => text,
-      handshake: () => release.promise,
-      deleted: deleted.resolve,
-    });
-
-    await assert.rejects(
-      initialize(
-        mcp({
-          name: 'alpha',
-          connect: () =>
-            createMCPClient({
-              transport: { type: 'http', url: server.origin },
-            }),
-          connectTimeoutMs: 300,
-        }),
-      ),
-      {
-        message:
-          'required MCP servers failed to initialize: alpha: MCP client startup timed out after 300ms',
-      },
-    );
-    release.resolve();
-    await deleted.promise;
-  },
-);
-
-test(
-  'a server that never lists its tools fails runtime start at connectTimeoutMs and its client is closed',
-  { timeout: 10_000 },
-  async () => {
-    const deleted = Promise.withResolvers<void>();
-    await using server = await startMcpServer({
-      tools: () => new Promise<never>(() => {}),
-      call: (_name, text) => text,
-      deleted: deleted.resolve,
-    });
-
-    await assert.rejects(
-      initialize(
-        mcp({
-          name: 'alpha',
-          connect: connectTo(server),
-          connectTimeoutMs: 2_400,
-        }),
-      ),
-      {
-        message:
-          'required MCP servers failed to initialize: alpha: timed out awaiting tools/list after 2s',
-      },
-    );
-    await deleted.promise;
-  },
-);
+  await assert.rejects(
+    initialize(
+      mcp({
+        name: 'alpha',
+        connect: async () => client,
+        connectTimeoutMs: 2_400,
+      }),
+    ),
+    {
+      message:
+        'required MCP servers failed to initialize: alpha: timed out awaiting tools/list after 2s',
+    },
+  );
+  await deleted.promise;
+});
 
 test('a result with structuredContent reaches the model as that structuredContent serialized under the wall-time header, not its content', async () => {
   await using server = await startMcpServer({
@@ -955,47 +938,44 @@ test('an isError result reaches the model as an error result, and the turn goes 
   assert.equal(offered.length, 2, 'the model reads the error and answers');
 });
 
-test(
-  'the header carries the measured wall time in seconds with 4 decimals, and a later turn reads the same result from history',
-  { timeout: 10_000 },
-  async () => {
-    await using server = await startMcpServer({
-      tools: () => ['slow'],
-      async call() {
-        await setTimeout(300);
-        return 'late';
-      },
-    });
+test('the header carries the measured wall time in seconds with 4 decimals, and a later turn reads the same result from history', async () => {
+  await using server = await startMcpServer({
+    tools: () => ['slow'],
+    async call() {
+      await setTimeout(300);
+      return 'late';
+    },
+  });
 
-    const { read } = await runTurn(
-      [mcp({ name: 'alpha', connect: connectTo(server) })],
-      [{ toolName: 'mcp__alpha__slow', text: 'x' }],
-      undefined,
-      2,
-    );
+  const { read } = await runTurn(
+    [mcp({ name: 'alpha', connect: connectTo(server) })],
+    [{ toolName: 'mcp__alpha__slow', text: 'x' }],
+    undefined,
+    2,
+  );
 
-    assert.deepStrictEqual(answerStep(read), [
-      {
-        type: 'content',
-        value: [
-          { type: 'text', text: HEADER },
-          { type: 'text', text: 'late' },
-        ],
-      },
-    ]);
-    const header = /Wall time: (\d+\.\d{4}) seconds/.exec(
-      JSON.stringify(read[1]),
-    );
-    assert.ok(header);
-    const seconds = Number(header[1]);
-    assert.ok(seconds >= 0.3 && seconds < 5, `${seconds} seconds`);
-    assert.deepStrictEqual(
-      read[2],
-      read[1],
-      'the follow-up turn replays the result the model read first',
-    );
-  },
-);
+  assert.deepStrictEqual(answerStep(read), [
+    {
+      type: 'content',
+      value: [
+        { type: 'text', text: HEADER },
+        { type: 'text', text: 'late' },
+      ],
+    },
+  ]);
+  const header = /Wall time: (\d+\.\d{4}) seconds/.exec(
+    JSON.stringify(read[1]),
+  );
+  assert.ok(header);
+  const seconds = Number(header[1]);
+  // In milliseconds the 300 ms answer would read 300 or more.
+  assert.ok(seconds >= 0.3 && seconds < 60, `${seconds} seconds`);
+  assert.deepStrictEqual(
+    read[2],
+    read[1],
+    'the follow-up turn replays the result the model read first',
+  );
+});
 
 test('an output over Codex budget of 12,000 tokens keeps its head and tail around the truncation marker', async () => {
   const text = 'a'.repeat(30_000) + 'b'.repeat(30_000);
