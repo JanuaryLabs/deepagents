@@ -13,10 +13,7 @@ import {
 
 await preCommit([
   new Sync({
-    stage: [
-      '**/tsconfig*.json',
-      'apps/evals-web-runner/frontend/src/evals.openapi',
-    ],
+    stage: ['**/tsconfig*.json'],
   }),
   new Format(),
   new NoNumericPins(),

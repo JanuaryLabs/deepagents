@@ -107,9 +107,7 @@
         },
         "external": [
           "@deepagents/agent",
-          "@deepagents/toolbox",
           "@deepagents/text2sql",
-          "@deepagents/orchestrator",
           "@deepagents/context",
           "@deepagents/elements",
           "@deepagents/devtool-history",

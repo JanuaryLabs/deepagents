@@ -68,6 +68,8 @@ from that package to restore the sidebar state saved by `SidebarProvider`.
 
 ### `apps/evals-web-runner/frontend`
 
+Deleted on 2026-12-05 with the rest of `apps/evals-web-runner`; this section and its links describe the app as it was, in git history.
+
 Ownership:
 
 - `@zukhruf/shadcn` supplies the eval runner's primitives.
@@ -126,6 +128,8 @@ The docs UI owns documentation components; DevTool management compositions
 remain in the DevTool packages.
 
 ## Documentation drift
+
+`apps/evals-web-runner` was deleted on 2026-12-05; the paragraph below describes it as it was.
 
 [`../../../apps/evals-web-runner/AGENTS.md`](../../../apps/evals-web-runner/AGENTS.md)
 now points UI work to `@zukhruf/shadcn`. Generated data hooks remain

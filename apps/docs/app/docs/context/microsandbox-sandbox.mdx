@@ -166,21 +166,6 @@ const sandbox = await createMicrosandboxSandbox({
 
 If `readiness` throws, the factory disposes the sandbox and rethrows the error.
 
-## Image cache demo
-
-The Text2SQL demo shows the local image-cache flow:
-
-```bash
-node demo/microsandbox-text2sql/bootstrap.ts
-node demo/microsandbox-text2sql/demo-microsandbox.ts
-```
-
-`bootstrap.ts` exports the shared daemon image from Buildx as an OCI archive and
-loads it directly into the local Microsandbox cache with the SDK's
-`Image.load()`. The demo then uses
-`createMicrosandboxSandbox({ configure })` with `image(...)` and `pullPolicy('never')` so a
-missing local image fails clearly instead of trying a registry pull.
-
 ## Error handling
 
 All package-owned errors extend `MicrosandboxSandboxError`:

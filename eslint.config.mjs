@@ -34,7 +34,6 @@ export default defineConfig(
     basePath: import.meta.dirname,
     ignores: [
       'apps/docs/**',
-      'apps/evals-web-runner/frontend/**',
       'packages/devtool/history/**',
       'packages/devtool/host/ui/**',
       'packages/elements/src/index.ts',

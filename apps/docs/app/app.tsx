@@ -21,16 +21,6 @@ const packages = [
       'Context, chat orchestration, and portable sandbox tooling for LLM apps.',
     href: '/docs/context',
   },
-  {
-    name: '@deepagents/orchestrator',
-    description: 'Multi-agent workflow coordination and task distribution.',
-    href: '/docs/orchestrator',
-  },
-  {
-    name: '@deepagents/toolbox',
-    description: 'Hacker News search, a scratchpad tool, and repo inspection.',
-    href: '/docs/toolbox',
-  },
 ];
 
 const features = [

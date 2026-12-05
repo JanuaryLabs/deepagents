@@ -121,12 +121,12 @@ Papers backing implementations in `packages/agent/src/lib/patterns/`.
 
 ### Plan-and-Solve Framework
 
-- **Location:** `notes/planning.md:13-21` and `packages/orchestrator/src/lib/deepplan/plan-and-solve.ts`
+- **Location:** `notes/planning.md:13-21` and `packages/orchestrator/src/lib/deepplan/plan-and-solve.ts` (deleted 2026-12-05, #5815; read it in git history)
 - **Context:** A formal design pattern consisting of user message, planner agent, executor agent, and replanner agent components.
 
 ### LLM Compiler
 
-- **Location:** `packages/orchestrator/src/lib/deepresearch.v1.ts:309`
+- **Location:** `packages/orchestrator/src/lib/deepresearch.v1.ts:309` (deleted 2026-12-05, #5815; read it in git history)
 - **Context:** Mentioned as one of the planning modules from whitepapers to integrate into the deepresearch agent.
 
 ---
