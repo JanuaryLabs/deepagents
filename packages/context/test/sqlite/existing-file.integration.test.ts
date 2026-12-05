@@ -155,9 +155,11 @@ describe('SqliteContextStore on an existing file', () => {
     ]);
   });
 
-  it('rewrites and deletes the search rows of messages the previous release wrote', async () => {
+  it('gives each search row the previous release wrote its rowid entry on install, so a rewrite and a delete find it', async () => {
     await using database = await sqlite.database();
     database.connection.exec(PREVIOUS_RELEASE_CONTEXT_DDL);
+    // Two writers of msg-1 could each leave a row under the previous release's
+    // DELETE-then-INSERT outside a transaction.
     database.connection.exec(`
       INSERT INTO chats (id, userId, title, metadata, createdAt, updatedAt)
         VALUES ('chat-1', 'user-1', 'Trip planning', NULL, 1793038911000, 1793038911000);
@@ -166,14 +168,37 @@ describe('SqliteContextStore on an existing file', () => {
         ('msg-2', 'chat-1', 'msg-1', 'assistant', 'message', '${assistantMessage}', 1761480001000);
       INSERT INTO messages_fts (messageId, chatId, name, content) VALUES
         ('msg-1', 'chat-1', 'user', '${userMessage}'),
-        ('msg-2', 'chat-1', 'assistant', '${assistantMessage}');
+        ('msg-2', 'chat-1', 'assistant', '${assistantMessage}'),
+        ('msg-1', 'chat-1', 'user', '${userMessage}');
     `);
     database.connection.close();
 
     using connection = open(database.path);
     SqliteContextStore.declaration.apply(connection, { rows: 'keep' });
     SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
+    SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
     const store = new SqliteContextStore(connection);
+
+    assert.deepStrictEqual(
+      connection
+        .prepare(
+          `SELECT r.messageId, r.ftsRowid FROM messages_fts_rowids r
+           JOIN messages_fts f ON f.rowid = r.ftsRowid AND f.messageId = r.messageId
+           ORDER BY r.messageId`,
+        )
+        .all()
+        .map((row) => ({ ...row })),
+      [
+        { messageId: 'msg-1', ftsRowid: 3 },
+        { messageId: 'msg-2', ftsRowid: 2 },
+      ],
+    );
+    assert.deepStrictEqual(
+      (await store.searchMessages('chat-1', 'harbour'))
+        .map((hit) => hit.message.id)
+        .sort(),
+      ['msg-1', 'msg-2'],
+    );
 
     await store.addMessage({
       id: 'msg-2',
