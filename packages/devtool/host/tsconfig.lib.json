@@ -24,7 +24,7 @@
       "path": "../../react/input/tsconfig.lib.json"
     },
     {
-      "path": "../../experimental/tsconfig.lib.json"
+      "path": "../../agent/tsconfig.lib.json"
     }
   ]
 }

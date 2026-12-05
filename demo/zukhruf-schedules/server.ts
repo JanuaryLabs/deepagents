@@ -2,10 +2,10 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { styleText } from 'node:util';
 
+import { type HttpEnv, http } from '@deepagents/agent/http';
+import { schedulesHttp } from '@deepagents/agent/schedules/http';
 import { devtool } from '@deepagents/devtool';
 import { tracesHttp } from '@deepagents/devtool/traces';
-import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
-import { schedulesHttp } from '@deepagents/experimental/zukhruf/schedules/http';
 
 import { scheduled, traceTelemetry } from './agent.ts';
 import runtime from './run.ts';

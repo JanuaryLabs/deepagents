@@ -6,15 +6,15 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 
-import { VirtualSandboxEnvironment } from '@deepagents/context';
-import declaration from '@deepagents/demo-zukhruf-simple';
 import {
   AgentRuntime,
   EmbeddedAgentStorage,
   defineAgent,
   defineSandbox,
   defineStack,
-} from '@deepagents/experimental/zukhruf';
+} from '@deepagents/agent';
+import { VirtualSandboxEnvironment } from '@deepagents/context';
+import declaration from '@deepagents/demo-zukhruf-simple';
 
 test('SimpleAgent discovers and executes a website tool through native WebMCP', async () => {
   await using server = createServer((_request, response) => {

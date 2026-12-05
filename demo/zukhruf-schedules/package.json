@@ -5,9 +5,9 @@
   "type": "module",
   "description": "Runnable Zukhruf Scheduled Tasks showcase managed from the DevTool, backed by pg-boss and PGlite.",
   "dependencies": {
+    "@deepagents/agent": "*",
     "@deepagents/context": "*",
     "@deepagents/devtool": "*",
-    "@deepagents/experimental": "*",
     "just-bash": "^3.6.0",
     "pg-boss": "^12.40.0"
   },

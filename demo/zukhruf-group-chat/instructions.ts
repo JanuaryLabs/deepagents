@@ -1,5 +1,5 @@
+import { defineInstructions } from '@deepagents/agent';
 import { role } from '@deepagents/context';
-import { defineInstructions } from '@deepagents/experimental/zukhruf';
 
 import { transcriptPath } from './environment.ts';
 

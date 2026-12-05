@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { AgentRuntime } from '@deepagents/agent';
 import createCodingAgent from '@deepagents/demo-zukhruf-dynamic-subagents';
-import { AgentRuntime } from '@deepagents/experimental/zukhruf';
 
 import stack from './stack.ts';
 

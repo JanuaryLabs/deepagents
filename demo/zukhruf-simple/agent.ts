@@ -4,15 +4,15 @@ import { openai } from '@ai-sdk/openai';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { defineAgent } from '@deepagents/agent';
+import { mcp } from '@deepagents/agent/mcp';
+import { uploads } from '@deepagents/agent/uploads';
 import {
   cacheLikelyCold,
   messagesExceed,
   tokensExceed,
 } from '@deepagents/compaction';
 import { fileTelemetry } from '@deepagents/devtool/traces';
-import { defineAgent } from '@deepagents/experimental/zukhruf';
-import { mcp } from '@deepagents/experimental/zukhruf/mcp';
-import { uploads } from '@deepagents/experimental/zukhruf/uploads';
 
 import instructions from './instructions.ts';
 import sandbox from './sandbox.ts';

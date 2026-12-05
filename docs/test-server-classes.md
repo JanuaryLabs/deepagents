@@ -106,12 +106,12 @@ native `AsyncDisposableStack.use/defer/move`. Their callers retain disposal.
 - `packages/context/test/sqlserver/branching.test.ts`
 - `packages/context/test/sqlserver/fts.test.ts`
 - `packages/context/test/sqlserver/delete-chat.test.ts`
-- `packages/experimental/src/zukhruf/queue/pg-boss.turn-queue.contract.test.ts`
-- `packages/experimental/src/zukhruf/queue/crash-recovery.integration.test.ts`
-- `packages/experimental/src/zukhruf/runtime/conversation-status/pg-boss-change-source.contract.test.ts`
-- `packages/experimental/src/zukhruf/plugins/conversation-scheduling/scheduling.integration.test.ts`
-- `packages/experimental/src/zukhruf/plugins/conversation-scheduling/pg-boss.wake-scheduler.contract.test.ts`
-- `packages/experimental/src/zukhruf/plugins/schedules/scheduled-tasks.integration.test.ts`
+- `packages/agent/src/queue/pg-boss.turn-queue.contract.test.ts`
+- `packages/agent/src/queue/crash-recovery.integration.test.ts`
+- `packages/agent/src/runtime/conversation-status/pg-boss-change-source.contract.test.ts`
+- `packages/agent/src/plugins/conversation-scheduling/scheduling.integration.test.ts`
+- `packages/agent/src/plugins/conversation-scheduling/pg-boss.wake-scheduler.contract.test.ts`
+- `packages/agent/src/plugins/schedules/scheduled-tasks.integration.test.ts`
 
 ## Self-audit
 
@@ -216,7 +216,7 @@ compatibility exception remains.
 
 - `NX_DAEMON=false npx nx run-many --targets=typecheck,lint,test --projects=@deepagents/test --parallel=1 --skip-nx-cache`
 - Each consumer project: `NX_DAEMON=false npx nx run @deepagents/<project>:test --skip-nx-cache --args="--test-concurrency=2 <the affected files listed above>"`
-- `NX_DAEMON=false npx nx run-many --targets=typecheck --projects=@deepagents/context,@deepagents/experimental,@deepagents/text2sql --parallel=1 --skip-nx-cache`
+- `NX_DAEMON=false npx nx run-many --targets=typecheck --projects=@deepagents/context,@deepagents/agent,@deepagents/text2sql --parallel=1 --skip-nx-cache`
 - Source and generated-output searches found no removed container API symbols or
   old module paths. The five runtime classes contain no static methods. Public
   export assertions passed. `git diff --check` passed.

@@ -1,7 +1,7 @@
 # demo-zukhruf-durable-turns
 
 The **durable-turns** showcase for the Zukhruf harness
-(`@deepagents/experimental/zukhruf`). The file layout _is_ the configuration:
+(`@deepagents/agent`). The file layout _is_ the configuration:
 
 - `agent.ts` — the root declaration and its permitted `specialist` subagent.
 - `instructions.ts` — the system prompt fragments.

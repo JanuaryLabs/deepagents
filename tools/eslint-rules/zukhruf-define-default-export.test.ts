@@ -31,7 +31,7 @@ test('a define* call that is the default export of its file passes', async () =>
   // Act
   const findings = await lint(
     [
-      `import { defineAgent } from '@deepagents/experimental/zukhruf';`,
+      `import { defineAgent } from '@deepagents/agent';`,
       `export default defineAgent({ name: 'root' as const });`,
     ].join('\n'),
   );
@@ -44,7 +44,7 @@ test('a define* call bound to a named export is reported', async () => {
   // Act
   const findings = await lint(
     [
-      `import { defineAgent } from '@deepagents/experimental/zukhruf';`,
+      `import { defineAgent } from '@deepagents/agent';`,
       `export const specialist = defineAgent({ name: 'specialist' });`,
     ].join('\n'),
   );
@@ -64,7 +64,7 @@ test('a second define* call in a file is reported, even nested in the default ex
   // Act
   const findings = await lint(
     [
-      `import { defineSandbox, defineAgent } from '@deepagents/experimental/zukhruf';`,
+      `import { defineSandbox, defineAgent } from '@deepagents/agent';`,
       `export default defineAgent({`,
       `  sandbox: defineSandbox(environment),`,
       `});`,
@@ -86,7 +86,7 @@ test('a define* call that a default-exported function returns passes', async () 
   // Act
   const findings = await lint(
     [
-      `import { defineTool } from '@deepagents/experimental/zukhruf';`,
+      `import { defineTool } from '@deepagents/agent';`,
       `export default function replyToGroup(post: (message: string) => void) {`,
       `  return defineTool({ execute: post });`,
       `}`,
@@ -101,7 +101,7 @@ test('a define* call that a default-exported arrow function returns passes', asy
   // Act
   const findings = await lint(
     [
-      `import { defineInstructions } from '@deepagents/experimental/zukhruf';`,
+      `import { defineInstructions } from '@deepagents/agent';`,
       `export default (name: string) => defineInstructions(name);`,
     ].join('\n'),
   );
@@ -114,7 +114,7 @@ test('a define* call that a named-exported function returns is reported', async 
   // Act
   const findings = await lint(
     [
-      `import { defineInstructions } from '@deepagents/experimental/zukhruf';`,
+      `import { defineInstructions } from '@deepagents/agent';`,
       `export function participantInstructions(name: string) {`,
       `  return defineInstructions(name);`,
       `}`,
@@ -132,7 +132,7 @@ test('a define* call returned from a function nested in the default export is re
   // Act
   const findings = await lint(
     [
-      `import { defineStack } from '@deepagents/experimental/zukhruf';`,
+      `import { defineStack } from '@deepagents/agent';`,
       `export default function participants(count: number) {`,
       `  for (let index = 0; index < count; index++) {`,
       `    return defineStack(async () => resources);`,
@@ -152,7 +152,7 @@ test('a define* function imported under another name is reported by its import',
   // Act
   const findings = await lint(
     [
-      `import { defineTool as tool } from '@deepagents/experimental/zukhruf';`,
+      `import { defineTool as tool } from '@deepagents/agent';`,
       `export const reply = tool({ execute: () => ({}) });`,
     ].join('\n'),
   );
@@ -172,7 +172,7 @@ test('a define* function called through a namespace import is reported', async (
   // Act
   const findings = await lint(
     [
-      `import * as zukhruf from '@deepagents/experimental/zukhruf';`,
+      `import * as zukhruf from '@deepagents/agent';`,
       `export const root = zukhruf.defineAgent({ name: 'root' });`,
     ].join('\n'),
   );
@@ -188,7 +188,7 @@ test('a define* function of another module is not a Zukhruf define* call', async
   // Act
   const findings = await lint(
     [
-      `import { defineAgent } from '@deepagents/experimental';`,
+      `import { defineAgent } from '@deepagents/context';`,
       `export const one = defineAgent({});`,
       `export const two = defineAgent({});`,
     ].join('\n'),
@@ -205,7 +205,7 @@ test('a Zukhruf function that is not a define* function is not counted', async (
       `import {`,
       `  assertCommunication,`,
       `  defineAgent,`,
-      `} from '@deepagents/experimental/zukhruf';`,
+      `} from '@deepagents/agent';`,
       `assertCommunication(first);`,
       `export default defineAgent({ name: 'root' });`,
     ].join('\n'),

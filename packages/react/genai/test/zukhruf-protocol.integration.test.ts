@@ -17,7 +17,6 @@ import { createRoot } from 'react-dom/client';
 import { test, vi } from 'vitest';
 import { z } from 'zod';
 
-import { VirtualSandboxEnvironment } from '@deepagents/context';
 import {
   type AgentHistoryItem,
   AgentRuntime,
@@ -28,13 +27,14 @@ import {
   defineSandbox,
   defineStack,
   defineTool,
-} from '@deepagents/experimental/zukhruf';
+} from '@deepagents/agent';
 import {
   type ConversationOwnerEvent,
   type HttpEnv,
   type HttpProjection,
   http,
-} from '@deepagents/experimental/zukhruf/http';
+} from '@deepagents/agent/http';
+import { VirtualSandboxEnvironment } from '@deepagents/context';
 import {
   AgentProvider,
   TurnRefusedError,

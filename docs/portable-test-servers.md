@@ -12,13 +12,13 @@ involved. Cleanup instructions are in [Test Primitives](../TEST_PRIMITIVES.md).
 
 ## Removed and proof
 
-| Removed surface                                                           | Consumers measured before editing                                                                       | Behavioral observation                                                                                                                                                     |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nx pre/post task plugin and its invocation-owned teardown                 | One registration in `nx.json`; `packages/test/src/nx-plugin.ts`; its integration test file              | Independent Node processes acquire the same server without Nx or setup. Servers survive process exit and explicit stop allows recreation.                                  |
-| Database requirement tags                                                 | `packages/context/project.json`, `packages/experimental/project.json`, `packages/text2sql/project.json` | Representative database suites executed in all three projects with no provisioning plugin.                                                                                 |
-| Global setup, environment registry, publishing APIs and override branches | Three database helper callers, one barrel export, and the setup-only MySQL test                         | All three helpers previously failed on malformed legacy registry data; after removal, the integration suite runs with that same malformed value inherited by every worker. |
-| Test package dependency on `@nx/devkit`                                   | `packages/test/package.json` and its workspace entry in `package-lock.json`                             | Package build, typecheck, lint and tests run without the plugin import. Root Nx dependencies remain for the workspace.                                                     |
-| Provisioning-only assertions and current lifecycle instructions           | `container.integration.test.ts`, `AGENTS.md`, `TEST_PRIMITIVES.md`                                      | Unavailable Docker still fails explicitly. Historical Nx report is marked superseded rather than rewritten.                                                                |
+| Removed surface                                                           | Consumers measured before editing                                                                | Behavioral observation                                                                                                                                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nx pre/post task plugin and its invocation-owned teardown                 | One registration in `nx.json`; `packages/test/src/nx-plugin.ts`; its integration test file       | Independent Node processes acquire the same server without Nx or setup. Servers survive process exit and explicit stop allows recreation.                                  |
+| Database requirement tags                                                 | `packages/context/project.json`, `packages/agent/project.json`, `packages/text2sql/project.json` | Representative database suites executed in all three projects with no provisioning plugin.                                                                                 |
+| Global setup, environment registry, publishing APIs and override branches | Three database helper callers, one barrel export, and the setup-only MySQL test                  | All three helpers previously failed on malformed legacy registry data; after removal, the integration suite runs with that same malformed value inherited by every worker. |
+| Test package dependency on `@nx/devkit`                                   | `packages/test/package.json` and its workspace entry in `package-lock.json`                      | Package build, typecheck, lint and tests run without the plugin import. Root Nx dependencies remain for the workspace.                                                     |
+| Provisioning-only assertions and current lifecycle instructions           | `container.integration.test.ts`, `AGENTS.md`, `TEST_PRIMITIVES.md`                               | Unavailable Docker still fails explicitly. Historical Nx report is marked superseded rather than rewritten.                                                                |
 
 Searches for the removed plugin, database tags, strict `requireServer` lookup,
 and Nx ownership label return no matches in active source/configuration/docs.
@@ -107,7 +107,7 @@ Consumer checks used these Nx targets (each with `--skip-nx-cache`):
 
 ```sh
 nx run @deepagents/context:test --args='test/postgres/delete-chat.test.ts test/sqlserver/delete-chat.test.ts test/sqlserver/fts.test.ts'
-nx run @deepagents/experimental:test --args='src/zukhruf/queue/pg-boss.turn-queue.contract.test.ts'
+nx run @deepagents/agent:test --args='src/queue/pg-boss.turn-queue.contract.test.ts'
 nx run @deepagents/text2sql:test --args='test/fs/postgres-fs.integration.test.ts test/fs/mssql-fs.integration.test.ts'
 ```
 

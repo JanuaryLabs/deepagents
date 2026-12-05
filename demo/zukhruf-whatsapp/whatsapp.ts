@@ -6,7 +6,7 @@ import {
   type AgentHost,
   AgentRuntime,
   EmbeddedAgentStorage,
-} from '@deepagents/experimental/zukhruf';
+} from '@deepagents/agent';
 
 import createParticipantAgent, { type WhatsAppParticipant } from './agent.ts';
 import participantStack from './stack.ts';

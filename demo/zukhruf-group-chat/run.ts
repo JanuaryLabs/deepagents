@@ -1,7 +1,7 @@
 import { consumeStream, createUIMessageStream } from 'ai';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
-import { AgentRuntime } from '@deepagents/experimental/zukhruf';
+import { AgentRuntime } from '@deepagents/agent';
 
 import declaration from './agent.ts';
 import {

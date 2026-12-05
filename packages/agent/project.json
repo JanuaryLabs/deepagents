@@ -1,0 +1,28 @@
+{
+  "name": "@deepagents/agent",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/agent/src",
+  "projectType": "library",
+  "tags": ["test:docker"],
+  "targets": {
+    "build": {
+      "executor": "@nx/esbuild:esbuild",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "additionalEntryPoints": [
+          "packages/agent/src/providers/codex/index.ts",
+          "packages/agent/src/providers/claude/index.ts",
+          "packages/agent/src/plugins/mcp/index.ts",
+          "packages/agent/src/plugins/http/index.ts",
+          "packages/agent/src/plugins/conversation-scheduling/index.ts",
+          "packages/agent/src/plugins/schedules/index.ts",
+          "packages/agent/src/plugins/schedules/http.ts",
+          "packages/agent/src/plugins/opentelemetry/index.ts",
+          "packages/agent/src/plugins/uploads/index.ts",
+          "packages/agent/src/plugins/uploads/http.ts"
+        ],
+        "assets": []
+      }
+    }
+  }
+}

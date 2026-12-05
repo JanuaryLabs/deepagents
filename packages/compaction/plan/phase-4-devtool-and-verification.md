@@ -15,7 +15,7 @@ contract. Earlier phases must already have passed their acceptance checks.
 - Existing `CompactionEvent` definition/emission if final display needs a minimal
   additional field; do not add a second event transport or accounting store.
 - `packages/compaction/README.md`, relevant compaction paragraphs of
-  `packages/experimental/src/zukhruf/DESIGN.md` and root docs.
+  `packages/agent/src/DESIGN.md` and root docs.
 - `demo/zukhruf-simple/agent.ts` and its README only as needed for a viable
   full-input budget and accurate instructions.
 
@@ -70,8 +70,8 @@ changed dependency or an unresolved failure. Use Nx, not raw `tsc`.
 ```sh
 npx nx run @deepagents/compaction:typecheck
 npx nx run @deepagents/compaction:test
-npx nx run @deepagents/experimental:typecheck
-npx nx run @deepagents/experimental:test --args="--test-timeout=60000 src/zukhruf/runtime/compaction.integration.test.ts"
+npx nx run @deepagents/agent:typecheck
+npx nx run @deepagents/agent:test --args="--test-timeout=60000 src/runtime/compaction.integration.test.ts"
 npx nx run @deepagents/devtool-ui:typecheck
 npx nx run @deepagents/devtool-ui:test --run src/routes/chat-compact.test.tsx
 npx nx run @deepagents/demo-zukhruf-simple:typecheck
@@ -90,7 +90,7 @@ Verified 2026-09-22:
 | Check                                                                              | Result                                                                  | Log                                      |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------- |
 | `nx run @deepagents/compaction:test`                                               | 22 passed                                                               | `/tmp/compaction-final-package-test.log` |
-| `nx run @deepagents/experimental:test` with the Phase 2 command override           | 18 passed, zero failures                                                | `/tmp/compaction-final-runtime-test.log` |
+| `nx run @deepagents/agent:test` with the Phase 2 command override                  | 18 passed, zero failures                                                | `/tmp/compaction-final-runtime-test.log` |
 | `nx run @deepagents/context:test` with focused branching/preparation command below | 27 passed                                                               | `/tmp/compaction-context-test.log`       |
 | `nx run @deepagents/devtool-ui:test --run src/routes/chat-compact.test.tsx`        | 4 passed                                                                | `/tmp/compaction-devtool-test.log`       |
 | `nx run @deepagents/demo-zukhruf-simple:typecheck`                                 | Passed, including compaction/context/experimental dependency typechecks | `/tmp/compaction-final-typecheck.log`    |

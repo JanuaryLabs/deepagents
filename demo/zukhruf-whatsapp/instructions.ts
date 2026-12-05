@@ -1,5 +1,5 @@
+import { defineInstructions } from '@deepagents/agent';
 import { role } from '@deepagents/context';
-import { defineInstructions } from '@deepagents/experimental/zukhruf';
 
 export default function participantInstructions({
   name,

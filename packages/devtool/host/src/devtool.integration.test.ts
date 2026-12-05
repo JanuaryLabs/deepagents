@@ -14,17 +14,17 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 
-import { VirtualSandboxEnvironment } from '@deepagents/context';
-import { devtool } from '@deepagents/devtool';
-import { fileTelemetry, tracesHttp } from '@deepagents/devtool/traces';
 import {
   AgentRuntime,
   EmbeddedAgentStorage,
   defineAgent,
   defineSandbox,
   defineStack,
-} from '@deepagents/experimental/zukhruf';
-import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
+} from '@deepagents/agent';
+import { type HttpEnv, http } from '@deepagents/agent/http';
+import { VirtualSandboxEnvironment } from '@deepagents/context';
+import { devtool } from '@deepagents/devtool';
+import { fileTelemetry, tracesHttp } from '@deepagents/devtool/traces';
 
 const DEVTOOL_PREFIX = '/devtool';
 const USER_HEADER = 'x-test-user';

@@ -1,6 +1,6 @@
 import { openai } from '@ai-sdk/openai';
 
-import { defineAgent } from '@deepagents/experimental/zukhruf';
+import { defineAgent } from '@deepagents/agent';
 
 import researcher from '../researcher/agent.ts';
 import instructions from './instructions.ts';

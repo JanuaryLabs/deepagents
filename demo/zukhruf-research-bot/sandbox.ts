@@ -1,5 +1,5 @@
+import { defineSandbox } from '@deepagents/agent';
 import { VirtualSandboxEnvironment } from '@deepagents/context';
-import { defineSandbox } from '@deepagents/experimental/zukhruf';
 
 /**
  * The research bot never touches a filesystem, but zukhruf requires every

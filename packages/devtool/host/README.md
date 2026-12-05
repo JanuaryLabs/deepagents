@@ -17,10 +17,10 @@ UI:
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 
+import { AgentRuntime, defineAgent } from '@deepagents/agent';
+import { type HttpEnv, http } from '@deepagents/agent/http';
 import { devtool } from '@deepagents/devtool';
 import { fileTelemetry, tracesHttp } from '@deepagents/devtool/traces';
-import { AgentRuntime, defineAgent } from '@deepagents/experimental/zukhruf';
-import { type HttpEnv, http } from '@deepagents/experimental/zukhruf/http';
 
 const traceTelemetry = fileTelemetry({ path: './telemetry.jsonl' });
 const runtime = new AgentRuntime(
@@ -86,7 +86,7 @@ labelled as not recorded.
 
 `schedules` appears only when the runtime installs `schedules()` and the host
 passes `schedulesHttp(scheduled)` from
-`@deepagents/experimental/zukhruf/schedules/http` to `http()`. The authenticated
+`@deepagents/agent/schedules/http` to `http()`. The authenticated
 projection provides task creation and editing, pause/resume, archive/purge, Run
 now, per-task runs, cancellation, explicit review, and the owner-wide
 pending-review inbox. Omitting the projection removes the discovery capability
@@ -103,8 +103,7 @@ For this example, `/devtool` and `/devtool/` load the shell, assets load beneath
 ## Spans to your own collector
 
 `fileTelemetry()` is the `openTelemetry()` plugin of
-`@deepagents/experimental/zukhruf/opentelemetry` on a tracer provider that
+`@deepagents/agent/opentelemetry` on a tracer provider that
 appends Halo JSONL. To send the same spans to your own collector in production,
 use that plugin directly; its options are documented in the
-[Zukhruf section](../../experimental/README.md#deepagentsexperimentalzukhruf)
-of the experimental README.
+[README of `@deepagents/agent`](../../agent/README.md).

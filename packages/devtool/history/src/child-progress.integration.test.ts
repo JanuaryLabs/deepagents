@@ -6,15 +6,12 @@ import { setImmediate } from 'node:timers/promises';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import type { AgentHistoryItem, ChildProgress } from '@deepagents/agent';
 import {
   ChildProgressList,
   type RuntimeEvent,
   RuntimeEventsProvider,
 } from '@deepagents/devtool-history';
-import type {
-  AgentHistoryItem,
-  ChildProgress,
-} from '@deepagents/experimental/zukhruf';
 
 test('DevTool projects owner events into bounded child rows for the selected project and resyncs on ready', async () => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>');

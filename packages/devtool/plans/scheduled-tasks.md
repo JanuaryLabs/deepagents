@@ -21,7 +21,7 @@ implemented first useful core.
 
 ## Current foundation
 
-- `@deepagents/experimental/zukhruf/schedules` owns PostgreSQL/PGlite task and
+- `@deepagents/agent/schedules` owns PostgreSQL/PGlite task and
   run persistence, recurrence, workers, run review state, and lifecycle
   mutations.
 - `schedules()` returns a reusable plugin definition. Each initialized `AgentHost`
@@ -53,13 +53,13 @@ Read these before implementing a phase:
 
 - [`../PLAN.md`](../PLAN.md) — devtool ownership, current UI, HTTP, package,
   verification, and dirty-tree state;
-- [`../../experimental/src/zukhruf/DESIGN.md`](../../experimental/src/zukhruf/DESIGN.md)
+- [`../../agent/src/DESIGN.md`](../../agent/src/DESIGN.md)
   — declaration/runtime lifetimes, scheduling, durability, and plugin boundaries;
-- [`../../experimental/src/zukhruf/plugins/schedules/scheduled-tasks.ts`](../../experimental/src/zukhruf/plugins/schedules/scheduled-tasks.ts)
+- [`../../agent/src/plugins/schedules/scheduled-tasks.ts`](../../agent/src/plugins/schedules/scheduled-tasks.ts)
   — authoritative task/run state and PostgreSQL transactions;
-- [`../../experimental/src/zukhruf/plugins/schedules/index.ts`](../../experimental/src/zukhruf/plugins/schedules/index.ts)
+- [`../../agent/src/plugins/schedules/index.ts`](../../agent/src/plugins/schedules/index.ts)
   — AgentRuntime schedule adapter and public control surface;
-- [`../../experimental/src/zukhruf/plugins/schedules/http.ts`](../../experimental/src/zukhruf/plugins/schedules/http.ts),
+- [`../../agent/src/plugins/schedules/http.ts`](../../agent/src/plugins/schedules/http.ts),
   [`../host/ui/src/routes/scheduled.tsx`](../host/ui/src/routes/scheduled.tsx),
   and [`../host/ui/src/app/schedules-data.ts`](../host/ui/src/app/schedules-data.ts)
   — the optional HTTP projection, routed workspace, and browser data boundary;

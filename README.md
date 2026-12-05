@@ -11,7 +11,8 @@ chat flows, and Text2SQL assistants.
 | `@deepagents/context`          | Store, render, and resolve context fragments; persist chat history; run agent bash tools in virtual or Docker sandboxes.       |
 | `@deepagents/elements`         | Define, validate, and serialize interactive-element catalogs shared by server runtimes and React renderers.                    |
 | `@deepagents/evals`            | Run LLM evals with datasets, scorers, persistence, and reports.                                                                |
-| `@deepagents/experimental`     | Ship unstable provider, reminder, and Zukhruf runtime surfaces before they graduate into stable packages.                      |
+| `@deepagents/agent`            | Declare and run durable background agents with the Zukhruf runtime, its plugins, and the Codex and Claude providers.           |
+| `@deepagents/experimental`     | Ship unstable surfaces, such as the coding-agent reminders, before they graduate into stable packages.                         |
 | `@deepagents/text2sql`         | Convert natural language to SQL, index database schemas, and run validated SQL through the package `sql` CLI inside a sandbox. |
 | `@deepagents/devtool`          | Serve the Zukhruf development UI and expose correlated trace recording through `@deepagents/devtool/traces`.                   |
 | `@deepagents/devtool-history`  | Render the reusable DevTool history view for Zukhruf conversations.                                                            |
@@ -30,8 +31,8 @@ chat flows, and Text2SQL assistants.
 `react-dom` in the same range, and `@zukhruf/ui` as a peer dependency.
 
 `@deepagents/react-genai` declares `ai@^7.0.153` and
-`@ai-sdk/react@^4.0.157` as dependencies. `@deepagents/experimental` declares
-`@ai-sdk/otel@^1.0.181` for its `zukhruf/opentelemetry` plugin. These ranges allow dependency updates within each
+`@ai-sdk/react@^4.0.157` as dependencies. `@deepagents/agent` declares
+`@ai-sdk/otel@^1.0.181` for its `opentelemetry` plugin. These ranges allow dependency updates within each
 package's major version.
 
 The message contexts are exported from `@deepagents/react-genai` as

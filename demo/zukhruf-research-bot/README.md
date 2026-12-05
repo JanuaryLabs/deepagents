@@ -1,7 +1,7 @@
 # demo-zukhruf-research-bot
 
 An asynchronous **multi-agent research bot** on the Zukhruf background agent
-runtime (`@deepagents/experimental/zukhruf`). It uses independent conversations
+runtime (`@deepagents/agent`). It uses independent conversations
 and durable mailboxes instead of blocking `agent.asTool()` calls.
 
 ```text

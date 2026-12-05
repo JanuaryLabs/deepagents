@@ -62,7 +62,7 @@ render(
 
 ## The transport
 
-`ZukhrufChatTransport` is the client of the Zukhruf session protocol, `http()` of `@deepagents/experimental/zukhruf/http`. Build it once per page load from the server's `GET /info`, and give it to `AgentProvider`:
+`ZukhrufChatTransport` is the client of the Zukhruf session protocol, `http()` of `@deepagents/agent/http`. Build it once per page load from the server's `GET /info`, and give it to `AgentProvider`:
 
 ```ts
 const transport = await ZukhrufChatTransport.discover('/api/zukhruf/info', {

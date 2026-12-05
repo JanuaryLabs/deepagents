@@ -7,7 +7,7 @@ import {
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 
-import type { CompactionEvent } from '@deepagents/experimental/zukhruf';
+import type { CompactionEvent } from '@deepagents/agent';
 import { ZukhrufChatTransport } from '@deepagents/react-genai';
 
 import { FakeClock } from '../testing/fake-clock.tsx';

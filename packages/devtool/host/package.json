@@ -47,14 +47,14 @@
     "hono": "^4.12.33"
   },
   "peerDependencies": {
-    "@deepagents/context": "7.16.0",
-    "@deepagents/experimental": "7.16.0"
+    "@deepagents/agent": "7.16.0",
+    "@deepagents/context": "7.16.0"
   },
   "devDependencies": {
     "@ai-sdk/provider": "4.0.40",
+    "@deepagents/agent": "7.16.0",
     "@deepagents/context": "7.16.0",
     "@deepagents/devtool-history": "7.16.0",
-    "@deepagents/experimental": "7.16.0",
     "@deepagents/react-genai": "7.16.0",
     "@deepagents/react-input": "7.16.0",
     "@sinonjs/fake-timers": "^15.4.0",

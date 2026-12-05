@@ -29,7 +29,7 @@
     }
   },
   "dependencies": {
-    "@deepagents/experimental": "7.16.0",
+    "@deepagents/agent": "7.16.0",
     "cn": "^0.4.0",
     "lucide-react": "^1.77.0"
   },

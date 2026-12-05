@@ -1,8 +1,4 @@
-import {
-  EmbeddedAgentStorage,
-  Team,
-  defineStack,
-} from '@deepagents/experimental/zukhruf';
+import { EmbeddedAgentStorage, Team, defineStack } from '@deepagents/agent';
 
 export default defineStack(async (resources) => {
   await EmbeddedAgentStorage.install({ directory: import.meta.dirname });

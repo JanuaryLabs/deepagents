@@ -141,7 +141,7 @@ const root = defineAgent({
 });
 ```
 
-`defineAgent` comes from `@deepagents/experimental/zukhruf`. Supply the
+`defineAgent` comes from `@deepagents/agent`. Supply the
 summarization model explicitly. `triggers` is a non-empty array of predicates;
 Zukhruf evaluates them in order and stops at the first match (OR). The threshold
 helpers require a positive safe integer and match strictly above the threshold,
@@ -240,7 +240,7 @@ without replacing history. Summarization usage is included in conversation usage
 ### Lifecycle events
 
 Zukhruf emits AI SDK `data-compaction` chunks on the turn stream. Their typed
-payload, `CompactionEvent`, is exported from `@deepagents/experimental/zukhruf`.
+payload, `CompactionEvent`, is exported from `@deepagents/agent`.
 Events with the same `id` belong to one evaluation:
 
 | `data.status` | Meaning                                                    | Details                                                                   |

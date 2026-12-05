@@ -82,12 +82,12 @@ direction above. Change this section if the user steers the contract.
 
 ## Ownership and accounting
 
-| Location                                                  | Responsibility                                                                                                                 |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/compaction`                                     | Message estimate, optional counter, safe replacement, summary generation, candidate budget validation, pure trigger predicates |
-| `packages/experimental/src/zukhruf/runtime/compaction.ts` | Full-request estimate, usage observation, baseline validity/persistence, checkpoint projection, lifecycle events               |
-| Existing context/SDK hook composition                     | Deliver the effective prepared request to the runtime; only change when a focused probe proves data is missing                 |
-| DevTool                                                   | Display estimated request counts and their scope; do not recalculate usage or own another accounting state                     |
+| Location                                   | Responsibility                                                                                                                 |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/compaction`                      | Message estimate, optional counter, safe replacement, summary generation, candidate budget validation, pure trigger predicates |
+| `packages/agent/src/runtime/compaction.ts` | Full-request estimate, usage observation, baseline validity/persistence, checkpoint projection, lifecycle events               |
+| Existing context/SDK hook composition      | Deliver the effective prepared request to the runtime; only change when a focused probe proves data is missing                 |
+| DevTool                                    | Display estimated request counts and their scope; do not recalculate usage or own another accounting state                     |
 
 Use these definitions consistently:
 
@@ -131,11 +131,11 @@ Updated from the implementation on 2026-09-22.
   one summary call, safe candidate composition, explicit `cannot-fit` results.
 - [triggers.ts](../src/triggers.ts): `tokens` estimates full prepared input, including instructions and
   tools; ordered OR evaluation lives in the runtime.
-- [runtime compaction](../../experimental/src/zukhruf/runtime/compaction.ts):
+- [runtime compaction](../../agent/src/runtime/compaction.ts):
   already has `onStart`, `prepareStep`, `onStepStart`, `onStepEnd`, prefix hashing,
   checkpoint metadata, cache observations, and persistent `data-compaction`.
   It persists inputUsage with a verified prefix and request scope.
-- [turn executor](../../experimental/src/zukhruf/runtime/agent-turn-executor.ts):
+- [turn executor](../../agent/src/runtime/agent-turn-executor.ts):
   composes declaration/plugin/collaboration tools; forwards native SDK callbacks.
 - [context agent](../../context/src/lib/agent.ts): `#withPrepareStep` applies
   context/mailbox/reminder changes before the compaction preparation callback.
