@@ -1243,7 +1243,8 @@ Only deleting the session removes it (see Session delete and archive).
 - **Idle** means `conversationStatusOf` is not `active`: no turn queued or running, and the chain
   head waits on no approval or client input. A failed latest turn (`systemError`) is idle.
 - **Arm.** `SandboxIdleStop` is a settle follow-up (see Settle follow-ups): its `run(chat)` runs
-  from the settle intent every settled turn records, sub-agents included, at least once. When the
+  from the settle intent every settled turn records, sub-agents included, at least once, and does
+  its reads and its schedule inside the chat's tree admission. When the
   chat's sandbox can stop, its idle time is a number and the chat is idle, it schedules a wake on
   `storage.sandboxIdleWakes` (a `PgBossWakeScheduler` on `<turn queue>-sandbox-idle`, polled every
   0.5 s) at the latest turn's `finishedAt` plus the idle time. The wake id is a UUIDv5 of
@@ -1283,9 +1284,9 @@ Only deleting the session removes it (see Session delete and archive).
   60 s). A running turn is cancelled only after the mark, so the wake can find the chat still
   `active` and stop nothing; that turn's settle then arms a stop at its `finishedAt`, since the idle
   time is none, and so does each turn that collaboration runs in an archived sub-agent. Unarchive
-  starts nothing; the next turn's `resume()` does. An arm that read the chat before the mark and
-  schedules after the archive's cancel leaves its stop pending; when it fires, it stops a sandbox
-  that is already stopped.
+  starts nothing; the next turn's `resume()` does. An arm reads the chat and schedules inside the
+  tree's admission, so it comes wholly before the archive's mark, and the archive cancels its stop,
+  or wholly after it, and its stop is due at once.
 - **Fire.** The handler checks the payload against the wake's id, which covers its due time (not
   against `runAt`: pg-boss delivers a retry later, at its backoff), then, inside the
   tree's `residency.admit`, stops only when the chat's latest turn is still the wake's and the chat
