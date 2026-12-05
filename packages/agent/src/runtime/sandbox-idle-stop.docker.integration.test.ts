@@ -77,7 +77,13 @@ async function postgresStorage(
   resources: AsyncDisposableStack,
   database: PostgresDatabase,
 ) {
-  const boss = new PgBoss({ connectionString: database.connectionString });
+  // pg-boss gives up a connect after 10 s of its own, and a loaded shared
+  // server can take longer to accept one: like the pool's, its connects
+  // wait until the test's limit.
+  const boss = new PgBoss({
+    connectionString: database.connectionString,
+    connectionTimeoutMillis: 0,
+  });
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
@@ -280,6 +286,23 @@ async function armedStop(boss: PgBoss, t: TestContext) {
   );
 }
 
+/**
+ * How long after its turn finished the stop is due: the settle arms it at the
+ * finish of the turn it is keyed on plus the idle time, whenever the settle
+ * runs.
+ */
+async function dueAfterFinish(
+  storage: AgentStorage,
+  stop: SandboxIdleWake,
+  dueAt: Date,
+) {
+  assert.ok(stop.turnId, 'the stop is keyed on a turn');
+  const finishedAt = (await storage.streams.store.getStream(stop.turnId))
+    ?.finishedAt;
+  assert.equal(typeof finishedAt, 'number', "the stop's turn has finished");
+  return dueAt.getTime() - Number(finishedAt);
+}
+
 /** Approves every tool call the chat's head waits on, as a client answers it. */
 async function approveHead(host: AgentHost) {
   const head = (await host.observe(conversation).engine.getMessages()).at(-1);
@@ -422,14 +445,10 @@ void describe.each(storages, ({ name, open }) =>
         const first = await bashOutput(
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
-        const settledAt = Date.now();
         const container = await chatContainer(namespace);
         const afterTurn = await containerStatus(namespace);
-        // The stop is due idleTimeoutMs after the turn finished, which is no
-        // later than its stream closing here: so at most that long from now,
-        // and later than now.
-        const dueAfterSettled =
-          (await armedStop(boss, t)).startAfter.getTime() - settledAt;
+        const stop = await armedStop(boss, t);
+        const due = await dueAfterFinish(storage, stop.data, stop.startAfter);
         await containerExited(namespace, t.signal);
         const second = await bashOutput(
           await host.enqueue(conversation, userTurn('turn-2', 'second')),
@@ -439,13 +458,13 @@ void describe.each(storages, ({ name, open }) =>
         assert.deepStrictEqual(
           {
             afterTurn,
-            dueAfterIdleTime: dueAfterSettled > 0 && dueAfterSettled <= 4_000,
+            dueAfterFinish: due,
             turns: [first, second],
             container: (await chatContainer(namespace)).id,
           },
           {
             afterTurn: 'running',
-            dueAfterIdleTime: true,
+            dueAfterFinish: 4_000,
             turns: [
               bashSucceeded(hostname),
               bashSucceeded(`kept\n${hostname}`),
@@ -769,15 +788,15 @@ void describe.each(storages, ({ name, open }) =>
         );
         looked.resolve();
         const second = await bashOutput(later);
-        const settledAt = Date.now();
         const afterLater = (await (await chatContainer(namespace)).inspect())
           .State;
         const laterStop = await waitFor(
           async () => {
-            const job = (await boss.findJobs(IDLE_QUEUE)).find(
+            const job = (await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE)).find(
               ({ id }) => id !== earlier.id,
             );
             assert.equal(job?.state, 'created');
+            assert.ok(job);
             return job;
           },
           { signal: t.signal },
@@ -785,7 +804,11 @@ void describe.each(storages, ({ name, open }) =>
         await containerExited(namespace, t.signal);
 
         const container = await chatContainer(namespace);
-        const dueAfterSettled = laterStop.startAfter.getTime() - settledAt;
+        const laterDue = await dueAfterFinish(
+          storage,
+          laterStop.data,
+          laterStop.startAfter,
+        );
         assert.deepStrictEqual(
           {
             earlierWhileLaterRuns,
@@ -794,8 +817,7 @@ void describe.each(storages, ({ name, open }) =>
               sameStart: beforeLater?.StartedAt === afterLater?.StartedAt,
             },
             second,
-            laterDueAfterIdleTime:
-              dueAfterSettled > 0 && dueAfterSettled <= 20_000,
+            laterDueAfterFinish: laterDue,
           },
           {
             earlierWhileLaterRuns: 'cancelled',
@@ -804,7 +826,7 @@ void describe.each(storages, ({ name, open }) =>
               sameStart: true,
             },
             second: bashSucceeded(`${container.id.slice(0, 12)}\n`),
-            laterDueAfterIdleTime: true,
+            laterDueAfterFinish: 20_000,
           },
         );
       } finally {
@@ -1614,7 +1636,7 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
       resources.use(await testPostgres.database()),
     );
     let rootCalls = 0;
-    let waited: { prompt: string; at: number } | undefined;
+    let waitedPrompt: string | undefined;
     // Spawns the child and waits for it, then answers only once the test
     // has looked at both containers.
     const rootModel = new MockLanguageModelV4({
@@ -1639,7 +1661,7 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
             input: JSON.stringify({ timeout_ms: 60_000 }),
           });
         }
-        waited ??= { prompt: JSON.stringify(prompt), at: Date.now() };
+        waitedPrompt ??= JSON.stringify(prompt);
         await answer.promise;
         return textResult('root done');
       },
@@ -1683,39 +1705,43 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
       child: await soleStatus(childNamespace),
       parent: await soleStatus(rootNamespace),
       parentChat: (await host.observe(conversation).conversationStatus()).type,
-      waitedForChild: waited?.prompt.includes('"timed_out":false'),
+      waitedForChild: waitedPrompt?.includes('"timed_out":false'),
     };
-    // The child's turn ended before the wait returned, so its stop is due
-    // at most idleTimeoutMs after that, and later than it.
-    const childDueAfterWait =
-      childStop.startAfter.getTime() - (waited?.at ?? Infinity);
+    const childDue = await dueAfterFinish(
+      storage,
+      childStop.data,
+      childStop.startAfter,
+    );
     answer.resolve();
     await Array.fromAsync(turn.stream);
-    const settledAt = Date.now();
-    const parentDueAfterSettled =
-      (await armedStop(boss, t)).startAfter.getTime() - settledAt;
+    const parentStop = await armedStop(boss, t);
+    const parentDue = await dueAfterFinish(
+      storage,
+      parentStop.data,
+      parentStop.startAfter,
+    );
     await containerExited(rootNamespace, t.signal);
     assert.deepStrictEqual(await soleStatus(rootNamespace), ['exited']);
 
     assert.deepStrictEqual(
       {
         childStop: childStop.data.conversation.chatId !== conversation.chatId,
-        childDueAfterIdleTime:
-          childDueAfterWait > 0 && childDueAfterWait <= 3_000,
+        parentStop: parentStop.data.conversation.chatId,
+        childDueAfterFinish: childDue,
         childStopped,
-        parentDueAfterIdleTime:
-          parentDueAfterSettled > 0 && parentDueAfterSettled <= 3_000,
+        parentDueAfterFinish: parentDue,
       },
       {
         childStop: true,
-        childDueAfterIdleTime: true,
+        childDueAfterFinish: 3_000,
         childStopped: {
           child: ['exited'],
           parent: ['running'],
           parentChat: 'active',
           waitedForChild: true,
         },
-        parentDueAfterIdleTime: true,
+        parentStop: conversation.chatId,
+        parentDueAfterFinish: 3_000,
       },
     );
   } finally {

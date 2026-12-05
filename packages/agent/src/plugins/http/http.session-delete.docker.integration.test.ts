@@ -103,7 +103,13 @@ async function postgresStorage(
   resources: AsyncDisposableStack,
   database: PostgresDatabase,
 ) {
-  const boss = new PgBoss({ connectionString: database.connectionString });
+  // pg-boss gives up a connect after 10 s of its own, and a loaded shared
+  // server can take longer to accept one: like the pool's, its connects
+  // wait until the test's limit.
+  const boss = new PgBoss({
+    connectionString: database.connectionString,
+    connectionTimeoutMillis: 0,
+  });
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
@@ -1603,6 +1609,9 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
     let holdResume = false;
     const resumeHeld = Promise.withResolvers<void>();
     const sandboxGone = Promise.withResolvers<void>();
+    // The DELETE reaches the sandbox only once it has stopped waiting for
+    // the turn; what it does after that is no part of the wait.
+    const waitEnded = Promise.withResolvers<number>();
     let holderOpens = 0;
     const resumes: string[] = [];
     const holderDocker = new DockerSandboxEnvironment({
@@ -1648,6 +1657,7 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
     const deleterEnvironment: SandboxEnvironment = {
       open: (chat) => deleterDocker.open(chat),
       delete: async (chat) => {
+        waitEnded.resolve(performance.now());
         await deleterDocker.delete(chat);
         sandboxGone.resolve();
         await settledOrphans(holder.boss, sessionId, t.signal, {
@@ -1688,7 +1698,7 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
 
     const started = performance.now();
     const response = await answer(await deleteSession(deleting.app, sessionId));
-    const elapsed = performance.now() - started;
+    const waitedForTurn = (await waitEnded.promise) - started;
     // A turn the holder's borrow refused dead-letters; one it reopened for
     // would see its cancelled stream and end without one.
     const orphans = (
@@ -1700,8 +1710,8 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
     assert.deepStrictEqual(
       {
         response,
-        waited: elapsed >= SHUTDOWN_TIMEOUT_MS,
-        bounded: elapsed < SHUTDOWN_TIMEOUT_MS + SHUTDOWN_MARGIN_MS,
+        waited: waitedForTurn >= SHUTDOWN_TIMEOUT_MS,
+        bounded: waitedForTurn < SHUTDOWN_TIMEOUT_MS + SHUTDOWN_MARGIN_MS,
         resumes,
         orphans,
         holderOpens,
