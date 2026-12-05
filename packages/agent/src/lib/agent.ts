@@ -4,14 +4,10 @@ import {
   type GenerateTextResult,
   type ModelMessage,
   Output,
-  type StreamTextResult,
   type ToolCallRepairFunction,
   type ToolChoice,
   type ToolExecutionOptions,
   type ToolSet,
-  type UIDataTypes,
-  type UIMessage,
-  type UITools,
   dynamicTool,
   generateText,
   isStepCount,
@@ -61,8 +57,6 @@ export function agent<Output, CIn = ContextVariables, COut = CIn>(
   return new Agent<Output, CIn, COut>(config);
 }
 
-export type ResponseMessage = UIMessage<unknown, UIDataTypes, UITools>;
-
 export type AgentModel = LanguageModelV4;
 /** The AI SDK output spec of an agent whose structured output is `O`. */
 export type AgentOutput<O> = Output.Output<O, DeepPartial<O>, never>;
@@ -74,16 +68,6 @@ export type OutputExtractorFn<O = unknown> = (
 export type PrepareHandoffFn = (
   messages: ModelMessage[],
 ) => void | Promise<void>;
-export type PrepareEndFn<C, _O = unknown> = (config: {
-  messages: ResponseMessage[];
-  responseMessage: ResponseMessage;
-  contextVariables: C & SwarmContext;
-  abortSignal?: AbortSignal;
-}) =>
-  | StreamTextResult<ToolSet, any, any>
-  | Promise<StreamTextResult<ToolSet, any, any>>
-  | undefined
-  | void;
 
 export interface CreateAgent<
   Output,
@@ -95,8 +79,6 @@ export interface CreateAgent<
   // Description of what this agent does, to be included in handoff tool description
   handoffDescription?: string;
   prepareHandoff?: PrepareHandoffFn;
-  // Runs AFTER this agent finishes; receives the updated state
-  prepareEnd?: PrepareEndFn<COut, Output>;
   handoffs?: Handoffs<CIn, COut>;
   tools?: ToolSet;
   model: AgentModel;
@@ -111,7 +93,6 @@ export class Agent<Output = unknown, CIn = ContextVariables, COut = CIn> {
   parent?: Agent<unknown, any, any>;
   handoffs: Handoffs<CIn, COut>;
   readonly prepareHandoff?: PrepareHandoffFn;
-  readonly prepareEnd?: PrepareEndFn<COut, Output>;
   readonly internalName: string;
   readonly handoff: Handoff<CIn>;
   readonly handoffToolName: transfer_tool;
@@ -133,7 +114,6 @@ export class Agent<Output = unknown, CIn = ContextVariables, COut = CIn> {
     this.toolChoice = config.toolChoice || 'auto';
     this.handoffs = config.handoffs ?? [];
     this.prepareHandoff = config.prepareHandoff;
-    this.prepareEnd = config.prepareEnd;
     this.output = config.output;
     this.internalName = snakecase(config.name);
     this.providerOptions = config.providerOptions;

@@ -112,11 +112,11 @@ Papers backing implementations in `packages/text2sql/src/lib/synthesis/extractor
 
 ## Agent Planning Patterns
 
-Papers backing implementations in `packages/agent/src/lib/patterns/`.
+Papers behind the planning patterns once in `packages/agent/src/lib/patterns/` (deleted 2026-12-05, #5694; read them in git history).
 
 ### Plan-and-Act Framework
 
-- **Location:** `packages/agent/src/lib/patterns/plan_and_act/plan_and_act.ts:162`
+- **Location:** `packages/agent/src/lib/patterns/plan_and_act/plan_and_act.ts:162` (deleted 2026-12-05, #5694)
 - **Context:** Implementation of the Plan-and-Act framework that separates high-level planning from low-level execution with dynamic replanning.
 
 ### Plan-and-Solve Framework

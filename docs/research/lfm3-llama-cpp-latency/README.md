@@ -7,7 +7,7 @@ Research started 2026-11-07. This folder records experiments to reduce LFM3 late
 
 ## Context
 
-The `lfm` export in [`packages/agent/src/lib/models.ts`](../../../packages/agent/src/lib/models.ts) creates an AI SDK model for `LiquidAI/LFM3-1.7B-GGUF:BF16`. It defaults to Llama.app's llama.cpp router at `http://127.0.0.1:9931/v1`; set `LLAMA_BASE_URL` to use another endpoint. The helper connects to an existing server; it does not start Llama.app or install the model.
+The experiments used the `lfm` export of the legacy `packages/agent/src/lib/models.ts` (deleted 2026-12-05 with no consumer; read it in git history). It was `createOpenAICompatible({ name: 'llama', baseURL: process.env.LLAMA_BASE_URL ?? 'http://127.0.0.1:9931/v1' })` from `@ai-sdk/openai-compatible`, called with `LiquidAI/LFM3-1.7B-GGUF:BF16`, against Llama.app's llama.cpp router. It connects to an existing server; it does not start Llama.app or install the model.
 
 The first goal is to reduce time to first token for chat, then for long prompts. The next goal is faster decoding. Prefer engine settings in `~/.config/llama/models.user.ini`; change the `lfm` client only when the engine cannot address the issue.
 

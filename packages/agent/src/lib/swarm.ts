@@ -8,18 +8,13 @@ import {
   type StreamTextTransform,
   type Tool,
   type ToolSet,
-  type UIDataTypes,
   type UIMessage,
-  type UIMessagePart,
-  type UITools,
   convertToModelMessages,
-  createUIMessageStream,
   generateId,
   generateText,
   isStepCount,
   smoothStream,
   streamText,
-  toUIMessageStream,
 } from 'ai';
 import chalk from 'chalk';
 
@@ -29,12 +24,7 @@ import {
   type AgentOutput,
   type ContextVariables,
 } from './agent.ts';
-import {
-  last,
-  messageToUiMessage,
-  toToolsContext,
-  user,
-} from './stream_utils.ts';
+import { messageToUiMessage, toToolsContext } from './stream_utils.ts';
 
 /**
  * Handoff state the swarm keeps on the context variables: a transfer tool
@@ -70,7 +60,7 @@ export async function generate<O, CIn, COut = CIn>(
     model: agent.model,
     instructions: agent.instructions(contextVariables),
     messages: await convertToModelMessages(
-      Array.isArray(messages) ? messages : [user(messages)],
+      Array.isArray(messages) ? messages : [messageToUiMessage(messages)],
       { ignoreIncompleteToolCalls: true, tools },
     ),
     repairToolCall: agent.repairToolCall(config?.abortSignal),
@@ -117,7 +107,7 @@ export async function execute<O, CIn, COut = CIn>(
     model: agent.model,
     instructions: agent.instructions(contextVariables),
     messages: await convertToModelMessages(
-      Array.isArray(messages) ? messages : [user(messages)],
+      Array.isArray(messages) ? messages : [messageToUiMessage(messages)],
       { ignoreIncompleteToolCalls: true, tools },
     ),
     stopWhen: isStepCount(25),
@@ -150,8 +140,6 @@ export async function execute<O, CIn, COut = CIn>(
   });
   return stream;
 }
-
-export const stream = execute;
 
 export const prepareStep = <CIn>(
   agent: Agent<unknown, CIn, any>,
@@ -190,93 +178,6 @@ export const prepareStep = <CIn>(
     return await prepareAgent(model, nextAgent, messages, contextVariables);
   };
 };
-
-export function swarm<CIn>(
-  agent: Agent<unknown, CIn, any>,
-  messages: UIMessage[] | string,
-  contextVariables: CIn & SwarmContext,
-  abortSignal?: AbortSignal,
-) {
-  const originalMessages = Array.isArray(messages)
-    ? messages
-    : [messageToUiMessage(messages)];
-  const tools = agent.toToolset();
-  return createUIMessageStream({
-    originalMessages,
-    generateId: generateId,
-    async execute({ writer }) {
-      const stream = await execute(agent, originalMessages, contextVariables, {
-        abortSignal,
-      });
-      const parts: UIMessagePart<UIDataTypes, UITools>[] = [];
-
-      writer.merge(
-        toUIMessageStream({
-          stream: stream.stream,
-          tools,
-          sendFinish: false,
-          sendStart: true,
-          onEnd: (event) => {
-            parts.push(...event.responseMessage.parts);
-          },
-        }),
-      );
-      await stream.consumeStream({ onError: console.error });
-      await last(stream.stream);
-
-      if ((await stream.finishReason) === 'interrupted') {
-        writer.write({ type: 'finish', finishReason: 'interrupted' });
-        return;
-      }
-      if (!agent.prepareEnd) return;
-
-      while (true) {
-        if (contextVariables.currentActiveAgent === undefined) {
-          console.warn(
-            `swarm: active agent was never set, so no prepareEnd call will be made`,
-          );
-          return;
-        }
-        if (contextVariables.currentActiveAgent === agent.internalName) {
-          console.warn(
-            `swarm: active agent is the root agent, so no prepareEnd call will be made`,
-          );
-          return;
-        }
-        const responseMessage = { id: '', parts, role: 'assistant' } as const;
-
-        const streamOrPromise = agent.prepareEnd({
-          responseMessage,
-          messages: [...originalMessages, responseMessage],
-          contextVariables,
-          abortSignal,
-        });
-        const stream = await Promise.resolve(streamOrPromise);
-        if (!stream) break;
-
-        writer.merge(
-          toUIMessageStream({
-            stream: stream.stream,
-            tools,
-            sendFinish: false,
-            sendStart: false,
-            onEnd: (event) => {
-              parts.push(...event.responseMessage.parts);
-            },
-          }),
-        );
-        await stream.consumeStream({ onError: console.error });
-        await last(stream.stream);
-        if ((await stream.finishReason) === 'interrupted') {
-          writer.write({ type: 'finish', finishReason: 'interrupted' });
-          return;
-        }
-      }
-
-      writer.write({ type: 'finish' });
-    },
-  });
-}
 
 export async function prepareAgent<CIn>(
   defaultModel: AgentModel,
