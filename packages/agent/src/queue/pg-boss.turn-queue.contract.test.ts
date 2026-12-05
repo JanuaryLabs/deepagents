@@ -874,8 +874,12 @@ void suite.each(turnQueueContracts, (contract) =>
         );
         void _consumer;
 
-        await waitFor(t, () => orphans.length >= 1, 'the orphan is reconciled');
-        // Give the settle, and a retry of the dead-letter job, time to show.
+        await waitFor(
+          t,
+          () => deadLetterStates.length >= 1 && warnings.length >= 1,
+          'the orphan is settled and its settle rejection is warned',
+        );
+        // Give a retry of the dead-letter job time to reconcile it again.
         await sleep(2_000);
         assert.deepStrictEqual(
           { orphans, deadLetterStates, warnings },

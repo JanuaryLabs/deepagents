@@ -226,7 +226,7 @@ credentials through its normal authentication configuration.
 ### Database servers
 
 The `@zukhruf/nx/test` plugin infers `test` targets from `*.test.*` files outside
-Vitest projects. It supplies the command, reporters, and a 240-second per-test
+Vitest projects. It supplies the command, reporters, and a 300-second per-test
 timeout. Compaction and devtool-history override the timeout to 10 seconds.
 `nx.json` adds module mocks and the build dependency. JUnit reports are written
 to each project's `test-results.xml`.

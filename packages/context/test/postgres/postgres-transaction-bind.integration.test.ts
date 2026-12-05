@@ -190,40 +190,36 @@ test('a nested postgresTransaction on a transaction discards only its own writes
   );
 });
 
-test(
-  'bound stores run on the transaction client alone, so a one-client pool completes',
-  { timeout: 30_000 },
-  async () => {
-    await using database = await testPostgres.database();
-    const pool = database.pool({ max: 1 });
-    const store = await PostgresContextStore.open(
-      await withPostgresContextTables({ pool }),
-    );
-    const streams = await PostgresStreamStore.open(
-      await withPostgresStreamTables({ pool }),
-    );
+test('bound stores run on the transaction client alone, so a one-client pool completes', async () => {
+  await using database = await testPostgres.database();
+  const pool = database.pool({ max: 1 });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  const streams = await PostgresStreamStore.open(
+    await withPostgresStreamTables({ pool }),
+  );
 
-    await postgresTransaction(pool, async (tx) => {
-      const boundStore = store.bind(tx);
-      const boundStreams = streams.bind(tx);
-      await boundStore.createChat({ id: 'chat-1', userId: 'user-1' });
-      await boundStore.updateChat('chat-1', () => ({ title: 'Admitted' }));
-      await boundStreams.createStream(stream('stream-1'));
-      await boundStreams.updateStream('stream-1', () => ({
-        status: 'running',
-      }));
-      assert.equal((await boundStore.getChat('chat-1'))?.title, 'Admitted');
-    });
+  await postgresTransaction(pool, async (tx) => {
+    const boundStore = store.bind(tx);
+    const boundStreams = streams.bind(tx);
+    await boundStore.createChat({ id: 'chat-1', userId: 'user-1' });
+    await boundStore.updateChat('chat-1', () => ({ title: 'Admitted' }));
+    await boundStreams.createStream(stream('stream-1'));
+    await boundStreams.updateStream('stream-1', () => ({
+      status: 'running',
+    }));
+    assert.equal((await boundStore.getChat('chat-1'))?.title, 'Admitted');
+  });
 
-    assert.deepStrictEqual(
-      {
-        title: (await store.getChat('chat-1'))?.title,
-        status: await streams.getStreamStatus('stream-1'),
-      },
-      { title: 'Admitted', status: 'running' },
-    );
-  },
-);
+  assert.deepStrictEqual(
+    {
+      title: (await store.getChat('chat-1'))?.title,
+      status: await streams.getStreamStatus('stream-1'),
+    },
+    { title: 'Admitted', status: 'running' },
+  );
+});
 
 test('a store bound to a finished transaction refuses to query instead of using a released client', async () => {
   await using database = await testPostgres.database();

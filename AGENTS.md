@@ -30,7 +30,7 @@ node --test --no-warnings --test-timeout=60000 path/to/package/test/file.test.ts
 ```
 
 - The `@zukhruf/nx/test` plugin in `nx.json` infers `test` targets from `*.test.*`
-  files outside Vitest projects. The default per-test timeout is 240 seconds;
+  files outside Vitest projects. The default per-test timeout is 300 seconds;
   `nx.json` enables module mocks and builds before tests. Pass
   `--args="--test-timeout=<ms> path/to/file.test.ts"` to override the timeout and
   test selection. Paths are relative to the project root. Compaction and

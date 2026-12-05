@@ -137,6 +137,16 @@ export default defineConfig(
       ],
     },
   },
+  // The @zukhruf/nx/test plugin gives every inferred test target a 300 s
+  // per-test limit (its ADR 0004 default; nx.json sets no timeout). A shorter
+  // limit on one test also counts its setup on a loaded concurrent runner and
+  // fails there, not on the code (#6951, #7315).
+  {
+    files: tests,
+    rules: {
+      'zukhruf/no-short-test-timeout': ['error', { minimum: 300_000 }],
+    },
+  },
   // @opentelemetry/semantic-conventions 1.44 deprecates the gen_ai attribute
   // names: they moved to the GenAI semantic-conventions repository, which
   // publishes no npm package yet (backlog #3610). By name: the constants are
