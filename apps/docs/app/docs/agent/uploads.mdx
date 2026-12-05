@@ -1,0 +1,57 @@
+---
+title: Uploads
+description: Store composer uploads in the conversation sandbox and publish files the agent produces
+---
+
+`uploads({ directory })` stores the files a user attaches in the
+conversation's sandbox, under an absolute directory the host picks, and tells
+the model each turn where the attached files are. Every agent of the tree also
+gets a `publish_upload` tool, which turns a file it wrote below that directory
+into a link the user can open.
+
+```ts title="agent.ts"
+import { defineAgent } from '@deepagents/agent';
+import { uploads } from '@deepagents/agent/uploads';
+
+export const imageUploads = uploads({
+  directory: '/workspace/.uploads',
+  mediaTypes: ['image/jpeg', 'image/png'],
+});
+
+export default defineAgent({
+  // model, sandbox, instructions
+  plugins: [imageUploads],
+});
+```
+
+| Option       | Purpose                                                                        |
+| ------------ | ------------------------------------------------------------------------------ |
+| `directory`  | absolute sandbox directory; files land at `<userId>/<sessionId>/<fileId>`      |
+| `mediaTypes` | the kinds your model reads; any other upload answers 415. Default: all of them |
+| `publicUrl`  | the absolute mount of `http()`, so `publish_upload` returns an absolute link   |
+
+Accepted kinds: PNG, JPEG, WebP, GIF, HEIC/HEIF, MP4, QuickTime, MP3, M4A and
+WAV.
+
+## Over HTTP
+
+`uploadsHttp` adds the upload and download routes to `http()`. You choose the
+maximum size; discovery advertises it with the accepted media types, so a
+composer can refuse an oversize file before it uploads.
+
+```ts title="server.ts"
+import { http } from '@deepagents/agent/http';
+import { uploadsHttp } from '@deepagents/agent/uploads/http';
+
+import { imageUploads } from './agent.ts';
+
+app.route(
+  '/zukhruf/v1',
+  http(host, uploadsHttp(imageUploads, { maxBytes: 20 * 1024 * 1024 })),
+);
+```
+
+`POST /session/:sessionId/uploads` stores a file. `GET /session/:sessionId/uploads/:fileId` serves it
+with byte ranges, so media elements can seek. An archived session is
+read-only: an upload answers 409, while earlier files still read. Both routes
+answer 404 for a deleted session.

@@ -4,6 +4,12 @@ import { Link, href } from 'react-router';
 
 const packages = [
   {
+    name: '@deepagents/agent',
+    description:
+      'Durable background agents: declarations, a queue-backed runtime, and plugins.',
+    href: '/docs/agent',
+  },
+  {
     name: '@deepagents/text2sql',
     description:
       'Natural-language SQL with teachable context and caller-owned sandbox routing.',
@@ -39,6 +45,48 @@ const features = [
 ];
 
 const codeExamples = {
+  agent: `import { openai } from '@ai-sdk/openai';
+import {
+  AgentRuntime,
+  EmbeddedAgentStorage,
+  defineAgent,
+  defineSandbox,
+  defineStack,
+} from '@deepagents/agent';
+import { VirtualSandboxEnvironment, role } from '@deepagents/context';
+
+const assistant = defineAgent({
+  name: 'Assistant',
+  model: openai('gpt-5.4-mini'),
+  sandbox: defineSandbox(new VirtualSandboxEnvironment()),
+  instructions: [role('You are a helpful assistant.')],
+});
+
+const stack = defineStack(async (resources) => {
+  await EmbeddedAgentStorage.install({ directory: '.agent' });
+  return {
+    storage: resources.use(
+      await EmbeddedAgentStorage.open({ directory: '.agent' }),
+    ),
+    clock: globalThis,
+  };
+});
+
+await using host = await new AgentRuntime(assistant).initialize(stack);
+await using worker = await host.work();
+
+const turn = await host.enqueue(
+  { chatId: crypto.randomUUID(), userId: 'local' },
+  {
+    message: {
+      id: crypto.randomUUID(),
+      role: 'user',
+      parts: [{ type: 'text', text: 'What can Deep Agents do?' }],
+    },
+    trigger: 'submit-message',
+  },
+);`,
+
   text2sql: `import { groq } from '@ai-sdk/groq';
 import { Text2Sql, toSql } from '@deepagents/text2sql';
 import { Postgres } from '@deepagents/text2sql/postgres';
@@ -136,14 +184,18 @@ export default function HomePage() {
           <div style={{ maxWidth: '600px', marginBottom: '3rem' }}>
             <DynamicCodeBlock
               lang="bash"
-              code={`npm install @deepagents/text2sql
+              code={`npm install @deepagents/agent
+npm install @deepagents/text2sql
 npm install @deepagents/context`}
             />
           </div>
 
           {/* Package Usage Examples */}
           <div style={{ maxWidth: '700px', marginBottom: '3rem' }}>
-            <Tabs items={['text2sql', 'context']}>
+            <Tabs items={['agent', 'text2sql', 'context']}>
+              <Tab value="agent">
+                <DynamicCodeBlock lang="ts" code={codeExamples.agent} />
+              </Tab>
               <Tab value="text2sql">
                 <DynamicCodeBlock lang="ts" code={codeExamples.text2sql} />
               </Tab>
@@ -167,7 +219,7 @@ npm install @deepagents/context`}
 
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
               <Link
-                to={href('/docs/*', { '*': 'context' })}
+                to={href('/docs/*', { '*': 'agent' })}
                 className="btn btn-primary"
               >
                 Get Started
@@ -286,7 +338,7 @@ npm install @deepagents/context`}
           </div>
 
           <div style={{ maxWidth: '700px' }}>
-            <DynamicCodeBlock lang="ts" code={codeExamples.context} />
+            <DynamicCodeBlock lang="ts" code={codeExamples.agent} />
           </div>
         </div>
       </section>

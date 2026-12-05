@@ -1,0 +1,156 @@
+---
+title: Schedules
+description: Run recurring tasks, and let the model schedule its own wake-ups
+---
+
+Two plugins schedule work. `schedules` runs tasks the host or the user manages.
+`conversationScheduling` gives the model tools to schedule work in its own
+conversation.
+
+## schedules
+
+A scheduled task has a prompt and a recurrence: a five-field cron expression
+or an RRULE, with an IANA timezone. Each run goes into a new conversation, or
+an existing one when its `executionConfig.target` names a `chatId`.
+
+```ts title="agent.ts"
+import { defineAgent } from '@deepagents/agent';
+import { codex } from '@deepagents/agent/providers/codex';
+import { schedules } from '@deepagents/agent/schedules';
+
+import instructions from './instructions.ts';
+import sandbox from './sandbox.ts';
+
+export const scheduled = schedules({
+  queue: 'scheduled-tasks',
+  reconciliationIntervalMs: 5_000,
+});
+
+export default defineAgent({
+  name: 'scheduled-assistant',
+  model: codex('gpt-5.5'),
+  sandbox,
+  instructions,
+  plugins: [scheduled],
+});
+```
+
+The plugin needs a `PgBoss` and a transaction on its database. The stack binds
+both and installs the plugin's tables:
+
+```ts title="stack.ts"
+import { fromPglite } from 'pg-boss';
+
+import { EmbeddedAgentStorage, defineStack } from '@deepagents/agent';
+import {
+  type ScheduledTaskTransaction,
+  ScheduledTasks,
+  schedulesCapabilities,
+} from '@deepagents/agent/schedules';
+
+export default defineStack(async (resources) => {
+  await EmbeddedAgentStorage.install({ directory: import.meta.dirname });
+  const storage = resources.use(
+    await EmbeddedAgentStorage.open({ directory: import.meta.dirname }),
+  );
+  const transaction: ScheduledTaskTransaction = (operation) =>
+    storage.queueDatabase.transaction((pgliteTransaction) =>
+      operation(fromPglite(pgliteTransaction)),
+    );
+  await ScheduledTasks.install({ boss: storage.boss, transaction });
+  return {
+    storage,
+    clock: globalThis,
+    bindings: [
+      schedulesCapabilities.boss.bind(storage.boss),
+      schedulesCapabilities.transaction.bind(transaction),
+    ],
+  };
+});
+```
+
+`host.plugin(scheduled)` returns the running plugin, which creates, lists,
+pauses, resumes, runs, archives and reviews tasks and their runs.
+
+### Schedule files
+
+`scheduleFiles` makes the Markdown files of a directory a source of truth at
+startup. Each file has strict YAML frontmatter; its body is the prompt.
+
+```md title="agent/schedules/monday-report.md"
+---
+name: Monday report
+cron: '0 9 * * 1'
+timezone: Asia/Amman
+---
+
+Prepare the weekly engineering report.
+```
+
+```ts
+import { scheduleFiles, schedules } from '@deepagents/agent/schedules';
+
+const scheduled = schedules({
+  queue: 'scheduled-tasks',
+  reconciliationIntervalMs: 5_000,
+  sources: [
+    scheduleFiles({
+      directory: new URL('./agent/schedules/', import.meta.url),
+      ownerId,
+    }),
+  ],
+});
+```
+
+Synchronization creates or updates the present files' tasks and pauses the
+tasks of removed files, keeping their run history. An archived task is never
+restored from a file.
+
+### Over HTTP
+
+```ts
+import { http } from '@deepagents/agent/http';
+import { schedulesHttp } from '@deepagents/agent/schedules/http';
+
+app.route('/zukhruf/v1', http(host, schedulesHttp(scheduled)));
+```
+
+## conversationScheduling
+
+`conversationScheduling()` gives every agent of the tree the `CronCreate`,
+`CronList`, `CronDelete` and `ScheduleWakeup` tools, which schedule turns in
+the agent's own conversation. Bind a wake scheduler, a timezone and a clock:
+
+```ts title="stack.ts"
+import {
+  EmbeddedAgentStorage,
+  PgBossWakeScheduler,
+  defineStack,
+} from '@deepagents/agent';
+import {
+  type SchedulingWake,
+  conversationSchedulingCapabilities,
+} from '@deepagents/agent/conversation-scheduling';
+
+export default defineStack(async (resources) => {
+  await EmbeddedAgentStorage.install({ directory: import.meta.dirname });
+  const storage = resources.use(
+    await EmbeddedAgentStorage.open({ directory: import.meta.dirname }),
+  );
+  const wakes = new PgBossWakeScheduler<SchedulingWake>(storage.boss, {
+    queue: 'conversation-wakes',
+  });
+  await wakes.initialize();
+  return {
+    storage,
+    clock: globalThis,
+    bindings: [
+      conversationSchedulingCapabilities.scheduler.bind(wakes),
+      conversationSchedulingCapabilities.timezone.bind('UTC'),
+      conversationSchedulingCapabilities.clock.bind(globalThis),
+    ],
+  };
+});
+```
+
+Add `conversationScheduling()` to the root declaration's `plugins`.

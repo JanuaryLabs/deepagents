@@ -1,0 +1,86 @@
+---
+title: HTTP
+description: Mount the session protocol on a Hono app
+---
+
+`http(host, ...projections)` returns a Hono app with the session protocol.
+Mount it at a path of your choice and set the caller's `userId` in your own
+middleware before it.
+
+```ts title="server.ts"
+import { serve } from '@hono/node-server';
+import { Hono } from 'hono';
+
+import { type HttpEnv, http } from '@deepagents/agent/http';
+
+import runtime from './run.ts';
+import stack from './stack.ts';
+
+await using host = await runtime.initialize(stack);
+await using worker = await host.work();
+
+const app = new Hono<HttpEnv>();
+app.use('/zukhruf/v1/*', (context, next) => {
+  context.set('userId', 'demo');
+  return next();
+});
+app.route('/zukhruf/v1', http(host));
+
+await using server = serve({ fetch: app.fetch, port: 4317 });
+```
+
+## Routes
+
+| Route                                          | Effect                                                         |
+| ---------------------------------------------- | -------------------------------------------------------------- |
+| `POST /session/:sessionId`                     | starts or continues a session; idempotent; returns the turn id |
+| `GET /session/:sessionId`                      | reads the session: messages, turns, status                     |
+| `GET /session/:sessionId/stream`               | streams the running turn's UI-message output                   |
+| `GET /session/:sessionId/turn/:turnId`         | a turn's status                                                |
+| `POST /session/:sessionId/cancel`              | stops the active turn                                          |
+| `POST /session/:sessionId/turn/:turnId/cancel` | stops one turn                                                 |
+| `POST /session/:sessionId/archive`             | archives the session                                           |
+| `POST /session/:sessionId/unarchive`           | unarchives it                                                  |
+| `POST /session/:sessionId/title`               | renames it with `{ "title": "..." }`                           |
+| `DELETE /session/:sessionId`                   | deletes it                                                     |
+| `GET /history`                                 | sessions not archived; `?archived=true` for archived ones      |
+| `GET /events`                                  | lifecycle and title changes of the caller's sessions           |
+| `GET /info`                                    | runtime info and the advertised capabilities                   |
+| `GET /health`                                  | health check                                                   |
+
+A cancel answers 204 when the turn exited within 10 s, or 202 while it still
+runs.
+
+## Errors
+
+Runtime refusals keep their meaning, and no answer names another user's
+session.
+
+| Status | Code                             | When                                            |
+| ------ | -------------------------------- | ----------------------------------------------- |
+| 400    | `api/validation-failed`          | the body is not a valid turn                    |
+| 400    | `zukhruf/session-title-empty`    | the title is empty once trimmed                 |
+| 404    | `zukhruf/session-not-found`      | the session is not the caller's, or was deleted |
+| 404    | `zukhruf/session-turn-not-found` | the session never issued that turn              |
+| 409    | `zukhruf/session-turn-stale`     | an approval for a turn the session moved past   |
+| 409    | `zukhruf/session-archived`       | a turn or archive of an archived session        |
+| 409    | `zukhruf/session-not-archived`   | an unarchive of a session that is not archived  |
+| 429    | `zukhruf/agent-thread-limit`     | the tree has no free agent slot                 |
+
+Further checks on input, such as refusing invisible Unicode tag characters,
+belong in your own middleware on the mount, before `http()`.
+
+## Projections
+
+Plugins with HTTP routes ship a projection that `http()` composes:
+
+```ts
+import { uploadsHttp } from '@deepagents/agent/uploads/http';
+
+app.route(
+  '/zukhruf/v1',
+  http(host, uploadsHttp(imageUploads, { maxBytes: 20 * 1024 * 1024 })),
+);
+```
+
+See [Uploads](/docs/agent/uploads) and [Schedules](/docs/agent/schedules).

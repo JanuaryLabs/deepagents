@@ -1,0 +1,116 @@
+---
+title: Define an agent
+description: Declare the model, sandbox, instructions, tools and subagents of an agent
+---
+
+A declaration is plain data. Importing it connects nothing and starts nothing.
+
+## defineAgent
+
+```ts title="agent.ts"
+import { openai } from '@ai-sdk/openai';
+
+import { defineAgent } from '@deepagents/agent';
+
+import instructions from './instructions.ts';
+import sandbox from './sandbox.ts';
+import specialist from './subagents/specialist/agent.ts';
+
+export default defineAgent({
+  name: 'DurableTurnsAgent',
+  model: openai('gpt-5.4-mini'),
+  sandbox,
+  instructions,
+  subagents: [specialist],
+});
+```
+
+`name` is stored in conversation metadata: keep it unique in the tree and do not
+rename it while its conversations exist.
+
+| Field                                                                                                               | Purpose                                                    |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `model`                                                                                                             | an AI SDK language model                                   |
+| `sandbox`                                                                                                           | per-chat sandbox from `defineSandbox`                      |
+| `instructions`                                                                                                      | `@deepagents/context` fragments                            |
+| `tools`                                                                                                             | tools that get the turn context                            |
+| `subagents`                                                                                                         | declarations the agent may spawn                           |
+| `plugins`                                                                                                           | runtime plugins, on the root declaration                   |
+| `stopWhen`                                                                                                          | AI SDK stop conditions; default `isStepCount(200)`         |
+| `transform`                                                                                                         | AI SDK stream transforms, run before the runtime's own     |
+| `compaction`                                                                                                        | automatic compaction with a durable checkpoint             |
+| `title`                                                                                                             | `{ model }` that titles each new session                   |
+| `providerOptions`                                                                                                   | AI SDK provider options, or a function of the turn context |
+| `reasoning`, `maxOutputTokens`, `timeout`, `toolCallConcurrency`, `toolApproval`, `experimental_toolApprovalSecret` | forwarded to the AI SDK as given                           |
+
+## Instructions
+
+```ts title="instructions.ts"
+import { defineInstructions } from '@deepagents/agent';
+import { role } from '@deepagents/context';
+
+export default defineInstructions(
+  role('You are a concise, helpful assistant.'),
+);
+```
+
+`role()` fragments render into the system prompt. Put facts about one
+conversation in a `reminder()` instead, so the system prompt stays the same
+across turns and the provider's prompt cache holds. See
+[Reminders](/docs/context/reminders).
+
+## Sandbox
+
+Every chat gets its own sandbox from a `@deepagents/context` environment. An
+environment that can stop its sandboxes (Docker, Apple container, microsandbox)
+requires `idleTimeoutMs`: the runtime stops an idle chat's sandbox after that
+many milliseconds and keeps its files. `0` stops it at once; `false` never does.
+
+```ts title="sandbox.ts"
+import { defineSandbox } from '@deepagents/agent';
+import { MicrosandboxSandboxEnvironment } from '@deepagents/context';
+
+export default defineSandbox(
+  new MicrosandboxSandboxEnvironment({
+    namespace: 'zukhruf-simple',
+    image: 'node:lts',
+  }),
+  {
+    idleTimeoutMs: 60_000,
+    uploadDirectory: {
+      source: import.meta.dirname,
+      include: 'skills/**/*',
+    },
+  },
+);
+```
+
+The runtime discovers `skills/<name>/SKILL.md` in each chat's sandbox once per
+conversation. See [Sandbox](/docs/context/sandbox) for the environments.
+
+## Tools
+
+`defineTool` types a tool as the AI SDK's `tool()` does. Every tool gets the
+turn's context; a tool names the part it reads in `contextSchema`.
+
+```ts
+import { z } from 'zod';
+
+import { defineTool, turnContextSchema } from '@deepagents/agent';
+
+const whoAmI = defineTool({
+  description: 'Read the current conversation',
+  inputSchema: z.object({}),
+  contextSchema: turnContextSchema.pick({ conversation: true }),
+  execute: (_input, { context }) => context.conversation,
+});
+```
+
+The turn context is `{ conversation: { chatId, userId }, treeId, streamId, agentName, agentPath }`.
+
+## Subagents
+
+A subagent is another `defineAgent` declaration with its own sandbox, chat,
+history and queue key. Every agent gets the collaboration tools of the stack's
+`Team` (`spawn_agent`, `wait_agent` and the rest), as in Codex's multi-agent
+mode. See [Stack](/docs/agent/stack#team).

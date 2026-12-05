@@ -1,0 +1,71 @@
+---
+title: Overview
+description: A declaration API and a runtime for durable background agents
+---
+
+`@deepagents/agent` declares an agent as data and runs it as a background agent.
+A turn is a durable job: it runs on a queue worker, survives restarts, and any
+process can read or resume its stream. It is built on
+[`@deepagents/context`](/docs/context).
+
+```npm
+npm install @deepagents/agent
+```
+
+## Declaration and runtime
+
+A declaration describes an agent and opens nothing when imported. The runtime
+executes it.
+
+| Lifetime     | What                                       | Backed by                                |
+| ------------ | ------------------------------------------ | ---------------------------------------- |
+| Declaration  | model, sandbox, instructions, tools        | source files                             |
+| Conversation | one `{ chatId, userId }` across turns      | the context store                        |
+| Turn         | one durable run, a message to the response | the stream store, then the message chain |
+
+```ts
+import { AgentRuntime } from '@deepagents/agent';
+
+import declaration from './agent.ts';
+import stack from './stack.ts';
+
+const runtime = new AgentRuntime(declaration);
+await using host = await runtime.initialize(stack);
+await using worker = await host.work();
+```
+
+## Entry points
+
+| Import                                      | Contents                                              |
+| ------------------------------------------- | ----------------------------------------------------- |
+| `@deepagents/agent`                         | declarations, `AgentRuntime`, storage, queues, `Team` |
+| `@deepagents/agent/http`                    | the Hono session protocol                             |
+| `@deepagents/agent/schedules`               | durable recurring tasks                               |
+| `@deepagents/agent/schedules/http`          | schedule routes for the HTTP plugin                   |
+| `@deepagents/agent/conversation-scheduling` | cron and wake-up tools for the model                  |
+| `@deepagents/agent/mcp`                     | tools from an MCP server                              |
+| `@deepagents/agent/uploads`                 | composer uploads stored in the conversation sandbox   |
+| `@deepagents/agent/uploads/http`            | upload routes for the HTTP plugin                     |
+| `@deepagents/agent/opentelemetry`           | AI SDK OpenTelemetry spans per turn                   |
+| `@deepagents/agent/providers/codex`         | models through a ChatGPT sign-in                      |
+| `@deepagents/agent/providers/claude`        | models through a Claude Pro or Max sign-in            |
+
+## Demos
+
+Runnable showcases live under `demo/` in the repository:
+
+- `zukhruf-simple`: the smallest complete deployable unit
+- `zukhruf-durable-turns`: enqueue, detach, resume, strict per-chat FIFO
+- `zukhruf-research-bot`: planner and researcher chats with mailbox-delivered findings
+- `zukhruf-schedules`: recurring work launched into fresh conversations
+- `zukhruf-group-chat`: managed group chat over a shared transcript
+- `zukhruf-whatsapp`: group notifications where specialists volunteer replies
+- `zukhruf-dynamic-subagents`: plugin-contributed Markdown subagents and a mounted skill
+- `zukhruf-self-extending-agent-tree`: a root that has missing skills authored before it delegates
+
+<Cards>
+  <Card title="Define an agent" href="/docs/agent/define-agent" />
+  <Card title="Stack" href="/docs/agent/stack" />
+  <Card title="Runtime" href="/docs/agent/runtime" />
+  <Card title="HTTP" href="/docs/agent/http" />
+</Cards>
