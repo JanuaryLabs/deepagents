@@ -94,7 +94,7 @@ const fragments = [
 
 - Multi-turn conversations requiring persistence
 - Applications that need different prompt formats for different models
-- Projects using `@deepagents/agent` or `@deepagents/text2sql`
+- Projects using `@deepagents/text2sql`
 
 **Consider alternatives when:**
 
@@ -107,19 +107,6 @@ const fragments = [
 The context package is designed to work seamlessly with other DeepAgents packages:
 
 ```typescript
-// With @deepagents/agent
-const myAgent = agent({
-  name: 'Assistant',
-  model: groq('gpt-oss-20b'),
-  prompt: async (ctx) => {
-    const context = new ContextEngine({ store }).set(
-      role('You are helpful.'),
-      hint(ctx.preference),
-    );
-    return (await context.resolve()).systemPrompt;
-  },
-});
-
 // With @deepagents/text2sql
 const domainContext = new ContextEngine({ store }).set(
   fragment(

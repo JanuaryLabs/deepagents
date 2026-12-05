@@ -4,12 +4,6 @@ import { Link, href } from 'react-router';
 
 const packages = [
   {
-    name: '@deepagents/agent',
-    description:
-      'Core agent framework with tool orchestration and multi-provider support.',
-    href: '/docs/agent',
-  },
-  {
     name: '@deepagents/text2sql',
     description:
       'Natural-language SQL with teachable context and caller-owned sandbox routing.',
@@ -45,17 +39,6 @@ const features = [
 ];
 
 const codeExamples = {
-  agent: `import { agent, execute } from '@deepagents/agent';
-import { groq } from '@ai-sdk/groq';
-
-const assistant = agent({
-  name: 'Assistant',
-  model: groq('gpt-oss-20b'),
-  prompt: 'You are a helpful assistant.',
-});
-
-await execute(assistant, 'Hello!', {});`,
-
   text2sql: `import { groq } from '@ai-sdk/groq';
 import { Text2Sql, toSql } from '@deepagents/text2sql';
 import { Postgres } from '@deepagents/text2sql/postgres';
@@ -153,18 +136,14 @@ export default function HomePage() {
           <div style={{ maxWidth: '600px', marginBottom: '3rem' }}>
             <DynamicCodeBlock
               lang="bash"
-              code={`npm install @deepagents/agent
-npm install @deepagents/text2sql
+              code={`npm install @deepagents/text2sql
 npm install @deepagents/context`}
             />
           </div>
 
           {/* Package Usage Examples */}
           <div style={{ maxWidth: '700px', marginBottom: '3rem' }}>
-            <Tabs items={['agent', 'text2sql', 'context']}>
-              <Tab value="agent">
-                <DynamicCodeBlock lang="ts" code={codeExamples.agent} />
-              </Tab>
+            <Tabs items={['text2sql', 'context']}>
               <Tab value="text2sql">
                 <DynamicCodeBlock lang="ts" code={codeExamples.text2sql} />
               </Tab>
@@ -188,7 +167,7 @@ npm install @deepagents/context`}
 
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
               <Link
-                to={href('/docs/*', { '*': 'agent' })}
+                to={href('/docs/*', { '*': 'context' })}
                 className="btn btn-primary"
               >
                 Get Started
@@ -307,19 +286,7 @@ npm install @deepagents/context`}
           </div>
 
           <div style={{ maxWidth: '700px' }}>
-            <DynamicCodeBlock
-              lang="ts"
-              code={`import { agent, execute } from '@deepagents/agent';
-import { groq } from '@ai-sdk/groq';
-
-const assistant = agent({
-  name: 'Assistant',
-  model: groq('gpt-oss-20b'),
-  prompt: 'You are a helpful assistant.',
-});
-
-await execute(assistant, "What can DeepAgents do?");`}
-            />
+            <DynamicCodeBlock lang="ts" code={codeExamples.context} />
           </div>
         </div>
       </section>

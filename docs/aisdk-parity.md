@@ -41,27 +41,27 @@ Checked on 2026-11-26 against `ai@7.0.183` ([vercel/ai@0411a13d](https://github.
 
 ## Filed
 
-| Item  | Rows                    | Action                                                                |
-| ----- | ----------------------- | --------------------------------------------------------------------- |
-| #5802 | C1, C2, C7, C45         | Build the context `Agent` on `ToolLoopAgent`                          |
-| #5803 | C10                     | `chat()` builds its stream with `createAgentUIStream` (after #5802)   |
-| #5804 | C5, C6                  | Done: guardrail feature removed; C11 moved to #4777                   |
-| #5805 | C4, C17, X14            | Mailbox input through `experimental_createSteering`                   |
-| #5806 | P1, P3, X6              | Native compaction for Anthropic and OpenAI Responses                  |
-| #5807 | X13                     | Done: `settleDeniedApprovals` deleted                                 |
-| #5808 | X24                     | Closed: keep the plugin's connect race (probe)                        |
-| #5809 | C33                     | Done: `maxOutputLength` reaches `@ai-sdk/tool-bash` and every backend |
-| #5810 | C29                     | Done: telemetry redaction keeps only the headers                      |
-| #5811 | T1, T3, T4              | Done: unused toolbox tools deleted                                    |
-| #5812 | G3, G4                  | Done: `useChat` `experimental_queue` owns the queue                   |
-| #5813 | G9, G10                 | Done: unused `PromptInput` and `DynamicRenderer` deleted              |
-| #5814 | G7                      | Done: streamdown 2.8.1                                                |
-| #5815 | O1–O5, T2, T3           | Done: orchestrator and its only user's toolbox deleted (2026-12-05)   |
-| #5816 | A1, A2, A4–A7, C44, S10 | Move consumers off legacy `@deepagents/agent`                         |
-| #5817 | X33                     | Done: tokens and sign-ins in `PostgresAccountStore`                   |
-| #5818 | none                    | Dropped: no lint ban on Vercel Workflow and eve imports (owner)       |
+| Item  | Rows                 | Action                                                                |
+| ----- | -------------------- | --------------------------------------------------------------------- |
+| #5802 | C1, C2, C7, C45      | Build the context `Agent` on `ToolLoopAgent`                          |
+| #5803 | C10                  | `chat()` builds its stream with `createAgentUIStream` (after #5802)   |
+| #5804 | C5, C6               | Done: guardrail feature removed; C11 moved to #4777                   |
+| #5805 | C4, C17, X14         | Mailbox input through `experimental_createSteering`                   |
+| #5806 | P1, P3, X6           | Native compaction for Anthropic and OpenAI Responses                  |
+| #5807 | X13                  | Done: `settleDeniedApprovals` deleted                                 |
+| #5808 | X24                  | Closed: keep the plugin's connect race (probe)                        |
+| #5809 | C33                  | Done: `maxOutputLength` reaches `@ai-sdk/tool-bash` and every backend |
+| #5810 | C29                  | Done: telemetry redaction keeps only the headers                      |
+| #5811 | T1, T3, T4           | Done: unused toolbox tools deleted                                    |
+| #5812 | G3, G4               | Done: `useChat` `experimental_queue` owns the queue                   |
+| #5813 | G9, G10              | Done: unused `PromptInput` and `DynamicRenderer` deleted              |
+| #5814 | G7                   | Done: streamdown 2.8.1                                                |
+| #5815 | O1–O5, T2, T3        | Done: orchestrator and its only user's toolbox deleted (2026-12-05)   |
+| #5816 | A1, A2, A7, C44, S10 | Move consumers off legacy `@deepagents/agent`                         |
+| #5817 | X33                  | Done: tokens and sign-ins in `PostgresAccountStore`                   |
+| #5818 | none                 | Dropped: no lint ban on Vercel Workflow and eve imports (owner)       |
 
-Already open: #5100 (A3), #5694 (A8), #4043 (C35), #5411 (the C20 copy), #3881 (retire `@deepagents/evals`, which moots V2).
+Already open: #5100 (A3), #4043 (C35), #5411 (the C20 copy), #3881 (retire `@deepagents/evals`, which moots V2).
 
 ## Probes
 
@@ -97,14 +97,10 @@ Run on 2026-11-26 against the installed packages:
 | C11 | Chat error → user message | `partial` | context/src/lib/chat.ts:253-268 | ai@7.0.183 src/ui-message-stream/to-ui-message-chunk.ts:274-292 (a local invalid tool call takes `getToolErrorText`, not `onError`); parse-tool-call.ts:113-131 | Upstream: tool-call errors are no longer stream errors. We keep: formatting `APICallError` status. | Moved to #4777 (Codex parity keeps the message): its classifier replaces `formatChatError`. Probe 2026-11-26: a provider-executed unknown tool reaches `onError` as `NoSuchToolError`; local invalid calls never do (`chat()` passes `redactToolErrors: false`); `ToolCallRepairError` is unreachable (no repair function is set anywhere); an `APICallError` is logged twice (`streamText`'s default `onError` and `formatChatError`). |
 | C44 | Host-only tool `meta` projection | `partial` | context/src/lib/tool-output.ts:13 | ai@7.0.183 src/prompt/create-tool-model-output.ts:23-29 (the `toModelOutput` seam and default projection) | Upstream: the seam and the same text/json default. We keep: dropping `meta` (~20 lines). | Keep it. It lives in context since 2026-12-05 (users: context agent.ts and sandbox/bash-tool.ts; the legacy agent imports it from context until #5816). |
 | C45 | AgentControls type | `covered` | agent/src/lib/agent.ts:85 | ai@7.0.183 src/agent/tool-loop-agent-settings.ts (`ToolLoopAgentSettings`) | It is a `Pick` of the SDK type. | Delete. Have context `CreateAgent` extend `ToolLoopAgentSettings`, or a local Pick, after C1. This also drops one context → @deepagents/agent import. (#5802) |
-| A1 | Legacy agent + handoffs | `partial` | agent/src/lib/agent.ts:55,115 | ai@7.0.183 src/agent/tool-loop-agent.ts:53 | Upstream: the agent and tool loop. Swarm-style `transfer_to_*` handoffs have no upstream equivalent. | Move consumers (orchestrator, text2sql suggestions/synthesizer agents) to the context `agent()`, then delete. (#5816) |
-| A2 | Legacy swarm executor | `partial` | agent/src/lib/swarm.ts:156,194 | ai@7.0.183 src/generate-text/stream-text.ts:2665-2710 (`prepareStep` can switch `model`, `activeTools`, `instructions`) | Upstream: the per-step switching primitive. Ours: active-agent routing state. | Delete with A1 (legacy). Routing, if wanted, becomes a `prepareStep` on the context agent. (#5816) |
+| A1 | Legacy agent + handoffs | `partial` | agent/src/lib/agent.ts:57,95 | ai@7.0.183 src/agent/tool-loop-agent.ts:53 | Upstream: the agent and tool loop. Swarm-style `transfer_to_*` handoffs have no upstream equivalent. | Move consumers (orchestrator, text2sql suggestions/synthesizer agents) to the context `agent()`, then delete. (#5816) |
+| A2 | Legacy swarm executor | `partial` | agent/src/lib/swarm.ts:144,182 | ai@7.0.183 src/generate-text/stream-text.ts:2665-2710 (`prepareStep` can switch `model`, `activeTools`, `instructions`) | Upstream: the per-step switching primitive. Ours: active-agent routing state. | `swarm()` and `prepareEnd` deleted 2026-12-05; `generate`/`execute` stay for text2sql's agents until #7261, then delete with A1. (#5816) |
 | A3 | Legacy createRepairToolCall | `covered` | agent/src/lib/repair.ts:11 | ai@7.0.183 src/generate-text/parse-tool-call.ts:113-131 + stream-language-model-call.ts:785 (default: the model gets a tool-error and re-asks); docs/03-ai-sdk-core/15-tools-and-tool-calling.mdx:1291 (the "structured outputs for repair" recipe, which is ours line for line) | All of it. | Confirms #5100: delete repair.ts, `Agent.repairToolCall` (agent.ts:185-186, :297) and swarm.ts:76,130. The only callers are inside the legacy package. (#5100) |
-| A4 | Legacy model presets | `partial` | agent/src/lib/models.ts:4-99 | first-party `@ai-sdk/cerebras`, `@ai-sdk/minimax`, `@ai-sdk/zai` (https://github.com/vercel/ai/tree/0411a13df36b20bf6c67c82c1056e99d0e48257b/packages/{cerebras,minimax,zai}) | Upstream: cerebras, glm (zai), minimax providers. We keep: the local lmstudio/ollama/llama `createOpenAICompatible` config (the documented path for local servers) and `embed`. | Swap cerebras/glm/minimax for the first-party providers. Check that `@ai-sdk/minimax` extracts `<think>` before dropping `extractReasoningMiddleware`. (#5816) |
-| A5 | Legacy pipe() | `gap` | agent/src/lib/pipe.ts:46 | none | — | No consumer outside the legacy package, so delete it with legacy rather than keep it. (#5816) |
-| A6 | Legacy CLI printer | `partial` | agent/src/lib/stream_utils.ts:25,73 | @ai-sdk/tui@1.0.184 src/run-agent-tui.ts:37,84 (`runAgentTUI({agent})`, which needs an SDK `Agent`) | Upstream: an interactive terminal UI for an `Agent`. Ours: a plain stream printer. | Only callers are demos (context/src/lib/demo.ts:3, context/src/usage.ts:4). After C1 makes the agent an SDK `Agent`, switch them to `runAgentTUI` and delete. (#5816) |
-| A7 | Legacy prompt library | `domain` | agent/src/lib/prompts.ts:3-183 | none | — | Prompt text. Move `thirdPersonPrompt` (used by text2sql suggestions) with its consumer when legacy is deleted. (#5816) |
-| A8 | Legacy patterns (unexported) | `covered` | agent/src/lib/patterns/* | ai@7.0.183 docs/03-agents/03-workflows.mdx:38-303 (sequential, routing, parallel, orchestrator-worker, evaluator-optimizer recipes) | Upstream ships them as recipes. Ours are unexported examples. | Delete (~2200 LOC, no exports, no callers). (#5694) |
+| A7 | Legacy prompt library | `domain` | agent/src/lib/prompts.ts:3-79 | none | — | The step-back prompts are deleted (2026-12-05). The two prefixes stay for the legacy `agent()`; `thirdPersonPrompt` moves with text2sql suggestions (#7261), then all delete with A1. (#5816) |
 | S1 | Text2Sql facade | `domain` | text2sql/src/lib/sql.ts:103 | none | — | — |
 | S2 | toSql validation retry + temperature escalation | `domain` | text2sql/src/lib/agents/sql.agent.ts:278-447 | closest: ai@7.0.183 src/generate-text/stream-text.ts:730-748 (`streamRetries`, same prompt); ralph-loop-agent `verifyCompletion` feedback loop (ralph-loop-agent.ts#L442-L471, `ai@^6`, experimental) | Upstream retries never take validator feedback or change temperature. Validation is adapter- and DB-specific. | Keep. Small cleanup: the `wrapLanguageModel(defaultSettingsMiddleware({temperature}))` wrap exists only because `structuredOutput` drops `temperature`. Pass it as a call setting once C7 forwards it. |
 | S3 | DB adapters + grounding | `domain` | text2sql/src/lib/adapters/adapter.ts:145 | none | — | — |

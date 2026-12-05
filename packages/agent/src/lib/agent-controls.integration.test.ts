@@ -11,7 +11,6 @@ import {
   agent,
   execute,
   generate,
-  swarm,
 } from '@deepagents/agent';
 
 const usage = {
@@ -363,48 +362,4 @@ it('an agent handed off to as a clone answers with its own reasoning and maxOutp
   assert.equal(subagentModel.doStreamCalls.length, 1);
   assert.equal(subagentModel.doStreamCalls[0].reasoning, 'high');
   assert.equal(subagentModel.doStreamCalls[0].maxOutputTokens, 64);
-});
-
-it('swarm stops prepareEnd continuation after an interrupted model response', async () => {
-  let continuations = 0;
-  const model = new MockLanguageModelV4({
-    doStream: async () => ({
-      stream: ReadableStream.from<LanguageModelV4StreamPart>([
-        { type: 'text-start', id: 'partial' },
-        { type: 'text-delta', id: 'partial', delta: 'Partial.' },
-        { type: 'text-end', id: 'partial' },
-        {
-          type: 'finish',
-          finishReason: { unified: 'interrupted', raw: undefined },
-          usage,
-        },
-      ]),
-    }),
-  });
-  const assistant = agent({
-    name: 'root',
-    prompt: 'Help.',
-    model,
-    prepareEnd: () => {
-      continuations++;
-    },
-  });
-
-  const chunks = await Array.fromAsync(
-    swarm(assistant, 'Go.', { currentActiveAgent: 'specialist' }),
-  );
-
-  assert.equal(continuations, 0);
-  assert.equal(model.doStreamCalls.length, 1);
-  assert.ok(
-    chunks.some(
-      (chunk) => chunk.type === 'text-delta' && chunk.delta === 'Partial.',
-    ),
-  );
-  assert.ok(
-    chunks.some(
-      (chunk) =>
-        chunk.type === 'finish' && chunk.finishReason === 'interrupted',
-    ),
-  );
 });
