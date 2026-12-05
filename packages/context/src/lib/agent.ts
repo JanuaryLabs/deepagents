@@ -32,11 +32,6 @@ import {
 import z from 'zod';
 
 import {
-  type AgentControls,
-  withHostOnlyToolMetadata,
-} from '@deepagents/agent';
-
-import {
   type ContextEngine,
   type PrepareStepInputProvider,
   type ReminderSession,
@@ -54,8 +49,17 @@ import {
 } from './advisor.ts';
 import { user } from './fragments/message/user.ts';
 import type { AgentSandbox, SandboxTools } from './sandbox/types.ts';
+import { withHostOnlyToolMetadata } from './tool-output.ts';
 
-export type { AgentControls } from '@deepagents/agent';
+export type AgentControls<TOOLS extends ToolSet = ToolSet> = Pick<
+  ToolLoopAgentSettings<never, TOOLS>,
+  | 'reasoning'
+  | 'maxOutputTokens'
+  | 'timeout'
+  | 'toolCallConcurrency'
+  | 'toolApproval'
+  | 'experimental_toolApprovalSecret'
+>;
 
 /** Input schema shape accepted by the tool `asTool()` produces. */
 export interface SubagentToolInput {

@@ -1,4 +1,3 @@
-import { printer } from '@deepagents/agent';
 import { AgentRuntime } from '@deepagents/experimental/zukhruf';
 
 import declaration from './agent.ts';
@@ -71,7 +70,7 @@ if (!resumed) {
 console.log(
   '[reconnected via resume()] replaying the root turn from chunk 0, then tailing to completion:\n',
 );
-await printer.readableStream(resumed);
+await printTextDeltas(resumed.getReader(), Infinity);
 
 await rootIdleAgain.promise;
 statusAbort.abort();

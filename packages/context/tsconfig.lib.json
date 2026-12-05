@@ -9,10 +9,5 @@
     "types": ["node"]
   },
   "exclude": ["src/**/*.test.ts"],
-  "include": ["src/**/*.ts", "../../global.d.ts"],
-  "references": [
-    {
-      "path": "../agent/tsconfig.lib.json"
-    }
-  ]
+  "include": ["src/**/*.ts", "../../global.d.ts"]
 }

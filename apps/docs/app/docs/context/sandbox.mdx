@@ -172,7 +172,6 @@ The fastest path for giving an AI agent a bash tool that runs in Docker:
 ```typescript
 import { groq } from '@ai-sdk/groq';
 
-import { printer } from '@deepagents/agent';
 import {
   type AvailableSkill,
   ContextEngine,
@@ -227,7 +226,10 @@ try {
     context,
   });
 
-  await printer.stdout((await assistant.stream()).result);
+  const { result } = await assistant.stream();
+  for await (const text of result.textStream) {
+    process.stdout.write(text);
+  }
 } finally {
   await sandbox.sandbox.dispose();
 }
