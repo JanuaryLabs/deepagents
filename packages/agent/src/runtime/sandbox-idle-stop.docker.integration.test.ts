@@ -395,24 +395,24 @@ class FailOnceWakes extends WakeScheduler<SandboxIdleWake> {
  */
 class RecordedWakes extends WakeScheduler<SandboxIdleWake> {
   readonly scheduled: Wake<SandboxIdleWake>[] = [];
-  readonly #inner: WakeScheduler<SandboxIdleWake>;
+  protected readonly inner: WakeScheduler<SandboxIdleWake>;
 
   constructor(inner: WakeScheduler<SandboxIdleWake>) {
     super();
-    this.#inner = inner;
+    this.inner = inner;
   }
 
   override async schedule(wake: Wake<SandboxIdleWake>) {
-    await this.#inner.schedule(wake);
+    await this.inner.schedule(wake);
     this.scheduled.push(wake);
   }
 
   override cancel(id: string) {
-    return this.#inner.cancel(id);
+    return this.inner.cancel(id);
   }
 
   override consume(handler: (wake: Wake<SandboxIdleWake>) => Promise<void>) {
-    return this.#inner.consume(handler);
+    return this.inner.consume(handler);
   }
 
   /** The `nth` stop armed, counted from 0, once it is scheduled. */
@@ -423,6 +423,46 @@ class RecordedWakes extends WakeScheduler<SandboxIdleWake> {
         assert.ok(stop, `${this.scheduled.length} stops are armed`);
         return stop;
       },
+      { signal: t.signal },
+    );
+  }
+}
+
+/**
+ * Real idle wakes that hold each stop the runtime arms until the test
+ * releases it into the queue, so the test, not the clock, decides when a stop
+ * can be delivered: a stop held past its due time is delivered at once on its
+ * release. A held stop is not in the queue yet, so a cancel before its release
+ * finds nothing to cancel, as a cancel that loses to a late delivery does.
+ */
+class HeldWakes extends RecordedWakes {
+  readonly #delivered: string[] = [];
+
+  override async schedule(wake: Wake<SandboxIdleWake>) {
+    this.scheduled.push(wake);
+  }
+
+  /** Puts the held stop in the queue, due at the time it was armed for. */
+  release(wake: Wake<SandboxIdleWake>) {
+    return this.inner.schedule(wake);
+  }
+
+  override consume(handler: (wake: Wake<SandboxIdleWake>) => Promise<void>) {
+    return this.inner.consume(async (wake) => {
+      await handler(wake);
+      this.#delivered.push(wake.id);
+    });
+  }
+
+  /** Waits until a worker has handled the stop. */
+  async delivered(t: TestContext, wake: Wake<SandboxIdleWake>) {
+    using _ = reportAtLimit(
+      t,
+      () =>
+        `the delivery of stop ${wake.id}, due ${wake.runAt.toISOString()}, the stops delivered being [${this.#delivered.join(', ')}]`,
+    );
+    await waitFor(
+      () => assert.ok(this.#delivered.includes(wake.id), 'not delivered yet'),
       { signal: t.signal },
     );
   }
@@ -568,19 +608,21 @@ void describe.each(storages, ({ name, open }) =>
       const namespace = `later-${crypto.randomUUID()}`;
       try {
         await using resources = new AsyncDisposableStack();
-        const { storage, boss } = await open(resources);
+        const { storage } = await open(resources);
         const root = defineAgent({
           name: 'root',
-          // The later turn runs a while, so its own stop falls due well
-          // after the earlier one is delivered.
-          model: bashEachTurn('hostname', 'sleep 6 && hostname'),
+          model: bashEachTurn('hostname', 'hostname'),
           instructions: [],
           sandbox: defineSandbox(chatEnvironment(namespace), {
             idleTimeoutMs: 10_000,
           }),
         });
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         );
         await host.work();
 
@@ -589,46 +631,31 @@ void describe.each(storages, ({ name, open }) =>
         );
         // Held back until the later turn settles, as a slow or repeated
         // delivery of the earlier turn's stop would arrive.
-        const earlier = await armedStop(boss, t);
-        await storage.sandboxIdleWakes.cancel(earlier.id);
+        const earlier = await held.sandboxIdleWakes.armed(t, 0);
         await bashOutput(
           await host.enqueue(conversation, userTurn('turn-2', 'second')),
         );
-        const pending = async () =>
-          (await boss.findJobs(IDLE_QUEUE))
-            .map(({ id, state }) => ({ earlier: id === earlier.id, state }))
-            .toSorted(
-              (left, right) => Number(right.earlier) - Number(left.earlier),
-            );
-        await waitFor(
-          async () =>
-            assert.deepStrictEqual(await pending(), [
-              { earlier: true, state: 'cancelled' },
-              { earlier: false, state: 'created' },
-            ]),
-          { signal: t.signal },
-        );
-        await storage.sandboxIdleWakes.schedule({
-          id: earlier.id,
-          runAt: earlier.startAfter,
-          data: earlier.data,
-        });
-        await waitFor(
-          async () =>
-            assert.deepStrictEqual(await pending(), [
-              { earlier: false, state: 'created' },
-            ]),
-          { signal: t.signal },
-        );
+        const later = await held.sandboxIdleWakes.armed(t, 1);
+        await held.sandboxIdleWakes.release(earlier);
+        await held.sandboxIdleWakes.delivered(t, earlier);
         const afterEarlier = await containerStatus(namespace);
-        const laterOnceLooked = await pending();
+        await held.sandboxIdleWakes.release(later);
         await containerExited(namespace, t);
 
         assert.deepStrictEqual(
-          { afterEarlier, laterOnceLooked },
+          {
+            afterEarlier,
+            laterOnItsOwnTurn: later.data.turnId !== earlier.data.turnId,
+            laterDueAfterFinish: await dueAfterFinish(
+              storage,
+              later.data,
+              later.runAt,
+            ),
+          },
           {
             afterEarlier: 'running',
-            laterOnceLooked: [{ earlier: false, state: 'created' }],
+            laterOnItsOwnTurn: true,
+            laterDueAfterFinish: 10_000,
           },
         );
       } finally {
@@ -642,7 +669,7 @@ void describe.each(storages, ({ name, open }) =>
       const release = Promise.withResolvers<void>();
       try {
         await using resources = new AsyncDisposableStack();
-        const { storage, boss } = await open(resources);
+        const { storage } = await open(resources);
         const root = defineAgent({
           name: 'root',
           // The turns run one at a time, in this order: the chat's first,
@@ -658,15 +685,19 @@ void describe.each(storages, ({ name, open }) =>
             idleTimeoutMs: 15_000,
           }),
         });
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         );
         await host.work({ concurrency: 1 });
 
         await bashOutput(
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
-        const { id: due } = await armedStop(boss, t);
+        const due = await held.sandboxIdleWakes.armed(t);
         const blocking = await host.enqueue(
           other,
           userTurn('other-1', 'other'),
@@ -675,19 +706,10 @@ void describe.each(storages, ({ name, open }) =>
           conversation,
           userTurn('turn-2', 'second'),
         );
-        const dueOnceQueued = (await boss.findJobs(IDLE_QUEUE)).find(
-          ({ id }) => id === due,
-        )?.state;
-        await waitFor(
-          async () =>
-            assert.deepStrictEqual(
-              (await boss.findJobs(IDLE_QUEUE))
-                .filter(({ id }) => id === due)
-                .map(({ state }) => state),
-              [],
-            ),
-          { signal: t.signal },
-        );
+        // Delivered at its due time, or at once when that has passed, only
+        // now that the chat's next turn waits in the queue.
+        await held.sandboxIdleWakes.release(due);
+        await held.sandboxIdleWakes.delivered(t, due);
         const whileQueued = {
           container: await containerStatus(namespace),
           chat: (await host.observe(conversation).conversationStatus()).type,
@@ -699,9 +721,8 @@ void describe.each(storages, ({ name, open }) =>
         ]);
 
         assert.deepStrictEqual(
-          { dueOnceQueued, whileQueued, blocked, second },
+          { whileQueued, blocked, second },
           {
-            dueOnceQueued: 'created',
             whileQueued: { container: 'running', chat: 'active' },
             blocked: bashSucceeded('other\n'),
             second: bashSucceeded('second\n'),
@@ -1073,18 +1094,25 @@ void describe.each(storages, ({ name, open }) =>
           }),
           plugins: [uploadsPlugin],
         });
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         );
         await host.work();
 
         await bashOutput(
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
-        const settled = await armedStop(boss, t);
+        const settled = await held.sandboxIdleWakes.armed(t, 0);
+        // In the queue, so only the upload's cancel keeps it from stopping
+        // the container.
+        await held.sandboxIdleWakes.release(settled);
         // A third of the way through the settled turn's window.
         await setTimeout(
-          Math.max(0, settled.startAfter.getTime() - 20_000 - Date.now()),
+          Math.max(0, settled.runAt.getTime() - 20_000 - Date.now()),
           undefined,
           { signal: t.signal },
         );
@@ -1094,8 +1122,9 @@ void describe.each(storages, ({ name, open }) =>
           mediaType: 'image/png',
         });
         const upload = Date.now();
+        const uploadStop = await held.sandboxIdleWakes.armed(t, 1);
         await setTimeout(
-          Math.max(0, settled.startAfter.getTime() - Date.now()) + 1_000,
+          Math.max(0, settled.runAt.getTime() - Date.now()) + 1_000,
           undefined,
           { signal: t.signal },
         );
@@ -1112,19 +1141,16 @@ void describe.each(storages, ({ name, open }) =>
           settledStop,
           container: await containerStatus(namespace),
         };
-        const uploadStop = (
-          await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE)
-        ).find(({ id }) => id !== settled.id);
+        await held.sandboxIdleWakes.release(uploadStop);
         await containerExited(namespace, t);
         const stopped = Date.now();
 
-        const due = uploadStop?.startAfter.getTime() ?? 0;
+        const due = uploadStop.runAt.getTime();
         assert.deepStrictEqual(
           {
             pastSettledStop,
             uploadStop: {
-              state: uploadStop?.state,
-              turnId: uploadStop?.data.turnId,
+              turnId: uploadStop.data.turnId,
               dueAfterUpload:
                 due >= uploading + 30_000 && due <= upload + 30_000,
             },
@@ -1133,7 +1159,6 @@ void describe.each(storages, ({ name, open }) =>
           {
             pastSettledStop: { settledStop: 'cancelled', container: 'running' },
             uploadStop: {
-              state: 'created',
               turnId: settled.data.turnId,
               dueAfterUpload: true,
             },
