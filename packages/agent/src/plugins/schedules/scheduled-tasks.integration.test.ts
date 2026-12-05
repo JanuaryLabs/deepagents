@@ -267,28 +267,36 @@ test('missed occurrences collapse into one catch-up while later runs may overlap
     'completed',
   );
 
+  // Unbounded, so a late wake that collapses occurrences still leaves a next one.
   const overlap = await scheduled.create('owner-1', {
     idempotencyKey: 'overlap',
     name: 'Overlap',
     prompt: 'Run independently',
-    recurrence: futureRecurrence(1_500, 'FREQ=SECONDLY;COUNT=2'),
+    recurrence: futureRecurrence(1_500, 'FREQ=SECONDLY'),
     timezone: 'UTC',
     executionConfig: { destination: 'overlap' },
   });
   await waitFor(
-    async () => {
-      const runs = await scheduled.listRuns('owner-1', overlap.id);
-      assert.equal(runs.length, 2);
-      assert.equal(
-        runs.every(({ status }) => status === 'running'),
-        true,
-      );
-    },
+    async () =>
+      assert.ok((await scheduled.listRuns('owner-1', overlap.id)).length >= 2),
     { signal: t.signal, interval: 20 },
   );
-  assert.equal(executor.executions.size, 3);
-  const [later, earlier] = await scheduled.listRuns('owner-1', overlap.id);
-  assert.ok(earlier.externalExecutionId);
+  await scheduled.pause('owner-1', overlap.id);
+  await waitFor(
+    async () =>
+      assert.equal(
+        (await scheduled.listRuns('owner-1', overlap.id)).every(
+          ({ status }) => status === 'running',
+        ),
+        true,
+      ),
+    { signal: t.signal, interval: 20 },
+  );
+  const runs = await scheduled.listRuns('owner-1', overlap.id);
+  assert.equal(executor.executions.size, 1 + runs.length);
+  const later = runs[0];
+  const earlier = runs.at(-1);
+  assert.ok(earlier?.externalExecutionId);
   executor.finish(earlier.externalExecutionId, 'failed');
   await waitForRun(t, scheduled, 'owner-1', earlier.id, 'failed');
   assert.equal((await scheduled.getRun('owner-1', later.id)).status, 'running');
