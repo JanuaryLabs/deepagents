@@ -11,7 +11,7 @@ Checked on 2026-11-26 against `ai@7.0.183` ([vercel/ai@0411a13d](https://github.
   - context's `AgentControls` (C45) (the legacy agent package and the DuckDuckGo search tool, T1, are deleted);
   - inside partial rows: `settleDeniedApprovals` (X13, done), the telemetry redaction except the call and response headers the SDK still passes (C29, done), ChatManager's message queue (G3), the guardrail feature (C5, C6, done), and unused host and demo tools (T3, done).
 - **Compose, because upstream owns part:**
-  - build the context `Agent` on `ToolLoopAgent` (C1);
+  - build the context `Agent` on `ToolLoopAgent` (C1), once `ai` can type it over a generic tool set (#5802 waits);
   - deliver mailbox input through `experimental_createSteering` (C4);
   - compact Anthropic and OpenAI Responses natively (P1, X6).
 - **Kept after a probe:** the MCP plugin's own connect deadline (X24): only it fails startup when a host's connect factory ignores its signal.
@@ -78,7 +78,7 @@ Run on 2026-11-26 against the installed packages:
 The delta from the 2026-11-26 snapshot changes no verdict. What it touches:
 
 - **`ai` 7.1.0 is a roll-up.** Its release note lists `toolCallConcurrency`, `firstChunkMs`, `onStepError`, `streamRetries`, `toolSearch`, `experimental_toolCallers`, `WebSocketChatTransport`, steering, `experimental_decide` and batches, but each is already in `ai@7.0.183 dist/index.d.ts`, the version of the first check. New in `ai` since then: the read-only `ToolLoopAgent.settings` getter (7.1.1, C1), stable `streamTranscription`/`streamSpeechTranslation` (7.0.187; R3 transcribes in the caller) and backoff for `streamRetries` (7.0.187; no `packages/` call site outside text2sql).
-- **C1:** the `settings` getter lets `asTool`/`asAdvisor` read the controls from the `ToolLoopAgent` after #5802.
+- **C1:** 7.1.1 adds a read-only `ToolLoopAgent.settings` getter. It matters only once the context `Agent` is built on `ToolLoopAgent`, which #5802 found blocked the same day (see the C1 row).
 - **X24:** `@ai-sdk/mcp` 2.0.109 now sends an `isError` result as `error-text` or `error-json`. Our `toModelOutput` replaces upstream's, for Codex's rendering, so nothing is deleted.
 - **P1, X6:** `anthropicModelCapabilities` and `openaiModelCapabilities` (anthropic 4.0.114, openai 4.0.129) say per model whether native compaction works. #5806 uses them to route.
 - **C35:** `@ai-sdk/sandbox-just-bash` 1.0.203 removes `createJustBashSandbox`, which we never imported. It still pins `just-bash ^2.14.5`, so #4043 stays.

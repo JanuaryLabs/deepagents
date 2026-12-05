@@ -337,6 +337,10 @@ for await (const part of stream.toUIMessageStream()) {
 | `toolsContext` | `InferToolSetContext`                          | Required only when a tool declares context              |
 | `abortSignal`  | `AbortSignal`                                  | Cancel the request                                      |
 | `transform`    | `StreamTextTransform \| StreamTextTransform[]` | Custom stream transforms (defaults to `smoothStream()`) |
+| `onStart`      | `streamText`'s `onStart`                       | Called once before the first step                       |
+| `onStepStart`  | `streamText`'s `onStepStart`                   | Called before each step                                 |
+| `onStepEnd`    | `streamText`'s `onStepEnd`                     | Called after each step                                  |
+| `include`      | `streamText`'s `include`                       | What step results keep, such as request bodies          |
 
 `abortSignal` is forwarded to the model calls of every step, so cancelling a stream stops the active turn.
 
@@ -509,7 +513,7 @@ does not automatically add sandbox tools to the extractor's `tools`.
 
 `generate()` resolves context, calls the model with `Output.object()`, and returns the parsed value directly.
 
-`stream()` returns the full `StreamTextResult` with the structured output schema applied. Use this when you need to process stream parts before the final value.
+`stream()` returns the full `StreamTextResult` with the structured output schema applied. Use this when you need to process stream parts before the final value. It takes the same options as the agent's `stream()`: `toolsContext`, `abortSignal`, `transform`, `onStart`, `onStepStart`, `onStepEnd` and `include`.
 
 If a stop condition ends generation before the model produces a valid object,
 `generate()` rejects. In streaming mode, consuming the stream and awaiting
