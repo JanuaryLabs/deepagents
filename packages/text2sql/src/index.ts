@@ -5,7 +5,6 @@ export {
 export * from './lib/adapters/adapter.ts';
 export * from './lib/agents/exceptions.ts';
 export * from './lib/agents/sql.agent.ts';
-export * from './lib/agents/suggestions.agents.ts';
 export * from './lib/adapter-index.ts';
 export * from './lib/checkpoint.ts';
 export * from './lib/file-cache.ts';

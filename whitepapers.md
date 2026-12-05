@@ -110,27 +110,6 @@ Papers backing implementations in `packages/text2sql/src/lib/synthesis/extractor
 
 ---
 
-## Agent Planning Patterns
-
-Papers behind the planning patterns once in `packages/agent/src/lib/patterns/` (deleted 2026-12-05, #5694; read them in git history).
-
-### Plan-and-Act Framework
-
-- **Location:** `packages/agent/src/lib/patterns/plan_and_act/plan_and_act.ts:162` (deleted 2026-12-05, #5694)
-- **Context:** Implementation of the Plan-and-Act framework that separates high-level planning from low-level execution with dynamic replanning.
-
-### Plan-and-Solve Framework
-
-- **Location:** `notes/planning.md:13-21` and `packages/orchestrator/src/lib/deepplan/plan-and-solve.ts` (deleted 2026-12-05, #5815; read it in git history)
-- **Context:** A formal design pattern consisting of user message, planner agent, executor agent, and replanner agent components.
-
-### LLM Compiler
-
-- **Location:** `packages/orchestrator/src/lib/deepresearch.v1.ts:309` (deleted 2026-12-05, #5815; read it in git history)
-- **Context:** Mentioned as one of the planning modules from whitepapers to integrate into the deepresearch agent.
-
----
-
 ## Summary Table
 
 | Paper                     | arXiv      | Year | Backs                                |

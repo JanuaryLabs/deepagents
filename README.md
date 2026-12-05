@@ -7,7 +7,6 @@ chat flows, and Text2SQL assistants.
 
 | Package                        | Purpose                                                                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `@deepagents/agent`            | Compose AI agents with tools, handoffs, streaming, and structured output.                                                      |
 | `@deepagents/compaction`       | Compact AI SDK conversation snapshots into bounded summaries with explicit budgets and provenance.                             |
 | `@deepagents/context`          | Store, render, and resolve context fragments; persist chat history; run agent bash tools in virtual or Docker sandboxes.       |
 | `@deepagents/elements`         | Define, validate, and serialize interactive-element catalogs shared by server runtimes and React renderers.                    |

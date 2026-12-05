@@ -7,9 +7,6 @@
   },
   "references": [
     {
-      "path": "./packages/agent"
-    },
-    {
       "path": "./apps/docs"
     },
     {
@@ -74,9 +71,6 @@
     },
     {
       "path": "./demo/zukhruf-research-bot"
-    },
-    {
-      "path": "./demo/text2sql-daemon"
     },
     {
       "path": "./demo/minio"

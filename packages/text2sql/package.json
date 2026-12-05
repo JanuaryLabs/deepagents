@@ -98,7 +98,6 @@
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.91",
-    "@deepagents/agent": "7.16.0",
     "@deepagents/context": "7.16.0",
     "@google-cloud/bigquery": "9.6.1",
     "@zukhruf/async": "^0.8.346",

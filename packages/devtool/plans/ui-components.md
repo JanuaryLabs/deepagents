@@ -14,9 +14,6 @@ deepagents
 ├── apps/docs
 │   ├── fumadocs-ui layouts and document components
 │   └── app-local editorial CSS
-├── apps/evals-web-runner/frontend
-│   ├── app/components              6 cross-route compositions
-│   └── app/routes                 product screens and route-local UI
 └── packages/devtool
     ├── history                     History composition, status, and formatting
     └── host
@@ -66,56 +63,6 @@ Scheduled-task composition remains in the DevTool host. Shared shadcn/ui
 primitives come from `@zukhruf/shadcn`. The shell imports `SIDEBAR_COOKIE_NAME`
 from that package to restore the sidebar state saved by `SidebarProvider`.
 
-### `apps/evals-web-runner/frontend`
-
-Deleted on 2026-12-05 with the rest of `apps/evals-web-runner`; this section and its links describe the app as it was, in git history.
-
-Ownership:
-
-- `@zukhruf/shadcn` supplies the eval runner's primitives.
-- [`../../../apps/evals-web-runner/frontend/src/app/components`](../../../apps/evals-web-runner/frontend/src/app/components)
-  contains six compositions shared by more than one route or too substantial
-  to leave inline.
-- [`../../../apps/evals-web-runner/frontend/src/app/routes`](../../../apps/evals-web-runner/frontend/src/app/routes)
-  contains product screens. Route-only subcomponents remain colocated.
-- [`../../../apps/evals-web-runner/frontend/src/styles.css`](../../../apps/evals-web-runner/frontend/src/styles.css)
-  owns its Tailwind theme.
-
-Direct primitive usage by breadth:
-
-| Primitive family         | Direct consumer files | Current role                                 |
-| ------------------------ | --------------------: | -------------------------------------------- |
-| Button                   |                    10 | Actions across every product area            |
-| Table                    |                    10 | Datasets, runs, suites, prompts, comparisons |
-| Skeleton                 |                    10 | Page and section loading states              |
-| Card                     |                     5 | Statistics and comparison groups             |
-| Input                    |                     5 | Filters and forms                            |
-| Badge                    |                     4 | Status and labels                            |
-| Breadcrumb               |                     3 | Detail-page navigation                       |
-| Select                   |                     3 | Model, dataset, and comparison choices       |
-| Progress                 |                     3 | Run and suite progress                       |
-| Checkbox                 |                     2 | Eval and suite selection                     |
-| Textarea                 |                     2 | Prompt/eval authoring                        |
-| Accordion, Tabs, Sidebar |                1 each | One specialized screen or shell              |
-| Command + Dialog         |                     1 | `ModelSelector` composition                  |
-| Chart                    |                     1 | `SuiteComparison` composition                |
-| Toaster                  |                     1 | Root feedback host                           |
-
-Cross-route compositions and callers:
-
-| Composition       | Callers                            |
-| ----------------- | ---------------------------------- |
-| `CaseTable`       | Run detail                         |
-| `ComparisonTable` | Compare page                       |
-| `ModelSelector`   | New-eval page                      |
-| `RunStatusBadge`  | Run list, run detail, suite detail |
-| `StatsGrid`       | Run detail                         |
-| `SuiteComparison` | Suite detail                       |
-
-The eval runner and DevTool inherit shared theme defaults from
-`@zukhruf/shadcn/styles.css` and define their own font and color overrides.
-Their token names are compatible; each application owns its theme values.
-
 ### `apps/docs`
 
 [`../../../apps/docs/app`](../../../apps/docs/app) uses `fumadocs-ui` layouts,
@@ -126,14 +73,6 @@ editorial theme.
 
 The docs UI owns documentation components; DevTool management compositions
 remain in the DevTool packages.
-
-## Documentation drift
-
-`apps/evals-web-runner` was deleted on 2026-12-05; the paragraph below describes it as it was.
-
-[`../../../apps/evals-web-runner/AGENTS.md`](../../../apps/evals-web-runner/AGENTS.md)
-now points UI work to `@zukhruf/shadcn`. Generated data hooks remain
-app-local.
 
 ## Shared package boundary
 

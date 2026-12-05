@@ -36,5 +36,4 @@ export * from './lib/stream/postgres.stream-store.ts';
 export * from './lib/stream/sqlite.stream-store.ts';
 export * from './lib/stream/stream-manager.ts';
 export * from './lib/stream/stream-store.ts';
-export { withHostOnlyToolMetadata } from './lib/tool-output.ts';
 export * from './lib/visualize.ts';
