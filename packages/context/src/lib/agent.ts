@@ -654,6 +654,10 @@ export function structuredOutput<
         experimental_toolApprovalSecret:
           options.experimental_toolApprovalSecret,
         abortSignal: callOptions?.abortSignal,
+        onStart: callOptions?.onStart,
+        onStepStart: callOptions?.onStepStart,
+        onStepEnd: callOptions?.onStepEnd,
+        include: callOptions?.include,
         providerOptions: options.providerOptions,
         telemetry: options.telemetry,
         model: options.model,
