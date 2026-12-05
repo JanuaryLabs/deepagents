@@ -229,7 +229,10 @@ void suite.each(storages, ({ name, open }) =>
       const storage = new OrphanRecordingStorage(await open(resources));
       const settled: string[] = [];
       const calls: string[] = [];
-      const conversation = { chatId: 'settled-continuation', userId: 'u1' };
+      const conversation = {
+        chatId: `settled-continuation-${name}`,
+        userId: 'u1',
+      };
       const runtime = resources.use(
         await new AgentRuntime(
           defineAgent({
@@ -336,7 +339,7 @@ void suite.each(storages, ({ name, open }) =>
       await using resources = new AsyncDisposableStack();
       const storage = new OrphanRecordingStorage(await open(resources));
       const settled: string[] = [];
-      const conversation = { chatId: 'settled-orphan', userId: 'u1' };
+      const conversation = { chatId: `settled-orphan-${name}`, userId: 'u1' };
       const runtime = resources.use(
         await new AgentRuntime(
           defineAgent({
