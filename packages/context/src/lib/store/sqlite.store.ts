@@ -218,6 +218,7 @@ export class SqliteContextStore extends ContextStore {
   /**
    * The FTS5 table of searchMessages. It holds derived rows, and a virtual
    * table cannot keep its rows, so the host applies it with rows 'replace'.
+   * Its apply also gives each search row of an older release its rowid entry.
    */
   static readonly searchDeclaration = searchDeclaration;
 
@@ -464,8 +465,8 @@ export class SqliteContextStore extends ContextStore {
 
         // Clean up FTS entries (CASCADE handles messages, branches, checkpoints)
         if (result.changes > 0) {
-          const unindexed: string[] = [];
           for (const { id } of messageIds) {
+            // A message has no search row after a replace of the search tables.
             const indexed = ftsRowidRow
               .optional()
               .parse(
@@ -475,19 +476,7 @@ export class SqliteContextStore extends ContextStore {
             if (indexed) {
               this.#sql
                 .run`DELETE FROM messages_fts WHERE rowid = ${indexed.ftsRowid}`;
-            } else {
-              unindexed.push(id);
             }
-          }
-          // A release before messages_fts_rowids wrote these rows, so only a
-          // scan finds them.
-          if (unindexed.length > 0) {
-            const placeholders = unindexed.map(() => '?').join(', ');
-            this.#db
-              .prepare(
-                `DELETE FROM messages_fts WHERE messageId IN (${placeholders})`,
-              )
-              .run(...unindexed);
           }
         }
 
@@ -506,11 +495,6 @@ export class SqliteContextStore extends ContextStore {
     if (message.parentId === message.id) {
       throw new Error(`Message ${message.id} cannot be its own parent`);
     }
-
-    const existed =
-      this.#sql
-        .get`SELECT 1 AS found FROM messages WHERE id = ${message.id}` !==
-      undefined;
 
     this.#sql
       .run`INSERT INTO messages (id, chatId, parentId, name, type, data, createdAt)
@@ -538,11 +522,6 @@ export class SqliteContextStore extends ContextStore {
       return;
     }
 
-    if (existed) {
-      // A release before messages_fts_rowids wrote this message's row
-      // without a rowid entry, so only a scan finds it.
-      this.#sql.run`DELETE FROM messages_fts WHERE messageId = ${message.id}`;
-    }
     const { lastInsertRowid } = this.#sql
       .run`INSERT INTO messages_fts(messageId, chatId, name, content)
        VALUES (${message.id}, ${message.chatId}, ${message.name}, ${content})`;
@@ -552,7 +531,9 @@ export class SqliteContextStore extends ContextStore {
 
   async addMessage(message: MessageData): Promise<void> {
     try {
-      this.#insertMessage(message);
+      transaction(this.#db, () => this.#insertMessage(message), {
+        mode: 'deferred',
+      });
     } catch (error) {
       this.#rethrowMissingChat(error, [message.chatId]);
     }

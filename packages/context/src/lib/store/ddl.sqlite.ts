@@ -1,4 +1,7 @@
+import type { Rows } from '@zukhruf/schema-drift';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { transaction } from '@zukhruf/sqlite-transaction';
+import type { DatabaseSync } from 'node:sqlite';
 
 // Context store schema for SQLite: a DAG of messages with branches and
 // checkpoints. SQLite stores the text of each CREATE and
@@ -96,7 +99,7 @@ export const declaration = new SqliteDeclaration(
  * scans every row of every chat. messages_fts_rowids keeps the rowid of each
  * message's row, so writing a message costs the same in a file of any size.
  */
-export const searchDeclaration = new SqliteDeclaration(
+const searchTables = new SqliteDeclaration(
   [
     `CREATE TABLE messages_fts_rowids (
   messageId TEXT PRIMARY KEY,
@@ -112,3 +115,30 @@ export const searchDeclaration = new SqliteDeclaration(
   ],
   { name: '@deepagents/context/store-search' },
 );
+
+/**
+ * The search tables, and the rowid of each search row that a release before
+ * messages_fts_rowids wrote. Two writers of one message could each leave a
+ * row under the old DELETE-then-INSERT, so the newest row of a message stays
+ * and the others go.
+ */
+export const searchDeclaration = {
+  check(database: DatabaseSync): void {
+    searchTables.check(database);
+  },
+  apply(database: DatabaseSync, options: { readonly rows: Rows }): void {
+    searchTables.apply(database, options);
+    transaction(
+      database,
+      () => {
+        database.exec(`
+DELETE FROM messages_fts
+  WHERE rowid NOT IN (SELECT max(rowid) FROM messages_fts GROUP BY messageId);
+INSERT OR IGNORE INTO messages_fts_rowids (messageId, ftsRowid)
+  SELECT messageId, rowid FROM messages_fts;
+`);
+      },
+      { mode: 'immediate' },
+    );
+  },
+};
