@@ -51,12 +51,8 @@ experimental and may change:
   stateful plugin and single-runtime ownership pattern.
 - `packages/experimental/src/zukhruf/plugins/file-agents/index.ts` — smallest
   existing runtime plugin.
-- `packages/agent/{package.json,project.json,tsconfig.lib.json,eslint.config.mjs}`
+- `packages/context/{package.json,project.json,tsconfig.lib.json,eslint.config.mjs}`
   — current public-package structure.
-- `apps/evals-web-runner/frontend/vite.config.ts` — existing Vite application
-  build.
-- `apps/evals-web-runner/backend/src/routes/ui.route.ts` — existing static UI
-  serving pattern.
 - `TEST_PRIMITIVES.md` — test primitives to reuse before introducing any test
   utility.
 

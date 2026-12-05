@@ -26,7 +26,7 @@ git diff --name-only origin/main...HEAD
 From the changed files list:
 
 - Filter to files matching `packages/*/src/**`
-- Extract unique package names (e.g., `text2sql`, `agent`, `toolbox`)
+- Extract unique package names (e.g., `text2sql`, `context`, `experimental`)
 - Skip packages without existing docs in `apps/docs/app/docs/`
 
 ### 3. For EACH Affected Package, Spawn a doc-updater Sub-Agent IN PARALLEL

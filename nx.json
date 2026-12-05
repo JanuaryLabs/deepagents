@@ -106,7 +106,6 @@
           }
         },
         "external": [
-          "@deepagents/agent",
           "@deepagents/text2sql",
           "@deepagents/context",
           "@deepagents/elements",
@@ -166,8 +165,7 @@
     }
   },
   "sync": {
-    "applyChanges": true,
-    "globalGenerators": ["@sdk-it/nx:openapi-sync"]
+    "applyChanges": true
   },
   "generators": {
     "@nx/react": {

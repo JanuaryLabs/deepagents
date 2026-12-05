@@ -1,7 +1,6 @@
 import pLimit from 'p-limit';
 
-import type { AgentModel } from '@deepagents/agent';
-import type { ContextFragment } from '@deepagents/context';
+import type { AgentModel, ContextFragment } from '@deepagents/context';
 
 import type { Adapter } from '../../adapters/adapter.ts';
 import { UnanswerableSQLError } from '../../agents/exceptions.ts';

@@ -13,8 +13,8 @@ import dedent from 'dedent';
 import pRetry from 'p-retry';
 import z from 'zod';
 
-import { type AgentModel } from '@deepagents/agent';
 import {
+  type AgentModel,
   ContextEngine,
   type ContextFragment,
   InMemoryContextStore,

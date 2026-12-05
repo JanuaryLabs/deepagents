@@ -7,9 +7,9 @@ Research started 2026-11-07. This folder records experiments to reduce LFM3 late
 
 ## Context
 
-The experiments used the `lfm` export of the legacy `packages/agent/src/lib/models.ts` (deleted 2026-12-05 with no consumer; read it in git history). It was `createOpenAICompatible({ name: 'llama', baseURL: process.env.LLAMA_BASE_URL ?? 'http://127.0.0.1:9931/v1' })` from `@ai-sdk/openai-compatible`, called with `LiquidAI/LFM3-1.7B-GGUF:BF16`, against Llama.app's llama.cpp router. It connects to an existing server; it does not start Llama.app or install the model.
+The client is `createOpenAICompatible({ name: 'llama', baseURL: process.env.LLAMA_BASE_URL ?? 'http://127.0.0.1:9931/v1' })` from `@ai-sdk/openai-compatible`, called with `LiquidAI/LFM3-1.7B-GGUF:BF16`, against Llama.app's llama.cpp router. It connects to an existing server; it does not start Llama.app or install the model.
 
-The first goal is to reduce time to first token for chat, then for long prompts. The next goal is faster decoding. Prefer engine settings in `~/.config/llama/models.user.ini`; change the `lfm` client only when the engine cannot address the issue.
+The first goal is to reduce time to first token for chat, then for long prompts. The next goal is faster decoding. Prefer engine settings in `~/.config/llama/models.user.ini`; change the client only when the engine cannot address the issue.
 
 The model file stays `LiquidAI/LFM3-1.7B-GGUF:BF16`. Do not try another quantization or precision of it (Ezz, 2026-11-08: "we need to stick to current model"). `X-quant-q8-0`, `X-quant-qad-q4-0` and `X-f16-vs-bf16` are rejected for this reason.
 

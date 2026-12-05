@@ -249,8 +249,10 @@ class Agent<TOOLS extends ToolSet, SANDBOX_TOOLS extends SandboxTools> {
    *
    * @example
    * ```typescript
-   * const stream = await agent.stream();
-   * await printer.readableStream(stream.toUIMessageStream());
+   * const { result } = await agent.stream();
+   * for await (const text of result.textStream) {
+   *   process.stdout.write(text);
+   * }
    * ```
    */
   public async stream(

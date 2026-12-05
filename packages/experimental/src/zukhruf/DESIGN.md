@@ -10,8 +10,7 @@ declaration as a background agent**. A `zukhruf/` directory is a self-contained 
 the file layout is the configuration.
 
 It is built on `@deepagents/context` primitives (`agent()`, `ContextEngine`, `AgentSandbox`,
-fragments, the `stream/` subsystem). It is **not** built on the legacy `@deepagents/agent`
-(swarm/handoffs) package.
+fragments, the `stream/` subsystem).
 
 ## First principle: declaration ⟂ runtime
 

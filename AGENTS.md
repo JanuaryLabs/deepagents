@@ -73,21 +73,6 @@ node --test --no-warnings --test-timeout=60000 path/to/package/test/file.test.ts
 
 ## Package overview
 
-### @deepagents/agent (`packages/agent`)
-
-A framework for building multi-agent AI systems with TypeScript. Create agents that use tools, coordinate through handoffs, and work together to solve complex tasks.
-
-**Key Features:**
-
-- **Agent Composition** - Build modular agents with specific roles and capabilities
-- **Tool Integration** - Compatible with Vercel AI SDK tools
-- **Handoffs** - Agents can delegate to specialized agents automatically
-- **Structured Output** - Type-safe responses with Zod schemas
-- **Streaming** - Real-time streaming responses
-- **Context Sharing** - Type-safe state passed between agents
-
-**Main Exports:** `agent`, `execute`, `swarm`, `instructions`, streaming utilities
-
 ### @deepagents/context (`packages/context`)
 
 A domain-agnostic context management system for formatting context fragments into different prompt styles.
@@ -135,10 +120,10 @@ To build a package, use the following command:
 nx run <package-name>:build
 ```
 
-For example, to build the `agent` package, run:
+For example, to build the `context` package, run:
 
 ```sh
-nx run @deepagents/agent:build
+nx run @deepagents/context:build
 ```
 
 ### Running TypeScript files
