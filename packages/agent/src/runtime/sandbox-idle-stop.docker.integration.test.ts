@@ -303,28 +303,6 @@ async function idleJobStatesDuring(boss: PgBoss, ms: number, t: TestContext) {
   return [...seen];
 }
 
-/** The idle stop due for the chat's latest settled turn, once it is armed. */
-async function armedStop(boss: PgBoss, t: TestContext) {
-  let seen: string[] = [];
-  using _ = reportAtLimit(
-    t,
-    () => `one created idle stop, the queue last holding [${seen.join(', ')}]`,
-  );
-  return await waitFor(
-    async () => {
-      const jobs = await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE);
-      seen = jobs.map(({ state }) => state);
-      const [job, ...others] = jobs;
-      assert.deepStrictEqual(
-        { state: job?.state, others },
-        { state: 'created', others: [] },
-      );
-      return job;
-    },
-    { signal: t.signal },
-  );
-}
-
 /**
  * How long after its turn finished the stop is due: the settle arms it at the
  * finish of the turn it is keyed on plus the idle time, whenever the settle
@@ -437,9 +415,18 @@ class RecordedWakes extends WakeScheduler<SandboxIdleWake> {
  */
 class HeldWakes extends RecordedWakes {
   readonly #delivered: string[] = [];
+  /** The ids of the stops the runtime cancelled, in order. */
+  readonly cancels: string[] = [];
+  /** The ids of the stops whose delivery threw, once per failed attempt. */
+  readonly failed: string[] = [];
 
   override async schedule(wake: Wake<SandboxIdleWake>) {
     this.scheduled.push(wake);
+  }
+
+  override cancel(id: string) {
+    this.cancels.push(id);
+    return this.inner.cancel(id);
   }
 
   /** Puts the held stop in the queue, due at the time it was armed for. */
@@ -449,7 +436,12 @@ class HeldWakes extends RecordedWakes {
 
   override consume(handler: (wake: Wake<SandboxIdleWake>) => Promise<void>) {
     return this.inner.consume(async (wake) => {
-      await handler(wake);
+      try {
+        await handler(wake);
+      } catch (error) {
+        this.failed.push(wake.id);
+        throw error;
+      }
       this.#delivered.push(wake.id);
     });
   }
@@ -463,6 +455,19 @@ class HeldWakes extends RecordedWakes {
     );
     await waitFor(
       () => assert.ok(this.#delivered.includes(wake.id), 'not delivered yet'),
+      { signal: t.signal },
+    );
+  }
+
+  /** Waits until the runtime has cancelled the stop. */
+  async cancelled(t: TestContext, wake: Wake<SandboxIdleWake>) {
+    using _ = reportAtLimit(
+      t,
+      () =>
+        `the cancel of stop ${wake.id}, the stops cancelled being [${this.cancels.join(', ')}]`,
+    );
+    await waitFor(
+      () => assert.ok(this.cancels.includes(wake.id), 'not cancelled yet'),
       { signal: t.signal },
     );
   }
@@ -560,12 +565,12 @@ void describe.each(storages, ({ name, open }) =>
             idleTimeoutMs: 4_000,
           }),
         });
-        const recorded = new DecoratedIdleWakesStorage(
+        const held = new DecoratedIdleWakesStorage(
           storage,
-          (wakes) => new RecordedWakes(wakes),
+          (wakes) => new HeldWakes(wakes),
         );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage: recorded, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         );
         await host.work();
 
@@ -573,9 +578,11 @@ void describe.each(storages, ({ name, open }) =>
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
         const container = await chatContainer(namespace);
+        // Held, so its window cannot pass before the test looks.
+        const stop = await held.sandboxIdleWakes.armed(t);
         const afterTurn = await containerStatus(namespace);
-        const stop = await recorded.sandboxIdleWakes.armed(t);
         const due = await dueAfterFinish(storage, stop.data, stop.runAt);
+        await held.sandboxIdleWakes.release(stop);
         await containerExited(namespace, t);
         const second = await bashOutput(
           await host.enqueue(conversation, userTurn('turn-2', 'second')),
@@ -783,7 +790,7 @@ void describe.each(storages, ({ name, open }) =>
       const namespace = `removed-${crypto.randomUUID()}`;
       try {
         await using resources = new AsyncDisposableStack();
-        const { storage, boss } = await open(resources);
+        const { storage } = await open(resources);
         const root = defineAgent({
           name: 'root',
           model: bashEachTurn('hostname', 'hostname'),
@@ -792,8 +799,12 @@ void describe.each(storages, ({ name, open }) =>
             idleTimeoutMs: 10_000,
           }),
         });
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         );
         await host.work();
 
@@ -803,17 +814,10 @@ void describe.each(storages, ({ name, open }) =>
         const removed = await chatContainer(namespace);
         const removedWhile = (await removed.inspect()).State?.Status;
         await removed.remove({ force: true });
-        // Still due after the removal, so the stop meets a missing container.
-        const { state: dueOnceRemoved } = await armedStop(boss, t);
-        const seen = new Set<string>();
-        await waitFor(
-          async () => {
-            const states = await idleJobStates(boss);
-            for (const state of states) seen.add(state);
-            assert.deepStrictEqual(states, []);
-          },
-          { signal: t.signal, interval: 20 },
-        );
+        // Released once the container is gone, so the stop meets it missing.
+        const stop = await held.sandboxIdleWakes.armed(t);
+        await held.sandboxIdleWakes.release(stop);
+        await held.sandboxIdleWakes.delivered(t, stop);
         const second = await bashOutput(
           await host.enqueue(conversation, userTurn('turn-2', 'second')),
         );
@@ -822,17 +826,13 @@ void describe.each(storages, ({ name, open }) =>
         assert.deepStrictEqual(
           {
             removedWhile,
-            dueOnceRemoved,
-            failedOrRetried: [...seen].filter(
-              (state) => state === 'retry' || state === 'failed',
-            ),
+            failedDeliveries: held.sandboxIdleWakes.failed,
             second,
             replaced: replacement.id !== removed.id,
           },
           {
             removedWhile: 'running',
-            dueOnceRemoved: 'created',
-            failedOrRetried: [],
+            failedDeliveries: [],
             second: bashSucceeded(`${replacement.id.slice(0, 12)}\n`),
             replaced: true,
           },
@@ -847,7 +847,7 @@ void describe.each(storages, ({ name, open }) =>
       const looked = Promise.withResolvers<void>();
       try {
         await using resources = new AsyncDisposableStack();
-        const { storage, boss } = await open(resources);
+        const { storage } = await open(resources);
         const root = defineAgent({
           name: 'root',
           // The later turn runs its command once the earlier stop's due time
@@ -857,21 +857,24 @@ void describe.each(storages, ({ name, open }) =>
             after: looked.promise,
           }),
           instructions: [],
-          // Long enough that the later turn is queued well before the earlier
-          // stop is due: an enqueue on the remote Postgres took 5.5 s.
           sandbox: defineSandbox(chatEnvironment(namespace), {
             idleTimeoutMs: 20_000,
           }),
         });
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         );
         await host.work();
 
         await bashOutput(
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
-        const earlier = await armedStop(boss, t);
+        // Held, and never released: the later turn's cancel stands for it.
+        const earlier = await held.sandboxIdleWakes.armed(t, 0);
         const later = await host.enqueue(
           conversation,
           userTurn('turn-2', 'second'),
@@ -879,18 +882,9 @@ void describe.each(storages, ({ name, open }) =>
         // A stop and a start between the two reads would change StartedAt.
         const beforeLater = (await (await chatContainer(namespace)).inspect())
           .State;
-        // Settles once the earlier stop leaves 'created': cancelled by the
-        // later turn, or, without the cancel, delivered at its due time.
-        const earlierWhileLaterRuns = await waitFor(
-          async () => {
-            const [job] = await boss.findJobs(IDLE_QUEUE, { id: earlier.id });
-            assert.notEqual(job?.state, 'created');
-            return job?.state;
-          },
-          { signal: t.signal },
-        );
+        await held.sandboxIdleWakes.cancelled(t, earlier);
         await setTimeout(
-          Math.max(0, earlier.startAfter.getTime() - Date.now()) + 1_000,
+          Math.max(0, earlier.runAt.getTime() - Date.now()) + 1_000,
           undefined,
           { signal: t.signal },
         );
@@ -898,28 +892,19 @@ void describe.each(storages, ({ name, open }) =>
         const second = await bashOutput(later);
         const afterLater = (await (await chatContainer(namespace)).inspect())
           .State;
-        const laterStop = await waitFor(
-          async () => {
-            const job = (await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE)).find(
-              ({ id }) => id !== earlier.id,
-            );
-            assert.equal(job?.state, 'created');
-            assert.ok(job);
-            return job;
-          },
-          { signal: t.signal },
-        );
+        const laterStop = await held.sandboxIdleWakes.armed(t, 1);
+        await held.sandboxIdleWakes.release(laterStop);
         await containerExited(namespace, t);
 
         const container = await chatContainer(namespace);
         const laterDue = await dueAfterFinish(
           storage,
           laterStop.data,
-          laterStop.startAfter,
+          laterStop.runAt,
         );
         assert.deepStrictEqual(
           {
-            earlierWhileLaterRuns,
+            cancelledWhileLaterRuns: held.sandboxIdleWakes.cancels,
             whileLaterRuns: {
               statuses: [beforeLater?.Status, afterLater?.Status],
               sameStart: beforeLater?.StartedAt === afterLater?.StartedAt,
@@ -928,7 +913,7 @@ void describe.each(storages, ({ name, open }) =>
             laterDueAfterFinish: laterDue,
           },
           {
-            earlierWhileLaterRuns: 'cancelled',
+            cancelledWhileLaterRuns: [earlier.id],
             whileLaterRuns: {
               statuses: ['running', 'running'],
               sameStart: true,
@@ -1027,7 +1012,7 @@ void describe.each(storages, ({ name, open }) =>
       const namespace = `borrow-${crypto.randomUUID()}`;
       try {
         await using resources = new AsyncDisposableStack();
-        const { storage, boss } = await open(resources);
+        const { storage } = await open(resources);
         const uploaded = uploads({ directory: UPLOADS });
         const root = defineAgent({
           name: 'root',
@@ -1035,14 +1020,17 @@ void describe.each(storages, ({ name, open }) =>
             `cat ${UPLOADS}/${uploadScope.userId}/${uploadScope.sessionId}/* && hostname`,
           ),
           instructions: [],
-          // Long enough that the stop is seen due before it is delivered.
           sandbox: defineSandbox(chatEnvironment(namespace), {
             idleTimeoutMs: 10_000,
           }),
           plugins: [uploaded],
         });
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         );
         await host.work();
 
@@ -1052,9 +1040,12 @@ void describe.each(storages, ({ name, open }) =>
           mediaType: 'image/png',
         });
         const upload = Date.now();
+        // Held, so its window cannot pass before the test looks.
+        const stop = await held.sandboxIdleWakes.armed(t);
         const afterUpload = await containerStatus(namespace);
         const container = await chatContainer(namespace);
-        const due = (await armedStop(boss, t)).startAfter.getTime();
+        const due = stop.runAt.getTime();
+        await held.sandboxIdleWakes.release(stop);
         await containerExited(namespace, t);
         const first = await bashOutput(
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
@@ -1176,7 +1167,7 @@ void describe.each(storages, ({ name, open }) =>
       const uploaded = Promise.withResolvers<void>();
       try {
         await using resources = new AsyncDisposableStack();
-        const { storage, boss } = await open(resources);
+        const { storage } = await open(resources);
         const uploadsPlugin = uploads({ directory: UPLOADS });
         const root = defineAgent({
           name: 'root',
@@ -1189,14 +1180,17 @@ void describe.each(storages, ({ name, open }) =>
             },
           }),
           instructions: [],
-          // Long enough that no stop is delivered while the test reads them.
           sandbox: defineSandbox(chatEnvironment(namespace), {
             idleTimeoutMs: 20_000,
           }),
           plugins: [uploadsPlugin],
         });
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         );
         await host.work();
 
@@ -1218,29 +1212,19 @@ void describe.each(storages, ({ name, open }) =>
         const upload = Date.now();
         uploaded.resolve();
         await Array.fromAsync(turn.stream);
-        // The turn's own stop: due idleTimeoutMs after the turn ended, which
-        // is after the upload ended.
-        const afterTurn = (startAfter: Date) =>
-          startAfter.getTime() > upload + 20_000;
-        await waitFor(
-          async () =>
-            assert.ok(
-              (await boss.findJobs(IDLE_QUEUE)).some(({ startAfter }) =>
-                afterTurn(startAfter),
-              ),
-            ),
-          { signal: t.signal },
-        );
+        // The turn's stop is armed once it settles; an upload's would have
+        // been armed before the upload returned.
+        await held.sandboxIdleWakes.armed(t);
 
         assert.deepStrictEqual(
           {
             duringTurn,
-            stops: (await boss.findJobs(IDLE_QUEUE)).map(
-              ({ state, startAfter }) => ({
-                state,
-                afterTurn: afterTurn(startAfter),
-              }),
-            ),
+            // The turn's own stop: due idleTimeoutMs after the turn ended,
+            // which is after the upload ended.
+            stops: held.sandboxIdleWakes.scheduled.map(({ data, runAt }) => ({
+              turnId: data.turnId,
+              afterTurn: runAt.getTime() > upload + 20_000,
+            })),
           },
           {
             duringTurn: {
@@ -1250,7 +1234,7 @@ void describe.each(storages, ({ name, open }) =>
               },
               chat: 'active',
             },
-            stops: [{ state: 'created', afterTurn: true }],
+            stops: [{ turnId: turn.id, afterTurn: true }],
           },
         );
       } finally {
@@ -1343,8 +1327,12 @@ void describe.each(storages, ({ name, open }) =>
             idleTimeoutMs: 600_000,
           }),
         });
+        const recorded = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new RecordedWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: recorded, clock: globalThis })),
         );
         await host.work();
 
@@ -1352,7 +1340,7 @@ void describe.each(storages, ({ name, open }) =>
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
         const container = await chatContainer(namespace);
-        const idleStop = await armedStop(boss, t);
+        const idleStop = await recorded.sandboxIdleWakes.armed(t);
 
         await host.archiveSession(conversation);
         await containerExited(namespace, t);
@@ -1438,15 +1426,19 @@ void describe.each(storages, ({ name, open }) =>
             idleTimeoutMs: 600_000,
           }),
         });
+        const recorded = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new RecordedWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: recorded, clock: globalThis })),
         );
         await host.work();
 
         await bashOutput(
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
-        const firstStop = await armedStop(boss, t);
+        const firstStop = await recorded.sandboxIdleWakes.armed(t);
         const running = await host.enqueue(
           conversation,
           userTurn('turn-2', 'second'),
@@ -1660,17 +1652,20 @@ test("postgres: a chat's idle stop, delivered by a worker that never ran its tur
         name: 'root',
         model,
         instructions: [],
-        // Long enough that the turn's worker stops working before it is due.
         sandbox: defineSandbox(chatEnvironment(namespace), {
           idleTimeoutMs: 10_000,
         }),
       });
+      const held = new DecoratedIdleWakesStorage(
+        storage,
+        (wakes) => new HeldWakes(wakes),
+      );
       const host = resources.use(
         await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: held, clock: globalThis })),
         ),
       );
-      return { host, boss };
+      return { host, boss, wakes: held.sandboxIdleWakes };
     };
     const a = await workerHost(bashEachTurn('hostname', 'hostname'));
     const b = await workerHost(bashEachTurn());
@@ -1680,10 +1675,12 @@ test("postgres: a chat's idle stop, delivered by a worker that never ran its tur
       await a.host.enqueue(conversation, userTurn('turn-1', 'first')),
     );
     const container = await chatContainer(namespace);
-    const stop = await armedStop(a.boss, t);
+    const stop = await a.wakes.armed(t);
     await aWorking[Symbol.asyncDispose]();
+    // In the queue only once the turn's worker has stopped working.
+    await a.wakes.release(stop);
     await setTimeout(
-      Math.max(0, stop.startAfter.getTime() - Date.now()) + 1_000,
+      Math.max(0, stop.runAt.getTime() - Date.now()) + 1_000,
       undefined,
       { signal: t.signal },
     );
@@ -1694,10 +1691,7 @@ test("postgres: a chat's idle stop, delivered by a worker that never ran its tur
       ),
     };
     const bWorking = await b.host.work();
-    await waitFor(
-      async () => assert.deepStrictEqual(await idleJobStates(a.boss), []),
-      { signal: t.signal },
-    );
+    await b.wakes.delivered(t, stop);
     const stoppedByB = (await namespaceContainers(namespace)).map(
       ({ Id, State }) => ({ Id, State }),
     );
