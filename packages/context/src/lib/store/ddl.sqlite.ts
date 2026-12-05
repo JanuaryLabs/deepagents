@@ -91,9 +91,17 @@ export const declaration = new SqliteDeclaration(
  * its rows, so the host applies this declaration with rows 'replace'.
  * messageId/chatId/name are UNINDEXED (stored but not searchable, used for
  * filtering/joining). Only 'content' is indexed for full-text search.
+ *
+ * FTS5 finds a row fast only by its rowid: a WHERE on an UNINDEXED column
+ * scans every row of every chat. messages_fts_rowids keeps the rowid of each
+ * message's row, so writing a message costs the same in a file of any size.
  */
 export const searchDeclaration = new SqliteDeclaration(
   [
+    `CREATE TABLE messages_fts_rowids (
+  messageId TEXT PRIMARY KEY,
+  ftsRowid INTEGER NOT NULL
+) WITHOUT ROWID`,
     `CREATE VIRTUAL TABLE messages_fts USING fts5(
   messageId UNINDEXED,
   chatId UNINDEXED,

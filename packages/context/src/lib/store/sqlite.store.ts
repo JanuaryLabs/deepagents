@@ -124,6 +124,7 @@ const checkpointInfo = z.object({
 }) satisfies z.ZodType<CheckpointInfo>;
 
 const idRow = z.object({ id: z.string() });
+const ftsRowidRow = z.object({ ftsRowid: z.number() });
 
 const hasChildrenRow = z.object({ hasChildren: z.number() });
 
@@ -462,13 +463,32 @@ export class SqliteContextStore extends ContextStore {
         const result = this.#db.prepare(sql).run(...params);
 
         // Clean up FTS entries (CASCADE handles messages, branches, checkpoints)
-        if (result.changes > 0 && messageIds.length > 0) {
-          const placeholders = messageIds.map(() => '?').join(', ');
-          this.#db
-            .prepare(
-              `DELETE FROM messages_fts WHERE messageId IN (${placeholders})`,
-            )
-            .run(...messageIds.map((m) => m.id));
+        if (result.changes > 0) {
+          const unindexed: string[] = [];
+          for (const { id } of messageIds) {
+            const indexed = ftsRowidRow
+              .optional()
+              .parse(
+                this.#sql
+                  .get`DELETE FROM messages_fts_rowids WHERE messageId = ${id} RETURNING ftsRowid`,
+              );
+            if (indexed) {
+              this.#sql
+                .run`DELETE FROM messages_fts WHERE rowid = ${indexed.ftsRowid}`;
+            } else {
+              unindexed.push(id);
+            }
+          }
+          // A release before messages_fts_rowids wrote these rows, so only a
+          // scan finds them.
+          if (unindexed.length > 0) {
+            const placeholders = unindexed.map(() => '?').join(', ');
+            this.#db
+              .prepare(
+                `DELETE FROM messages_fts WHERE messageId IN (${placeholders})`,
+              )
+              .run(...unindexed);
+          }
         }
 
         return result.changes > 0;
@@ -487,7 +507,11 @@ export class SqliteContextStore extends ContextStore {
       throw new Error(`Message ${message.id} cannot be its own parent`);
     }
 
-    // Upsert message (using cached statement)
+    const existed =
+      this.#sql
+        .get`SELECT 1 AS found FROM messages WHERE id = ${message.id}` !==
+      undefined;
+
     this.#sql
       .run`INSERT INTO messages (id, chatId, parentId, name, type, data, createdAt)
        VALUES (${message.id}, ${message.chatId}, ${message.parentId}, ${message.name}, ${message.type ?? null}, ${JSON.stringify(message.data)}, ${message.createdAt})
@@ -496,16 +520,34 @@ export class SqliteContextStore extends ContextStore {
          type = excluded.type,
          data = excluded.data`;
 
-    // Index in FTS for search
     const content =
       typeof message.data === 'string'
         ? message.data
         : JSON.stringify(message.data);
 
-    // Delete existing FTS entry if any (for upsert), then insert new one
-    this.#sql.run`DELETE FROM messages_fts WHERE messageId = ${message.id}`;
-    this.#sql.run`INSERT INTO messages_fts(messageId, chatId, name, content)
+    const indexed = ftsRowidRow
+      .optional()
+      .parse(
+        this.#sql
+          .get`SELECT ftsRowid FROM messages_fts_rowids WHERE messageId = ${message.id}`,
+      );
+    if (indexed) {
+      this.#sql.run`UPDATE messages_fts
+       SET chatId = ${message.chatId}, name = ${message.name}, content = ${content}
+       WHERE rowid = ${indexed.ftsRowid}`;
+      return;
+    }
+
+    if (existed) {
+      // A release before messages_fts_rowids wrote this message's row
+      // without a rowid entry, so only a scan finds it.
+      this.#sql.run`DELETE FROM messages_fts WHERE messageId = ${message.id}`;
+    }
+    const { lastInsertRowid } = this.#sql
+      .run`INSERT INTO messages_fts(messageId, chatId, name, content)
        VALUES (${message.id}, ${message.chatId}, ${message.name}, ${content})`;
+    this.#sql.run`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
+       VALUES (${message.id}, ${lastInsertRowid})`;
   }
 
   async addMessage(message: MessageData): Promise<void> {
