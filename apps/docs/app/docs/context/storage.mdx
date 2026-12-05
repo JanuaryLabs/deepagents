@@ -19,10 +19,11 @@ File-based persistence using the built-in `node:sqlite` module in Node.js 24.9.0
 timeout; the store preserves the journal mode and busy timeout of the
 connection you give it, and never closes it.
 
-The store declares its tables in two `SqliteDeclaration`s of
-`@zukhruf/schema-drift`. Your code applies them before it constructs the
-store, at deploy or at start; the constructor only checks the database and
-runs no DDL:
+The store declares its tables in two declarations: `declaration`, a
+`SqliteDeclaration` of `@zukhruf/schema-drift`, and `searchDeclaration`, which
+wraps one with the same `check` and `apply`. Your code applies them before it
+constructs the store, at deploy or at start; the constructor only checks the
+database and runs no DDL:
 
 ```typescript
 import { open } from '@zukhruf/sqlite-open';
@@ -58,11 +59,15 @@ When the database lacks a declared table, or stores an older shape of one,
 missing or stale object. Apply the declarations, then construct the store
 again.
 
-`searchDeclaration` holds the `messages_fts` virtual table. A virtual table
-cannot keep its rows, so it is applied with `rows: 'replace'`: when its
-declared shape changes, applying it recreates the search table empty. Stored
-messages remain available through history APIs, but the store does not
-automatically repopulate the search table from those messages.
+`searchDeclaration` holds the `messages_fts` virtual table and
+`messages_fts_rowids`, which maps each message to the rowid of its
+`messages_fts` row so the store updates and deletes a search row by rowid. A
+virtual table cannot keep its rows, so it is applied with `rows: 'replace'`:
+when a declared shape changes, applying it recreates that table empty.
+Stored messages remain available through history APIs, but the store does not
+automatically repopulate the search tables from those messages. Applying it
+also keeps only the newest `messages_fts` row of each message and gives each
+search row an older release wrote its `messages_fts_rowids` entry.
 
 </Tab>
 <Tab value="PostgreSQL">
@@ -335,6 +340,12 @@ CREATE INDEX idx_checkpoints_chatId ON checkpoints(chatId);
 -- Deleting a message checks this foreign key; without the index the check
 -- scans every chat's checkpoints
 CREATE INDEX idx_checkpoints_messageId ON checkpoints(messageId);
+
+-- Rowid of each message's FTS5 row: FTS5 finds a row fast only by its rowid
+CREATE TABLE messages_fts_rowids (
+  messageId TEXT PRIMARY KEY,
+  ftsRowid INTEGER NOT NULL
+) WITHOUT ROWID;
 
 -- FTS5 virtual table for full-text search
 -- messageId/chatId/name are UNINDEXED (stored but not searchable, used for filtering/joining)
