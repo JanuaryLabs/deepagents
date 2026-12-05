@@ -991,7 +991,13 @@ async function agentProcess(
 ): Promise<AgentHost> {
   return new AgentRuntime(agent).initialize(
     defineStack(async (resources) => {
-      const boss = new PgBoss({ connectionString: database.connectionString });
+      // pg-boss gives up a connect after 10 s of its own, and a loaded shared
+      // server can take longer to accept one: like the pool's, its connects
+      // wait until the test's limit.
+      const boss = new PgBoss({
+        connectionString: database.connectionString,
+        connectionTimeoutMillis: 0,
+      });
       boss.on('error', () => {});
       await boss.start();
       resources.defer(() => boss.stop({ graceful: false }));
@@ -1181,7 +1187,10 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
 
   test('preserves per-chat FIFO across independent consumer instances', async (t) => {
     await using h = await postgresQueueHarness();
-    const peerBoss = new PgBoss({ connectionString: h.connectionString });
+    const peerBoss = new PgBoss({
+      connectionString: h.connectionString,
+      connectionTimeoutMillis: 0,
+    });
     peerBoss.on('error', () => {});
     let firstConsumer: AsyncDisposable | undefined;
     let secondConsumer: AsyncDisposable | undefined;
@@ -1369,8 +1378,12 @@ async function postgresQueueHarness(
 ): Promise<PostgresQueueHarness> {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
+  // pg-boss gives up a connect after 10 s of its own, and a loaded shared
+  // server can take longer to accept one: like the pool's, its connects wait
+  // until the test's limit.
   const boss = new PgBoss({
     connectionString: database.connectionString,
+    connectionTimeoutMillis: 0,
     ...options.boss,
   });
   resources.defer(() => boss.stop({ graceful: false }));
