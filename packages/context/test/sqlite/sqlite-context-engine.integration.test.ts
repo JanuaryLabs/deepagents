@@ -403,102 +403,94 @@ describe('Sqlite ContextEngine Integration', () => {
     );
   });
 
-  it(
-    'throws ERR_SQLITE_ERROR when disk image fills up',
-    { timeout: 180000 },
-    async (t) => {
-      try {
-        await withDiskImage('disk-image', 16, async (mountPath) => {
-          const dbPath = path.join(mountPath, 'context.sqlite');
-          const store = new SqliteContextStore(withContextTables(open(dbPath)));
-          const engine = new ContextEngine({
-            store,
-            chatId: 'chat-disk-image',
-            userId: 'user-1',
-          });
-
-          await engine.resolve({
-            renderer,
-            sandbox: await buildSandbox(),
-          });
-
-          let failure: unknown;
-
-          for (let index = 0; index < 5000; index += 1) {
-            const payload = 'x'.repeat(1024 * 1024);
-            engine.set(assistantText(payload, { id: `img-msg-${index}` }));
-            try {
-              await engine.save();
-            } catch (error) {
-              failure = error;
-              break;
-            }
-          }
-
-          if (!failure) {
-            throw new Error('Expected SQLITE_FULL, but no error occurred');
-          }
-
-          // node:sqlite reports engine failures with these extra fields.
-          const err = z
-            .object({
-              code: z.string().optional(),
-              errcode: z.number().optional(),
-              errstr: z.string().optional(),
-            })
-            .parse(failure);
-          assert.strictEqual(err.code, 'ERR_SQLITE_ERROR');
-          assert.strictEqual(err.errcode, 13);
-          assert.match(err.errstr ?? '', /database or disk is full/i);
+  it('throws ERR_SQLITE_ERROR when disk image fills up', async (t) => {
+    try {
+      await withDiskImage('disk-image', 16, async (mountPath) => {
+        const dbPath = path.join(mountPath, 'context.sqlite');
+        const store = new SqliteContextStore(withContextTables(open(dbPath)));
+        const engine = new ContextEngine({
+          store,
+          chatId: 'chat-disk-image',
+          userId: 'user-1',
         });
-      } catch (error) {
-        if (error instanceof DiskImageUnavailableError) {
-          t.skip(error.message);
-          return;
-        }
-        throw error;
-      }
-    },
-  );
 
-  it(
-    'resolves a large chain without hanging',
-    { timeout: 180000 },
-    async (t) => {
-      await using database = await sqlite.database();
-      const store = new SqliteContextStore(
-        withContextTables(database.connection),
-      );
-      const engine = new ContextEngine({
-        store,
-        chatId: 'chat-large',
-        userId: 'user-1',
-      });
-
-      const totalMessages = 25000;
-      const batchSize = 500;
-
-      for (let index = 0; index < totalMessages; index += 1) {
-        engine.set(user(`message-${index}`));
-        if ((index + 1) % batchSize === 0) {
-          await untilAborted(engine.save(), t.signal);
-        }
-      }
-
-      if (totalMessages % batchSize !== 0) {
-        await untilAborted(engine.save(), t.signal);
-      }
-
-      const result = await untilAborted(
-        engine.resolve({
+        await engine.resolve({
           renderer,
           sandbox: await buildSandbox(),
-        }),
-        t.signal,
-      );
-      assert.strictEqual(result.messages.length, totalMessages);
-    },
-  );
+        });
+
+        let failure: unknown;
+
+        for (let index = 0; index < 5000; index += 1) {
+          const payload = 'x'.repeat(1024 * 1024);
+          engine.set(assistantText(payload, { id: `img-msg-${index}` }));
+          try {
+            await engine.save();
+          } catch (error) {
+            failure = error;
+            break;
+          }
+        }
+
+        if (!failure) {
+          throw new Error('Expected SQLITE_FULL, but no error occurred');
+        }
+
+        // node:sqlite reports engine failures with these extra fields.
+        const err = z
+          .object({
+            code: z.string().optional(),
+            errcode: z.number().optional(),
+            errstr: z.string().optional(),
+          })
+          .parse(failure);
+        assert.strictEqual(err.code, 'ERR_SQLITE_ERROR');
+        assert.strictEqual(err.errcode, 13);
+        assert.match(err.errstr ?? '', /database or disk is full/i);
+      });
+    } catch (error) {
+      if (error instanceof DiskImageUnavailableError) {
+        t.skip(error.message);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  it('resolves a large chain without hanging', async (t) => {
+    await using database = await sqlite.database();
+    const store = new SqliteContextStore(
+      withContextTables(database.connection),
+    );
+    const engine = new ContextEngine({
+      store,
+      chatId: 'chat-large',
+      userId: 'user-1',
+    });
+
+    const totalMessages = 25000;
+    const batchSize = 500;
+
+    for (let index = 0; index < totalMessages; index += 1) {
+      engine.set(user(`message-${index}`));
+      if ((index + 1) % batchSize === 0) {
+        await untilAborted(engine.save(), t.signal);
+      }
+    }
+
+    if (totalMessages % batchSize !== 0) {
+      await untilAborted(engine.save(), t.signal);
+    }
+
+    const result = await untilAborted(
+      engine.resolve({
+        renderer,
+        sandbox: await buildSandbox(),
+      }),
+      t.signal,
+    );
+    assert.strictEqual(result.messages.length, totalMessages);
+  });
 
   it('creates new branch when saving message with existing ID (tool result scenario)', async () => {
     await using database = await sqlite.database();

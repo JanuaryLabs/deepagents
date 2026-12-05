@@ -239,49 +239,42 @@ describe('DockerSandboxEnvironment', () => {
     }
   });
 
-  it(
-    'leaves no zombie process after an aborted command',
-    { timeout: 30_000 },
-    async (t) => {
-      const namespace = uniqueNamespace();
-      const environment = new DockerSandboxEnvironment({
-        namespace,
-        container,
+  it('leaves no zombie process after an aborted command', async (t) => {
+    const namespace = uniqueNamespace();
+    const environment = new DockerSandboxEnvironment({
+      namespace,
+      container,
+    });
+    try {
+      await using sandbox = await environment.open(chat('c'));
+      const controller = new AbortController();
+      const command = Promise.resolve(
+        sandbox.run({
+          command: 'sleep 300 & sleep 300 & wait',
+          abortSignal: controller.signal,
+        }),
+      );
+      // The state of each sleep process: S while it runs, Z once it is a zombie.
+      const sleeps = async () =>
+        (
+          await sandbox.run({
+            command:
+              'for f in /proc/[0-9]*/status; do n=; s=; while read -r k v _; do case $k in Name:) n=$v ;; State:) s=$v ;; esac; done < "$f" 2>/dev/null; [ "$n" = sleep ] && echo "$s"; done; true',
+          })
+        ).stdout;
+      await waitFor(async () => assert.strictEqual(await sleeps(), 'S\nS\n'), {
+        signal: t.signal,
       });
-      try {
-        await using sandbox = await environment.open(chat('c'));
-        const controller = new AbortController();
-        const command = Promise.resolve(
-          sandbox.run({
-            command: 'sleep 300 & sleep 300 & wait',
-            abortSignal: controller.signal,
-          }),
-        );
-        // The state of each sleep process: S while it runs, Z once it is a zombie.
-        const sleeps = async () =>
-          (
-            await sandbox.run({
-              command:
-                'for f in /proc/[0-9]*/status; do n=; s=; while read -r k v _; do case $k in Name:) n=$v ;; State:) s=$v ;; esac; done < "$f" 2>/dev/null; [ "$n" = sleep ] && echo "$s"; done; true',
-            })
-          ).stdout;
-        await waitFor(
-          async () => assert.strictEqual(await sleeps(), 'S\nS\n'),
-          {
-            signal: t.signal,
-          },
-        );
-        controller.abort();
-        await assert.rejects(command);
+      controller.abort();
+      await assert.rejects(command);
 
-        await waitFor(async () => assert.strictEqual(await sleeps(), ''), {
-          signal: t.signal,
-        });
-      } finally {
-        await removeNamespace(namespace);
-      }
-    },
-  );
+      await waitFor(async () => assert.strictEqual(await sleeps(), ''), {
+        signal: t.signal,
+      });
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
 
   it('opens one container per chat that two handles share, found by its labels, kept when it stops and run by an init process', async () => {
     const namespace = uniqueNamespace();
