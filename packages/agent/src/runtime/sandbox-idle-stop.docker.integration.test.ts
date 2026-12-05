@@ -213,19 +213,9 @@ async function containerStatus(namespace: string) {
   return (await (await chatContainer(namespace)).inspect()).State?.Status;
 }
 
-/**
- * Waits until the chat's container in the namespace has stopped. The stream of
- * die events opens before the one read of its status, so a stop before the
- * open leaves it exited and a stop after the open comes on the stream.
- */
-async function containerExited(
-  namespace: string,
-  signal: AbortSignal,
-  chatId = conversation.chatId,
-) {
-  const events = await (
-    await testbed.client()
-  ).watch({
+/** The die events of the chat's container in the namespace, from now on. */
+async function dieEvents(namespace: string, chatId: string, t: TestContext) {
+  return (await testbed.client()).watch({
     filters: {
       type: ['container'],
       event: ['die'],
@@ -234,15 +224,57 @@ async function containerExited(
         `deepagents.sandbox.chat=${chatId}`,
       ],
     },
-    signal,
+    signal: t.signal,
   });
+}
+
+/**
+ * Until disposed, names in the test's report what the test still waits for
+ * when the test's limit ends the wait: the runner reports only the timeout,
+ * not the rejection of the wait it ended.
+ */
+function reportAtLimit(t: TestContext, waitingFor: () => string): Disposable {
+  const report = () =>
+    t.diagnostic(`at the test's limit, still waiting for ${waitingFor()}`);
+  t.signal.addEventListener('abort', report, { once: true });
+  return {
+    [Symbol.dispose]: () => t.signal.removeEventListener('abort', report),
+  };
+}
+
+/** Waits for the next of the die events; no stop may ever come. */
+async function nextDie(
+  events: Awaited<ReturnType<typeof dieEvents>>,
+  t: TestContext,
+  waitingFor: string,
+) {
+  using _ = reportAtLimit(t, () => waitingFor);
+  assert.ok(
+    await events.find(() => true),
+    'the stream of events ended before the container stopped',
+  );
+}
+
+/**
+ * Waits until the chat's container in the namespace has stopped. The stream of
+ * die events opens before the one read of its status, so a stop before the
+ * open leaves it exited and a stop after the open comes on the stream.
+ */
+async function containerExited(
+  namespace: string,
+  t: TestContext,
+  chatId = conversation.chatId,
+) {
+  const events = await dieEvents(namespace, chatId, t);
   try {
     const { State } = await (await chatContainer(namespace, chatId)).inspect();
-    if (State?.Status !== 'exited')
-      assert.ok(
-        await events.find(() => true),
-        'the stream of events ended before the container stopped',
+    if (State?.Status !== 'exited') {
+      await nextDie(
+        events,
+        t,
+        `the container of chat ${chatId} in ${namespace} to stop, ${State?.Status ?? 'in no state'} when the wait began`,
       );
+    }
   } finally {
     events.destroy();
   }
@@ -273,9 +305,16 @@ async function idleJobStatesDuring(boss: PgBoss, ms: number, t: TestContext) {
 
 /** The idle stop due for the chat's latest settled turn, once it is armed. */
 async function armedStop(boss: PgBoss, t: TestContext) {
-  return waitFor(
+  let seen: string[] = [];
+  using _ = reportAtLimit(
+    t,
+    () => `one created idle stop, the queue last holding [${seen.join(', ')}]`,
+  );
+  return await waitFor(
     async () => {
-      const [job, ...others] = await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE);
+      const jobs = await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE);
+      seen = jobs.map(({ state }) => state);
+      const [job, ...others] = jobs;
       assert.deepStrictEqual(
         { state: job?.state, others },
         { state: 'created', others: [] },
@@ -350,15 +389,59 @@ class FailOnceWakes extends WakeScheduler<SandboxIdleWake> {
   }
 }
 
-/** A real storage whose idle wakes refuse their first schedule. */
-class FailOnceIdleWakesStorage extends AgentStorage {
-  readonly sandboxIdleWakes: FailOnceWakes;
-  readonly #inner: AgentStorage;
+/**
+ * Real idle wakes that keep each wake they schedule, so a test reads a stop
+ * as it was armed even after a worker has delivered and deleted its job.
+ */
+class RecordedWakes extends WakeScheduler<SandboxIdleWake> {
+  readonly scheduled: Wake<SandboxIdleWake>[] = [];
+  readonly #inner: WakeScheduler<SandboxIdleWake>;
 
-  constructor(inner: AgentStorage) {
+  constructor(inner: WakeScheduler<SandboxIdleWake>) {
     super();
     this.#inner = inner;
-    this.sandboxIdleWakes = new FailOnceWakes(inner.sandboxIdleWakes);
+  }
+
+  override async schedule(wake: Wake<SandboxIdleWake>) {
+    await this.#inner.schedule(wake);
+    this.scheduled.push(wake);
+  }
+
+  override cancel(id: string) {
+    return this.#inner.cancel(id);
+  }
+
+  override consume(handler: (wake: Wake<SandboxIdleWake>) => Promise<void>) {
+    return this.#inner.consume(handler);
+  }
+
+  /** The `nth` stop armed, counted from 0, once it is scheduled. */
+  armed(t: TestContext, nth = 0) {
+    return waitFor(
+      () => {
+        const stop = this.scheduled[nth];
+        assert.ok(stop, `${this.scheduled.length} stops are armed`);
+        return stop;
+      },
+      { signal: t.signal },
+    );
+  }
+}
+
+/** A real storage whose idle wakes are a decorator of its own ones. */
+class DecoratedIdleWakesStorage<
+  Wakes extends WakeScheduler<SandboxIdleWake>,
+> extends AgentStorage {
+  readonly sandboxIdleWakes: Wakes;
+  readonly #inner: AgentStorage;
+
+  constructor(
+    inner: AgentStorage,
+    decorate: (wakes: WakeScheduler<SandboxIdleWake>) => Wakes,
+  ) {
+    super();
+    this.#inner = inner;
+    this.sandboxIdleWakes = decorate(inner.sandboxIdleWakes);
   }
 
   get store() {
@@ -425,7 +508,7 @@ void describe.each(storages, ({ name, open }) =>
       const namespace = `idle-${crypto.randomUUID()}`;
       try {
         await using resources = new AsyncDisposableStack();
-        const { storage, boss } = await open(resources);
+        const { storage } = await open(resources);
         const root = defineAgent({
           name: 'root',
           model: bashEachTurn(
@@ -437,8 +520,12 @@ void describe.each(storages, ({ name, open }) =>
             idleTimeoutMs: 4_000,
           }),
         });
+        const recorded = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new RecordedWakes(wakes),
+        );
         await using host = await new AgentRuntime(root).initialize(
-          defineStack(async () => ({ storage, clock: globalThis })),
+          defineStack(async () => ({ storage: recorded, clock: globalThis })),
         );
         await host.work();
 
@@ -447,9 +534,9 @@ void describe.each(storages, ({ name, open }) =>
         );
         const container = await chatContainer(namespace);
         const afterTurn = await containerStatus(namespace);
-        const stop = await armedStop(boss, t);
-        const due = await dueAfterFinish(storage, stop.data, stop.startAfter);
-        await containerExited(namespace, t.signal);
+        const stop = await recorded.sandboxIdleWakes.armed(t);
+        const due = await dueAfterFinish(storage, stop.data, stop.runAt);
+        await containerExited(namespace, t);
         const second = await bashOutput(
           await host.enqueue(conversation, userTurn('turn-2', 'second')),
         );
@@ -535,7 +622,7 @@ void describe.each(storages, ({ name, open }) =>
         );
         const afterEarlier = await containerStatus(namespace);
         const laterOnceLooked = await pending();
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
 
         assert.deepStrictEqual(
           { afterEarlier, laterOnceLooked },
@@ -655,7 +742,7 @@ void describe.each(storages, ({ name, open }) =>
           head: (await host.observe(conversation).conversationStatus()).type,
         };
         const continued = await bashOutput(await approveHead(host));
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
 
         const container = await chatContainer(namespace);
         assert.deepStrictEqual(
@@ -801,7 +888,7 @@ void describe.each(storages, ({ name, open }) =>
           },
           { signal: t.signal },
         );
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
 
         const container = await chatContainer(namespace);
         const laterDue = await dueAfterFinish(
@@ -947,7 +1034,7 @@ void describe.each(storages, ({ name, open }) =>
         const afterUpload = await containerStatus(namespace);
         const container = await chatContainer(namespace);
         const due = (await armedStop(boss, t)).startAfter.getTime();
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
         const first = await bashOutput(
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
@@ -1028,7 +1115,7 @@ void describe.each(storages, ({ name, open }) =>
         const uploadStop = (
           await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE)
         ).find(({ id }) => id !== settled.id);
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
         const stopped = Date.now();
 
         const due = uploadStop?.startAfter.getTime() ?? 0;
@@ -1187,7 +1274,10 @@ void describe.each(storages, ({ name, open }) =>
       try {
         await using resources = new AsyncDisposableStack();
         const { storage } = await open(resources);
-        const flaky = new FailOnceIdleWakesStorage(storage);
+        const flaky = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new FailOnceWakes(wakes),
+        );
         const root = defineAgent({
           name: 'root',
           model: bashEachTurn('hostname'),
@@ -1205,7 +1295,7 @@ void describe.each(storages, ({ name, open }) =>
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
 
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
         assert.equal(flaky.sandboxIdleWakes.failedSchedules, 1);
       } finally {
         await removeNamespace(namespace);
@@ -1240,7 +1330,7 @@ void describe.each(storages, ({ name, open }) =>
         const idleStop = await armedStop(boss, t);
 
         await host.archiveSession(conversation);
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
         // The archive's own stop is deleted once delivered.
         const leftOnQueue = await waitFor(
           async () => {
@@ -1340,7 +1430,7 @@ void describe.each(storages, ({ name, open }) =>
 
         await host.archiveSession(conversation);
         await Array.fromAsync(running.stream);
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
         // The second turn cancelled the first's stop as it started; every
         // other stop is deleted once delivered.
         const leftOnQueue = await waitFor(
@@ -1440,7 +1530,7 @@ void describe.each(storages, ({ name, open }) =>
         await host.archiveSession(conversation);
         // The archive's stops are delivered and deleted; the cancelled ones,
         // its turns' idle stops, stay.
-        await containerExited(childNamespace, t.signal, child.chatId);
+        await containerExited(childNamespace, t, child.chatId);
         // No engine event says that a job row left the created state.
         await waitFor(
           async () =>
@@ -1448,19 +1538,7 @@ void describe.each(storages, ({ name, open }) =>
           { signal: t.signal },
         );
         const stoppedByArchive = await childStatus();
-        const childEvents = await (
-          await testbed.client()
-        ).watch({
-          filters: {
-            type: ['container'],
-            event: ['die'],
-            label: [
-              `deepagents.sandbox.namespace=${childNamespace}`,
-              `deepagents.sandbox.chat=${child.chatId}`,
-            ],
-          },
-          signal: t.signal,
-        });
+        const childEvents = await dieEvents(childNamespace, child.chatId, t);
         try {
           await host.deliver(
             createInterAgentCommunication({
@@ -1472,9 +1550,10 @@ void describe.each(storages, ({ name, open }) =>
           );
           // The stream opens after the archive's stop, so its first die is
           // the stop that follows the turn's start.
-          assert.ok(
-            await childEvents.find(() => true),
-            'the stream of events ended before the container stopped again',
+          await nextDie(
+            childEvents,
+            t,
+            "the child's container to stop again after the delivered turn",
           );
         } finally {
           childEvents.destroy();
@@ -1521,7 +1600,7 @@ void describe.each(storages, ({ name, open }) =>
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
         await host.archiveSession(conversation);
-        await containerExited(namespace, t.signal);
+        await containerExited(namespace, t);
         await waitFor(
           async () => assert.deepStrictEqual(await idleJobStates(boss), []),
           { signal: t.signal },
@@ -1684,8 +1763,12 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
         }),
       ],
     });
+    const recorded = new DecoratedIdleWakesStorage(
+      storage,
+      (wakes) => new RecordedWakes(wakes),
+    );
     await using host = await new AgentRuntime(root).initialize(
-      defineStack(async () => ({ storage, clock: globalThis })),
+      defineStack(async () => ({ storage: recorded, clock: globalThis })),
     );
     await host.work({ concurrency: 2 });
 
@@ -1694,7 +1777,7 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
       userTurn('turn-1', 'Research it'),
     );
     // The child's: the parent's turn has not settled, so arms none.
-    const childStop = await armedStop(boss, t);
+    const childStop = await recorded.sandboxIdleWakes.armed(t);
     await waitFor(
       async () => assert.deepStrictEqual(await idleJobStates(boss), []),
       { signal: t.signal },
@@ -1710,17 +1793,17 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
     const childDue = await dueAfterFinish(
       storage,
       childStop.data,
-      childStop.startAfter,
+      childStop.runAt,
     );
     answer.resolve();
     await Array.fromAsync(turn.stream);
-    const parentStop = await armedStop(boss, t);
+    const parentStop = await recorded.sandboxIdleWakes.armed(t, 1);
     const parentDue = await dueAfterFinish(
       storage,
       parentStop.data,
-      parentStop.startAfter,
+      parentStop.runAt,
     );
-    await containerExited(rootNamespace, t.signal);
+    await containerExited(rootNamespace, t);
     assert.deepStrictEqual(await soleStatus(rootNamespace), ['exited']);
 
     assert.deepStrictEqual(
