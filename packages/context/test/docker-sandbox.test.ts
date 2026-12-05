@@ -43,16 +43,9 @@ const execFileAsync = promisify(execFile);
 const testbed = new DockerTestbed({ environment: process.env });
 const defaults = { container: await testbed.defaults() };
 
-/** The testbed defaults with `config` merged in, `HostConfig` field by field. */
-function withContainer({ HostConfig, ...config }: DockerContainerConfig) {
-  return {
-    ...defaults,
-    container: {
-      ...defaults.container,
-      ...config,
-      HostConfig: { ...defaults.container.HostConfig, ...HostConfig },
-    },
-  };
+/** The testbed defaults with `config` merged in. */
+function withContainer(config: DockerContainerConfig) {
+  return { ...defaults, container: { ...defaults.container, ...config } };
 }
 
 function testVolumeName(prefix: string): string {
@@ -966,17 +959,9 @@ describe('Docker Sandbox', () => {
           container.Config?.Labels?.['com.example.role'],
           'sandbox-test',
         );
-        const { Labels, HostConfig } = defaults.container;
-        for (const [key, value] of Object.entries(Labels)) {
+        for (const [key, value] of Object.entries(defaults.container.Labels)) {
           assert.strictEqual(container.Config?.Labels?.[key], value);
         }
-        assert.deepStrictEqual(
-          {
-            Memory: container.HostConfig?.Memory,
-            CpuShares: container.HostConfig?.CpuShares,
-          },
-          HostConfig,
-        );
       });
 
       // DeviceRequests, Devices, CpuShares, CpusetCpus and MemorySwap pass

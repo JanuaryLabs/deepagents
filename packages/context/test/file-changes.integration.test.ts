@@ -1224,10 +1224,7 @@ describe('selfTestStrace (in-container)', () => {
       dockerfile: NODE_STRACE_IMAGE,
       container: {
         ...defaults.container,
-        HostConfig: {
-          ...defaults.container.HostConfig,
-          SecurityOpt: [`seccomp=${seccomp}`],
-        },
+        HostConfig: { SecurityOpt: [`seccomp=${seccomp}`] },
       },
     });
 
