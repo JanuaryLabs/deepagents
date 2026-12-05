@@ -8,7 +8,6 @@ import {
   type ToolCallRepairFunction,
   type ToolChoice,
   type ToolExecutionOptions,
-  type ToolLoopAgentSettings,
   type ToolSet,
   type UIDataTypes,
   type UIMessage,
@@ -24,13 +23,17 @@ import { snakecase } from 'stringcase';
 import z from 'zod';
 
 import {
+  type AgentControls,
+  withHostOnlyToolMetadata,
+} from '@deepagents/context';
+
+import {
   RECOMMENDED_PROMPT_PREFIX,
   SUPERVISOR_PROMPT_PREFIX,
 } from './prompts.ts';
 import { createRepairToolCall } from './repair.ts';
 import { toToolsContext } from './stream_utils.ts';
 import { type SwarmContext, type SwarmToolSet, prepareStep } from './swarm.ts';
-import { withHostOnlyToolMetadata } from './tool-output.ts';
 
 export interface Handoff<CIn> {
   name: string;
@@ -81,16 +84,6 @@ export type PrepareEndFn<C, _O = unknown> = (config: {
   | Promise<StreamTextResult<ToolSet, any, any>>
   | undefined
   | void;
-
-export type AgentControls<TOOLS extends ToolSet = ToolSet> = Pick<
-  ToolLoopAgentSettings<never, TOOLS>,
-  | 'reasoning'
-  | 'maxOutputTokens'
-  | 'timeout'
-  | 'toolCallConcurrency'
-  | 'toolApproval'
-  | 'experimental_toolApprovalSecret'
->;
 
 export interface CreateAgent<
   Output,
