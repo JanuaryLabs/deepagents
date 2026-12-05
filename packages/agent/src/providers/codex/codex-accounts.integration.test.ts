@@ -1,3 +1,4 @@
+import { untilAborted } from '@zukhruf/async';
 import { Msw } from '@zukhruf/testing/msw';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { generateText } from 'ai';
@@ -296,110 +297,98 @@ test('an authorization arriving after the owner cancelled the sign-in saves noth
   }
 });
 
-test(
-  'cancelling a sign-in aborts its device poll in flight and polls no more',
-  { timeout: 5_000 },
-  async () => {
-    await using db = await testPostgres.database();
-    const polling = Promise.withResolvers<AbortSignal>();
-    const reported = Promise.withResolvers<CodexConnectionState>();
-    const accounts = createCodexAccounts({
-      store: await openAccountStore({ pool: db.pool() }),
-      onChange: (_owner, state) => {
-        if (state.status === 'unauthenticated') reported.resolve(state);
-      },
-    });
-    await using requests = interceptWire((request) => {
-      if (request.url === POLL_URL) {
-        polling.resolve(request.signal);
-        return new Promise<never>(() => {});
-      }
-      return deviceSignIn(request) ?? unexpected();
-    });
-
-    try {
-      await accounts.connect('owner-a');
-      const poll = await polling.promise;
-      await accounts.cancel('owner-a');
-      await abortOf(poll);
-      const report = await reported.promise;
-
-      assert.deepStrictEqual(report, { status: 'unauthenticated' });
-      assert.equal(requests.filter(({ url }) => url === POLL_URL).length, 1);
-    } finally {
-      await accounts.cancel('owner-a');
+test('cancelling a sign-in aborts its device poll in flight and polls no more', async (t) => {
+  await using db = await testPostgres.database();
+  const polling = Promise.withResolvers<AbortSignal>();
+  const reported = Promise.withResolvers<CodexConnectionState>();
+  const accounts = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+    onChange: (_owner, state) => {
+      if (state.status === 'unauthenticated') reported.resolve(state);
+    },
+  });
+  await using requests = interceptWire((request) => {
+    if (request.url === POLL_URL) {
+      polling.resolve(request.signal);
+      return new Promise<never>(() => {});
     }
-  },
-);
+    return deviceSignIn(request) ?? unexpected();
+  });
 
-test(
-  'disconnecting during sign-in aborts the device poll in flight',
-  { timeout: 5_000 },
-  async () => {
-    await using db = await testPostgres.database();
-    const polling = Promise.withResolvers<AbortSignal>();
-    const accounts = createCodexAccounts({
-      store: await openAccountStore({ pool: db.pool() }),
-    });
-    await using _wire = interceptWire((request) => {
-      if (request.url === POLL_URL) {
-        polling.resolve(request.signal);
-        return new Promise<never>(() => {});
-      }
-      return deviceSignIn(request) ?? unexpected();
-    });
+  try {
+    await accounts.connect('owner-a');
+    const poll = await polling.promise;
+    await accounts.cancel('owner-a');
+    await untilAborted(abortOf(poll), t.signal);
+    const report = await reported.promise;
 
-    try {
-      await accounts.connect('owner-a');
-      const poll = await polling.promise;
-      const disconnected = await accounts.disconnect('owner-a');
-      await abortOf(poll);
+    assert.deepStrictEqual(report, { status: 'unauthenticated' });
+    assert.equal(requests.filter(({ url }) => url === POLL_URL).length, 1);
+  } finally {
+    await accounts.cancel('owner-a');
+  }
+});
 
-      assert.deepStrictEqual(disconnected, { status: 'unauthenticated' });
-    } finally {
-      await accounts.cancel('owner-a');
+test('disconnecting during sign-in aborts the device poll in flight', async (t) => {
+  await using db = await testPostgres.database();
+  const polling = Promise.withResolvers<AbortSignal>();
+  const accounts = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+  });
+  await using _wire = interceptWire((request) => {
+    if (request.url === POLL_URL) {
+      polling.resolve(request.signal);
+      return new Promise<never>(() => {});
     }
-  },
-);
+    return deviceSignIn(request) ?? unexpected();
+  });
 
-test(
-  'cancelling a sign-in aborts its code exchange in flight and saves nothing',
-  { timeout: 5_000 },
-  async () => {
-    await using db = await testPostgres.database();
-    const exchanging = Promise.withResolvers<AbortSignal>();
-    const reported = Promise.withResolvers<CodexConnectionState>();
-    const accounts = createCodexAccounts({
-      store: await openAccountStore({ pool: db.pool() }),
-      onChange: (_owner, state) => {
-        if (state.status === 'unauthenticated') reported.resolve(state);
-      },
-    });
-    await using _wire = interceptWire((request) => {
-      if (request.url === TOKEN_URL) {
-        exchanging.resolve(request.signal);
-        return new Promise<never>(() => {});
-      }
-      return deviceSignIn(request) ?? unexpected();
-    });
+  try {
+    await accounts.connect('owner-a');
+    const poll = await polling.promise;
+    const disconnected = await accounts.disconnect('owner-a');
+    await untilAborted(abortOf(poll), t.signal);
 
-    try {
-      await accounts.connect('owner-a');
-      const exchange = await exchanging.promise;
-      await accounts.cancel('owner-a');
-      await abortOf(exchange);
+    assert.deepStrictEqual(disconnected, { status: 'unauthenticated' });
+  } finally {
+    await accounts.cancel('owner-a');
+  }
+});
 
-      assert.deepStrictEqual(await reported.promise, {
-        status: 'unauthenticated',
-      });
-      assert.deepStrictEqual(await accounts.state('owner-a'), {
-        status: 'unauthenticated',
-      });
-    } finally {
-      await accounts.cancel('owner-a');
+test('cancelling a sign-in aborts its code exchange in flight and saves nothing', async (t) => {
+  await using db = await testPostgres.database();
+  const exchanging = Promise.withResolvers<AbortSignal>();
+  const reported = Promise.withResolvers<CodexConnectionState>();
+  const accounts = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+    onChange: (_owner, state) => {
+      if (state.status === 'unauthenticated') reported.resolve(state);
+    },
+  });
+  await using _wire = interceptWire((request) => {
+    if (request.url === TOKEN_URL) {
+      exchanging.resolve(request.signal);
+      return new Promise<never>(() => {});
     }
-  },
-);
+    return deviceSignIn(request) ?? unexpected();
+  });
+
+  try {
+    await accounts.connect('owner-a');
+    const exchange = await exchanging.promise;
+    await accounts.cancel('owner-a');
+    await untilAborted(abortOf(exchange), t.signal);
+
+    assert.deepStrictEqual(await reported.promise, {
+      status: 'unauthenticated',
+    });
+    assert.deepStrictEqual(await accounts.state('owner-a'), {
+      status: 'unauthenticated',
+    });
+  } finally {
+    await accounts.cancel('owner-a');
+  }
+});
 
 test('a failed device code request is reported and sign-in can start again', async () => {
   await using db = await testPostgres.database();
