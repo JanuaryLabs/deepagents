@@ -15,7 +15,7 @@ Checked on 2026-11-26 against `ai@7.0.183` ([vercel/ai@0411a13d](https://github.
   - deliver mailbox input through `experimental_createSteering` (C4);
   - compact Anthropic and OpenAI Responses natively (P1, X6).
 - **Kept after a probe:** the MCP plugin's own connect deadline (X24): only it fails startup when a host's connect factory ignores its signal.
-- **Blocked:** eve cannot take a host `pg.Pool`, its self-hosted schedules run on one replica, and an eve upgrade strands self-hosted sessions. The Workflow SDK with `@workflow/world-postgres` breaks none of those rules, but the owner ruled Vercel Workflow out on 2026-11-26; pg-boss stays.
+- **Blocked:** by the owner's 2026-11-26 decision against Vercel Workflow alone, whose only reason is no deploy on Vercel (owner, 2026-12-06); eve self-hosts (`eve build`, then `eve start` on any Node host, with a direct AI SDK provider instead of AI Gateway). A self-hosted probe decides these rows. Rechecked 2026-12-06 against eve 1.9.0 and `@workflow/world-postgres` 5.5.3: eve takes any Workflow world package (`experimental.workflow.world`), and `createWorld({ pool })` takes a host `pg.Pool`, so a host world module can pass its pool (not yet probed end to end). Deployment routing (`WORKFLOW_POSTGRES_DEPLOYMENT_ID`, eve 1.7+) keeps an upgrade from stranding sessions while the old build's workers drain. Still true: eve's authored schedules run on one replica (`--no-schedules` on the rest), and the Postgres world queues on graphile-worker, not pg-boss.
 - **Still ours, with no upstream equivalent:**
   - the message-graph store with branches;
   - reminders and their predicates;
@@ -35,7 +35,7 @@ Checked on 2026-11-26 against `ai@7.0.183` ([vercel/ai@0411a13d](https://github.
   - AGENTS.md "Force the deployment into the design";
   - the self-hosted deploy target;
   - Postgres stores take a host `pg.Pool` only;
-  - the owner's 2026-11-26 decision against Vercel Workflow.
+  - the owner's 2026-11-26 decision against Vercel Workflow. Its only reason is no deploy on Vercel (owner, 2026-12-06); self-hosted eve and the self-hosted Workflow worlds meet it, so a row it blocks needs a self-hosted probe, not this rule, to stay blocked.
 - `gap`: nothing upstream does it. Keep ours.
 - `domain`: not an AI SDK concern.
 
