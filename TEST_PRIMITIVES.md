@@ -340,8 +340,8 @@ targets and leave the Docker CLI's globally selected context unchanged.
 
 ```sh
 nx run @deepagents/context:test
-# Use Docker Desktop for a run:
-DOCKER_CONTEXT=desktop-linux nx run @deepagents/context:test
+# Use the engine of DOCKER_HOST (devbox's local engine), as CI does:
+DOCKER_CONTEXT=default nx run @deepagents/context:test
 # Docker test projects run beside each other and beside other tasks:
 nx run-many -t test --projects=@deepagents/context,@deepagents/text2sql,@deepagents/agent
 ```
