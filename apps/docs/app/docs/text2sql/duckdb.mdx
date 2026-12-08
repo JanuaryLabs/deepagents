@@ -145,4 +145,6 @@ extensions, or consume excessive resources.
 
 Validation defaults to `EXPLAIN <sql>` after the native policy accepts the
 query. Supply `validate(sql)` when your execution environment needs a custom
-deadline or error mapping.
+deadline or error mapping. An error it throws becomes a `database` rejection
+with `error_type: 'DUCKDB_ERROR'` and the error as its `cause`; a message it
+returns becomes a `custom` rejection that reaches the model word for word.

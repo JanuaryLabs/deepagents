@@ -1,7 +1,13 @@
-const sqlValidationMarker = Symbol('SQLValidationError');
-const unanswerableSqlMarker = Symbol('UnanswerableSQLError');
-const sqlScopeMarker = Symbol('SQLScopeError');
-const sqlReadOnlyMarker = Symbol('SQLReadOnlyError');
+import { type SqlRejection, rejectionText } from '../adapters/sql-rejection.ts';
+
+const sqlValidationMarker = Symbol.for(
+  'deepagents.text2sql.SQLValidationError',
+);
+const unanswerableSqlMarker = Symbol.for(
+  'deepagents.text2sql.UnanswerableSQLError',
+);
+const sqlScopeMarker = Symbol.for('deepagents.text2sql.SQLScopeError');
+const sqlReadOnlyMarker = Symbol.for('deepagents.text2sql.SQLReadOnlyError');
 
 export type SQLScopeErrorType = 'OUT_OF_SCOPE' | 'SQL_SCOPE_PARSE_ERROR';
 
@@ -17,20 +23,28 @@ export interface SQLScopeErrorPayload {
 }
 
 /**
- * Error thrown when SQL validation fails.
+ * Error thrown by toSql() when the SQL it generated is refused. `rejection`
+ * says why, as data; `message` is the text the model reads on its retry.
  */
 export class SQLValidationError extends Error {
   [sqlValidationMarker]: true;
+  readonly rejection: SqlRejection;
 
-  constructor(message: string) {
-    super(message);
+  constructor(rejection: SqlRejection) {
+    super(
+      rejectionText(rejection),
+      rejection.kind === 'database' ? { cause: rejection.cause } : undefined,
+    );
     this.name = 'SQLValidationError';
+    this.rejection = rejection;
     this[sqlValidationMarker] = true;
   }
 
   static isInstance(error: unknown): error is SQLValidationError {
     return (
-      error instanceof SQLValidationError && error[sqlValidationMarker] === true
+      typeof error === 'object' &&
+      error !== null &&
+      sqlValidationMarker in error
     );
   }
 }
@@ -49,14 +63,16 @@ export class UnanswerableSQLError extends Error {
 
   static isInstance(error: unknown): error is UnanswerableSQLError {
     return (
-      error instanceof UnanswerableSQLError &&
-      error[unanswerableSqlMarker] === true
+      typeof error === 'object' &&
+      error !== null &&
+      unanswerableSqlMarker in error
     );
   }
 }
 
 /**
- * Error thrown when a query falls outside the grounded SQL scope.
+ * Error thrown by execute() when a query falls outside the grounded SQL
+ * scope. `payload` says why, as data; `message` is its `error` line.
  */
 export class SQLScopeError extends Error {
   [sqlScopeMarker]: true;
@@ -64,7 +80,7 @@ export class SQLScopeError extends Error {
   readonly errorType: SQLScopeErrorType;
 
   constructor(payload: SQLScopeErrorPayload) {
-    super(JSON.stringify(payload));
+    super(payload.error);
     this.name = 'SQLScopeError';
     this.payload = payload;
     this.errorType = payload.error_type;
@@ -72,7 +88,9 @@ export class SQLScopeError extends Error {
   }
 
   static isInstance(error: unknown): error is SQLScopeError {
-    return error instanceof SQLScopeError && error[sqlScopeMarker] === true;
+    return (
+      typeof error === 'object' && error !== null && sqlScopeMarker in error
+    );
   }
 }
 
@@ -90,7 +108,7 @@ export class SQLReadOnlyError extends Error {
 
   static isInstance(error: unknown): error is SQLReadOnlyError {
     return (
-      error instanceof SQLReadOnlyError && error[sqlReadOnlyMarker] === true
+      typeof error === 'object' && error !== null && sqlReadOnlyMarker in error
     );
   }
 }

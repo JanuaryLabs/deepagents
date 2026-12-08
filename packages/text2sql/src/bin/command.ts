@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import type { Writable } from 'node:stream';
 import z from 'zod';
 
+import { rejectionText } from '../lib/adapters/sql-rejection.ts';
 import { Text2Sql, Text2SqlValidationError } from '../lib/sql.ts';
 
 /**
@@ -109,7 +110,8 @@ export abstract class SqlQueryCommand extends SqlCommand {
       return await this.runQuery(ctx, name, sql, options);
     } catch (error) {
       if (error instanceof CommandError) throw error;
-      if (Text2SqlValidationError.isInstance(error)) this.fail(error.message);
+      if (Text2SqlValidationError.isInstance(error))
+        this.fail(rejectionText(error.rejection));
       this.fail(errorMessage(error));
     }
   }

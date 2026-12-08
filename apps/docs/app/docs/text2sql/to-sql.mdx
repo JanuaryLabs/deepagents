@@ -56,11 +56,27 @@ const { sql } = await toSql({
   model,
 });
 
-const error = await adapter.validate(sql);
-if (error) {
-  console.error('Validation error:', error);
+const rejection = await adapter.validate(sql);
+if (rejection?.kind === 'scope') {
+  // OUT_OF_SCOPE or SQL_SCOPE_PARSE_ERROR, with the entities it read and may read
+  console.error(
+    rejection.payload.error_type,
+    rejection.payload.allowed_entities,
+  );
+} else if (rejection?.kind === 'database') {
+  // the adapter's class for the database error; the driver error is in cause
+  console.error(rejection.payload.error_type, rejection.payload.error);
+} else if (rejection) {
+  // 'read-only' from the policy, or 'custom' from your validate option
+  console.error(rejection.message);
 }
 ```
+
+`adapter.validate(sql)` gives a `SqlRejection` or `undefined`.
+`text2sql.validate()` and `text2sql.run()` throw a `Text2SqlValidationError`
+whose `rejection` is that `SqlRejection`, and `toSql()` throws a
+`SQLValidationError` with the same `rejection` when it gives up. Read the
+fields; do not parse `error.message`, which is text for people and models.
 
 ## Adding Extra Fragments
 

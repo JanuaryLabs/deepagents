@@ -45,18 +45,17 @@ export class ClickHouse extends Adapter {
   }
 
   override async validateImpl(sql: string): Promise<string | void> {
-    try {
-      return await this.#options.validate(sql);
-    } catch (error) {
-      const message = Error.isError(error) ? error.message : String(error);
-      return JSON.stringify({
-        error: message,
-        error_type: 'CLICKHOUSE_ERROR',
-        suggestion:
-          'Review the ClickHouse syntax and verify referenced databases, tables, columns, and functions.',
-        sql_attempted: sql,
-      });
-    }
+    return this.#options.validate(sql);
+  }
+
+  override formatValidationError(sql: string, error: unknown) {
+    return {
+      error: Error.isError(error) ? error.message : String(error),
+      error_type: 'CLICKHOUSE_ERROR',
+      suggestion:
+        'Review the ClickHouse syntax and verify referenced databases, tables, columns, and functions.',
+      sql_attempted: sql,
+    };
   }
 
   protected override async queryRows(sql: string): Promise<unknown[]> {

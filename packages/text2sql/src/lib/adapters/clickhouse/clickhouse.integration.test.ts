@@ -382,9 +382,9 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         );
 
         assert.equal(validatorCalls, 0);
-        assert.ok(typeof result === 'string');
-        assert.equal(JSON.parse(result).error_type, 'OUT_OF_SCOPE');
-        assert.match(result, /secrets/);
+        assert.ok(result?.kind === 'scope');
+        assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
+        assert.match(JSON.stringify(result.payload), /secrets/);
         assert.ok(!databaseQueries.includes(sql));
         assert.equal(
           databaseQueries.filter((queryText) =>
@@ -482,12 +482,9 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             Error.isError(error) && error.name === 'SQLScopeError',
         );
 
-        assert.ok(typeof validation === 'string');
-        assert.equal(
-          JSON.parse(validation).error_type,
-          'SQL_SCOPE_PARSE_ERROR',
-        );
-        assert.match(validation, /readonly = 1/);
+        assert.ok(validation?.kind === 'scope');
+        assert.equal(validation.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
+        assert.match(JSON.stringify(validation.payload), /readonly = 1/);
         assert.equal(validatorCalls, 0);
         assert.ok(!queries.includes(sql));
         // Fail-closed: only the readonly probe reaches the connection. A
@@ -553,10 +550,10 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
               },
             });
 
-            assert.equal(
-              await adapter.validate(sql),
-              'only SELECT or WITH queries allowed',
-            );
+            assert.deepEqual(await adapter.validate(sql), {
+              kind: 'read-only',
+              message: 'only SELECT or WITH queries allowed',
+            });
             assert.ok(!databaseQueries.includes(sql));
 
             assert.equal(validatorCalls, 0);
@@ -621,10 +618,11 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             });
 
             const result = await adapter.validate(sql);
-            assert.ok(typeof result === 'string');
             assert.ok(
-              result === 'only SELECT or WITH queries allowed' ||
-                JSON.parse(result).error_type === 'SQL_SCOPE_PARSE_ERROR',
+              result?.kind === 'read-only'
+                ? result.message === 'only SELECT or WITH queries allowed'
+                : result?.kind === 'scope' &&
+                    result.payload.error_type === 'SQL_SCOPE_PARSE_ERROR',
             );
             assert.ok(!databaseQueries.includes(sql));
             assert.equal(validatorCalls, 0);
@@ -688,12 +686,12 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             });
 
             const result = await adapter.validate(fixture.sql);
-            assert.ok(typeof result === 'string');
-            assert.equal(
-              JSON.parse(result).error_type,
-              'SQL_SCOPE_PARSE_ERROR',
+            assert.ok(result?.kind === 'scope');
+            assert.equal(result.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
+            assert.match(
+              JSON.stringify(result.payload),
+              new RegExp(fixture.unknownNode),
             );
-            assert.match(result, new RegExp(fixture.unknownNode));
             assert.ok(!databaseQueries.includes(fixture.sql));
             assert.equal(validatorCalls, 0);
           } finally {
@@ -741,7 +739,10 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
 
         const result = await adapter.validate(sql);
 
-        assert.equal(result, 'only SELECT or WITH queries allowed');
+        assert.deepEqual(result, {
+          kind: 'read-only',
+          message: 'only SELECT or WITH queries allowed',
+        });
         assert.equal(validatorCalls, 0);
         assert.ok(!databaseQueries.includes(sql));
         assert.ok(
@@ -801,10 +802,10 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
               },
             });
 
-            assert.equal(
-              await adapter.validate(sql),
-              'only SELECT or WITH queries allowed',
-            );
+            assert.deepEqual(await adapter.validate(sql), {
+              kind: 'read-only',
+              message: 'only SELECT or WITH queries allowed',
+            });
             assert.ok(!databaseQueries.includes(sql));
             assert.equal(validatorCalls, 0);
             assert.ok(
@@ -1005,9 +1006,9 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         const result = await adapter.validate(sql);
 
         assert.equal(validatorCalls, 0);
-        assert.ok(typeof result === 'string');
-        assert.equal(JSON.parse(result).error_type, 'OUT_OF_SCOPE');
-        assert.match(result, /secrets/);
+        assert.ok(result?.kind === 'scope');
+        assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
+        assert.match(JSON.stringify(result.payload), /secrets/);
       } finally {
         await container.cleanup();
       }
@@ -1050,9 +1051,9 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         const result = await adapter.validate('SELECT * FROM Users');
 
         assert.equal(validatorCalls, 0);
-        assert.ok(typeof result === 'string');
-        assert.equal(JSON.parse(result).error_type, 'OUT_OF_SCOPE');
-        assert.match(result, /analytics\.Users/);
+        assert.ok(result?.kind === 'scope');
+        assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
+        assert.match(JSON.stringify(result.payload), /analytics\.Users/);
       } finally {
         await container.cleanup();
       }
@@ -1099,9 +1100,9 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         const result = await adapter.validate(sql);
 
         assert.equal(validatorCalls, 0);
-        assert.ok(typeof result === 'string');
-        assert.equal(JSON.parse(result).error_type, 'OUT_OF_SCOPE');
-        assert.match(result, /analytics\.secrets/);
+        assert.ok(result?.kind === 'scope');
+        assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
+        assert.match(JSON.stringify(result.payload), /analytics\.secrets/);
       } finally {
         await container.cleanup();
       }
@@ -1145,9 +1146,9 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         const result = await adapter.validate(sql);
 
         assert.equal(validatorCalls, 0);
-        assert.ok(typeof result === 'string');
-        assert.equal(JSON.parse(result).error_type, 'OUT_OF_SCOPE');
-        assert.match(result, /secrets/);
+        assert.ok(result?.kind === 'scope');
+        assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
+        assert.match(JSON.stringify(result.payload), /secrets/);
       } finally {
         await container.cleanup();
       }

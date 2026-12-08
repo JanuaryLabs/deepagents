@@ -380,17 +380,16 @@ Question: ${options.input}
           rawSql.trimStart().startsWith('```') &&
           extractedSql === rawSql.trim()
         ) {
-          throw new SQLValidationError(
-            JSON.stringify(
-              buildScopeParseErrorPayload(
-                sql,
-                options.adapter.formatterLanguage,
-                new Error(
-                  'SQL response was fenced markdown, not executable SQL.',
-                ),
+          throw new SQLValidationError({
+            kind: 'scope',
+            payload: buildScopeParseErrorPayload(
+              sql,
+              options.adapter.formatterLanguage,
+              new Error(
+                'SQL response was fenced markdown, not executable SQL.',
               ),
             ),
-          );
+          });
         }
 
         const validationError = await options.adapter.validate(sql);

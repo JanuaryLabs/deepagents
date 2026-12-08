@@ -234,8 +234,9 @@ sandbox was not prepared correctly. The CLI also loads a plain object with the
 methods its commands call: `format(sql)`, `validate(sql)` for `sql validate`,
 and `run(sql)` for `sql run`. `sql run` gives the formatted SQL to `run` and
 never calls `validate`, so a plain object's `run` checks its own SQL and gives
-`{ result: rows }` or `{ error: message }`. `sql index` also calls
-`introspect()`.
+`{ result: rows }` or `{ error: rejection }`, and its `validate` gives a
+`SqlRejection` or `undefined` (see [Refusals](#refusals)). `sql index` also
+calls `introspect()`.
 
 `sql index` output details:
 
@@ -391,6 +392,52 @@ A source that cannot read the SQL throws `UnreadableSql`, and the policy gives
 `SQL_SCOPE_PARSE_ERROR`. Any other error of a source rejects the check. A
 source of one entry point, such as `SqlServerPlan` of `./sqlserver`, works in
 a `SourcePolicy` of `./policy`.
+
+### Refusals
+
+`adapter.validate(sql)` gives a `SqlRejection` or `undefined`, and
+`adapter.run(sql)` gives `{ error: SqlRejection }` or `{ result }`.
+`Text2Sql.validate` and `Text2Sql.run` throw a `Text2SqlValidationError` whose
+`rejection` is that `SqlRejection`; its `message` is one line a person reads,
+and its `cause` is the database's own error when the database refused. A
+`SqlRejection` is one of:
+
+| `kind`      | Fields                                               | When                                            |
+| ----------- | ---------------------------------------------------- | ----------------------------------------------- |
+| `read-only` | `message`                                            | the policy found SQL that is not one read       |
+| `scope`     | `payload: SQLScopeErrorPayload`                      | `OUT_OF_SCOPE` or `SQL_SCOPE_PARSE_ERROR`       |
+| `database`  | `payload: SQLDatabaseErrorPayload`, `cause: unknown` | the database's validator threw                  |
+| `custom`    | `message`                                            | the host's `validate` option returned a message |
+
+A scope payload names `referenced_entities` and `allowed_entities` when the
+query reads outside the grounded tables and views. A database payload has the
+database's `error`, the adapter's `error_type` for it (such as `MISSING_TABLE`
+or `BIGQUERY_ERROR`), a `suggestion` and the `sql_attempted`; read a driver's
+own code from `cause` (SQL Server's `number`, Postgres's `code`). Each adapter
+classifies what its validator threw in `formatValidationError(sql, error)`. A
+message that the host's `validate` option returns is its own refusal: it is a
+`custom` rejection and reaches the model word for word.
+
+```ts
+import { Text2SqlValidationError } from '@deepagents/text2sql';
+
+try {
+  await text2sql.run('main', sql);
+} catch (error) {
+  if (!Text2SqlValidationError.isInstance(error)) throw error;
+  const { rejection } = error;
+  if (rejection.kind === 'scope')
+    console.log(rejection.payload.allowed_entities);
+  if (rejection.kind === 'database') console.log(rejection.payload.error_type);
+}
+```
+
+`rejectionText(rejection)` gives the text the `sql` command and `toSql()` show
+the model: a payload as JSON, so the model keeps its suggestion, and a message
+as it is. `toSql()` throws a `SQLValidationError` whose `rejection` is the same
+`SqlRejection` and whose `message` is that text. `adapter.execute(sql)` throws
+`SQLReadOnlyError`, or `SQLScopeError` whose `payload` is the
+`SQLScopeErrorPayload` and whose `message` is the payload's `error`.
 
 ### SQL Server's own plan
 

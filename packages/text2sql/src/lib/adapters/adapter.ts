@@ -24,12 +24,26 @@ import {
   type SqlPolicyAnalyzer,
   type SqlPolicyViolation,
 } from './sql-policy.ts';
+import {
+  type SQLDatabaseErrorPayload,
+  type SqlCustomRejection,
+  type SqlDatabaseRejection,
+  type SqlRejection,
+} from './sql-rejection.ts';
 
 export {
   type SqlPolicyAnalyzer,
   type SqlPolicyContext,
   type SqlPolicyViolation,
 } from './sql-policy.ts';
+export {
+  type SQLDatabaseErrorPayload,
+  type SqlCustomRejection,
+  type SqlDatabaseRejection,
+  type SqlRejection,
+  rejectionMessage,
+  rejectionText,
+} from './sql-rejection.ts';
 
 /**
  * Filter type for view/table names.
@@ -494,21 +508,37 @@ export abstract class Adapter {
     });
   }
 
-  /** The decoded SQL when the policy allows it, or the policy's message. */
-  async #admit(sql: string): Promise<{ sql: string } | { error: string }> {
+  /** The decoded SQL when the policy allows it, or the policy's violation. */
+  async #admit(
+    sql: string,
+  ): Promise<{ sql: string } | { error: SqlPolicyViolation }> {
     const decoded = this.#decodeShellEscapes(sql);
     const violation = await this.#analyzePolicy(decoded);
-    if (violation?.kind === 'read-only') return { error: violation.message };
-    if (violation?.kind === 'scope') {
-      return { error: JSON.stringify(violation.payload) };
-    }
+    if (violation) return { error: violation };
     return { sql: decoded };
   }
 
-  async validate(sql: string): Promise<string | void> {
+  /** The validator's refusal of SQL the policy admitted, if it refuses it. */
+  async #check(
+    sql: string,
+  ): Promise<SqlDatabaseRejection | SqlCustomRejection | undefined> {
+    try {
+      const refusal = await this.validateImpl(sql);
+      if (!refusal) return undefined;
+      return { kind: 'custom', message: refusal };
+    } catch (error) {
+      return {
+        kind: 'database',
+        payload: this.formatValidationError(sql, error),
+        cause: error,
+      };
+    }
+  }
+
+  async validate(sql: string): Promise<SqlRejection | undefined> {
     const admitted = await this.#admit(sql);
     if ('error' in admitted) return admitted.error;
-    return this.validateImpl(admitted.sql);
+    return this.#check(admitted.sql);
   }
 
   async execute(sql: string): Promise<any[]> {
@@ -517,12 +547,14 @@ export abstract class Adapter {
 
   /**
    * Validates and then executes SQL, checking it against the policy once.
-   * Gives the policy's or the validator's error in place of a result.
+   * Gives the policy's or the database's rejection in place of a result.
    */
-  async run(sql: string): Promise<{ error: string } | { result: unknown }> {
+  async run(
+    sql: string,
+  ): Promise<{ error: SqlRejection } | { result: unknown }> {
     const admitted = await this.#admit(sql);
     if ('error' in admitted) return admitted;
-    const error = await this.validateImpl(admitted.sql);
+    const error = await this.#check(admitted.sql);
     if (error) return { error };
     return { result: await this.executeImpl(admitted.sql) };
   }
@@ -540,7 +572,26 @@ export abstract class Adapter {
   }
 
   abstract executeImpl(sql: string): Promise<any[]> | any[];
+  /**
+   * Asks the database whether it accepts SQL. A thrown error is the
+   * database's refusal, which {@link formatValidationError} classifies; a
+   * returned message is the host's own refusal, given as it is.
+   */
   abstract validateImpl(sql: string): Promise<string | void> | string | void;
+
+  /** Classifies what {@link validateImpl} threw. */
+  formatValidationError(sql: string, error: unknown): SQLDatabaseErrorPayload {
+    return {
+      error: Error.isError(error)
+        ? error.message
+        : typeof error === 'string'
+          ? error
+          : 'Unknown error occurred',
+      error_type: 'UNKNOWN_ERROR',
+      suggestion: 'Review the query and try again',
+      sql_attempted: sql,
+    };
+  }
 
   /**
    * Run an introspection query and check every row against `row`, the shape

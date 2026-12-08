@@ -28,6 +28,7 @@ const testSqlite = new TestSqlite();
 const temporaryFiles = new TemporaryFiles();
 
 const READ_ONLY_MESSAGE = 'only SELECT or WITH queries allowed';
+const READ_ONLY = { kind: 'read-only', message: READ_ONLY_MESSAGE } as const;
 
 function isReadOnlyError(error: unknown): error is Error {
   return (
@@ -128,9 +129,9 @@ describe('Adapter policy strategy wiring', () => {
       },
     });
 
-    assert.strictEqual(
+    assert.deepStrictEqual(
       await adapter.validate('DROP TABLE users'),
-      READ_ONLY_MESSAGE,
+      READ_ONLY,
     );
     await assert.rejects(
       () => adapter.execute('DROP TABLE users'),
@@ -211,9 +212,9 @@ describe('Adapter policy option', () => {
 
     try {
       for (const adapter of adapters) {
-        assert.strictEqual(
+        assert.deepStrictEqual(
           await adapter.validate('SELECT 1'),
-          denial.message,
+          denial,
           adapter.constructor.name,
         );
       }
@@ -244,7 +245,10 @@ describe('Adapter policy option', () => {
         policy('second', { kind: 'read-only', message: 'second denies' }),
       ),
     });
-    assert.strictEqual(await firstDenies.validate('SELECT 1'), 'first denies');
+    assert.deepStrictEqual(await firstDenies.validate('SELECT 1'), {
+      kind: 'read-only',
+      message: 'first denies',
+    });
     assert.deepStrictEqual(asked, ['first']);
 
     asked.length = 0;
@@ -257,10 +261,10 @@ describe('Adapter policy option', () => {
         policy('third', { kind: 'read-only', message: 'third denies' }),
       ),
     });
-    assert.strictEqual(
-      await secondDenies.validate('SELECT 1'),
-      'second denies',
-    );
+    assert.deepStrictEqual(await secondDenies.validate('SELECT 1'), {
+      kind: 'read-only',
+      message: 'second denies',
+    });
     assert.deepStrictEqual(asked, ['first', 'second']);
 
     asked.length = 0;
@@ -326,6 +330,75 @@ describe('Adapter policy option', () => {
         error.message === 'denied by the host policy',
     );
     assert.deepStrictEqual(executed, []);
+  });
+
+  it('gives the database refusal of a Text2Sql validate as data, with the driver error as its cause', async () => {
+    // Arrange
+    await using database = await testSqlite.database();
+    const adapter = new Sqlite({
+      execute: (sql) => database.connection.prepare(sql).all(),
+      grounding: [],
+      policy: {
+        async analyze() {
+          return null;
+        },
+      },
+    });
+    const text2sql = new Text2Sql({ adapters: { main: adapter } });
+
+    // Act
+    const refused = await text2sql
+      .validate('main', 'SELECT * FROM missing')
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    // Assert
+    assert.ok(Text2SqlValidationError.isInstance(refused));
+    assert.ok(refused.rejection.kind === 'database');
+    assert.deepStrictEqual(refused.rejection.payload, {
+      error: 'no such table: missing',
+      error_type: 'MISSING_TABLE',
+      suggestion:
+        'Check the database schema for the correct table name. The table you referenced does not exist.',
+      sql_attempted: adapter.format('SELECT * FROM missing'),
+    });
+    assert.strictEqual(refused.message, 'no such table: missing');
+    assert.ok(Error.isError(refused.cause));
+    assert.strictEqual(refused.cause, refused.rejection.cause);
+  });
+
+  it('gives an out-of-scope Text2Sql run as data that names the entities it read and the ones it may read', async () => {
+    // Arrange
+    await using database = await testSqlite.database();
+    database.connection.exec(
+      'CREATE TABLE users (id INTEGER); CREATE TABLE secrets (id INTEGER);',
+    );
+    const text2sql = new Text2Sql({
+      adapters: {
+        main: new Sqlite({
+          execute: (sql) => database.connection.prepare(sql).all(),
+          grounding: [tables({ filter: ['users'] })],
+        }),
+      },
+    });
+
+    // Act
+    const refused = await text2sql.run('main', 'SELECT * FROM secrets').then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    // Assert
+    assert.ok(Text2SqlValidationError.isInstance(refused));
+    assert.ok(refused.rejection.kind === 'scope');
+    const { payload } = refused.rejection;
+    assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
+    assert.deepStrictEqual(payload.referenced_entities, ['secrets']);
+    assert.deepStrictEqual(payload.allowed_entities, ['users']);
+    assert.strictEqual(refused.message, payload.error);
+    assert.strictEqual(refused.cause, undefined);
   });
 });
 
@@ -401,7 +474,7 @@ describe('Adapter read-only enforcement', () => {
       grounding: [],
     });
     const error = await adapter.validate('-- note\nDELETE FROM users');
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('validate rejects block-comment-prefixed INSERT', async () => {
@@ -413,7 +486,7 @@ describe('Adapter read-only enforcement', () => {
     const error = await adapter.validate(
       '/* note */\nINSERT INTO users VALUES (1)',
     );
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('validate rejects comment-only queries', async () => {
@@ -423,7 +496,7 @@ describe('Adapter read-only enforcement', () => {
       grounding: [],
     });
     const error = await adapter.validate('-- note\n/* still no statement */');
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('validate rejects multi-statement batches containing writes', async () => {
@@ -433,7 +506,7 @@ describe('Adapter read-only enforcement', () => {
       grounding: [],
     });
     const error = await adapter.validate('SELECT 1; DELETE FROM users');
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('validate rejects multi-statement batches even when each statement is SELECT', async () => {
@@ -443,7 +516,7 @@ describe('Adapter read-only enforcement', () => {
       grounding: [],
     });
     const error = await adapter.validate('SELECT 1; SELECT 2');
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('validate returns consumer errors for comment-prefixed SELECT', async () => {
@@ -457,7 +530,10 @@ describe('Adapter read-only enforcement', () => {
       },
     });
     const error = await adapter.validate('-- note\nSELECT 1');
-    assert.strictEqual(error, 'SQL comments are not allowed');
+    assert.deepStrictEqual(error, {
+      kind: 'custom',
+      message: 'SQL comments are not allowed',
+    });
   });
 
   it('validate returns error for DROP', async () => {
@@ -467,7 +543,7 @@ describe('Adapter read-only enforcement', () => {
       grounding: [],
     });
     const error = await adapter.validate('DROP TABLE x');
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('execute throws SQLReadOnlyError for DROP', async () => {
@@ -531,7 +607,7 @@ describe('Adapter read-only enforcement', () => {
       grounding: [],
     });
     const error = await adapter.validate('INSERT INTO t VALUES (1)');
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('validate rejects UPDATE', async () => {
@@ -541,7 +617,7 @@ describe('Adapter read-only enforcement', () => {
       grounding: [],
     });
     const error = await adapter.validate('UPDATE t SET x = 1');
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('validate rejects DELETE', async () => {
@@ -551,7 +627,7 @@ describe('Adapter read-only enforcement', () => {
       grounding: [],
     });
     const error = await adapter.validate('DELETE FROM t');
-    assert.strictEqual(error, READ_ONLY_MESSAGE);
+    assert.deepStrictEqual(error, READ_ONLY);
   });
 
   it('execute throws on INSERT', async () => {

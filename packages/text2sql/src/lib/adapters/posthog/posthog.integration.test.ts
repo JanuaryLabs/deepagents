@@ -439,22 +439,30 @@ it('validates HogQL scope server-side and normalizes query rows', async () => {
   await assert.rejects(
     adapter.execute('SELECT * FROM secrets'),
     (error: unknown) => {
-      assert.ok(Error.isError(error));
-      assert.equal(error.name, 'SQLScopeError');
-      const payload = scopeErrorPayload.parse(JSON.parse(error.message));
+      // The adapter entry bundles its own SQLScopeError class, so
+      // SQLScopeError.isInstance of the root entry does not match it.
+      assert.ok(Error.isError(error) && error.name === 'SQLScopeError');
+      assert.ok('payload' in error);
+      const payload = scopeErrorPayload.parse(error.payload);
+      assert.equal(
+        error.message,
+        z.object({ error: z.string() }).parse(error.payload).error,
+      );
       assert.equal(payload.error_type, 'OUT_OF_SCOPE');
       assert.deepEqual(payload.referenced_entities, ['secrets']);
       return true;
     },
   );
   const invalid = await adapter.validate('DROP TABLE events');
-  assert.match(invalid ?? '', /SQL_SCOPE_PARSE_ERROR/);
-  assert.match(invalid ?? '', /Expected a SELECT query/);
+  assert.ok(invalid?.kind === 'scope');
+  assert.equal(invalid.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
+  assert.match(JSON.stringify(invalid.payload), /Expected a SELECT query/);
   const missingMetadata = await adapter.validate(
     'SELECT * FROM missing_metadata',
   );
-  assert.match(missingMetadata ?? '', /SQL_SCOPE_PARSE_ERROR/);
-  assert.match(missingMetadata ?? '', /table_names/);
+  assert.ok(missingMetadata?.kind === 'scope');
+  assert.equal(missingMetadata.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
+  assert.match(JSON.stringify(missingMetadata.payload), /table_names/);
 });
 
 it('rejects out-of-scope parameterized HogQL before execution', async () => {

@@ -15,7 +15,11 @@ import type { MockTracker, TestContext } from 'node:test';
 import type pg from 'pg';
 import { z } from 'zod';
 
-import type { GroundingFn, SQLScopeErrorPayload } from '@deepagents/text2sql';
+import type {
+  GroundingFn,
+  SQLScopeErrorPayload,
+  SqlRejection,
+} from '@deepagents/text2sql';
 import {
   BigQuery,
   tables as bigqueryTables,
@@ -62,8 +66,14 @@ const scopeErrorPayload = z.object({
   parser_error: z.string().optional(),
 }) satisfies z.ZodType<SQLScopeErrorPayload>;
 
-function parseScopePayload(payload: string): SQLScopeErrorPayload {
-  return scopeErrorPayload.parse(JSON.parse(payload));
+function scopeRejection(
+  rejection: SqlRejection | undefined,
+): SQLScopeErrorPayload {
+  assert.ok(
+    rejection?.kind === 'scope',
+    `expected a scope rejection, got ${JSON.stringify(rejection)}`,
+  );
+  return scopeErrorPayload.parse(rejection.payload);
 }
 
 type PolicyProbe = {
@@ -81,7 +91,7 @@ type AdapterProbes = {
 type AdapterFactoryResult = {
   adapter: {
     execute(sql: string): Promise<unknown>;
-    validate(sql: string): Promise<string | void>;
+    validate(sql: string): Promise<SqlRejection | undefined>;
   };
   probes: AdapterProbes;
 };
@@ -784,8 +794,7 @@ void describe.each(adapterCases, (adapterCase) =>
 
       const result = await adapter.validate(runtime.queries.outOfScopeSql);
 
-      assert.ok(typeof result === 'string');
-      const payload = parseScopePayload(result);
+      const payload = scopeRejection(result);
       assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
       assert.ok(probes.grounding.mock.callCount() > 0);
       assert.strictEqual(probes.validate.mock.callCount(), 0);
@@ -800,10 +809,13 @@ void describe.each(adapterCases, (adapterCase) =>
       await assert.rejects(
         () => adapter.execute(runtime.queries.outOfScopeSql),
         (error: unknown) => {
-          const payload = parseScopePayload(
-            Error.isError(error) ? error.message : String(error),
-          );
+          // The adapter entry bundles its own SQLScopeError class, so
+          // SQLScopeError.isInstance of the root entry does not match it.
+          assert.ok(Error.isError(error) && error.name === 'SQLScopeError');
+          assert.ok('payload' in error);
+          const payload = scopeErrorPayload.parse(error.payload);
           assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
+          assert.strictEqual(error.message, payload.error);
           return true;
         },
       );
@@ -820,8 +832,7 @@ void describe.each(adapterCases, (adapterCase) =>
 
       const result = await adapter.validate(runtime.queries.inScopeSql);
 
-      assert.ok(typeof result === 'string');
-      const payload = parseScopePayload(result);
+      const payload = scopeRejection(result);
       assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
       assert.strictEqual(probes.validate.mock.callCount(), 0);
       assert.strictEqual(probes.execute.mock.callCount(), 0);
@@ -835,10 +846,13 @@ void describe.each(adapterCases, (adapterCase) =>
       await assert.rejects(
         () => adapter.execute(runtime.queries.inScopeSql),
         (error: unknown) => {
-          const payload = parseScopePayload(
-            Error.isError(error) ? error.message : String(error),
-          );
+          // The adapter entry bundles its own SQLScopeError class, so
+          // SQLScopeError.isInstance of the root entry does not match it.
+          assert.ok(Error.isError(error) && error.name === 'SQLScopeError');
+          assert.ok('payload' in error);
+          const payload = scopeErrorPayload.parse(error.payload);
           assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
+          assert.strictEqual(error.message, payload.error);
           return true;
         },
       );
@@ -854,8 +868,7 @@ void describe.each(adapterCases, (adapterCase) =>
 
       const result = await adapter.validate('SELECT * FROM');
 
-      assert.ok(typeof result === 'string');
-      const payload = parseScopePayload(result);
+      const payload = scopeRejection(result);
       assert.strictEqual(payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
       assert.strictEqual(probes.grounding.mock.callCount(), 0);
       assert.strictEqual(probes.validate.mock.callCount(), 0);
@@ -943,13 +956,11 @@ describe('spreadsheet SQL policy', () => {
     );
 
     const blocked = await adapter.validate('SELECT * FROM secrets');
-    assert.ok(typeof blocked === 'string');
-    assert.strictEqual(parseScopePayload(blocked).error_type, 'OUT_OF_SCOPE');
+    assert.strictEqual(scopeRejection(blocked).error_type, 'OUT_OF_SCOPE');
 
     const parseFailure = await adapter.validate('SELECT * FROM');
-    assert.ok(typeof parseFailure === 'string');
     assert.strictEqual(
-      parseScopePayload(parseFailure).error_type,
+      scopeRejection(parseFailure).error_type,
       'SQL_SCOPE_PARSE_ERROR',
     );
 
@@ -987,8 +998,7 @@ describe('scope enforcement edge cases', () => {
     const result = await adapter.validate(
       'SELECT * FROM users JOIN secrets ON users.id = secrets.user_id',
     );
-    assert.ok(typeof result === 'string');
-    const payload = parseScopePayload(result);
+    const payload = scopeRejection(result);
     assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
     assert.ok(payload.referenced_entities?.includes('secrets'));
   });
@@ -1006,8 +1016,7 @@ describe('scope enforcement edge cases', () => {
     const result = await adapter.validate(
       'SELECT * FROM users WHERE id IN (SELECT user_id FROM secrets)',
     );
-    assert.ok(typeof result === 'string');
-    const payload = parseScopePayload(result);
+    const payload = scopeRejection(result);
     assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
     assert.ok(payload.referenced_entities?.includes('secrets'));
   });
@@ -1018,8 +1027,7 @@ describe('scope enforcement edge cases', () => {
     const result = await adapter.validate(
       'SELECT * FROM secrets JOIN passwords ON secrets.id = passwords.secret_id',
     );
-    assert.ok(typeof result === 'string');
-    const payload = parseScopePayload(result);
+    const payload = scopeRejection(result);
     assert.ok(payload.referenced_entities?.includes('secrets'));
     assert.ok(payload.referenced_entities?.includes('passwords'));
   });
@@ -1030,8 +1038,7 @@ describe('scope enforcement edge cases', () => {
     const result = await adapter.validate(
       'SELECT name FROM users UNION SELECT name FROM secrets',
     );
-    assert.ok(typeof result === 'string');
-    const payload = parseScopePayload(result);
+    const payload = scopeRejection(result);
     assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
     assert.ok(payload.referenced_entities?.includes('secrets'));
   });
@@ -1097,8 +1104,7 @@ describe('bigquery scope normalization', () => {
     const result = await adapter.validate(
       `SELECT * FROM \`${runtime.projectId}.${runtime.datasetId}.secrets\``,
     );
-    assert.ok(typeof result === 'string');
-    const payload = parseScopePayload(result);
+    const payload = scopeRejection(result);
     assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
   });
 

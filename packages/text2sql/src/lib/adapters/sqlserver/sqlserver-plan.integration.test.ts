@@ -6,6 +6,7 @@ import assert from 'node:assert';
 import type {
   SQLScopeErrorPayload,
   SqlPolicyAnalyzer,
+  SqlRejection,
 } from '@deepagents/text2sql';
 import {
   FirstViolation,
@@ -25,7 +26,9 @@ import {
 
 const testSqlServer = new TestSqlServer({ environment: process.env });
 
-const readOnly = { error: 'only SELECT or WITH queries allowed' };
+const readOnly = {
+  error: { kind: 'read-only', message: 'only SELECT or WITH queries allowed' },
+};
 
 // `analyst` has the default schema marts, as datahub's scope users do. It may
 // read marts.users, dbo.orders and the view dbo.active_users, which reads the
@@ -98,15 +101,14 @@ async function warehouse() {
   };
 }
 
-function scopePayload(outcome: unknown): SQLScopeErrorPayload {
+function scopePayload(
+  outcome: { error: SqlRejection } | { result: unknown },
+): SQLScopeErrorPayload {
   assert.ok(
-    typeof outcome === 'object' &&
-      outcome !== null &&
-      'error' in outcome &&
-      typeof outcome.error === 'string',
-    `expected an error, got ${JSON.stringify(outcome)}`,
+    'error' in outcome && outcome.error.kind === 'scope',
+    `expected a scope rejection, got ${JSON.stringify(outcome)}`,
   );
-  return JSON.parse(outcome.error);
+  return outcome.error.payload;
 }
 
 describe('SQL Server plan policy', () => {

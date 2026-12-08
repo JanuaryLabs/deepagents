@@ -102,11 +102,11 @@ export class Sqlite extends Adapter {
         await this.#options.execute(`EXPLAIN ${text}`);
       });
 
-    try {
-      return await validator(sql);
-    } catch (error) {
-      return JSON.stringify(formatError(sql, error));
-    }
+    return validator(sql);
+  }
+
+  override formatValidationError(sql: string, error: unknown) {
+    return formatError(sql, error);
   }
 
   protected override async queryRows(sql: string): Promise<unknown[]> {

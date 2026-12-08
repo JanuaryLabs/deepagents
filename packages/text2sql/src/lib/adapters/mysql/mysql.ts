@@ -119,11 +119,11 @@ export class Mysql extends Adapter {
         await this.#options.execute(`EXPLAIN ${text}`);
       });
 
-    try {
-      return await validator(sql);
-    } catch (error) {
-      return JSON.stringify(formatMysqlError(sql, error));
-    }
+    return validator(sql);
+  }
+
+  override formatValidationError(sql: string, error: unknown) {
+    return formatMysqlError(sql, error);
   }
 
   override quoteIdentifier(name: string): string {

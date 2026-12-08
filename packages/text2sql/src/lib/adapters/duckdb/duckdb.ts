@@ -59,19 +59,18 @@ export class DuckDB extends Adapter {
   }
 
   override async validateImpl(sql: string): Promise<string | void> {
-    try {
-      if (this.#options.validate) return await this.#options.validate(sql);
-      await this.#options.execute(`EXPLAIN ${sql}`);
-    } catch (error) {
-      const message = Error.isError(error) ? error.message : String(error);
-      return JSON.stringify({
-        error: message,
-        error_type: 'DUCKDB_ERROR',
-        suggestion:
-          'Review the DuckDB syntax and verify referenced catalogs, schemas, tables, columns, and functions.',
-        sql_attempted: sql,
-      });
-    }
+    if (this.#options.validate) return this.#options.validate(sql);
+    await this.#options.execute(`EXPLAIN ${sql}`);
+  }
+
+  override formatValidationError(sql: string, error: unknown) {
+    return {
+      error: Error.isError(error) ? error.message : String(error),
+      error_type: 'DUCKDB_ERROR',
+      suggestion:
+        'Review the DuckDB syntax and verify referenced catalogs, schemas, tables, columns, and functions.',
+      sql_attempted: sql,
+    };
   }
 
   protected override async queryRows(sql: string): Promise<unknown[]> {

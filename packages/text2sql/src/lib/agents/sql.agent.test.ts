@@ -415,6 +415,10 @@ describe('toSql', () => {
       (error) => {
         assert(SQLValidationError.isInstance(error));
         assert(error.message === 'validation error');
+        assert.deepStrictEqual(error.rejection, {
+          kind: 'custom',
+          message: 'validation error',
+        });
         return true;
       },
     );
@@ -717,7 +721,12 @@ describe('toSql', () => {
             }),
           (error: unknown) => {
             assert(SQLValidationError.isInstance(error));
-            assert.deepStrictEqual(JSON.parse(error.message), {
+            assert(error.rejection.kind === 'scope');
+            assert.strictEqual(
+              error.message,
+              JSON.stringify(error.rejection.payload),
+            );
+            assert.deepStrictEqual(error.rejection.payload, {
               error:
                 'SQL scope analysis failed before validation/execution: SQL response was fenced markdown, not executable SQL.',
               error_type: 'SQL_SCOPE_PARSE_ERROR',
@@ -751,7 +760,8 @@ describe('toSql', () => {
         }),
       (error: unknown) => {
         assert(SQLValidationError.isInstance(error));
-        const payload = scopeErrorPayload.parse(JSON.parse(error.message));
+        assert(error.rejection.kind === 'scope');
+        const payload = scopeErrorPayload.parse(error.rejection.payload);
         assert.deepStrictEqual(
           {
             error_type: payload.error_type,

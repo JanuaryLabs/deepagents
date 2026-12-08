@@ -248,9 +248,9 @@ it('enforces DuckDB grounded-scope policy before execution and reports unparsabl
   assert.ok(!executed.includes(attachedCatalog));
 
   const invalid = await adapter.validate('SELCT 1');
-  assert.ok(typeof invalid === 'string');
+  assert.ok(invalid?.kind === 'scope');
   assert.equal(
-    errorPayload.parse(JSON.parse(invalid)).error_type,
+    errorPayload.parse(invalid.payload).error_type,
     'SQL_SCOPE_PARSE_ERROR',
   );
 

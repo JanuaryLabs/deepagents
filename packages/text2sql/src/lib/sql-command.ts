@@ -11,6 +11,7 @@ import {
   repairQuotedArg,
 } from '@deepagents/context';
 
+import { rejectionText } from './adapters/sql-rejection.ts';
 import { Text2Sql, Text2SqlValidationError } from './sql.ts';
 
 class SqlCommandError extends BashException {
@@ -178,7 +179,10 @@ async function runHandler(
   } catch (error) {
     if (error instanceof BashException) return error.format();
     if (Text2SqlValidationError.isInstance(error)) {
-      return new SqlCommandError(subcommand, error.message).format();
+      return new SqlCommandError(
+        subcommand,
+        rejectionText(error.rejection),
+      ).format();
     }
     const message = Error.isError(error) ? error.message : String(error);
     return new SqlCommandError(subcommand, message).format();

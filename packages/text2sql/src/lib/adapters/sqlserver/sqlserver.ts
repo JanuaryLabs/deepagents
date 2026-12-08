@@ -118,11 +118,11 @@ export class SqlServer extends Adapter {
         );
       });
 
-    try {
-      return await validator(sql);
-    } catch (error) {
-      return JSON.stringify(formatSqlServerError(sql, error));
-    }
+    return validator(sql);
+  }
+
+  override formatValidationError(sql: string, error: unknown) {
+    return formatSqlServerError(sql, error);
   }
 
   override quoteIdentifier(name: string): string {

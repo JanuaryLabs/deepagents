@@ -107,11 +107,11 @@ export class BigQuery extends Adapter {
   }
 
   override async validateImpl(sql: string) {
-    try {
-      return await this.#options.validate(sql);
-    } catch (error) {
-      return JSON.stringify(formatBigQueryError(this.format(sql), error));
-    }
+    return this.#options.validate(sql);
+  }
+
+  override formatValidationError(sql: string, error: unknown) {
+    return formatBigQueryError(this.format(sql), error);
   }
 
   protected override async queryRows(sql: string): Promise<unknown[]> {

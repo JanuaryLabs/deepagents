@@ -1,4 +1,5 @@
 import type { Adapter } from '../../adapters/adapter.ts';
+import type { SqlRejection } from '../../adapters/sql-rejection.ts';
 import { type ExtractedPair, PairProducer } from '../types.ts';
 
 export interface ValidatedProducerOptions {
@@ -8,7 +9,7 @@ export interface ValidatedProducerOptions {
 
 export interface ValidatedPair extends ExtractedPair {
   rowCount?: number;
-  error?: string;
+  error?: SqlRejection;
 }
 /**
  * ValidatedProducer - Validate SQL from another producer.

@@ -6,6 +6,10 @@ import {
 } from './adapter-index.ts';
 import { validateAdapterNames } from './adapter-name.ts';
 import { type Adapter } from './adapters/adapter.ts';
+import {
+  type SqlRejection,
+  rejectionMessage,
+} from './adapters/sql-rejection.ts';
 import { type IndexCache } from './index-cache.ts';
 import { type ExtractedPair, type PairProducer } from './synthesis/types.ts';
 
@@ -24,22 +28,37 @@ export interface Text2SqlIndexOptions {
   onProgress?: Text2SqlIndexProgressHandler;
 }
 
-const text2SqlValidationMarker = Symbol('Text2SqlValidationError');
-const text2SqlUnknownAdapterMarker = Symbol('Text2SqlUnknownAdapterError');
+const text2SqlValidationMarker = Symbol.for(
+  'deepagents.text2sql.Text2SqlValidationError',
+);
+const text2SqlUnknownAdapterMarker = Symbol.for(
+  'deepagents.text2sql.Text2SqlUnknownAdapterError',
+);
 
+/**
+ * Thrown by {@link Text2Sql.validate} and {@link Text2Sql.run} when the policy
+ * or the database refuses SQL. `rejection` says why, as data; `message` says
+ * it in one line, and `cause` is the database's own error when it refused.
+ */
 export class Text2SqlValidationError extends Error {
   [text2SqlValidationMarker]: true;
+  readonly rejection: SqlRejection;
 
-  constructor(message: string) {
-    super(message);
+  constructor(rejection: SqlRejection) {
+    super(
+      rejectionMessage(rejection),
+      rejection.kind === 'database' ? { cause: rejection.cause } : undefined,
+    );
     this.name = 'Text2SqlValidationError';
+    this.rejection = rejection;
     this[text2SqlValidationMarker] = true;
   }
 
   static isInstance(error: unknown): error is Text2SqlValidationError {
     return (
-      error instanceof Text2SqlValidationError &&
-      error[text2SqlValidationMarker] === true
+      typeof error === 'object' &&
+      error !== null &&
+      text2SqlValidationMarker in error
     );
   }
 }
@@ -60,13 +79,16 @@ export class Text2SqlUnknownAdapterError extends Error {
 
   static isInstance(error: unknown): error is Text2SqlUnknownAdapterError {
     return (
-      error instanceof Text2SqlUnknownAdapterError &&
-      error[text2SqlUnknownAdapterMarker] === true
+      typeof error === 'object' &&
+      error !== null &&
+      text2SqlUnknownAdapterMarker in error
     );
   }
 }
 
-const text2SqlUnknownDatabaseMarker = Symbol('Text2SqlUnknownDatabaseError');
+const text2SqlUnknownDatabaseMarker = Symbol.for(
+  'deepagents.text2sql.Text2SqlUnknownDatabaseError',
+);
 
 /**
  * Thrown by {@link Text2Sql.resolveAdapterName} when a user-supplied `<db>`
@@ -94,8 +116,9 @@ export class Text2SqlUnknownDatabaseError extends Error {
 
   static isInstance(error: unknown): error is Text2SqlUnknownDatabaseError {
     return (
-      error instanceof Text2SqlUnknownDatabaseError &&
-      error[text2SqlUnknownDatabaseMarker] === true
+      typeof error === 'object' &&
+      error !== null &&
+      text2SqlUnknownDatabaseMarker in error
     );
   }
 }
