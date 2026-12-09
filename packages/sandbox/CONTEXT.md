@@ -1,6 +1,6 @@
 # Sandbox: glossary
 
-> Design for review (#7361). Nothing here is built yet: the code still lives in `@deepagents/context` (`packages/context/src/lib/sandbox`).
+> Design ruled on 2026-12-10 (#7361). The code still lives in `@deepagents/context` (`packages/context/src/lib/sandbox`) until the move lands.
 
 - **Sandbox session**: a place where commands run and files live, apart from the host. The AI SDK names the contract `Experimental_SandboxSession` (`run`, `spawn`, file reads and writes, `stat`, `listDirectory`, `deleteFile`). Our `SandboxSession` is that type, with `run` widened to return a `CommandResult`.
 - **Command result** (`CommandResult`): what `run` returns: `stdout`, `stderr`, `exitCode`, the full lengths when output was cut (`stdoutLength`, `stderrLength`), and `meta`.

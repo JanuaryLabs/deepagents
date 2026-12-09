@@ -1,6 +1,6 @@
 # The move renames no export and changes no behavior
 
-Status: proposed for review (#7361, 2026-12-10).
+Status: ruled by Ezz on 2026-12-10 in the #7361 kickoff brief (renames and behavior changes stop the work) and shown in the paper review.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Each backend is its own subpath, and the root imports no backend SDK
 
-Status: proposed for review (#7361, 2026-12-10).
+Status: ruled by Ezz on 2026-12-10 in the paper review (#7361): a subpath per backend, over one root or subpaths only for optional SDKs.
 
 ## Context
 

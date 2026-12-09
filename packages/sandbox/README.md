@@ -1,6 +1,6 @@
 # @deepagents/sandbox
 
-> **Design for review (#7361, 2026-12-10).** This folder holds the API on paper and nothing else. The code still lives in `@deepagents/context` (`packages/context/src/lib/sandbox`). It moves only after the review.
+> **Design ruled on 2026-12-10 (#7361); the package is public.** The code still lives in `@deepagents/context` (`packages/context/src/lib/sandbox`) until the move lands.
 
 Places where an agent's commands run, apart from the host, and the tools that reach them. Each sandbox is an AI SDK sandbox session (`Experimental_SandboxSession`), so `agent()` and the AI SDK's `generateText` take it as they are.
 

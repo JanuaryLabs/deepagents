@@ -1,6 +1,6 @@
 # We keep our backends and adopt none of the community AI SDK adapters
 
-Status: proposed for review (#7361, 2026-12-10).
+Status: ruled by Ezz on 2026-12-10 in the paper review (#7361): keep ours, adopt none.
 
 ## Context
 

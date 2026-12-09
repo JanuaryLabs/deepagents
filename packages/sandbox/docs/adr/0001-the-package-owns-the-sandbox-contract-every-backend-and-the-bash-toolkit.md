@@ -1,6 +1,6 @@
 # The package owns the sandbox contract, every backend and the bash toolkit
 
-Status: proposed for review (#7361, 2026-12-10).
+Status: ruled by Ezz on 2026-12-06 (#7361, the request for the package) and confirmed in the paper review on 2026-12-10.
 
 ## Context
 

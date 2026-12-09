@@ -1,6 +1,6 @@
 # Subpaths share one copy of each class through esbuild code splitting
 
-Status: proposed for review (#7361, 2026-12-10).
+Status: decided by the implementer on 2026-12-10 (#7361), shown in the paper review; no caller sees it. A black-box test proves it when the package is built.
 
 ## Context
 
