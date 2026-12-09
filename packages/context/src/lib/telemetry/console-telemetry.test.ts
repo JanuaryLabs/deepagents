@@ -586,7 +586,7 @@ describe('createConsoleTelemetry()', () => {
     );
     assert.deepStrictEqual(
       errors.map((line) => parseRecord(line).event),
-      ['onError'],
+      ['onStepError', 'onError'],
     );
     assert.strictEqual(Object.hasOwn(telemetry, 'onStepFinish'), false);
   });

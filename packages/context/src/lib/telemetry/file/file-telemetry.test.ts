@@ -212,6 +212,42 @@ describe('createFileTelemetry()', () => {
     assert.doesNotMatch(await readFile(path, 'utf8'), /SECRET_/);
   });
 
+  it('writes a step that fails before its result as onStepError, before onError', async () => {
+    await using directory = await temporaryFiles.directory(
+      'deepagents-telemetry-',
+    );
+    const path = join(directory.path, 'nested', 'ai.jsonl');
+    const telemetry = createFileTelemetry({ path, clock: createClock() });
+
+    await assert.rejects(
+      generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: () => Promise.reject(new Error('provider failure')),
+        }),
+        prompt: 'fail the step',
+        maxRetries: 0,
+        telemetry: { integrations: telemetry },
+      }),
+      { message: 'provider failure' },
+    );
+
+    const records = await readRecords(path);
+    assert.deepStrictEqual(
+      records.map(({ event }) => event),
+      [
+        'onStart',
+        'onStepStart',
+        'onLanguageModelCallStart',
+        'onStepError',
+        'onError',
+      ],
+    );
+    assert.match(
+      JSON.stringify(records.find(({ event }) => event === 'onStepError')),
+      /provider failure/,
+    );
+  });
+
   it('writes every AI SDK telemetry lifecycle callback', async () => {
     await using directory = await temporaryFiles.directory(
       'deepagents-telemetry-',
@@ -226,6 +262,7 @@ describe('createFileTelemetry()', () => {
       'onToolExecutionStart',
       'onToolExecutionEnd',
       'onStepEnd',
+      'onStepError',
       'onEmbedStart',
       'onEmbedEnd',
       'onRerankStart',

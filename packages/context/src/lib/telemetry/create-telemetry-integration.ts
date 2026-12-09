@@ -25,6 +25,7 @@ export function createTelemetryIntegration(
     onToolExecutionStart: (event) => log('onToolExecutionStart', event),
     onToolExecutionEnd: (event) => log('onToolExecutionEnd', event),
     onStepEnd: (event) => log('onStepEnd', event),
+    onStepError: (event) => emit('error', 'onStepError', event),
     onEmbedStart: (event) => log('onEmbedStart', event),
     onEmbedEnd: (event) => log('onEmbedEnd', event),
     onRerankStart: (event) => log('onRerankStart', event),
