@@ -13,6 +13,8 @@ import {
 } from 'ai';
 import pMemoize from 'p-memoize';
 
+import type { AgentSandbox } from '@deepagents/sandbox';
+
 import { type ChainSummary, summarizeChain } from './chain-summary.ts';
 import {
   type ChatMessage,
@@ -44,7 +46,6 @@ import {
   type ValueResolver,
   defaultResolvers,
 } from './resolvers/index.ts';
-import type { AgentSandbox } from './sandbox/types.ts';
 import { SavePipeline, type SaveResult } from './save/save-pipeline.ts';
 import { InMemoryContextStore } from './store/memory.store.ts';
 import {

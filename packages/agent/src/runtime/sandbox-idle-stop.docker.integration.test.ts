@@ -30,10 +30,10 @@ import {
 } from '@deepagents/agent';
 import { uploads } from '@deepagents/agent/uploads';
 import {
-  DockerSandboxEnvironment,
   type SandboxContext,
   type StoppableSandboxEnvironment,
-} from '@deepagents/context';
+} from '@deepagents/sandbox';
+import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
 import {
   textResult,

@@ -22,9 +22,9 @@ import {
   InMemoryContextStore,
   agent,
   chat,
-  createBashTool,
-  createVirtualSandbox,
 } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 import {
   Text2Sql,
   createSqlCommand,

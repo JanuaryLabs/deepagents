@@ -1,10 +1,7 @@
 import { InMemoryFs } from 'just-bash';
 
-import {
-  type AgentSandbox,
-  createBashTool,
-  createVirtualSandbox,
-} from '@deepagents/context';
+import { type AgentSandbox, createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 export async function buildSandbox(): Promise<AgentSandbox> {
   return createBashTool({

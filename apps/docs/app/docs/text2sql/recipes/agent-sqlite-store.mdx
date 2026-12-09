@@ -265,7 +265,8 @@ export default { main: adapter };
 ## 7. Provision the sandbox
 
 ```typescript
-import { createBashTool, createDockerSandbox, npm } from '@deepagents/context';
+import { createBashTool, npm } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 import { createSqlCommandHooks } from '@deepagents/text2sql';
 
 const backend = await createDockerSandbox({

@@ -108,6 +108,7 @@
         "external": [
           "@deepagents/text2sql",
           "@deepagents/context",
+          "@deepagents/sandbox",
           "@deepagents/elements",
           "@deepagents/devtool-history",
           "@deepagents/evals",

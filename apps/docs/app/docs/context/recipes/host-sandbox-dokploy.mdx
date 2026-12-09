@@ -70,13 +70,14 @@ docker-default-userns (enforce)
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "^0.0.83",
-    "@deepagents/context": "^7.91.3"
+    "@deepagents/sandbox": "^7.16.0"
   }
 }
 ```
 
 ```typescript title="check.mjs"
-import { HostSandboxEnvironment, srt } from '@deepagents/context';
+import { HostSandboxEnvironment } from '@deepagents/sandbox/host';
+import { srt } from '@deepagents/sandbox/srt';
 
 const environment = new HostSandboxEnvironment({
   namespace: 'my-app',

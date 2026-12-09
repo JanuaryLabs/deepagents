@@ -13,6 +13,9 @@
     },
     {
       "path": "../../packages/agent"
+    },
+    {
+      "path": "../../packages/sandbox"
     }
   ]
 }

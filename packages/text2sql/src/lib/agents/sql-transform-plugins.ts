@@ -11,11 +11,8 @@ import { parse, serialize } from 'just-bash';
 import { hash } from 'node:crypto';
 import * as path from 'node:path';
 
-import {
-  BashException,
-  type CommandResult,
-  asStaticWordText,
-} from '@deepagents/context';
+import { BashException, type CommandResult } from '@deepagents/sandbox';
+import { asStaticWordText } from '@deepagents/sandbox/virtual';
 
 import { isValidAdapterName } from '../adapter-name.ts';
 

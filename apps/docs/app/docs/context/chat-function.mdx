@@ -15,11 +15,11 @@ import {
   SqliteContextStore,
   agent,
   chat,
-  createBashTool,
-  createVirtualSandbox,
   role,
   user,
 } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 const sandbox = await createBashTool({
   sandbox: await createVirtualSandbox({ fs: new InMemoryFs() }),
@@ -210,11 +210,11 @@ import {
   SqliteContextStore,
   agent,
   chat,
-  createBashTool,
-  createVirtualSandbox,
   role,
   user,
 } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 const db = open('./chat.db');
 SqliteContextStore.declaration.apply(db, { rows: 'keep' });

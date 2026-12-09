@@ -19,7 +19,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 import {
-  type AgentSandbox,
   ContextEngine,
   InMemoryContextStore,
   type MessageData,
@@ -28,8 +27,6 @@ import {
   and,
   assistant,
   chat,
-  createBashTool,
-  createVirtualSandbox,
   elapsedExceeds,
   everyNToolCalls,
   everyNTurns,
@@ -41,6 +38,8 @@ import {
   stripReminders,
   toolCallCount,
 } from '@deepagents/context';
+import { type AgentSandbox, createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
 import { DateFollowsClock } from '../../../../test/helpers/date-follows-clock.ts';

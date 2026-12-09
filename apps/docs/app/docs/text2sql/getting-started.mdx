@@ -349,11 +349,10 @@ import {
   InMemoryContextStore,
   agent,
   chat,
-  createBashTool,
-  createDockerSandbox,
-  npm,
   user,
 } from '@deepagents/context';
+import { createBashTool, npm } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 import { createSqlCommandHooks, instructions } from '@deepagents/text2sql';
 
 const store = new InMemoryContextStore();

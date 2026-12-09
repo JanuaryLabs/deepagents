@@ -42,6 +42,9 @@
     },
     {
       "path": "../../agent/tsconfig.lib.json"
+    },
+    {
+      "path": "../../sandbox/tsconfig.lib.json"
     }
   ]
 }

@@ -1,18 +1,16 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 
+import { agent, chat, structuredOutput } from '@deepagents/context';
 import {
   type AgentSandbox,
   type BashToolkit,
   type BashToolkitTools,
   type ChatSandbox,
   type StoppableSandboxEnvironment,
-  VirtualSandboxEnvironment,
-  agent,
-  chat,
   createBashTool,
-  structuredOutput,
-} from '@deepagents/context';
+} from '@deepagents/sandbox';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 async function verifySandboxToolsContract(toolkit: BashToolkit) {
   const bashOnly = { tools: { bash: toolkit.bash }, sandbox: toolkit.sandbox };

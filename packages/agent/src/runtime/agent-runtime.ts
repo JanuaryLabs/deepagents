@@ -2,7 +2,6 @@ import { Latch } from '@zukhruf/async';
 import type { Telemetry } from 'ai';
 
 import {
-  type BashToolkitTools,
   type ChatInfo,
   ChatNotFoundError,
   ContextEngine,
@@ -12,6 +11,7 @@ import {
   type StreamPart,
   type StreamStatus,
 } from '@deepagents/context';
+import { type BashToolkitTools } from '@deepagents/sandbox';
 
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 import type { Clock } from '../clock.ts';

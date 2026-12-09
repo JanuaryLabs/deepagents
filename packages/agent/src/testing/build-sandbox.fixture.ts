@@ -1,5 +1,6 @@
 import type { SessionSandboxDeclaration } from '@deepagents/agent';
-import { VirtualSandboxEnvironment, createBashTool } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 /** An agent's sandboxes over a virtual environment of their own, with no working directory. */
 export function buildSandbox(): SessionSandboxDeclaration {

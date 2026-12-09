@@ -1,7 +1,7 @@
 import type { CommandNode, WordNode } from 'just-bash';
 import { parse } from 'just-bash';
 
-import { asStaticWordText } from '@deepagents/context';
+import { asStaticWordText } from '@deepagents/sandbox/virtual';
 
 export type SqlQuerySubcommand = 'run' | 'validate';
 

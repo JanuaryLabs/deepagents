@@ -15,10 +15,11 @@ import {
   isToolUIPart,
 } from 'ai';
 
+import type { AgentSandbox } from '@deepagents/sandbox';
+
 import type { StreamOptions, ToolCallArguments } from './agent.ts';
 import type { ContextEngine, ReminderSession } from './engine.ts';
 import { isRecord } from './fragments/reminders/index.ts';
-import type { AgentSandbox } from './sandbox/types.ts';
 
 type ChatConfig<TOOLS extends ToolSet> = StreamOptions<TOOLS> & {
   /** Native writer for data parts, available before the first model request. */

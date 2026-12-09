@@ -22,9 +22,9 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
 import { devtool } from '@deepagents/devtool';
 import { fileTelemetry, tracesHttp } from '@deepagents/devtool/traces';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 const DEVTOOL_PREFIX = '/devtool';
 const USER_HEADER = 'x-test-user';

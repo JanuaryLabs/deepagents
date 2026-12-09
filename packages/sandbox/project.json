@@ -1,0 +1,34 @@
+{
+  "name": "@deepagents/sandbox",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/sandbox/src",
+  "projectType": "library",
+  "tags": ["test:docker"],
+  "targets": {
+    "build": {
+      "executor": "@nx/esbuild:esbuild",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "additionalEntryPoints": [
+          "packages/sandbox/src/docker/index.ts",
+          "packages/sandbox/src/apple-container/index.ts",
+          "packages/sandbox/src/microsandbox/index.ts",
+          "packages/sandbox/src/daytona/index.ts",
+          "packages/sandbox/src/host/index.ts",
+          "packages/sandbox/src/mxc/index.ts",
+          "packages/sandbox/src/srt/index.ts",
+          "packages/sandbox/src/virtual/index.ts",
+          "packages/sandbox/src/strace/index.ts"
+        ],
+        "assets": [],
+        "esbuildOptions": {
+          "splitting": true,
+          "loader": {
+            ".txt": "text",
+            ".md": "text"
+          }
+        }
+      }
+    }
+  }
+}

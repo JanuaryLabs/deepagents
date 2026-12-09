@@ -14,10 +14,8 @@ import {
   defineSandbox,
   defineStack,
 } from '@deepagents/agent';
-import {
-  DockerSandboxEnvironment,
-  type StoppableSandboxEnvironment,
-} from '@deepagents/context';
+import { type StoppableSandboxEnvironment } from '@deepagents/sandbox';
+import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
 import {
   textResult,

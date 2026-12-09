@@ -14,7 +14,7 @@ import {
   defineSandbox,
   defineStack,
 } from '@deepagents/agent';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import {
   textResult,

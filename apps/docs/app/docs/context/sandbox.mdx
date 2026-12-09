@@ -152,7 +152,7 @@ chat and its user, and a command built for one chat never runs in another.
 ```typescript
 import { defineCommand } from 'just-bash';
 
-import { VirtualSandboxEnvironment } from '@deepagents/context';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 const environment = new VirtualSandboxEnvironment({
   customCommands: (chat) => [
@@ -177,13 +177,12 @@ import {
   ContextEngine,
   InMemoryContextStore,
   agent,
-  createBashTool,
-  createDockerSandbox,
-  pkg,
   role,
   skills,
   user,
 } from '@deepagents/context';
+import { createBashTool, pkg } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 const backend = await createDockerSandbox({
   installers: [pkg(['curl', 'jq'])],
@@ -240,7 +239,8 @@ try {
 For direct container control without AI agent wiring:
 
 ```typescript
-import { createDockerSandbox, pkg } from '@deepagents/context';
+import { pkg } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 const sandbox = await createDockerSandbox({
   image: 'bash:5.3-alpine3.24',
@@ -275,7 +275,7 @@ try {
 Or use `useSandbox` for automatic cleanup:
 
 ```typescript
-import { useSandbox } from '@deepagents/context';
+import { useSandbox } from '@deepagents/sandbox/docker';
 
 const output = await useSandbox(
   { installers: [pkg(['curl'])] },
@@ -293,11 +293,11 @@ Bridge specific host binaries into a just-bash virtual file system (no Docker ne
 ```typescript
 import { ReadWriteFs } from 'just-bash';
 
+import { createBashTool } from '@deepagents/sandbox';
 import {
-  createBashTool,
   createBinaryBridges,
   createVirtualSandbox,
-} from '@deepagents/context';
+} from '@deepagents/sandbox/virtual';
 
 const bridges = createBinaryBridges(
   'node',
@@ -323,7 +323,8 @@ surface without Docker:
 ```typescript
 import { InMemoryFs } from 'just-bash';
 
-import { createBashTool, createVirtualSandbox } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 const sandbox = await createBashTool({
   sandbox: await createVirtualSandbox({ fs: new InMemoryFs() }),
@@ -345,7 +346,7 @@ When you want command groups such as `sql run`, `tool validate`, or
 
 ## Bash tool schema
 
-`createBashTool()` from `@deepagents/context` returns a bash tool whose input
+`createBashTool()` from `@deepagents/sandbox` returns a bash tool whose input
 schema requires `command` and a nonempty `reasoning` string. The AI SDK validates
 model tool calls against this schema before executing the command.
 
@@ -368,11 +369,8 @@ Supply the full `BashToolInput` when invoking the tool manually:
 ```typescript
 import { InMemoryFs } from 'just-bash';
 
-import {
-  type BashToolInput,
-  createBashTool,
-  createVirtualSandbox,
-} from '@deepagents/context';
+import { type BashToolInput, createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 await using backend = await createVirtualSandbox({ fs: new InMemoryFs() });
 const sandbox = await createBashTool({
@@ -390,7 +388,7 @@ await sandbox.tools.bash.execute!(input, {
 });
 ```
 
-Type-safe consumers can import `WrappedBashTool` and `BashToolInput` directly from `@deepagents/context`.
+Type-safe consumers can import `WrappedBashTool` and `BashToolInput` directly from `@deepagents/sandbox`.
 
 ## Command metadata
 
@@ -417,7 +415,7 @@ Subclass `BashException` when you want a command or transform hook to fail with
 an explicit `CommandResult` shape.
 
 ```typescript
-import { BashException, type CommandResult } from '@deepagents/context';
+import { BashException, type CommandResult } from '@deepagents/sandbox';
 
 class RateLimitError extends BashException {
   constructor(private readonly retryAfterMs: number) {

@@ -2,7 +2,7 @@ import {
   type CreateBashToolOptions,
   type StoppableSandboxEnvironment,
   createBashTool,
-} from '@deepagents/context';
+} from '@deepagents/sandbox';
 
 import type {
   SessionSandboxDeclaration,

@@ -31,6 +31,9 @@ import {
 } from 'ai';
 import z from 'zod';
 
+import { withHostOnlyToolMetadata } from '@deepagents/sandbox';
+import type { AgentSandbox, SandboxTools } from '@deepagents/sandbox';
+
 import {
   type ContextEngine,
   type PrepareStepInputProvider,
@@ -48,8 +51,6 @@ import {
   nullUsage,
 } from './advisor.ts';
 import { user } from './fragments/message/user.ts';
-import { withHostOnlyToolMetadata } from './sandbox/tool-output.ts';
-import type { AgentSandbox, SandboxTools } from './sandbox/types.ts';
 
 export type AgentControls<TOOLS extends ToolSet = ToolSet> = Pick<
   ToolLoopAgentSettings<never, TOOLS>,

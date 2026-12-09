@@ -184,8 +184,8 @@ export default defineConfig(
   },
   {
     files: [
-      '**/context/src/lib/sandbox/read-file-tool/format.ts',
-      '**/context/test/bash-tool.integration.test.ts',
+      '**/sandbox/src/read-file-tool/format.ts',
+      '**/sandbox/test/bash-tool.integration.test.ts',
       '**/context/src/lib/fragments/reminders/tool-output-reminders.integration.test.ts',
     ],
     rules: { '@typescript-eslint/no-deprecated': 'off' },

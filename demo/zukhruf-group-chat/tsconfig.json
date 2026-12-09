@@ -16,6 +16,9 @@
     },
     {
       "path": "../../packages/devtool/host"
+    },
+    {
+      "path": "../../packages/sandbox"
     }
   ]
 }

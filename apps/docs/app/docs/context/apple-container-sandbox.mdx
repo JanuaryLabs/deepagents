@@ -33,7 +33,8 @@ If the service is down, the sandbox throws `ContainerServiceNotRunningError`.
 Starts a vanilla image and runs an ordered list of installers at startup. Best for quick experiments and when dependencies change frequently.
 
 ```typescript
-import { createAppleContainerSandbox, pkg } from '@deepagents/context';
+import { pkg } from '@deepagents/sandbox';
+import { createAppleContainerSandbox } from '@deepagents/sandbox/apple-container';
 
 await using sandbox = await createAppleContainerSandbox({
   image: 'docker.io/library/bash:5.3-alpine3.24',
@@ -56,7 +57,7 @@ const { stdout } = await sandbox.run({ command: 'python3 --version' });
 Builds a custom image with `container build`, using content-based hashing for automatic caching — same Dockerfile content means same image tag, so the build is skipped on subsequent runs.
 
 ```typescript
-import { createAppleContainerSandbox } from '@deepagents/context';
+import { createAppleContainerSandbox } from '@deepagents/sandbox/apple-container';
 
 // Inline Dockerfile
 await using sandbox = await createAppleContainerSandbox({
@@ -98,7 +99,7 @@ its files, is a chat's. An `AppleContainerSandboxEnvironment` names it from a
 namespace and the chat's id:
 
 ```typescript
-import { AppleContainerSandboxEnvironment } from '@deepagents/context';
+import { AppleContainerSandboxEnvironment } from '@deepagents/sandbox/apple-container';
 
 const environment = new AppleContainerSandboxEnvironment({
   namespace: 'analytics',
@@ -242,7 +243,8 @@ Aborting a running process rejects `proc.wait()` with the abort reason. `proc.ki
 The installer suite is shared with the Docker sandbox — `pkg([...])`, `urlBinary({...})`, `npm(...)`, `pip(...)`, `githubRelease({...})`, and custom `Installer` subclasses all work unchanged, driven through `container exec`. See the [Docker sandbox installer reference](/docs/context/docker-sandbox#installers) for the full API; the only difference is the factory you pass them to.
 
 ```typescript
-import { createAppleContainerSandbox, npm, pkg } from '@deepagents/context';
+import { npm, pkg } from '@deepagents/sandbox';
+import { createAppleContainerSandbox } from '@deepagents/sandbox/apple-container';
 
 await using sandbox = await createAppleContainerSandbox({
   image: 'docker.io/library/node:lts-bookworm-slim',
@@ -265,7 +267,8 @@ A read or a `stat` of a missing path gives `null`. Parent directories are create
 ## Container lifecycle
 
 ```typescript
-import { pkg, useAppleContainerSandbox } from '@deepagents/context';
+import { pkg } from '@deepagents/sandbox';
+import { useAppleContainerSandbox } from '@deepagents/sandbox/apple-container';
 
 const version = await useAppleContainerSandbox(
   { installers: [pkg(['curl'])] },

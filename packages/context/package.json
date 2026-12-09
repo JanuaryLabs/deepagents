@@ -41,11 +41,6 @@
       "types": "./dist/lib/telemetry/file/index.d.ts",
       "import": "./dist/lib/telemetry/file/index.js",
       "default": "./dist/lib/telemetry/file/index.js"
-    },
-    "./sandbox/strace": {
-      "types": "./dist/lib/sandbox/strace/index.d.ts",
-      "import": "./dist/lib/sandbox/strace/index.js",
-      "default": "./dist/lib/sandbox/strace/index.js"
     }
   },
   "files": [
@@ -62,19 +57,14 @@
     "@ai-sdk/openai": "^4.0.129",
     "@ai-sdk/provider": "^4.0.40",
     "@ai-sdk/provider-utils": "^5.0.88",
-    "@ai-sdk/sandbox-just-bash": "^1.0.202",
-    "@ai-sdk/tool-bash": "^2.0.0",
+    "@deepagents/sandbox": "7.16.0",
     "@zukhruf/async": "^0.8.357",
-    "@zukhruf/docker": "^0.8.357",
-    "@zukhruf/fs": "^0.8.357",
     "@zukhruf/schema-drift": "^0.8.357",
     "@zukhruf/sqlite-open": "^0.8.357",
     "@zukhruf/sqlite-transaction": "^0.8.357",
     "ai": "^7.1.0",
     "dedent": "^1.7.2",
-    "fast-glob": "^3.3.3",
     "just-bash": "^3.6.0",
-    "nano-spawn": "^2.1.0",
     "p-memoize": "^8.0.0",
     "pluralize": "^8.0.0",
     "stringcase": "^4.3.1",
@@ -83,38 +73,20 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@anthropic-ai/sandbox-runtime": "^0.0.83",
-    "@daytona/sdk": "2.0.0-alpha.13",
-    "@microsoft/mxc-sdk": "^1.1.0",
     "@sinonjs/fake-timers": "^15.4.0",
     "@types/debug": "^4.1.13",
     "@types/mssql": "^12.3.0",
     "@types/pg": "^8.20.0",
+    "@zukhruf/docker": "^0.8.357",
+    "@zukhruf/fs": "^0.8.357",
     "@zukhruf/parameterized-test": "^0.8.357",
-    "microsandbox": "^0.7.16",
     "msw": "^3.0.8"
   },
   "peerDependencies": {
-    "@anthropic-ai/sandbox-runtime": "^0.0.83",
-    "@daytona/sdk": "2.0.0-alpha.13",
-    "@microsoft/mxc-sdk": "^1.1.0",
-    "microsandbox": "^0.7.16",
     "mssql": "^12.7.0",
     "pg": "^8.22.0"
   },
   "peerDependenciesMeta": {
-    "@anthropic-ai/sandbox-runtime": {
-      "optional": true
-    },
-    "@daytona/sdk": {
-      "optional": true
-    },
-    "@microsoft/mxc-sdk": {
-      "optional": true
-    },
-    "microsandbox": {
-      "optional": true
-    },
     "mssql": {
       "optional": true
     },

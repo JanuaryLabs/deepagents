@@ -36,13 +36,12 @@ import {
   type UploadReceipt,
   uploadsHttp,
 } from '@deepagents/agent/uploads/http';
+import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
 import {
-  InMemoryContextStore,
   type SandboxContext,
   type SandboxEnvironment,
-  SqliteStreamStore,
-  VirtualSandboxEnvironment,
-} from '@deepagents/context';
+} from '@deepagents/sandbox';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
 import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture.ts';

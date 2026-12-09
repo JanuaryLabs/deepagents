@@ -21,11 +21,8 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import {
-  SqliteContextStore,
-  SqliteStreamStore,
-  VirtualSandboxEnvironment,
-} from '@deepagents/context';
+import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import {
   ControlledAgentStorage,

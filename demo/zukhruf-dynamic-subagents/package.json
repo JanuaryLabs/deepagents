@@ -24,6 +24,7 @@
     "@ai-sdk/openai": "^4.0.129",
     "@deepagents/agent": "*",
     "@deepagents/context": "*",
+    "@deepagents/sandbox": "*",
     "ai": "^7.1.0"
   }
 }

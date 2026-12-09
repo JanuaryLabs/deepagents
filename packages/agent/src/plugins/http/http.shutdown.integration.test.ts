@@ -20,7 +20,7 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 /** Installs the storage in its directory, as a host does before the first open, then opens it. */
 async function openEmbeddedStorage(

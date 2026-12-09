@@ -12,9 +12,9 @@ import {
   InMemoryContextStore,
   agent,
   chat,
-  createBashTool,
-  createDockerSandbox,
 } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 import { execEvents, execsOf } from './helpers/exec-events.ts';
 import { readFirstChunk } from './helpers/read-first-chunk.ts';

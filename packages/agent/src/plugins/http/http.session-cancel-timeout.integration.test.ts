@@ -16,10 +16,8 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import {
-  type SandboxEnvironment,
-  VirtualSandboxEnvironment,
-} from '@deepagents/context';
+import { type SandboxEnvironment } from '@deepagents/sandbox';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import { textResult } from '../../testing/stream-results.fixture.ts';
 

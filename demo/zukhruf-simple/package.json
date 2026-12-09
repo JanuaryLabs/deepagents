@@ -27,6 +27,7 @@
     "@deepagents/compaction": "*",
     "@deepagents/context": "*",
     "@deepagents/devtool": "*",
+    "@deepagents/sandbox": "*",
     "@hono/node-server": "^2.0.10",
     "chrome-devtools-mcp": "1.8.0",
     "hono": "^4.12.33",

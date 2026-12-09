@@ -85,6 +85,17 @@ A domain-agnostic context management system for formatting context fragments int
 - **Token Estimation** - Estimate token usage across different models
 - **Graph Visualization** - Visualize context graphs with branching and checkpoints
 
+### @deepagents/sandbox (`packages/sandbox`)
+
+Places where an agent's commands run, apart from the host, and the bash toolkit that reaches them. `@deepagents/context` imports it; it never imports context.
+
+**Key Features:**
+
+- **Sandbox Contract** - `SandboxSession`, `ChatSandbox`, `SandboxEnvironment` and `SandboxNotFoundError` at the root
+- **Backends** - Docker, Apple `container`, microsandbox, Daytona, host (MXC, SRT) and virtual (just-bash), each on its own subpath (`@deepagents/sandbox/docker`, …)
+- **Bash Toolkit** - `createBashTool`, the read-file tool and `withHostOnlyToolMetadata`
+- **File Changes** - strace file-change tracking on `@deepagents/sandbox/strace`
+
 ### @deepagents/text2sql (`packages/text2sql`)
 
 AI-powered natural language to SQL. Ask questions in plain English, get executable queries.

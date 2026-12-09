@@ -1,6 +1,6 @@
 # @deepagents/sandbox
 
-> **Design ruled on 2026-12-10 (#7361); the package is public.** The code still lives in `@deepagents/context` (`packages/context/src/lib/sandbox`) until the move lands.
+> **Design ruled on 2026-12-10 (#7361); the package is public.** The code lives in this package (built 2026-12-10).
 
 Places where an agent's commands run, apart from the host, and the tools that reach them. Each sandbox is an AI SDK sandbox session (`Experimental_SandboxSession`), so `agent()` and the AI SDK's `generateText` take it as they are.
 
@@ -80,6 +80,150 @@ const tools = withHostOnlyToolMetadata({ lookup, search });
 | `@deepagents/sandbox/strace`          | everything of today's `@deepagents/context/sandbox/strace`, plus `withStraceFileChanges`, `FileChange`, `FileChangeOp`                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Every name is today's name (ADR 0006). The root imports no backend SDK (ADR 0002), and each class exists once across the subpaths (ADR 0003).
+
+## Backend notes
+
+For same-host Linux Docker daemons, `gcs({ hostPath, mountPath })` provides a
+typed bind-volume helper over a host `gcsfuse` mount. For remote daemons, keep
+cloud wiring in the daemon/plugin layer and attach the resulting named volume.
+
+`createDaytonaSandbox(daytona.v2, options)` takes a Daytona v2 client and the
+SDK's own create options. It always creates its own sandbox, and `dispose()`
+deletes it. A chat's sandbox, which outlives the process, comes from
+`new DaytonaSandboxEnvironment(daytona.v2, { namespace, ...options }).open(chat)`.
+
+### Host sandboxes: no Docker and no virtualization
+
+`createHostSandbox({ sandbox })` and `HostSandboxEnvironment` run each command
+as a new process on the host, which the sandboxer `sandbox` confines. They
+need no Docker, image or hardware virtualization. There is no image either:
+commands use the host's own programs. Each sandboxer keeps its tool's own
+policy, so what it can do differs:
+
+|               | `mxc()` ([MXC](https://github.com/microsoft/mxc), `@microsoft/mxc-sdk`)                | `srt()` ([SRT](https://github.com/anthropics/sandbox-runtime), `@anthropic-ai/sandbox-runtime`) |
+| ------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Confines with | Seatbelt on macOS (Apple silicon), bubblewrap on Linux                                 | Seatbelt on macOS, bubblewrap on Linux (with `socat` and `ripgrep`)                             |
+| Commands read | the chat's folders, the system's own (`/etc`, `/usr`) and the paths the policy lists   | the host, except the user's home, the other chats' folders and what the policy denies           |
+| Network       | denied unless the policy allows egress: to every host, or by destination CIDR and port | only the domains in the policy's `allowedDomains`, through SRT's proxy                          |
+| Variables     | MXC's own (`PATH=/usr/bin:/bin:/usr/sbin:/sbin`), `HOME`, `TMPDIR`                     | the host's `PATH`, `HOME`, `TMPDIR`, SRT's proxy settings                                       |
+| Policy        | MXC's request: `filesystem`, `network`, `environment`, `containment`                   | SRT's configuration: `filesystem`, `credentials`, its switches, and `allowedDomains`            |
+| Needs         | Node 24 or later                                                                       | Node 22.12 or later; one SRT configuration per process                                          |
+
+```ts
+import { HostSandboxEnvironment } from '@deepagents/sandbox/host';
+import { srt } from '@deepagents/sandbox/srt';
+
+const environment = new HostSandboxEnvironment({
+  namespace: 'my-app',
+  root: '/srv/chats', // one filesystem shared by every worker host
+  sandbox: srt((chat) => ({ allowedDomains: ['registry.npmjs.org'] })),
+});
+await using sandbox = await environment.open({ chatId, userId });
+sandbox.defaultWorkingDirectory; // <root>/<chat sandbox name>
+```
+
+- A chat's sandbox is its folder under `root`; its files are all of its state.
+  `delete` removes it. There is no `stop`: nothing runs between commands, and
+  the processes a command starts end with it.
+- Commands may write only the chat's folder and a temporary folder beside it,
+  their `TMPDIR`, unless the policy adds paths. Both sandboxers take a function
+  that gives each sandbox its policy, with the chat it opens, or `undefined`
+  for a one-off. A command sees none of your process's variables.
+- The sandbox's file calls run in your process, outside the confinement, so
+  they keep to the paths a command reaches, after resolving symbolic links,
+  and reject with `HostSandboxError` outside them. Under `srt()` they keep to
+  a part of SRT's rules: an allow pattern opens nothing, every deny pattern
+  denies, and SRT's protected files (`.bashrc`, `.git/hooks`, …) are refused in
+  every writable folder.
+- `srt()` initializes SRT for the whole process, with no domain and no path of
+  its own, when its first sandbox opens, and resets it when the last one
+  closes, so your process can exit (SRT's Linux network bridges keep it alive
+  until a reset). It refuses to run a command once another part of the
+  process configures SRT differently. On macOS, `mktemp` needs a template in
+  `$TMPDIR` under it: without one it writes to the user's temporary folder,
+  which SRT denies.
+- `open` and `createHostSandbox` prove the host with a real command and
+  reject with `HostSandboxNotAvailableError`, whose `sandbox` names the
+  sandboxer, where it cannot run one. Neither can on Linux without bubblewrap
+  or without user namespaces, as in a default-security Docker container or on
+  Ubuntu 24.04 without an AppArmor profile that allows them.
+
+### File-change tracking
+
+`withStraceFileChanges()` decorates a real sandbox backend so each command,
+spawn, file write, or file delete reports the mutations it caused as a `FileChange[]`
+(`{ op: 'write' | 'delete' | 'rename'; path; from?; timestamp }`).
+Consume changes via the `onFileChanges` callback (fires per command, spawn, file
+write, or `deleteFile` that removed a file). Bash tool calls also receive
+`tool-result.output.meta.fileChanges` as hidden host-only metadata.
+
+Scope which paths are reported with `include` glob patterns (required — a path
+must match at least one); drop noise such as uploaded skills with optional
+`exclude` patterns. Both match absolute paths via Node's `path.matchesGlob`.
+`createBashTool()` creates its working directory and uploads its files through the
+decorator, so a callback that must not see that setup excludes those paths.
+
+```ts
+const backend = await createDockerSandbox({ image: 'my-image-with-strace' });
+const tracked = await withStraceFileChanges(backend, {
+  include: ['/workspace/**', '/workspace'],
+  onFileChanges: (changes) => {
+    for (const c of changes) console.log(`${c.op} ${c.path}`);
+  },
+});
+const sandbox = await createBashTool({
+  sandbox: tracked,
+  workingDirectory: '/workspace',
+});
+```
+
+Tracking uses `strace` (per `run` and per `spawn`) when you compose
+the `withStraceFileChanges()` decorator. The decorator itself does **no**
+self-test — it trusts that strace tracing works in the sandbox, because "strace
+works here" is an invariant of the (image + host kernel + seccomp/caps) that is
+constant for the container's lifetime. Re-proving it per composition would re-pay
+several host→container round-trips on every tool call for no new information.
+
+Verifying the invariant is the consumer's **once-per-container** responsibility.
+Run the probe once inside the sandbox at startup (e.g. a daemon boot gate) via
+the lean leaf entry:
+
+```ts
+import { selfTestStrace } from '@deepagents/sandbox/strace';
+
+// Throws StraceUnavailableError (reason: 'strace-missing' | 'ptrace-blocked' |
+// 'trace-unparseable') with no silent fallback.
+await selfTestStrace();
+```
+
+The `@deepagents/sandbox/strace` subpath is a small Node-runtime leaf
+(probe + parser + `StraceUnavailableError`) with no agent/context-framework
+imports, so a minimal daemon or bundled probe can import it without pulling the
+whole framework. If the host process owns only a remote `DisposableSandbox`,
+bundle this leaf entry with a tiny driver, write it into the sandbox, and run it
+there with `node`.
+Import `StraceUnavailableError` from this same subpath when catching the probe's
+error.
+
+The backend must satisfy, on any non-virtual backend (Docker, Apple Container,
+Daytona, e2b, ...):
+
+1. `strace` installed in the image — `apk add strace` (Alpine) /
+   `apt-get install -y strace` (Debian), or `installers: [pkg(['strace'])]` for
+   `createDockerSandbox`;
+2. `ptrace` permitted by the runtime — the default on Docker, Apple Container,
+   and Daytona;
+3. a **native-architecture** sandbox — amd64-under-Rosetta on Apple silicon
+   garbles the trace, so build the image for the host arch.
+
+The **in-process virtual sandbox cannot host strace** (no real processes/ptrace),
+so it is unsupported by `withStraceFileChanges()` — `selfTestStrace` hard-fails
+against it. Use a container/VM backend.
+
+Ops are intentionally coarse: strace cannot distinguish a new file from an
+overwrite within one command (both are `O_CREAT|O_TRUNC`), so both report
+`write`; `delete` and `rename` are exact. A file written then deleted within the
+same command is treated as transient and omitted.
 
 ## What a call does underneath
 

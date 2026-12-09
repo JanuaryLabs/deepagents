@@ -1,5 +1,5 @@
 import { defineSandbox } from '@deepagents/agent';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 /**
  * The specialist does not need the root turn's Docker workspace. A private

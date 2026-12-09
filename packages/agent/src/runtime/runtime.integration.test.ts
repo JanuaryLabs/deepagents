@@ -63,16 +63,18 @@ import {
   schedulesCapabilities,
 } from '@deepagents/agent/schedules';
 import {
-  type ChatSandbox,
   InMemoryContextStore,
-  type SandboxContext,
   SqliteStreamStore,
-  VirtualSandboxEnvironment,
-  createBashTool,
   fragment,
   once,
   reminder,
 } from '@deepagents/context';
+import {
+  type ChatSandbox,
+  type SandboxContext,
+  createBashTool,
+} from '@deepagents/sandbox';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

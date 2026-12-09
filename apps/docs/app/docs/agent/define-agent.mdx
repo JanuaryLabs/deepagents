@@ -61,14 +61,14 @@ across turns and the provider's prompt cache holds. See
 
 ## Sandbox
 
-Every chat gets its own sandbox from a `@deepagents/context` environment. An
+Every chat gets its own sandbox from a `@deepagents/sandbox` environment. An
 environment that can stop its sandboxes (Docker, Apple container, microsandbox)
 requires `idleTimeoutMs`: the runtime stops an idle chat's sandbox after that
 many milliseconds and keeps its files. `0` stops it at once; `false` never does.
 
 ```ts title="sandbox.ts"
 import { defineSandbox } from '@deepagents/agent';
-import { MicrosandboxSandboxEnvironment } from '@deepagents/context';
+import { MicrosandboxSandboxEnvironment } from '@deepagents/sandbox/microsandbox';
 
 export default defineSandbox(
   new MicrosandboxSandboxEnvironment({

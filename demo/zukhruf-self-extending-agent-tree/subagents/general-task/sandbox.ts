@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
 import { defineSandbox } from '@deepagents/agent';
-import { MicrosandboxSandboxEnvironment } from '@deepagents/context';
+import { MicrosandboxSandboxEnvironment } from '@deepagents/sandbox/microsandbox';
 
 export default defineSandbox(
   new MicrosandboxSandboxEnvironment({

@@ -34,7 +34,6 @@ import {
   type HttpProjection,
   http,
 } from '@deepagents/agent/http';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
 import {
   AgentProvider,
   TurnRefusedError,
@@ -47,6 +46,7 @@ import {
   useAgentMessages,
   useAgentStatus,
 } from '@deepagents/react-genai';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 // Each test starts a runtime on SQLite and runs real turns.
 vi.setConfig({ testTimeout: 30_000 });

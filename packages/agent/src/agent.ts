@@ -5,15 +5,17 @@ import type { CompactOptions, CompactionTrigger } from '@deepagents/compaction';
 import type {
   AgentControls,
   AgentModel,
+  ContextFragment,
+  CreateAgent,
+} from '@deepagents/context';
+import type {
   AgentSandbox,
   BashToolkitTools,
   ChatSandbox,
-  ContextFragment,
-  CreateAgent,
   SandboxContext,
   SandboxEnvironment,
   StoppableSandboxEnvironment,
-} from '@deepagents/context';
+} from '@deepagents/sandbox';
 
 import type { AgentPluginDefinition } from './runtime/agent-runtime.ts';
 import type { ZukhrufToolSet } from './tool.ts';

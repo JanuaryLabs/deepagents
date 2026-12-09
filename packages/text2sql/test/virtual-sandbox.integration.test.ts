@@ -3,7 +3,7 @@ import { InMemoryFs } from 'just-bash';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { createVirtualSandbox } from '@deepagents/context';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 import { Text2Sql, createSqlCommand } from '@deepagents/text2sql';
 import { Sqlite, info, tables } from '@deepagents/text2sql/sqlite';
 

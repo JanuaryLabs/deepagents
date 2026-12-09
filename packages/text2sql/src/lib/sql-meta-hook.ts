@@ -1,4 +1,4 @@
-import type { CommandResult } from '@deepagents/context';
+import type { CommandResult } from '@deepagents/sandbox';
 
 import {
   type SqlQueryInvocation,

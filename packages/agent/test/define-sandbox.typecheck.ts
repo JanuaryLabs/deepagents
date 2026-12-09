@@ -2,13 +2,11 @@ import {
   type ZukhrufSandboxDeclaration,
   defineSandbox,
 } from '@deepagents/agent';
-import type {
-  AppleContainerSandboxEnvironment,
-  DaytonaSandboxEnvironment,
-  DockerSandboxEnvironment,
-  MicrosandboxSandboxEnvironment,
-  VirtualSandboxEnvironment,
-} from '@deepagents/context';
+import type { AppleContainerSandboxEnvironment } from '@deepagents/sandbox/apple-container';
+import type { DaytonaSandboxEnvironment } from '@deepagents/sandbox/daytona';
+import type { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
+import type { MicrosandboxSandboxEnvironment } from '@deepagents/sandbox/microsandbox';
+import type { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 declare const docker: DockerSandboxEnvironment;
 declare const apple: AppleContainerSandboxEnvironment;

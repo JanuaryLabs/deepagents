@@ -17,14 +17,13 @@ Add fragments to the `ContextEngine` you pass to your chat agent:
 import {
   ContextEngine,
   InMemoryContextStore,
-  createBashTool,
-  createDockerSandbox,
   example,
   guardrail,
   hint,
-  npm,
   term,
 } from '@deepagents/context';
+import { createBashTool, npm } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 import { createSqlCommandHooks, instructions } from '@deepagents/text2sql';
 
 const store = new InMemoryContextStore();

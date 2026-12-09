@@ -2,7 +2,7 @@ import { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createDockerSandbox } from '@deepagents/context';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 import { execEvents, execsOf } from './exec-events.ts';
 

@@ -10,8 +10,8 @@ import {
   defineSandbox,
   defineStack,
 } from '@deepagents/agent';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
 import declaration from '@deepagents/demo-zukhruf-self-extending-agent-tree';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 const usage = {
   inputTokens: {

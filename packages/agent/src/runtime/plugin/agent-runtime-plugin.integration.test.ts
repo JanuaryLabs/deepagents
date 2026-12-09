@@ -28,12 +28,9 @@ import {
   defineStack,
   defineTool,
 } from '@deepagents/agent';
-import {
-  InMemoryContextStore,
-  type SandboxContext,
-  SqliteStreamStore,
-  VirtualSandboxEnvironment,
-} from '@deepagents/context';
+import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { type SandboxContext } from '@deepagents/sandbox';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';

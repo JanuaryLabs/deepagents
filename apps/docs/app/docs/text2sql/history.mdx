@@ -21,11 +21,10 @@ import {
   ContextEngine,
   InMemoryContextStore,
   agent,
-  createBashTool,
-  createDockerSandbox,
-  npm,
   user,
 } from '@deepagents/context';
+import { createBashTool, npm } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 import { createSqlCommandHooks, instructions } from '@deepagents/text2sql';
 
 const model = groq('openai/gpt-oss-20b');
@@ -74,11 +73,10 @@ import {
   ContextEngine,
   SqliteContextStore,
   agent,
-  createBashTool,
-  createDockerSandbox,
-  npm,
   user,
 } from '@deepagents/context';
+import { createBashTool, npm } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 import { createSqlCommandHooks, instructions } from '@deepagents/text2sql';
 
 const model = groq('openai/gpt-oss-20b');

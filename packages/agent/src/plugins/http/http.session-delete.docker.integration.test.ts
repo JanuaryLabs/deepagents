@@ -49,11 +49,9 @@ import {
   UPLOAD_FILENAME_HEADER,
   uploadsHttp,
 } from '@deepagents/agent/uploads/http';
-import {
-  DockerSandboxEnvironment,
-  type SandboxEnvironment,
-  VirtualSandboxEnvironment,
-} from '@deepagents/context';
+import { type SandboxEnvironment } from '@deepagents/sandbox';
+import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import { ownerEvents } from '../../testing/owner-events.fixture.ts';
 import {

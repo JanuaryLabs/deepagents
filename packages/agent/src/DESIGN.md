@@ -9,8 +9,8 @@ Zukhruf is an **internal DSL for declaring an agent**, plus a **runtime that exe
 declaration as a background agent**. A `zukhruf/` directory is a self-contained _deployable unit_:
 the file layout is the configuration.
 
-It is built on `@deepagents/context` primitives (`agent()`, `ContextEngine`, `AgentSandbox`,
-fragments, the `stream/` subsystem).
+It is built on `@deepagents/context` primitives (`agent()`, `ContextEngine`, fragments,
+the `stream/` subsystem) and the `AgentSandbox` of `@deepagents/sandbox`.
 
 ## First principle: declaration ⟂ runtime
 

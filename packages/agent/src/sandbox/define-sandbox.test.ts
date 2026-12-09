@@ -2,10 +2,8 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 
 import { defineSandbox } from '@deepagents/agent';
-import {
-  DockerSandboxEnvironment,
-  VirtualSandboxEnvironment,
-} from '@deepagents/context';
+import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 void test.each([-1, 1.5, NaN, Number.MAX_SAFE_INTEGER + 1], (idleTimeoutMs) =>
   test(`defineSandbox rejects the idle time ${idleTimeoutMs}, which is not a non-negative safe integer or false`, () => {

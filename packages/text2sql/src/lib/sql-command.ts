@@ -3,13 +3,12 @@ import { posix } from 'node:path';
 import { parseArgs } from 'node:util';
 import { v7 } from 'uuid';
 
+import { BashException, type CommandResult } from '@deepagents/sandbox';
 import {
-  BashException,
-  type CommandResult,
   buildSubcommandRepair,
   defineSubcommandGroup,
   repairQuotedArg,
-} from '@deepagents/context';
+} from '@deepagents/sandbox/virtual';
 
 import { rejectionText } from './adapters/sql-rejection.ts';
 import { Text2Sql, Text2SqlValidationError } from './sql.ts';

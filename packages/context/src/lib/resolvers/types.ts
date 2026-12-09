@@ -1,5 +1,6 @@
+import type { AgentSandbox } from '@deepagents/sandbox';
+
 import type { ContextEngine } from '../engine.ts';
-import type { AgentSandbox } from '../sandbox/types.ts';
 
 export interface LoadContext {
   /**

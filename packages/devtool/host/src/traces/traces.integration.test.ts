@@ -34,12 +34,12 @@ import {
   type HttpProjection,
   http,
 } from '@deepagents/agent/http';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
 import {
   FileTraceAdapter,
   fileTelemetry,
   tracesHttp,
 } from '@deepagents/devtool/traces';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 const USER_HEADER = 'x-test-user';
 const ZUKHRUF_MOUNT_PATH = '/zukhruf/v1';

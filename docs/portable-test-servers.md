@@ -44,7 +44,7 @@ that exited before starting it. `inspect`, `port`, labels, `--rm`, and explicit
 library, coordinator process, lease timer, or reference count was added.
 
 The similar named-container acquisition in
-`packages/context/src/lib/sandbox/container-sandbox.ts` informed discovery.
+`packages/sandbox/src/container-sandbox.ts` informed discovery.
 Its sandbox-specific disposal is unsuitable for shared test-server lifetime.
 The installed `nano-spawn` public export supplies `SubprocessError`; only an
 actual missing-container error means absence, and only a name conflict triggers

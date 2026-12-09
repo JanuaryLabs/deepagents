@@ -57,6 +57,7 @@
     "@deepagents/devtool-history": "7.16.0",
     "@deepagents/react-genai": "7.16.0",
     "@deepagents/react-input": "7.16.0",
+    "@deepagents/sandbox": "7.16.0",
     "@sinonjs/fake-timers": "^15.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-query": "^5.101.2",

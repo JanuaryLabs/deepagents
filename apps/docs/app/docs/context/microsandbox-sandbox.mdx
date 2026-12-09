@@ -30,7 +30,7 @@ If the package or runtime is unavailable, `createMicrosandboxSandbox()` throws
 ## Basic usage
 
 ```typescript
-import { createMicrosandboxSandbox } from '@deepagents/context';
+import { createMicrosandboxSandbox } from '@deepagents/sandbox/microsandbox';
 
 await using sandbox = await createMicrosandboxSandbox();
 
@@ -47,7 +47,8 @@ call resolve against it.
 ## AI agent integration
 
 ```typescript
-import { createBashTool, createMicrosandboxSandbox } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createMicrosandboxSandbox } from '@deepagents/sandbox/microsandbox';
 
 const backend = await createMicrosandboxSandbox({
   configure: (builder) => builder.image('node:lts-bookworm-slim'),
@@ -70,7 +71,7 @@ files, is a chat's. A `MicrosandboxSandboxEnvironment` names it from a
 namespace and the chat's id:
 
 ```typescript
-import { MicrosandboxSandboxEnvironment } from '@deepagents/context';
+import { MicrosandboxSandboxEnvironment } from '@deepagents/sandbox/microsandbox';
 
 const environment = new MicrosandboxSandboxEnvironment({
   namespace: 'analytics',

@@ -1,7 +1,8 @@
 import type { LanguageModelUsage, UIMessage } from 'ai';
 
+import type { AgentSandbox } from '@deepagents/sandbox';
+
 import type { ContextFragment } from '../../../fragments.ts';
-import type { AgentSandbox } from '../../../sandbox/types.ts';
 import type { StoredChatData } from '../../../store/store.ts';
 
 export interface ReminderContext {

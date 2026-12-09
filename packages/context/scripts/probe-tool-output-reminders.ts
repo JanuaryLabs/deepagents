@@ -1,7 +1,7 @@
 /**
  * End-to-end probe for model-visible tool-output reminders.
  *
- * Requires Docker and a built @deepagents/context package. Run:
+ * Requires Docker and built @deepagents/context and @deepagents/sandbox packages. Run:
  * node packages/context/scripts/probe-tool-output-reminders.ts [output-dir]
  */
 import type {
@@ -25,17 +25,13 @@ import { z } from 'zod';
 
 import {
   ContextEngine,
-  type FileChange,
   InMemoryContextStore,
   agent,
   chat,
-  createBashTool,
-  createDockerSandbox,
   isSyntheticReminderMessage,
   reminder,
   stripReminders,
   toolOutput,
-  withStraceFileChanges,
 } from '@deepagents/context';
 import { createFileTelemetry } from '@deepagents/context/telemetry/file';
 import {
@@ -44,6 +40,12 @@ import {
   type TracingProcessor,
   createOpenAITracesIntegration,
 } from '@deepagents/context/tracing';
+import { createBashTool } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
+import {
+  type FileChange,
+  withStraceFileChanges,
+} from '@deepagents/sandbox/strace';
 
 const outputDir = resolve(
   process.argv[2] ?? 'artifacts/tool-output-reminder-probe',

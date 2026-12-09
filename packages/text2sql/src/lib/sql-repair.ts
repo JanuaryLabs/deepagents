@@ -2,7 +2,7 @@ import {
   type SubcommandDefinition,
   buildSubcommandRepair,
   repairQuotedArg,
-} from '@deepagents/context';
+} from '@deepagents/sandbox/virtual';
 
 function repairDbNameAndQuery(rawArgs: string): string | null {
   const trimmed = rawArgs.trim();

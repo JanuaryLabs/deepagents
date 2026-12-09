@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import z from 'zod';
 
-import { reminder, shellQuote } from '@deepagents/context';
+import { reminder } from '@deepagents/context';
+import { shellQuote } from '@deepagents/sandbox';
 
 import type { ZukhrufSandbox } from '../../agent.ts';
 import type {

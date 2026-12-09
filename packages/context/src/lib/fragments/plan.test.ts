@@ -15,14 +15,14 @@ import {
   XmlRenderer,
   agent,
   chat,
-  createBashTool,
-  createVirtualSandbox,
   everyNToolCalls,
   isSyntheticReminderMessage,
   plan,
   socraticPlan,
   socraticPrompting,
 } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 import { usage } from '../../../test/helpers/usage.ts';
 import { isUIMessage } from '../ui-message-guards.ts';

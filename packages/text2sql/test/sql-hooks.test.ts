@@ -3,11 +3,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import z from 'zod';
 
-import {
-  type CommandResult,
-  createBashTool,
-  createVirtualSandbox,
-} from '@deepagents/context';
+import { type CommandResult, createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 import { createSqlCommandHooks } from '@deepagents/text2sql';
 
 // What the stub `sql` command below prints on stdout.

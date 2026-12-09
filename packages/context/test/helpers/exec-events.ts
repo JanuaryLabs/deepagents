@@ -3,7 +3,7 @@ import type { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert';
 import type { Readable } from 'node:stream';
 
-import type { DisposableSandbox } from '@deepagents/context';
+import type { DisposableSandbox } from '@deepagents/sandbox';
 
 /**
  * A stream of the exec events of the sandbox's container, open when it

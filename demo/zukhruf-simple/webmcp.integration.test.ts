@@ -13,8 +13,8 @@ import {
   defineSandbox,
   defineStack,
 } from '@deepagents/agent';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
 import declaration from '@deepagents/demo-zukhruf-simple';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 test('SimpleAgent discovers and executes a website tool through native WebMCP', async () => {
   await using server = createServer((_request, response) => {

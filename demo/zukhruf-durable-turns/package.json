@@ -8,6 +8,7 @@
     "@ai-sdk/openai": "^4.0.129",
     "@deepagents/agent": "*",
     "@deepagents/context": "*",
+    "@deepagents/sandbox": "*",
     "just-bash": "^3.6.0"
   }
 }

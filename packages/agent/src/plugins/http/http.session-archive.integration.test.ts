@@ -37,7 +37,7 @@ import {
   schedules,
   schedulesCapabilities,
 } from '@deepagents/agent/schedules';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import { ownerEvents } from '../../testing/owner-events.fixture.ts';
 import {

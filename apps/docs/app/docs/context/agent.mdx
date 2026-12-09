@@ -16,12 +16,13 @@ Every agent requires a **sandbox** — an `AgentSandbox`: the underlying `sandbo
 | `createDaytonaSandbox(daytona.v2, options)` + `createBashTool()` | Managed Daytona v2 sandboxes                | No      |
 | `createBashTool({ sandbox: e2bSandbox })`                        | Other cloud sandboxes via adapter           | No      |
 
-`createBashTool` is owned by `@deepagents/context`; it adds AI SDK bash and file tools to an explicit backend and returns a `BashToolkit`, an `AgentSandbox` with all three tools. It has no skills-specific behavior.
+`createBashTool` is owned by `@deepagents/sandbox`; it adds AI SDK bash and file tools to an explicit backend and returns a `BashToolkit`, an `AgentSandbox` with all three tools. It has no skills-specific behavior.
 
 ```typescript
 import { InMemoryFs } from 'just-bash';
 
-import { createBashTool, createVirtualSandbox } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 // Simplest: just-bash virtual sandbox (no Docker needed)
 const sandbox = await createBashTool({
@@ -30,7 +31,8 @@ const sandbox = await createBashTool({
 ```
 
 ```typescript
-import { createBashTool, createDockerSandbox, pkg } from '@deepagents/context';
+import { createBashTool, pkg } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 // Pick the backend, then layer the bash tool.
 const backend = await createDockerSandbox({
@@ -45,7 +47,8 @@ const sandbox = await createBashTool({ sandbox: backend });
 `bin()` symlinks a binary that already exists inside the container — typically reached via a bind-mounted workspace — onto `PATH`. The dev loop becomes `nx run <pkg>:build` → rerun the agent. No `docker build`, no esbuild bake-in, no re-published package.
 
 ```typescript
-import { bin, createBashTool, createDockerSandbox } from '@deepagents/context';
+import { bin, createBashTool } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 const backend = await createDockerSandbox({
   image: 'node:lts-alpine',
@@ -77,7 +80,8 @@ bin('/opt/tools/cli.mjs', { target: '/opt/bin/tool' });
 ```typescript
 import { Daytona } from '@daytona/sdk';
 
-import { createBashTool, createDaytonaSandbox } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createDaytonaSandbox } from '@deepagents/sandbox/daytona';
 
 // Authentication and other Daytona config live on `new Daytona(...)`; it reads
 // DAYTONA_API_KEY from the environment.
@@ -101,7 +105,7 @@ names it from a namespace and the chat's id, and every `open` of the chat
 reaches the same sandbox:
 
 ```typescript
-import { DaytonaSandboxEnvironment } from '@deepagents/context';
+import { DaytonaSandboxEnvironment } from '@deepagents/sandbox/daytona';
 
 const environment = new DaytonaSandboxEnvironment(daytona.v2, {
   namespace: 'analytics',
@@ -176,10 +180,10 @@ import {
   ContextEngine,
   SqliteContextStore,
   agent,
-  createBashTool,
-  createVirtualSandbox,
   role,
 } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 const sandbox = await createBashTool({
   sandbox: await createVirtualSandbox({ fs: new InMemoryFs() }),
@@ -207,7 +211,7 @@ const assistant = agent({
 | Option            | Type                               | Default            | Description                                                                                                                                                                                                                                                      |
 | ----------------- | ---------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`            | `string`                           | required           | Identifier for logging and error messages                                                                                                                                                                                                                        |
-| `sandbox`         | `AgentSandbox`                     | required           | Sandbox and its model tools (`bash`, plus `readFile` and `writeFile` when the host shows them) — created via `createBashTool()` (optionally chained on top of `createDockerSandbox()` or `createDaytonaSandbox(daytona.v2, options)`) from `@deepagents/context` |
+| `sandbox`         | `AgentSandbox`                     | required           | Sandbox and its model tools (`bash`, plus `readFile` and `writeFile` when the host shows them) — created via `createBashTool()` (optionally chained on top of `createDockerSandbox()` or `createDaytonaSandbox(daytona.v2, options)`) from `@deepagents/sandbox` |
 | `context`         | `ContextEngine`                    | `undefined`        | Engine that resolves system prompt and messages                                                                                                                                                                                                                  |
 | `model`           | `LanguageModelV4`                  | `undefined`        | AI SDK model to use for generation                                                                                                                                                                                                                               |
 | `tools`           | `ToolSet`                          | `{}`               | Additional AI SDK tools — merged with sandbox tools (user tools override sandbox tools on name conflict).                                                                                                                                                        |

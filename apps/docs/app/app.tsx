@@ -53,7 +53,8 @@ import {
   defineSandbox,
   defineStack,
 } from '@deepagents/agent';
-import { VirtualSandboxEnvironment, role } from '@deepagents/context';
+import { role } from '@deepagents/context';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 const assistant = defineAgent({
   name: 'Assistant',

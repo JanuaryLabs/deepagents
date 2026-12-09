@@ -15,7 +15,8 @@ The Docker sandbox provides isolated code execution by running commands inside D
 Starts a vanilla image and runs an ordered list of installers at container startup. Best for quick experiments and when dependencies change frequently.
 
 ```typescript
-import { createDockerSandbox, pkg } from '@deepagents/context';
+import { pkg } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 const sandbox = await createDockerSandbox({
   image: 'bash:5.3-alpine3.24',
@@ -50,7 +51,7 @@ try {
 Builds a custom image from a Dockerfile. Best for reproducible environments with many dependencies. Uses content-based hashing for automatic image caching — same Dockerfile content means same image tag, so Docker skips the rebuild.
 
 ```typescript
-import { createDockerSandbox } from '@deepagents/context';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 // Inline Dockerfile
 const sandbox = await createDockerSandbox({
@@ -85,7 +86,7 @@ const sandbox2 = await createDockerSandbox({
 Manages multi-container environments using Docker Compose. Best for applications that need databases, APIs, or other services alongside the sandbox.
 
 ```typescript
-import { createDockerSandbox } from '@deepagents/context';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 const sandbox = await createDockerSandbox({
   compose: './docker-compose.yml',
@@ -137,7 +138,7 @@ its files, is a chat's. A `DockerSandboxEnvironment` names it from a namespace
 and the chat's id:
 
 ```typescript
-import { DockerSandboxEnvironment } from '@deepagents/context';
+import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
 const environment = new DockerSandboxEnvironment({
   namespace: 'analytics',
@@ -426,7 +427,7 @@ Installers are the polymorphic unit that puts a tool inside a running container.
 Auto-detects `apk` vs `apt-get` from the image.
 
 ```typescript
-import { pkg } from '@deepagents/context';
+import { pkg } from '@deepagents/sandbox';
 
 createDockerSandbox({ installers: [pkg(['curl', 'jq', 'python3'])] });
 ```
@@ -436,7 +437,7 @@ createDockerSandbox({ installers: [pkg(['curl', 'jq', 'python3'])] });
 Architecture-aware via `uname -m`. Supports raw binaries and `.tar.gz`/`.tgz` archives.
 
 ```typescript
-import { urlBinary } from '@deepagents/context';
+import { urlBinary } from '@deepagents/sandbox';
 
 createDockerSandbox({
   installers: [
@@ -459,7 +460,7 @@ createDockerSandbox({
 Fails loudly with `MissingRuntimeError` if `nodejs`/`npm` aren't in the image. Pass `{ ensureRuntime: true }` to auto-install them.
 
 ```typescript
-import { npm } from '@deepagents/context';
+import { npm } from '@deepagents/sandbox';
 
 createDockerSandbox({
   installers: [
@@ -480,7 +481,7 @@ createDockerSandbox({
 Same shape as `npm`. `ensureRuntime: true` adds `python3` + the right pip package (`py3-pip` on Alpine, `python3-pip` on Debian).
 
 ```typescript
-import { pip } from '@deepagents/context';
+import { pip } from '@deepagents/sandbox';
 
 createDockerSandbox({
   installers: [pip('requests', { ensureRuntime: true, version: '2.31.0' })],
@@ -492,7 +493,7 @@ createDockerSandbox({
 Convenience over `urlBinary` for GitHub releases. The `asset(arch)` callback builds the asset filename per architecture.
 
 ```typescript
-import { githubRelease } from '@deepagents/context';
+import { githubRelease } from '@deepagents/sandbox';
 
 createDockerSandbox({
   installers: [
@@ -512,7 +513,7 @@ createDockerSandbox({
 Subclass `Installer` for anything not covered. The base class is a one-method contract.
 
 ```typescript
-import { Installer, type InstallerContext } from '@deepagents/context';
+import { Installer, type InstallerContext } from '@deepagents/sandbox';
 
 class CargoInstaller extends Installer {
   readonly kind = `cargo:${this.crate}`;
@@ -577,7 +578,7 @@ try {
 ### Auto-disposal with `useSandbox`
 
 ```typescript
-import { useSandbox } from '@deepagents/context';
+import { useSandbox } from '@deepagents/sandbox/docker';
 
 const version = await useSandbox(
   { installers: [pkg(['curl'])] },
@@ -612,11 +613,11 @@ All errors extend `DockerSandboxError`:
 | `ComposeStartError`       | Docker Compose startup fails (includes compose file path, stderr)                                                                                       |
 
 ```typescript
+import { PackageInstallError } from '@deepagents/sandbox';
 import {
   DockerNotAvailableError,
-  PackageInstallError,
   createDockerSandbox,
-} from '@deepagents/context';
+} from '@deepagents/sandbox/docker';
 
 try {
   const sandbox = await createDockerSandbox({

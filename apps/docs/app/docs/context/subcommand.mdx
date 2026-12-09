@@ -17,13 +17,13 @@ just-bash command builder, not a cross-backend routing layer.
 ```typescript
 import { InMemoryFs } from 'just-bash';
 
+import { createBashTool } from '@deepagents/sandbox';
 import {
   type SubcommandDefinition,
   buildSubcommandRepair,
-  createBashTool,
   createVirtualSandbox,
   defineSubcommandGroup,
-} from '@deepagents/context';
+} from '@deepagents/sandbox/virtual';
 
 const subcommands = {
   hello: {

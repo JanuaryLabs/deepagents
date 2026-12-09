@@ -30,7 +30,7 @@ import {
   defineTool,
 } from '@deepagents/agent';
 import { openTelemetry } from '@deepagents/agent/opentelemetry';
-import { VirtualSandboxEnvironment } from '@deepagents/context';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 /** Installs the storage in its directory, as a host does before the first open, then opens it. */
 async function openEmbeddedStorage(

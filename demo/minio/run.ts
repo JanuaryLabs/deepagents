@@ -1,8 +1,6 @@
-import {
-  createDockerSandbox,
-  pkg,
-  withStraceFileChanges,
-} from '@deepagents/context';
+import { pkg } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
+import { withStraceFileChanges } from '@deepagents/sandbox/strace';
 
 import { report, timed } from './profile.ts';
 

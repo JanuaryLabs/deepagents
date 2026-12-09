@@ -1,0 +1,121 @@
+{
+  "name": "@deepagents/sandbox",
+  "version": "7.16.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JanuaryLabs/deepagents",
+    "directory": "packages/sandbox"
+  },
+  "bugs": {
+    "url": "https://github.com/JanuaryLabs/deepagents/issues"
+  },
+  "homepage": "https://github.com/JanuaryLabs/deepagents#readme",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./docker": {
+      "types": "./dist/docker/index.d.ts",
+      "import": "./dist/docker/index.js",
+      "default": "./dist/docker/index.js"
+    },
+    "./apple-container": {
+      "types": "./dist/apple-container/index.d.ts",
+      "import": "./dist/apple-container/index.js",
+      "default": "./dist/apple-container/index.js"
+    },
+    "./microsandbox": {
+      "types": "./dist/microsandbox/index.d.ts",
+      "import": "./dist/microsandbox/index.js",
+      "default": "./dist/microsandbox/index.js"
+    },
+    "./daytona": {
+      "types": "./dist/daytona/index.d.ts",
+      "import": "./dist/daytona/index.js",
+      "default": "./dist/daytona/index.js"
+    },
+    "./host": {
+      "types": "./dist/host/index.d.ts",
+      "import": "./dist/host/index.js",
+      "default": "./dist/host/index.js"
+    },
+    "./mxc": {
+      "types": "./dist/mxc/index.d.ts",
+      "import": "./dist/mxc/index.js",
+      "default": "./dist/mxc/index.js"
+    },
+    "./srt": {
+      "types": "./dist/srt/index.d.ts",
+      "import": "./dist/srt/index.js",
+      "default": "./dist/srt/index.js"
+    },
+    "./virtual": {
+      "types": "./dist/virtual/index.d.ts",
+      "import": "./dist/virtual/index.js",
+      "default": "./dist/virtual/index.js"
+    },
+    "./strace": {
+      "types": "./dist/strace/index.d.ts",
+      "import": "./dist/strace/index.js",
+      "default": "./dist/strace/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/spec/**",
+    "!**/*.tsbuildinfo",
+    "!**/*.test.*"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "^4.0.40",
+    "@ai-sdk/provider-utils": "^5.0.88",
+    "@ai-sdk/sandbox-just-bash": "^1.0.202",
+    "@ai-sdk/tool-bash": "^2.0.0",
+    "@zukhruf/docker": "^0.8.357",
+    "@zukhruf/fs": "^0.8.357",
+    "ai": "^7.1.0",
+    "fast-glob": "^3.3.3",
+    "just-bash": "^3.6.0",
+    "nano-spawn": "^2.1.0",
+    "p-memoize": "^8.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sandbox-runtime": "^0.0.83",
+    "@daytona/sdk": "2.0.0-alpha.13",
+    "@microsoft/mxc-sdk": "^1.1.0",
+    "@zukhruf/parameterized-test": "^0.8.357",
+    "microsandbox": "^0.7.16"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/sandbox-runtime": "^0.0.83",
+    "@daytona/sdk": "2.0.0-alpha.13",
+    "@microsoft/mxc-sdk": "^1.1.0",
+    "microsandbox": "^0.7.16"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/sandbox-runtime": {
+      "optional": true
+    },
+    "@daytona/sdk": {
+      "optional": true
+    },
+    "@microsoft/mxc-sdk": {
+      "optional": true
+    },
+    "microsandbox": {
+      "optional": true
+    }
+  }
+}

@@ -1,8 +1,8 @@
 # @deepagents/agent
 
 Zukhruf provides a declaration API and a runtime for durable background agents,
-built on `@deepagents/context` primitives (`agent()`, `ContextEngine`, `AgentSandbox`,
-fragments, the stream subsystem).
+built on `@deepagents/context` primitives (`agent()`, `ContextEngine`, fragments,
+the stream subsystem) and the `AgentSandbox` of `@deepagents/sandbox`.
 
 ```ts
 import {
@@ -230,7 +230,7 @@ caller-owned. Host and worker disposal always wait for active work. Only
 registered adapters are released by host disposal.
 
 An agent's `sandbox` is `defineSandbox(environment, options)`, where
-`environment` is a `@deepagents/context` sandbox environment that gives each
+`environment` is a `@deepagents/sandbox` environment that gives each
 chat its own sandbox (see
 [one-off and chat sandboxes](https://januarylabs.github.io/deepagents/docs/context/sandbox#one-off-and-chat-sandboxes)).
 An environment that can stop its sandboxes (Docker, Apple container,
@@ -243,7 +243,7 @@ Daytona environments take no `idleTimeoutMs`.
 
 ```ts
 import { defineSandbox } from '@deepagents/agent';
-import { DockerSandboxEnvironment } from '@deepagents/context';
+import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
 const sandbox = defineSandbox(
   new DockerSandboxEnvironment({ namespace: 'analytics', image: 'node:lts' }),

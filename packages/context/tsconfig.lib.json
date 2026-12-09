@@ -9,5 +9,10 @@
     "types": ["node"]
   },
   "exclude": ["src/**/*.test.ts"],
-  "include": ["src/**/*.ts", "../../global.d.ts"]
+  "include": ["src/**/*.ts", "../../global.d.ts"],
+  "references": [
+    {
+      "path": "../sandbox/tsconfig.lib.json"
+    }
+  ]
 }

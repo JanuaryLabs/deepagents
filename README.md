@@ -5,20 +5,21 @@ chat flows, and Text2SQL assistants.
 
 ## Packages
 
-| Package                        | Purpose                                                                                                                        |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `@deepagents/compaction`       | Compact AI SDK conversation snapshots into bounded summaries with explicit budgets and provenance.                             |
-| `@deepagents/context`          | Store, render, and resolve context fragments; persist chat history; run agent bash tools in virtual or Docker sandboxes.       |
-| `@deepagents/elements`         | Define, validate, and serialize interactive-element catalogs shared by server runtimes and React renderers.                    |
-| `@deepagents/evals`            | Run LLM evals with datasets, scorers, persistence, and reports.                                                                |
-| `@deepagents/agent`            | Declare and run durable background agents with the Zukhruf runtime, its plugins, and the Codex and Claude providers.           |
-| `@deepagents/experimental`     | Ship unstable surfaces, such as the coding-agent reminders, before they graduate into stable packages.                         |
-| `@deepagents/text2sql`         | Convert natural language to SQL, index database schemas, and run validated SQL through the package `sql` CLI inside a sandbox. |
-| `@deepagents/devtool`          | Serve the Zukhruf development UI and expose correlated trace recording through `@deepagents/devtool/traces`.                   |
-| `@deepagents/devtool-history`  | Render the reusable DevTool history view for Zukhruf conversations.                                                            |
-| `@deepagents/react-input`      | Provide the reusable structured prompt composer used by browser chat surfaces.                                                 |
-| `@deepagents/react-formatters` | Format dates, durations, bytes, numbers, booleans, and generic display values for React UIs.                                   |
-| `@deepagents/react-genai`      | Render AI SDK chat flows, trajectories, tools, citations and interactive responses.                                            |
+| Package                        | Purpose                                                                                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `@deepagents/compaction`       | Compact AI SDK conversation snapshots into bounded summaries with explicit budgets and provenance.                                        |
+| `@deepagents/context`          | Store, render, and resolve context fragments; persist chat history; run agents with tools and a sandbox.                                  |
+| `@deepagents/elements`         | Define, validate, and serialize interactive-element catalogs shared by server runtimes and React renderers.                               |
+| `@deepagents/evals`            | Run LLM evals with datasets, scorers, persistence, and reports.                                                                           |
+| `@deepagents/agent`            | Declare and run durable background agents with the Zukhruf runtime, its plugins, and the Codex and Claude providers.                      |
+| `@deepagents/experimental`     | Ship unstable surfaces, such as the coding-agent reminders, before they graduate into stable packages.                                    |
+| `@deepagents/sandbox`          | Run agent commands apart from the host: Docker, Apple container, microsandbox, Daytona, host and virtual sandboxes, and the bash toolkit. |
+| `@deepagents/text2sql`         | Convert natural language to SQL, index database schemas, and run validated SQL through the package `sql` CLI inside a sandbox.            |
+| `@deepagents/devtool`          | Serve the Zukhruf development UI and expose correlated trace recording through `@deepagents/devtool/traces`.                              |
+| `@deepagents/devtool-history`  | Render the reusable DevTool history view for Zukhruf conversations.                                                                       |
+| `@deepagents/react-input`      | Provide the reusable structured prompt composer used by browser chat surfaces.                                                            |
+| `@deepagents/react-formatters` | Format dates, durations, bytes, numbers, booleans, and generic display values for React UIs.                                              |
+| `@deepagents/react-genai`      | Render AI SDK chat flows, trajectories, tools, citations and interactive responses.                                                       |
 
 `@deepagents/react-genai` needs the host to import stylesheets and give a
 `ClockProvider`. See [its README](./packages/react/genai/README.md).

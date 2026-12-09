@@ -20,3 +20,8 @@ The build is proven by a black-box test, not by reading the output: a sandbox fr
 
 - Emit with `tsc` instead of esbuild: one file per module, so one identity per class. Rejected: no other package here builds that way, and the nx target defaults assume esbuild.
 - Keep one bundle (no subpaths): rejected by ADR 0002.
+
+## Consequences
+
+- The build target keeps the `@nx/esbuild` default `deleteOutputPath: false`, so a local `dist` keeps old `chunk-*.js` files across rebuilds whose chunk hashes change. Nothing imports a stale chunk.
+- The Release workflow builds in a fresh runner checkout, so a published tarball holds only the current chunks.

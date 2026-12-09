@@ -128,11 +128,10 @@ import {
   InMemoryContextStore,
   agent,
   chat,
-  createBashTool,
-  createDockerSandbox,
-  npm,
   user,
 } from '@deepagents/context';
+import { createBashTool, npm } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 import {
   createSqlCommandHooks,
   instructions,
@@ -260,7 +259,7 @@ For in-process or virtual-sandbox usage, install `just-bash` and wrap an existin
 ```typescript
 import { InMemoryFs } from 'just-bash';
 
-import { createVirtualSandbox } from '@deepagents/context';
+import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 import {
   type CreateSqlCommandOptions,
   type CreateSqlCommandResult,

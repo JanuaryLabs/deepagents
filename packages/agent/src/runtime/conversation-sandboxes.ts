@@ -1,4 +1,4 @@
-import { type SandboxContext, SandboxNotFoundError } from '@deepagents/context';
+import { type SandboxContext, SandboxNotFoundError } from '@deepagents/sandbox';
 
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 import { ConversationNotFoundError } from '../control-plane/conversation-not-found-error.ts';

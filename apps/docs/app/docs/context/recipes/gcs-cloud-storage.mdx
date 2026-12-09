@@ -5,7 +5,7 @@ description: Persist sandbox files to Google Cloud Storage with either a remote 
 
 This recipe covers two production paths for persisting sandbox files to **Google Cloud Storage**:
 
-- A **remote Docker daemon** on a GCP VM, where an [rclone](https://rclone.org/docker/) volume plugin backs a named Docker volume. The `@deepagents/context` side uses the standard `type: 'volume'` primitive with `lifecycle: 'external'`.
+- A **remote Docker daemon** on a GCP VM, where an [rclone](https://rclone.org/docker/) volume plugin backs a named Docker volume. The `@deepagents/sandbox` side uses the standard `type: 'volume'` primitive with `lifecycle: 'external'`.
 - A **same-host Linux daemon**, where [gcsfuse](https://github.com/GoogleCloudPlatform/gcsfuse) mounts the bucket on the host and `gcs()` exposes that mountpoint to the sandbox as a typed bind volume.
 
 In both cases, the cloud wiring (plugin, credentials, IAM, and host mounts) stays outside DeepAgents, exactly where [the sandbox docs](/docs/context/docker-sandbox#volumes) say it belongs.
@@ -132,7 +132,7 @@ To select an engine for one sandbox, pass
 #### 6. Attach the volume
 
 ```typescript
-import { createDockerSandbox } from '@deepagents/context';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
 const sandbox = await createDockerSandbox({
   image: 'node:lts-alpine',
@@ -187,7 +187,7 @@ Unmounting is the host's job too: `fusermount -u /mnt/gcs`. The sandbox does not
 ### In your app
 
 ```typescript
-import { createDockerSandbox, gcs } from '@deepagents/context';
+import { createDockerSandbox, gcs } from '@deepagents/sandbox/docker';
 
 const sandbox = await createDockerSandbox({
   volumes: [gcs({ hostPath: '/mnt/gcs', mountPath: '/workspace/storage' })],
