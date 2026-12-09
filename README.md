@@ -82,9 +82,10 @@ Text2SQL chat flows use a real sandbox-installed `sql` command. Install
 adapter module, run `sql index` to produce schema fragments, then pass those
 fragments with `instructions()` into the `ContextEngine`.
 
-The context package no longer exposes the older routing/OpenAPI sandbox
-extension layer. Use `createVirtualSandbox()` for just-bash custom commands,
-`createDockerSandbox()` (chain with `createBashTool()` for the AI surface) for
+Sandboxes live in `@deepagents/sandbox`. Use `createVirtualSandbox()` from
+`@deepagents/sandbox/virtual` for just-bash custom commands,
+`createDockerSandbox()` from `@deepagents/sandbox/docker` (chain with
+`createBashTool()` from `@deepagents/sandbox` for the AI surface) for
 real binaries, and `createSqlCommandHooks()` from Text2SQL when model-driven
 bash calls need SQL quote repair, proxy blocking, and formatted-SQL metadata.
 
