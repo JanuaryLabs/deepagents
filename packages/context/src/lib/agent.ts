@@ -385,6 +385,27 @@ class Agent<TOOLS extends ToolSet, SANDBOX_TOOLS extends SandboxTools> {
             abortSignal: options.abortSignal,
           });
 
+          if (
+            result.stoppedBy === 'approval' ||
+            result.stoppedBy === 'tool-without-execute'
+          ) {
+            const lastStep = result.steps.at(-1);
+            const settled = new Set(
+              lastStep?.content.flatMap((part) =>
+                part.type === 'tool-result' || part.type === 'tool-error'
+                  ? [part.toolCallId]
+                  : [],
+              ),
+            );
+            const toolNames = (lastStep?.toolCalls ?? [])
+              .filter((call) => !settled.has(call.toolCallId))
+              .map((call) => call.toolName)
+              .join(', ');
+            throw new Error(
+              `Agent ${this.#options.name} stopped to wait for user approval (or a client tool result) for ${toolNames}. A subagent cannot ask the user. Approve or deny the tool with a policy instead.`,
+            );
+          }
+
           if (props?.outputExtractor) {
             return await props.outputExtractor(result);
           }

@@ -534,6 +534,60 @@ describe('asTool', () => {
       'Parent context should have no messages after asTool invocation',
     );
   });
+
+  it('reports a child tool that waits for user approval as an error', async () => {
+    let dangerRuns = 0;
+    const subAgent = agent({
+      sandbox,
+      name: 'operator',
+      model: createToolCallerModel('danger', '{}'),
+      context: createContext(role('You operate.')),
+      tools: {
+        danger: tool({
+          inputSchema: z.object({}),
+          execute: () => ++dangerRuns,
+        }),
+      },
+      toolApproval: { danger: 'user-approval' },
+    });
+
+    const output = await subAgent
+      .asTool()
+      .execute(
+        { input: 'Do the dangerous thing.' },
+        { toolCallId: 'subagent', messages: [], context: {} },
+      );
+
+    assert.strictEqual(
+      output,
+      'An error thrown from a tool call. \n<ErrorDetails>\nAgent operator stopped to wait for user approval (or a client tool result) for danger. A subagent cannot ask the user. Approve or deny the tool with a policy instead.\n</ErrorDetails>',
+    );
+    assert.strictEqual(dangerRuns, 0);
+  });
+
+  it('reports a child tool without execute as an error', async () => {
+    const subAgent = agent({
+      sandbox,
+      name: 'asker',
+      model: createToolCallerModel('askUser', '{}'),
+      context: createContext(role('You ask.')),
+      tools: {
+        askUser: tool({ inputSchema: z.object({}) }),
+      },
+    });
+
+    const output = await subAgent
+      .asTool()
+      .execute(
+        { input: 'Ask the user.' },
+        { toolCallId: 'subagent', messages: [], context: {} },
+      );
+
+    assert.strictEqual(
+      output,
+      'An error thrown from a tool call. \n<ErrorDetails>\nAgent asker stopped to wait for user approval (or a client tool result) for askUser. A subagent cannot ask the user. Approve or deny the tool with a policy instead.\n</ErrorDetails>',
+    );
+  });
 });
 
 describe('asAdvisor', () => {
