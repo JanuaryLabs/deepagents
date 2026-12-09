@@ -99,7 +99,9 @@ clock, or a changed scope yields an undefined `cacheAgeMs`, so the trigger does
 not match. A successful response without cache reads/writes clears the observation.
 Native `include.requestBody` exposes the effective provider cache configuration,
 including middleware settings. OpenAI and Anthropic policies are inferred from
-that request and the response model; OpenRouter additionally requires a known
+that request and the model: OpenAI reads `openaiModelCapabilities` for the
+requested model (the response model is a dated snapshot), and an OpenRouter
+route reads the routed response model; OpenRouter additionally requires a known
 upstream provider. Anthropic's observed cache-write TTLs take precedence over
 requested breakpoints; ambiguous mixed windows stay unknown. The inferred window
 is persisted with the observation. Unknown policies remain inactive. Custom

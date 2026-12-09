@@ -170,7 +170,11 @@ Zukhruf reads native SDK request metadata with `include.requestBody`, after mode
 middleware has applied its settings. It persists the inferred window alongside
 the cache observation; no additional provider API call is needed.
 
-- OpenAI GPT-5.6 and later use the documented 30-minute policy. Earlier models
+- OpenAI: an explicit `prompt_cache_options.ttl` of `30m` or `12h` gives that
+  window. Otherwise a model whose `openaiModelCapabilities` cell has
+  `promptCache.options` (GPT-5.6 and later) uses the documented 30-minute
+  policy; the requested model id decides (the routed model on OpenRouter), and
+  a model the catalog does not list is unknown. Earlier models
   with explicit `in_memory` or `24h` settings use conservative upper bounds of
   one hour or 24 hours. An omitted older-model policy is unknown because the
   organization can determine the default. [OpenAI cache lifetime](https://developers.openai.com/api/docs/guides/prompt-caching#cache-lifetime).
