@@ -30,7 +30,7 @@ export function declaration(schema: string): PostgresDeclaration {
   parentId TEXT,
   name TEXT NOT NULL,
   type TEXT,
-  data JSONB NOT NULL,
+  data JSON NOT NULL,
   createdAt BIGINT NOT NULL,
   FOREIGN KEY (chatId) REFERENCES "${schema}"."chats"(id) ON DELETE CASCADE,
   FOREIGN KEY (parentId) REFERENCES "${schema}"."messages"(id)

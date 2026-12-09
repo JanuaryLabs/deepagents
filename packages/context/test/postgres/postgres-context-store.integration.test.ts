@@ -1,3 +1,4 @@
+import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
@@ -112,6 +113,50 @@ describe('PostgreSQL ContextStore Integration', () => {
         (await stores[5].getChat('chat-open'))?.id,
         'chat-open',
       );
+    });
+
+    it('keeps the messages of tables that keep message data as jsonb when the declaration is applied', async () => {
+      await using container = await testPostgres.database();
+      const pool = container.pool();
+      const database = new PostgresStoreDatabase(pool);
+      const current = PostgresContextStore.declaration(database.schema);
+      const jsonbDeclaration = new PostgresDeclaration(
+        current.statements.map((statement) =>
+          statement.replace(/data JSONB? NOT NULL/, 'data JSONB NOT NULL'),
+        ),
+        { name: '@deepagents/context/store', ledgerSchema: database.schema },
+      );
+      await jsonbDeclaration.apply(database.session, { rows: 'keep' });
+      await pool.query(
+        `INSERT INTO "${database.schema}"."chats" (id, userId) VALUES ($1, $2)`,
+        ['chat-jsonb', 'user-1'],
+      );
+      await pool.query(
+        `INSERT INTO "${database.schema}"."messages" (id, chatId, parentId, name, type, data, createdAt)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6)`,
+        [
+          'msg-jsonb',
+          'chat-jsonb',
+          'user',
+          'message',
+          JSON.stringify({ text: 'kept' }),
+          1,
+        ],
+      );
+
+      await current.apply(database.session, { rows: 'keep' });
+      const after = await PostgresContextStore.open({ pool });
+
+      assert.deepStrictEqual((await after.getMessage('msg-jsonb'))?.data, {
+        text: 'kept',
+      });
+      const { rows } = await pool.query<{ data_type: string }>(
+        `SELECT data_type FROM information_schema.columns
+          WHERE table_schema = $1 AND table_name = 'messages'
+            AND column_name = 'data'`,
+        [database.schema],
+      );
+      assert.deepStrictEqual(rows, [{ data_type: 'json' }]);
     });
 
     it('creates a new schema while other stores create it at the same time', async () => {

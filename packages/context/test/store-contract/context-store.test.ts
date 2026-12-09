@@ -333,6 +333,41 @@ void describe.each(storeCases, (storeCase) =>
           assert.deepStrictEqual(message.data, { text: 'Hello, world!' });
         });
 
+        it('reads a tool call back with its keys in the order they were written', async () => {
+          await using opened = await storeCase.open();
+          const { store } = opened;
+          await store.createChat({ id: 'chat-key-order', userId: 'user-1' });
+          const data = {
+            id: 'assistant-1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-search',
+                toolCallId: 'call-1',
+                state: 'output-available',
+                input: { query: 'stackable mugs', limit: 2 },
+                output: { title: 'Stackable mug', id: 'sku-1' },
+              },
+            ],
+          };
+
+          await store.addMessage({
+            id: 'msg-key-order',
+            chatId: 'chat-key-order',
+            parentId: null,
+            name: 'assistant',
+            type: 'message',
+            data,
+            createdAt: Date.now(),
+          });
+          const message = await store.getMessage('msg-key-order');
+
+          assert.strictEqual(
+            JSON.stringify(message?.data),
+            JSON.stringify(data),
+          );
+        });
+
         it('should return undefined for non-existent message', async () => {
           await using opened = await storeCase.open();
           const { store } = opened;
