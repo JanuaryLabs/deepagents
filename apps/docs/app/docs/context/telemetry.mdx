@@ -66,7 +66,8 @@ const telemetry = createConsoleTelemetry({
 | `logger` | `Pick<Console, 'log' \| 'error'>` | `console` | Replace the output destination with a console-compatible logger                                                         |
 | `clock`  | `{ Date: { now(): number } }`     | required  | Where record timestamps read time. Pass `globalThis` in an app; a test passes `createClock()` of `@sinonjs/fake-timers` |
 
-Normal lifecycle events use `logger.log`. The `onError` event uses
+Normal lifecycle events use `logger.log`. The `onStepError` event (a step
+whose provider call fails before it has a result) and the `onError` event use
 `logger.error`. Logger failures are swallowed so observability cannot break
 the model operation being observed.
 
