@@ -175,14 +175,15 @@ Streaming updates do not each create a new branch.
 
 The built-in error formatter converts common AI SDK errors into user-friendly strings:
 
-| Error Type              | Message                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| `NoSuchToolError`       | "The model tried to call an unknown tool."                                    |
-| `InvalidToolInputError` | "The model called a tool with invalid arguments."                             |
-| `ToolCallRepairError`   | "The model tried to call a tool with invalid arguments, but it was repaired." |
-| `APICallError`          | "Upstream API call failed with status `{code}`: `{message}`"                  |
-| Other `Error` instances | "An error occurred."                                                          |
-| Other values            | JSON-serialized value                                                         |
+| Error Type              | Message                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `NoSuchToolError`       | "The model tried to call an unknown tool."                                                                          |
+| `InvalidToolInputError` | "The model called a tool with invalid arguments."                                                                   |
+| `ToolCallRepairError`   | "The model tried to call a tool with invalid arguments, but it was repaired."                                       |
+| `APICallError`          | "Upstream API call failed with status `{code}`: `{message}`"                                                        |
+| `StreamProviderError`   | "Upstream stream failed with status `{code}`: `{message}`", or "Upstream stream failed: `{message}`" with no status |
+| Other `Error` instances | "An error occurred."                                                                                                |
+| Other values            | JSON-serialized value                                                                                               |
 
 Override with a custom formatter:
 
