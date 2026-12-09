@@ -195,6 +195,12 @@ parent model can recover. An `AbortError` is re-thrown instead, producing a
 `tool-error` part rather than a tool result the model would mistake for an
 answer.
 
+A sub-agent cannot ask the user. When one of its tools needs user approval
+(`toolApproval` returns `'user-approval'`) or has no `execute`, the sub-agent
+stops, and `asTool()` returns the same error string, naming the waiting tools.
+Approve or deny sub-agent tools with a policy (`'approved'` or `'denied'`)
+instead.
+
 ## When to Use asTool()
 
 Use `asTool()` when the parent agent needs a **bounded, self-contained sub-task**

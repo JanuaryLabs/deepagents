@@ -262,6 +262,8 @@ If you configure `experimental_toolApprovalSecret`, reuse the same secret
 when resuming saved approvals across hosts or restarts. These controls are
 preserved by `clone()` and `asTool()`;
 `asAdvisor()` forwards reasoning and timeout and retains its own output limit.
+Inside `asTool()` only policy approvals work: a tool that waits for user
+approval makes the sub-agent return an error result.
 
 When a provider reports `finishReason: 'interrupted'`, stream persistence
 retains partial output and sets the stream status to `failed`. It does not
