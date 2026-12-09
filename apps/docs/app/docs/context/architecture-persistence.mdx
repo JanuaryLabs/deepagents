@@ -543,7 +543,7 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 | -------------- | -------------------------------------------------------- | ------------------------------------------ | ------------------------------------------ |
 | Use case       | Local/embedded                                           | Production                                 | Enterprise                                 |
 | FTS            | FTS5 (built-in)                                          | tsvector + GIN                             | Optional catalog                           |
-| JSON           | TEXT                                                     | JSONB                                      | NVARCHAR                                   |
+| JSON           | TEXT                                                     | JSON (messages), JSONB (chat metadata)     | NVARCHAR                                   |
 | Timestamps     | INTEGER                                                  | BIGINT                                     | BIGINT                                     |
 | Connection     | Single file                                              | Pool                                       | Pool                                       |
 | Schema support | N/A                                                      | `schema` option (default `public`)         | `schema` option (default `dbo`)            |

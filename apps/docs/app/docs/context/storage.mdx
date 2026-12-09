@@ -388,7 +388,7 @@ CREATE TABLE "public"."messages" (
   parentId TEXT,
   name TEXT NOT NULL,
   type TEXT,
-  data JSONB NOT NULL,
+  data JSON NOT NULL,
   createdAt BIGINT NOT NULL,
   FOREIGN KEY (chatId) REFERENCES "public"."chats"(id) ON DELETE CASCADE,
   FOREIGN KEY (parentId) REFERENCES "public"."messages"(id)
@@ -575,7 +575,7 @@ model Message {
   parentId  String?
   name      String
   type      String?
-  payload   Json
+  data      Json // PostgreSQL: add @db.Json, as jsonb reorders object keys
   createdAt BigInt
 
   chat     Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
@@ -627,6 +627,8 @@ model MessageFts {
 | `Boolean`   | INTEGER (0/1) | BOOLEAN    | BIT           |
 | `Json`      | TEXT          | JSONB      | NVARCHAR(MAX) |
 | `BigInt`    | INTEGER       | BIGINT     | BIGINT        |
+
+On PostgreSQL, `Message.data` must be `json`, not `jsonb`: jsonb reorders object keys, so a stored tool call would differ from what the model wrote and miss the provider prompt cache.
 
 </Tab>
 </Tabs>
