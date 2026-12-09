@@ -53,7 +53,7 @@
     "@zukhruf/async": "^0.8.357",
     "@zukhruf/eslint": "^0.8.357",
     "@zukhruf/fs": "^0.8.357",
-    "@zukhruf/git-hooks": "^0.8.357",
+    "@zukhruf/git-hooks": "0.8.401",
     "@zukhruf/net": "^0.8.357",
     "@zukhruf/nx": "^0.8.357",
     "@zukhruf/sqlite-open": "^0.8.357",

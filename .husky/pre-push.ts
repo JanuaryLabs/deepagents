@@ -1,5 +1,11 @@
 #!/usr/bin/env node
-import { Build, type Push, Step, prePush } from '@zukhruf/git-hooks';
+import {
+  Build,
+  MergeUpstream,
+  type Push,
+  Step,
+  prePush,
+} from '@zukhruf/git-hooks';
 
 class DocsReminder extends Step<Push> {
   readonly name = 'docs';
@@ -12,6 +18,7 @@ class DocsReminder extends Step<Push> {
 }
 
 await prePush([
+  new MergeUpstream(),
   new Build({ targets: ['lint', 'build', 'typecheck'] }),
   new DocsReminder(),
 ]);
