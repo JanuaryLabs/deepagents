@@ -6,10 +6,10 @@ import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import z from 'zod';
 
-import { withHostOnlyToolMetadata } from '../tool-output.ts';
 import { BashException } from './bash-exception.ts';
 import { createReadFileTool } from './read-file-tool/index.ts';
 import { shellQuote } from './shell-quote.ts';
+import { withHostOnlyToolMetadata } from './tool-output.ts';
 import {
   type BashToolResult,
   type BashToolkit,

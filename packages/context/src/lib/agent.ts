@@ -48,8 +48,8 @@ import {
   nullUsage,
 } from './advisor.ts';
 import { user } from './fragments/message/user.ts';
+import { withHostOnlyToolMetadata } from './sandbox/tool-output.ts';
 import type { AgentSandbox, SandboxTools } from './sandbox/types.ts';
-import { withHostOnlyToolMetadata } from './tool-output.ts';
 
 export type AgentControls<TOOLS extends ToolSet = ToolSet> = Pick<
   ToolLoopAgentSettings<never, TOOLS>,
