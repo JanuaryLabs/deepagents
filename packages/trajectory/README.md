@@ -657,8 +657,8 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 
 | Consumer                                                                                      | Uses                                                                                                      |
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| agent-plugin `hooks/compile-guard`                                                            | `fromTranscriptPath`, `read({ subagents: false })`, agent `tool_calls`                                    |
-| agent-plugin `hooks/ezzs-way-of-coding` stop and verification rules                           | `read`, user steps by origin, system steps (`stop_hook_summary`), last agent message, subagent transcript |
+| agent-plugin `coding/compile-guard`                                                           | `fromTranscriptPath`, `read({ subagents: false })`, agent `tool_calls`                                    |
+| agent-plugin `coding/ezzs-way-of-coding` stop and verification rules                          | `read`, user steps by origin, system steps (`stop_hook_summary`), last agent message, subagent transcript |
 | deepagents `experimental/coding-agent-reminders`                                              | `read`, user steps by origin, `hook_additional_context` system steps                                      |
 | agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain`, tool calls with results and `tool_use_result`                                    |
 | agent-plugin update-docs evidence                                                             | `sessions({ since })`, typed prompts, agent text and tool calls, `cwd`                                    |
