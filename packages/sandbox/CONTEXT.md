@@ -1,0 +1,18 @@
+# Sandbox: glossary
+
+> Design for review (#7361). Nothing here is built yet: the code still lives in `@deepagents/context` (`packages/context/src/lib/sandbox`).
+
+- **Sandbox session**: a place where commands run and files live, apart from the host. The AI SDK names the contract `Experimental_SandboxSession` (`run`, `spawn`, file reads and writes, `stat`, `listDirectory`, `deleteFile`). Our `SandboxSession` is that type, with `run` widened to return a `CommandResult`.
+- **Command result** (`CommandResult`): what `run` returns: `stdout`, `stderr`, `exitCode`, the full lengths when output was cut (`stdoutLength`, `stderrLength`), and `meta`.
+- **Host-only metadata** (`meta`): data on a command result that the host keeps and the model never sees, such as text2sql's `formattedSql` or strace's `fileChanges`. `withHostOnlyToolMetadata` removes it from model output (ADR 0005).
+- **Backend**: one way to run a sandbox: Docker, Apple `container`, microsandbox (microVM), Daytona (remote), host (a confined process on this machine, with the MXC or SRT sandboxer) and virtual (just-bash, in memory). Each backend is its own subpath (ADR 0002).
+- **Chat sandbox** (`ChatSandbox`): a live handle to one chat's sandbox. Other handles, in this process or another, reach the same sandbox. `close` releases this process's hold and never stops the sandbox.
+- **Sandbox environment** (`SandboxEnvironment`): where the sandboxes of chats live: a backend's options and a namespace. `open(chat)` attaches, starts or creates the chat's sandbox; `delete(chat)` removes it. A **stoppable** environment also has `stop(chat)`, which keeps the files.
+- **Namespace**: the prefix an environment names its sandboxes with. The backend names each sandbox from the namespace and the chat id; the caller never names one.
+- **Readiness**: a caller's hook that runs once per create or open and gates its return. A sandbox that fails it is released.
+- **Installer**: a declarative step that puts a tool into a container sandbox at creation: `pkg` (the OS package manager), `npm`, `pip`, `urlBinary`, `githubRelease`, `bin`.
+- **Container engine** (`ContainerEngine`, `ChatContainerEngine`): the bridge that both container backends (Docker, Apple `container`) implement, so chat naming and exec-based file IO are written once.
+- **Sandboxer** (`HostSandboxer`): what confines a host sandbox's commands: `mxc()` (Microsoft eXecution Containers) or `srt()` (Anthropic sandbox-runtime).
+- **Bash toolkit** (`createBashTool`): the `bash`, `readFile` and `writeFile` tools an agent shows the model for one sandbox, with before and after hooks.
+- **File changes** (strace): the files a command wrote, read from an strace trace of the command (`./strace`).
+- **Subcommand group**: a just-bash command with subcommands (`sql run …`), with repair of the quoting mistakes models make (`./virtual`).
