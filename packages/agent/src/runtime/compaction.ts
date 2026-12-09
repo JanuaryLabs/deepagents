@@ -1,3 +1,4 @@
+import { openaiModelCapabilities } from '@ai-sdk/openai';
 import {
   type GenerateTextOnStartCallback,
   type GenerateTextOnStepEndCallback,
@@ -115,16 +116,22 @@ function cacheRetentionMs<TOOLS extends ToolSet>(
     const options = body.prompt_cache_options;
     if (options !== undefined && !isRecord(options)) return undefined;
     if (isRecord(options) && options.ttl !== undefined) {
-      return options.ttl === '30m' ? 30 * 60_000 : undefined;
+      if (options.ttl === '30m') return 30 * 60_000;
+      if (options.ttl === '12h') return 12 * 60 * 60_000;
+      return undefined;
     }
-    const version = /^(?:openai\/)?gpt-(\d+)(?:\.(\d+))?(?:-|$)/.exec(
-      step.response.modelId,
-    );
-    if (
-      version &&
-      (Number(version[1]) >= 6 ||
-        (Number(version[1]) === 5 && Number(version[2]) >= 6))
-    ) {
+    // The catalog is keyed by requested ids, while OpenAI reports a dated
+    // snapshot; OpenRouter's request may name a router (openrouter/auto), so
+    // its routed model is the OpenAI id.
+    const endpoints = openaiModelCapabilities(
+      routed
+        ? step.response.modelId.replace(/^openai\//, '')
+        : step.model.modelId,
+    )?.endpoints;
+    const endpoint =
+      provider === 'openai.responses' ? endpoints?.responses : endpoints?.chat;
+    // Models that accept prompt_cache_options default to a 30-minute policy.
+    if (endpoint?.capabilities.promptCache.options === true) {
       return 30 * 60_000;
     }
     // Earlier models: use the documented upper retention bound. An omitted
