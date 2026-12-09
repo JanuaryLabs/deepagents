@@ -290,6 +290,74 @@ describe('chat() failed turns', () => {
     );
   });
 
+  it('streams a provider error from inside the stream with its status and message', async () => {
+    const context = new ContextEngine({
+      store: new InMemoryContextStore(),
+      chatId: 'stream-provider-error-chat',
+      userId: 'test-user',
+    });
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream<LanguageModelV4StreamPart>({
+          chunks: [
+            { type: 'stream-start', warnings: [] },
+            {
+              type: 'error',
+              error: {
+                type: 'overloaded_error',
+                message: 'Overloaded',
+                status: 529,
+              },
+            },
+          ],
+        }),
+      }),
+    });
+    const chatAgent = agent({ sandbox, name: 'assistant', context, model });
+    await context.continue(userMessage('hello?'));
+
+    const chunks = await drain(await chat(chatAgent));
+
+    assert.deepStrictEqual(
+      chunks.flatMap((chunk) =>
+        chunk.type === 'error' ? [chunk.errorText] : [],
+      ),
+      ['Upstream stream failed with status 529: Overloaded'],
+    );
+  });
+
+  it('streams a provider error from inside the stream without a status as its message', async () => {
+    const context = new ContextEngine({
+      store: new InMemoryContextStore(),
+      chatId: 'stream-provider-error-no-status-chat',
+      userId: 'test-user',
+    });
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream<LanguageModelV4StreamPart>({
+          chunks: [
+            { type: 'stream-start', warnings: [] },
+            {
+              type: 'error',
+              error: { type: 'api_error', message: 'Stream interrupted' },
+            },
+          ],
+        }),
+      }),
+    });
+    const chatAgent = agent({ sandbox, name: 'assistant', context, model });
+    await context.continue(userMessage('hello?'));
+
+    const chunks = await drain(await chat(chatAgent));
+
+    assert.deepStrictEqual(
+      chunks.flatMap((chunk) =>
+        chunk.type === 'error' ? [chunk.errorText] : [],
+      ),
+      ['Upstream stream failed: Stream interrupted'],
+    );
+  });
+
   it('ends the stream normally after the error chunk when the model call fails', async () => {
     const context = new ContextEngine({
       store: new InMemoryContextStore(),

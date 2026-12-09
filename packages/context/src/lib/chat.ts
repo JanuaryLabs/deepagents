@@ -4,6 +4,7 @@ import {
   type LanguageModelUsage,
   NoOutputGeneratedError,
   NoSuchToolError,
+  StreamProviderError,
   ToolCallRepairError,
   type ToolSet,
   type UIMessage,
@@ -249,6 +250,12 @@ function formatChatError(error: unknown): string {
   if (APICallError.isInstance(error)) {
     console.error('Upstream API call failed:', error);
     return `Upstream API call failed with status ${error.statusCode}: ${error.message}`;
+  }
+  if (StreamProviderError.isInstance(error)) {
+    console.error('Upstream stream failed:', error);
+    return error.statusCode === undefined
+      ? `Upstream stream failed: ${error.message}`
+      : `Upstream stream failed with status ${error.statusCode}: ${error.message}`;
   }
   return Error.isError(error) ? 'An error occurred.' : JSON.stringify(error);
 }
