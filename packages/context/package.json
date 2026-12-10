@@ -64,7 +64,6 @@
     "@zukhruf/sqlite-transaction": "^0.8.413",
     "ai": "^7.1.0",
     "dedent": "^1.7.2",
-    "just-bash": "^3.6.0",
     "p-memoize": "^8.0.0",
     "pluralize": "^8.0.0",
     "stringcase": "^4.3.1",
@@ -80,6 +79,7 @@
     "@zukhruf/docker": "^0.8.413",
     "@zukhruf/fs": "^0.8.413",
     "@zukhruf/parameterized-test": "^0.8.413",
+    "just-bash": "^3.6.0",
     "msw": "^3.0.8"
   },
   "peerDependencies": {
