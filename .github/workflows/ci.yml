@@ -32,6 +32,11 @@ jobs:
       # Nx runs as many tasks at once as the runner has processors (#6729): every
       # nx call here reads NX_PARALLEL, which wins over nx.json.
       NX_PARALLEL: 100%
+      # @zukhruf/nx's machine-wide test permits fill all 4 cores with node:test
+      # files, and each Vitest target that runs beside them would add cpus-1
+      # workers outside that budget, which timed out CI's UI tests (#7772). One
+      # worker per Vitest run (devtool-ui: 9.6 s instead of 4.2 s on 4 idle cores).
+      VITEST_MAX_WORKERS: 1
     steps:
       - name: Checkout
         uses: actions/checkout@v7
