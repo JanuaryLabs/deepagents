@@ -296,4 +296,4 @@ import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 import { buildTracedCommand } from '@deepagents/sandbox/strace';
 ```
 
-`@deepagents/context` keeps no re-export. Consumer repos (Meddit, dynamic-subagents, text2sql) move when they upgrade; each gets a backlog item with this map.
+`@deepagents/context` keeps no re-export. A consumer repo moves when it upgrades past 7.110.0, the first release with this package; dynamic-subagents did so in its 16a5fa7.
