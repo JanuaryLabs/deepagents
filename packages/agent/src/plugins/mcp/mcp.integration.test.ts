@@ -176,15 +176,9 @@ async function startMcpServer(options: McpServerOptions) {
       );
     }
   };
-  // No keep-alive timer: the client closes its idle connections itself. On a
-  // loaded test thread a reused connection failed with ECONNRESET, and the
-  // client drops a failed DELETE without a word.
-  return new HttpServer(
-    (request, response) => {
-      void respond(request, response);
-    },
-    { keepAliveTimeout: 0 },
-  ).serve(new TcpEndpoint());
+  return new HttpServer((request, response) => {
+    void respond(request, response);
+  }).serve(new TcpEndpoint());
 }
 
 /** A connect factory bounded by the plugin's own `connectTimeoutMs`, as the plugin asks a host to write it. */
