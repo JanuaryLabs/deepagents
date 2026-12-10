@@ -1,10 +1,12 @@
+import { parseArgs } from 'node:util';
+
 import { AgentRuntime } from '@deepagents/agent';
 
 import declaration from './agent.ts';
 import stack from './stack.ts';
 
 const input =
-  process.argv.slice(2).join(' ') ||
+  parseArgs({ allowPositionals: true }).positionals.join(' ') ||
   'Delegate to the specialist: list the numbers 1 through 20, one per line, each with a one-word note.';
 
 const runtime = new AgentRuntime(declaration);

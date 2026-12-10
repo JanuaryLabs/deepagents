@@ -5,6 +5,7 @@
  */
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
+import { parseArgs } from 'node:util';
 import pg from 'pg';
 import { PgBoss } from 'pg-boss';
 
@@ -18,7 +19,9 @@ import {
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 
-const connectionString = process.argv[2];
+const {
+  positionals: [connectionString],
+} = parseArgs({ allowPositionals: true });
 if (!connectionString)
   throw new Error('usage: crash-worker.fixture.ts <connection-string>');
 

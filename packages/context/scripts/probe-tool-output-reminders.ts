@@ -21,6 +21,7 @@ import {
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { z } from 'zod';
 
 import {
@@ -47,9 +48,10 @@ import {
   withStraceFileChanges,
 } from '@deepagents/sandbox/strace';
 
-const outputDir = resolve(
-  process.argv[2] ?? 'artifacts/tool-output-reminder-probe',
-);
+const {
+  positionals: [outputArg = 'artifacts/tool-output-reminder-probe'],
+} = parseArgs({ allowPositionals: true });
+const outputDir = resolve(outputArg);
 const telemetryPath = resolve(outputDir, 'telemetry.jsonl');
 const summaryPath = resolve(outputDir, 'summary.json');
 const evidencePath = resolve(outputDir, 'evidence.json');

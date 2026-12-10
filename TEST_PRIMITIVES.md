@@ -235,11 +235,9 @@ For PostgreSQL, MySQL, and SQL Server, create an engine instance and acquire a
 disposable database for each test:
 
 ```ts
-import { Docker, TestRun } from '@zukhruf/testing/docker';
 import { Postgres } from '@zukhruf/testing/postgres';
 
-const docker = new Docker({ testRun: TestRun.fromEnvironment(process.env) });
-const postgres = new Postgres({ docker });
+const postgres = new Postgres({ environment: process.env });
 
 it('stores a record', async () => {
   await using database = await postgres.database();
@@ -265,7 +263,7 @@ option is used by `start()`; `database()` always creates a unique name.
 
 A shared server has the label `dev.zukhruf.testing.server`, which holds the
 fingerprint of its request. At the end of a run that used Docker, the run's
-reaper removes each shared server older than its time to live (TTL) of 7 days,
+reaper removes each shared server older than its time to live (TTL) of 1 day,
 unless a test process still holds a lease on it (zukhruf testing ADR 0019). The
 reaper also drops the databases of a killed test process in that run. A readiness
 failure leaves the shared server available for diagnosis; one caller must not
@@ -334,8 +332,8 @@ The context, text2sql, and agent Nx test targets default to the
 `limerence-dokploy` Docker context (Hetzner). Each project's `.env.test` sets
 this value when `DOCKER_CONTEXT` is unset or empty; a nonempty environment value
 takes precedence. For a run that uses `DOCKER_HOST`, also set
-`DOCKER_CONTEXT=default`, as CI does. The setup's endpoint resolver gives
-`DOCKER_HOST` precedence over the context. These defaults apply only to the test
+`DOCKER_CONTEXT=default`, as CI does. `@zukhruf/testing` gives `DOCKER_HOST`
+precedence over the context, as the Docker CLI does. These defaults apply only to the test
 targets and leave the Docker CLI's globally selected context unchanged.
 
 ```sh
@@ -346,11 +344,11 @@ DOCKER_CONTEXT=default nx run @deepagents/context:test
 nx run-many -t test --projects=@deepagents/context,@deepagents/text2sql,@deepagents/agent
 ```
 
-For projects tagged `test:docker`, the `@zukhruf/nx/test` plugin adds
-`--test-global-setup` with `@zukhruf/testing/docker-global-setup` and
-`--test-force-exit`. Setup resolves the Docker endpoint once, pins its Unix or
-SSH address for the test processes, and recovers resources left by exited runs
-on that endpoint.
+Docker test projects get the same `@zukhruf/nx/test` command as every other
+project: no tag, no global setup and no `--test-force-exit`. Each test process
+of `@zukhruf/testing` exits by itself, and its run's reaper removes what an
+exited or killed run left on the engine. A test file whose process a leaked
+handle keeps alive fails 10 s after its last test and names its open handles.
 
 These targets disable Nx test caching. Nx runs them beside other tasks, locally
 and in CI (zukhruf #6729). Within a project, the `@zukhruf/nx` test runner starts
@@ -371,20 +369,16 @@ nx run @deepagents/context:test \
 Nx removes the first and last quotes when the value starts with a quote, so
 `--args='"src/**/*.test.ts" "test/**/*.test.ts"'` runs no tests. A
 single case can still start multiple containers, and separate Nx invocations can
-overlap. Other Node.js projects use the same inferred test
-command without the Docker setup and force-exit flags.
+overlap.
 
 `Docker`, `Postgres`, `Mysql`, and `SqlServer` support local Unix sockets and SSH
-endpoints. Published test ports bind to the engine host's loopback interface.
-For SSH, each handle exposes a local loopback port forwarded with OpenSSH.
-Acquisition waits for SSH authentication and a private Unix-socket listener;
-client streams share that connection instead of starting an SSH login per query
-connection. The handle owns the SSH process and its temporary socket directory.
-Use `handle.host`, `handle.port`, or `handle.connectionString`; do not construct
-`localhost` URLs from a port returned by `docker port`. Forwarded ports belong
-to the acquiring process and expire when its handle is disposed. SSH uses the
-normal SSH configuration, agent, jump hosts, and host-key checks. It needs both
-remote Docker access and permission to forward TCP connections.
+endpoints. A local engine publishes test ports on 127.0.0.1. On an SSH engine,
+a test reaches a published port directly at the engine host's address (OpenSSH's
+`HostName`, resolved on this machine), not through an SSH channel (zukhruf
+testing ADR 0049). Use `handle.host`, `handle.port`, or
+`handle.connectionString`; do not construct `localhost` URLs from a port
+returned by `docker port`. SSH uses the normal SSH configuration, agent, jump
+hosts, and host-key checks.
 
 `await using fixture = await docker.directory()` creates a fixture on the
 Docker host. Pass `fixture.path` to a bind mount, then use `mkdir`, `writeFile`,
@@ -394,34 +388,18 @@ and architecture-specific tests use `docker.info().architecture`.
 
 Container helpers default to one CPU and 1 GiB RAM, SQL Server to 3 GiB, and
 ClickHouse tests to 2 GiB. Database containers use private IPC. When testing
-another container API, pass `docker.defaults` directly to that API. It
-provides `resources` and the current run's ownership `labels`, so construct
-`Docker` with `TestRun.fromEnvironment(process.env)`: without it, the labels are
-empty and global teardown cannot identify resources left by a killed run.
-Spread these defaults before explicit options; merge nested `resources` or
-`labels` when overriding individual settings. Sandbox tests import their public
-APIs directly.
+another container API, give it `await testbed.defaults()`: its `Labels` are the
+current run's labels, so the run's reaper finds what that API created. Spread
+these defaults before explicit options. Sandbox tests import their public APIs
+directly.
 
-Normal disposal closes SSH connections and removes owned containers with their
-anonymous volumes. A killed test process does not dispose its handles. Global
-teardown synchronously removes labeled disposable containers and their
-anonymous volumes, labeled volumes, and recorded paths, including local SSH
-sockets. Managed Docker sandbox volumes inherit the sandbox labels. Shared
-database servers remain running until explicitly cleaned up. Images and build
-caches also remain.
-
-Each test process and each Docker or SSH command it starts has a process record.
-A run keeps its records until every recorded process has exited. If cleanup
-fails, for example because the host is unreachable, global teardown reports
-the error, sets exit code 1, and retains the records under
-`$XDG_STATE_HOME/zukhruf-testing/docker-runs/` (`~/.local/state` when unset).
-The next run on that endpoint, from any project run by the same user, retries
-cleanup once the previous runner and all recorded processes have exited.
-Never delete these records to hide a cleanup failure.
-
-An SSH forward closes when the process that opened it exits or is killed. The
-forward runs `cat` in a remote shell, so the SSH user needs shell access on the
-host.
+Normal disposal removes owned containers with their anonymous volumes. A killed
+test process does not dispose its handles. Each test process is a run of its
+own and holds the run's reaper container on the engine; after the process ends,
+the reaper removes the run's labeled containers and volumes, drops the databases
+the run recorded on shared servers, and removes the run's host directories
+(zukhruf testing ADR 0048). Managed Docker sandbox volumes inherit the sandbox
+labels. Images and build caches remain.
 
 GitHub CI explicitly uses the runner's Unix socket. It requires no personal
 server or Hetzner secrets.

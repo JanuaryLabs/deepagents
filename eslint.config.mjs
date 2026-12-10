@@ -183,6 +183,12 @@ export default defineConfig(
     },
   },
   {
+    // A code block's line is its position in the code: lines only append while
+    // the code streams and never reorder, the case where React keys by index.
+    files: ['**/react/genai/src/lib/elements/code-block.tsx'],
+    rules: { '@eslint-react/no-array-index-key': 'off' },
+  },
+  {
     files: [
       '**/sandbox/src/read-file-tool/format.ts',
       '**/sandbox/test/bash-tool.integration.test.ts',

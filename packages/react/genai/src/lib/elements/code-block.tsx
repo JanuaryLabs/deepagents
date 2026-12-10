@@ -38,8 +38,6 @@ export const CodeBlock = ({
       <CodeBlockRoot size="sm" {...props}>
         <CodeBlockContent lineNumbers={showLineNumbers} wrap={wrap}>
           {lines.map((line, index) => (
-            // A line is its position in the code: lines only append as it streams.
-            // eslint-disable-next-line @eslint-react/no-array-index-key
             <CodeBlockLine key={index}>{line}</CodeBlockLine>
           ))}
         </CodeBlockContent>

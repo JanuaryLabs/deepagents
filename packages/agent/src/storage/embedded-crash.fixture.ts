@@ -16,6 +16,7 @@
  */
 import { open } from '@zukhruf/sqlite-open';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { z } from 'zod';
 
 import {
@@ -23,7 +24,9 @@ import {
   EmbeddedAgentStorageInUseError,
 } from '@deepagents/agent';
 
-const [directory, stop] = process.argv.slice(2);
+const {
+  positionals: [directory, stop],
+} = parseArgs({ allowPositionals: true });
 const stops = ['open', 'opened', 'committed', 'pushed'];
 if (!directory || !stop || !stops.includes(stop)) {
   throw new Error(

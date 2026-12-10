@@ -21,13 +21,17 @@
 import { Docker } from '@zukhruf/docker';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 
 const DOCKER_IMAGE = 'ghcr.io/ggml-org/llama.cpp:full';
 
 async function main() {
-  const args = process.argv.slice(2);
+  const { values, positionals: args } = parseArgs({
+    options: { help: { type: 'boolean', short: 'h' } },
+    allowPositionals: true,
+  });
 
-  if (args.length < 2 || args.includes('--help') || args.includes('-h')) {
+  if (args.length < 2 || values.help) {
     console.log(`
 Convert a Hugging Face model to GGUF format using Docker
 

@@ -1,6 +1,7 @@
 import { consumeStream, createUIMessageStream } from 'ai';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 
 import { AgentRuntime } from '@deepagents/agent';
 
@@ -10,7 +11,9 @@ import stack from './stack.ts';
 mkdirSync(join(import.meta.dirname, 'workspace'), { recursive: true });
 mkdirSync(join(import.meta.dirname, 'skills'), { recursive: true });
 
-const input = process.argv.slice(2).join(' ').trim();
+const input = parseArgs({ allowPositionals: true })
+  .positionals.join(' ')
+  .trim();
 if (!input) {
   throw new Error('Usage: node --env-file=.env run.ts "Describe the task"');
 }
