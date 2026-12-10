@@ -7,7 +7,7 @@ Dokploy runs each app in Docker, and Docker's default seccomp and AppArmor
 profiles stop bubblewrap, which `srt()` and `mxc()` confine commands with on
 Linux. These steps install two profiles that are Docker's own defaults with
 only those rules changed, and run a
-[host sandbox](/docs/context/sandbox) in a Compose app that selects them.
+[host sandbox](/docs/sandbox/sandbox) in a Compose app that selects them.
 
 ## 1. Build the two profiles
 

@@ -17,9 +17,14 @@ const packages = [
   },
   {
     name: '@deepagents/context',
-    description:
-      'Context, chat orchestration, and portable sandbox tooling for LLM apps.',
+    description: 'Context and chat orchestration for LLM apps.',
     href: '/docs/context',
+  },
+  {
+    name: '@deepagents/sandbox',
+    description:
+      'Places where an agent runs commands, apart from the host, and the tools that reach them.',
+    href: '/docs/sandbox',
   },
 ];
 

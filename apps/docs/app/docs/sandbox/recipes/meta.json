@@ -1,0 +1,9 @@
+{
+  "title": "Recipes",
+  "pages": [
+    "index",
+    "gcs-cloud-storage",
+    "minio-cloud-storage",
+    "host-sandbox-dokploy"
+  ]
+}

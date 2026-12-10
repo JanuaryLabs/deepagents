@@ -1,0 +1,18 @@
+{
+  "title": "Sandbox",
+  "root": true,
+  "pages": [
+    "index",
+    "---Backends---",
+    "sandbox",
+    "docker-sandbox",
+    "apple-container-sandbox",
+    "microsandbox-sandbox",
+    "---Tools---",
+    "subcommand",
+    "---Architecture---",
+    "architecture-sandbox",
+    "---Recipes---",
+    "recipes"
+  ]
+}

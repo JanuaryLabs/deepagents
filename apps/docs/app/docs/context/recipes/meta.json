@@ -5,9 +5,6 @@
     "as-tool",
     "as-advisor",
     "text2sql-integration",
-    "multi-session-context",
-    "gcs-cloud-storage",
-    "minio-cloud-storage",
-    "host-sandbox-dokploy"
+    "multi-session-context"
   ]
 }

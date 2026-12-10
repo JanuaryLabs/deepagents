@@ -100,7 +100,7 @@ you'd also drop the local `minio`/`createbucket` services and create the bucket 
   the volume see it immediately.
 - **Credentials live in the volume config**, so they show in `docker volume inspect`.
   Fine for local dev; for production keep them in a named `rclone.conf` remote
-  instead (see the [MinIO recipe](../../apps/docs/app/docs/context/recipes/minio-cloud-storage.mdx)).
+  instead (see the [MinIO recipe](../../apps/docs/app/docs/sandbox/recipes/minio-cloud-storage.mdx)).
 
 ## Teardown
 

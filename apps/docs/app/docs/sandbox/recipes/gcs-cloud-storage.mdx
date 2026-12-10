@@ -8,7 +8,7 @@ This recipe covers two production paths for persisting sandbox files to **Google
 - A **remote Docker daemon** on a GCP VM, where an [rclone](https://rclone.org/docker/) volume plugin backs a named Docker volume. The `@deepagents/sandbox` side uses the standard `type: 'volume'` primitive with `lifecycle: 'external'`.
 - A **same-host Linux daemon**, where [gcsfuse](https://github.com/GoogleCloudPlatform/gcsfuse) mounts the bucket on the host and `gcs()` exposes that mountpoint to the sandbox as a typed bind volume.
 
-In both cases, the cloud wiring (plugin, credentials, IAM, and host mounts) stays outside DeepAgents, exactly where [the sandbox docs](/docs/context/docker-sandbox#volumes) say it belongs.
+In both cases, the cloud wiring (plugin, credentials, IAM, and host mounts) stays outside DeepAgents, exactly where [the sandbox docs](/docs/sandbox/docker-sandbox#volumes) say it belongs.
 
 ## Remote daemon on a GCP VM
 

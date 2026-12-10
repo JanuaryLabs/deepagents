@@ -1,17 +1,12 @@
 ---
 title: Overview
-description: Domain-agnostic context management for LLM applications with rendering, persistence, chat orchestration, and sandbox tooling
+description: Domain-agnostic context management for LLM applications with rendering, persistence, and chat orchestration
 ---
 
 The `@deepagents/context` package provides primitives for composing LLM
 context: organizing fragments, rendering them to multiple prompt formats,
 persisting conversations, orchestrating chat flows, and estimating usage
 costs. It is the foundation layer that other DeepAgents packages build upon.
-
-It also ships the sandbox layer used by the rest of the repo: direct virtual
-execution, Docker containers, Apple Container lightweight VMs, Microsandbox
-microVMs, per-command file-change tracking, and the shared bash tool wrapper
-for agents.
 
 ## The Problem with Ad-Hoc Context
 
@@ -61,14 +56,13 @@ The `resolve()` method automatically:
 
 ## Key Features
 
-| Feature                | Description                                                                                                                                                                |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fragment Helpers       | `role()`, `user()`, `assistant()`, `hint()`, `fragment()` for composing context                                                                                            |
-| Fragment Serialization | `fromFragment()`, `toFragment()`, `encodeSerializedValue()` for storing non-message fragments as JSON                                                                      |
-| Multiple Renderers     | XML, Markdown, TOML, TOON formats for different models and use cases                                                                                                       |
-| Persistence            | SQLite and in-memory stores for conversation history                                                                                                                       |
-| Sandbox Tooling        | `createBashTool()`, `createVirtualSandbox()`, `createDockerSandbox()`, `createAppleContainerSandbox()`, `createMicrosandboxSandbox()`, and real command execution backends |
-| AI SDK Integration     | `resolve()` returns `systemPrompt` + `messages` ready for `generateText()`                                                                                                 |
+| Feature                | Description                                                                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| Fragment Helpers       | `role()`, `user()`, `assistant()`, `hint()`, `fragment()` for composing context                       |
+| Fragment Serialization | `fromFragment()`, `toFragment()`, `encodeSerializedValue()` for storing non-message fragments as JSON |
+| Multiple Renderers     | XML, Markdown, TOML, TOON formats for different models and use cases                                  |
+| Persistence            | SQLite and in-memory stores for conversation history                                                  |
+| AI SDK Integration     | `resolve()` returns `systemPrompt` + `messages` ready for `generateText()`                            |
 
 ## Renderers at a Glance
 
@@ -123,7 +117,6 @@ const domainContext = new ContextEngine({ store }).set(
 - [Architecture](/docs/context/architecture-core-concepts) - Deep-dive into package design
 - [Fragments](/docs/context/fragments) - Fragment types and composition
 - [Fragment Serialization](/docs/context/fragment-serialization) - Store non-message fragments in your own database
-- [Sandbox](/docs/context/sandbox) - Execute commands through virtual, Docker, Apple Container, Microsandbox, Daytona, or host (MXC, SRT) backends
-- [Microsandbox Sandbox](/docs/context/microsandbox-sandbox) - Run OCI images in local hardware-isolated microVMs
+- [Sandbox](/docs/sandbox) - Sandboxes moved to their own package, `@deepagents/sandbox`
 - [Renderers Overview](/docs/context/renderers-overview) - Choosing the right output format
 - [Recipes](/docs/context/recipes) - Real-world integration patterns

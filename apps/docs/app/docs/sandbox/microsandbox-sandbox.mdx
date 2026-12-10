@@ -96,7 +96,7 @@ opened it. It takes `image` without installers, `volumes` as a function of the
 chat (`(chat) => [...]`, bind mounts and existing named volumes only), and
 `configure` for the rest of the SDK builder, applied only when `open` creates
 the microVM. Each handle holds its own connection to the microVM, which
-`close()` detaches. See [one-off and chat sandboxes](/docs/context/sandbox#one-off-and-chat-sandboxes) for what `open`, `stop`, `delete`, `resume` and
+`close()` detaches. See [one-off and chat sandboxes](/docs/sandbox/sandbox#one-off-and-chat-sandboxes) for what `open`, `stop`, `delete`, `resume` and
 `close` promise on every backend.
 
 ## Options
@@ -185,7 +185,7 @@ the SDK's `SandboxFsOpsError`, except that a missing path resolves to `null` (or
 
 ## Next steps
 
-- [Sandbox Overview](/docs/context/sandbox) - choosing the right approach
-- [Docker Sandbox](/docs/context/docker-sandbox) - full container isolation through Docker
-- [Apple Container Sandbox](/docs/context/apple-container-sandbox) - lightweight VMs on Apple silicon
-- [Architecture: Sandbox](/docs/context/architecture-sandbox) - how sandbox backends compose with `createBashTool`
+- [Sandbox Overview](/docs/sandbox/sandbox) - choosing the right approach
+- [Docker Sandbox](/docs/sandbox/docker-sandbox) - full container isolation through Docker
+- [Apple Container Sandbox](/docs/sandbox/apple-container-sandbox) - lightweight VMs on Apple silicon
+- [Architecture: Sandbox](/docs/sandbox/architecture-sandbox) - how sandbox backends compose with `createBashTool`

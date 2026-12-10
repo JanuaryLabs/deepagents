@@ -232,7 +232,7 @@ registered adapters are released by host disposal.
 An agent's `sandbox` is `defineSandbox(environment, options)`, where
 `environment` is a `@deepagents/sandbox` environment that gives each
 chat its own sandbox (see
-[one-off and chat sandboxes](https://januarylabs.github.io/deepagents/docs/context/sandbox#one-off-and-chat-sandboxes)).
+[one-off and chat sandboxes](https://januarylabs.github.io/deepagents/docs/sandbox/sandbox#one-off-and-chat-sandboxes)).
 An environment that can stop its sandboxes (Docker, Apple container,
 microsandbox) requires `idleTimeoutMs`: the runtime stops a chat's sandbox,
 keeping its files, once the chat has been idle that many milliseconds, and the

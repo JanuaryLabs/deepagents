@@ -160,7 +160,7 @@ The chat's container has no auto-remove, and its PID 1 is Docker's init, so a
 stop ends it at once and killed commands leave no zombies. It takes the image or
 `dockerfile` options without `installers`, and `volumes` as a function of the
 chat: `(chat) => [...]`, with bind mounts and external volumes only. The handles
-of one environment share one engine client. See [one-off and chat sandboxes](/docs/context/sandbox#one-off-and-chat-sandboxes) for what `open`, `stop`,
+of one environment share one engine client. See [one-off and chat sandboxes](/docs/sandbox/sandbox#one-off-and-chat-sandboxes) for what `open`, `stop`,
 `delete`, `resume` and `close` promise on every backend.
 
 ## Container command overrides
@@ -326,9 +326,9 @@ Managed Docker volumes accept driver-specific settings through `driverOptions`.
 Inline credentials can appear in Docker volume metadata; use a preconfigured
 named remote to keep credentials out of `docker volume inspect`.
 
-See the [GCS Cloud Storage Volumes recipe](/docs/context/recipes/gcs-cloud-storage)
+See the [GCS Cloud Storage Volumes recipe](/docs/sandbox/recipes/gcs-cloud-storage)
 for remote daemon and Linux host setups, and the
-[MinIO / S3 Cloud Storage Volumes recipe](/docs/context/recipes/minio-cloud-storage)
+[MinIO / S3 Cloud Storage Volumes recipe](/docs/sandbox/recipes/minio-cloud-storage)
 for an rclone connection-string example.
 
 ## Resource limits
@@ -636,5 +636,5 @@ try {
 ## Next steps
 
 - [Agent Wrapper](/docs/context/agent) - High-level wrapper for AI agents
-- [Sandbox Overview](/docs/context/sandbox) - Choosing the right approach
-- [Architecture: Sandbox](/docs/context/architecture-sandbox) - Strategy pattern internals
+- [Sandbox Overview](/docs/sandbox/sandbox) - Choosing the right approach
+- [Architecture: Sandbox](/docs/sandbox/architecture-sandbox) - Strategy pattern internals

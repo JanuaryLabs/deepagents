@@ -121,7 +121,7 @@ It takes the image or `dockerfile` options without `installers`, and `volumes`
 as a function of the chat: `(chat) => [...]`, with bind mounts and external
 volumes only. The CLI reaches a container by name only, so every operation of a
 handle first checks that the container under the name is still the one it
-opened. See [one-off and chat sandboxes](/docs/context/sandbox#one-off-and-chat-sandboxes) for what `open`, `stop`, `delete`, `resume` and `close`
+opened. See [one-off and chat sandboxes](/docs/sandbox/sandbox#one-off-and-chat-sandboxes) for what `open`, `stop`, `delete`, `resume` and `close`
 promise on every backend.
 
 ## Architecture selection
@@ -240,7 +240,7 @@ Aborting a running process rejects `proc.wait()` with the abort reason. `proc.ki
 
 ## Installers
 
-The installer suite is shared with the Docker sandbox — `pkg([...])`, `urlBinary({...})`, `npm(...)`, `pip(...)`, `githubRelease({...})`, and custom `Installer` subclasses all work unchanged, driven through `container exec`. See the [Docker sandbox installer reference](/docs/context/docker-sandbox#installers) for the full API; the only difference is the factory you pass them to.
+The installer suite is shared with the Docker sandbox — `pkg([...])`, `urlBinary({...})`, `npm(...)`, `pip(...)`, `githubRelease({...})`, and custom `Installer` subclasses all work unchanged, driven through `container exec`. See the [Docker sandbox installer reference](/docs/sandbox/docker-sandbox#installers) for the full API; the only difference is the factory you pass them to.
 
 ```typescript
 import { npm, pkg } from '@deepagents/sandbox';
@@ -310,6 +310,6 @@ Installer failures reuse `PackageInstallError` / `InstallError` from the shared 
 
 ## Next steps
 
-- [Docker Sandbox](/docs/context/docker-sandbox) - Shared-kernel containers and the full installer reference
-- [Sandbox Overview](/docs/context/sandbox) - Choosing the right approach
-- [Architecture: Sandbox](/docs/context/architecture-sandbox) - Strategy pattern internals
+- [Docker Sandbox](/docs/sandbox/docker-sandbox) - Shared-kernel containers and the full installer reference
+- [Sandbox Overview](/docs/sandbox/sandbox) - Choosing the right approach
+- [Architecture: Sandbox](/docs/sandbox/architecture-sandbox) - Strategy pattern internals

@@ -1,0 +1,64 @@
+---
+title: Overview
+description: Places where an agent's commands run, apart from the host, and the tools that reach them
+---
+
+`@deepagents/sandbox` holds the places where an agent's commands run, apart
+from the host, and the tools that reach them. Each sandbox is an AI SDK sandbox
+session (`Experimental_SandboxSession`), so `agent()` and the AI SDK's
+`generateText` take it as they are.
+
+```bash
+npm install @deepagents/sandbox
+```
+
+## Run a command in a one-off sandbox
+
+```ts
+import { pkg } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
+
+await using sandbox = await createDockerSandbox({ installers: [pkg(['jq'])] });
+const { stdout } = await sandbox.run({ command: 'jq --version' });
+```
+
+## Give an agent a sandbox
+
+```ts
+import { agent } from '@deepagents/context';
+import { createBashTool, pkg } from '@deepagents/sandbox';
+import { createDockerSandbox } from '@deepagents/sandbox/docker';
+
+const backend = await createDockerSandbox({
+  installers: [pkg(['curl', 'jq'])],
+});
+const sandbox = await createBashTool({ sandbox: backend });
+const assistant = agent({ name: 'Assistant', sandbox, model, context });
+```
+
+## Imports
+
+| Import                                | Exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@deepagents/sandbox`                 | the contract types; `SandboxNotFoundError`; `createBashTool`, `BashException`, `withHostOnlyToolMetadata`, `shellQuote`; the tool types (`BashToolInput`, `CreateBashToolOptions`, `AgentSandbox`, `BashToolkit`, …); the container engine bridge (`ContainerEngine`, `ChatContainerEngine`, `ContainerfileStrategy`, `RuntimeStrategy`, `ContainerSandboxError`, the volume types); the installers (`pkg`, `npm`, `pip`, `urlBinary`, `githubRelease`, `bin`) and their errors (`InstallError`, `PackageInstallError`, `MissingRuntimeError`) |
+| `@deepagents/sandbox/docker`          | `createDockerSandbox`, `useSandbox`, `DockerSandboxEnvironment`, `DockerEngine`, `ComposeStrategy`, `gcs`, the Docker option types, `DockerSandboxError` and its subclasses                                                                                                                                                                                                                                                                                                                                                                    |
+| `@deepagents/sandbox/apple-container` | `createAppleContainerSandbox`, `useAppleContainerSandbox`, `AppleContainerSandboxEnvironment`, `appleEngine`, the option and volume types, `AppleContainerSandboxError` and its subclasses                                                                                                                                                                                                                                                                                                                                                     |
+| `@deepagents/sandbox/microsandbox`    | `createMicrosandboxSandbox`, `MicrosandboxSandboxEnvironment`, `MICROSANDBOX_DEFAULT_DESTINATION`, `MicrosandboxSandboxError` and its subclasses                                                                                                                                                                                                                                                                                                                                                                                               |
+| `@deepagents/sandbox/daytona`         | `createDaytonaSandbox`, `DaytonaSandboxEnvironment`, `DaytonaSandboxError`, `DaytonaCreationError`                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `@deepagents/sandbox/host`            | `createHostSandbox`, `HostSandboxEnvironment`, the sandboxer types (`HostSandboxer`, `HostConfinement`, …), `HostSandboxError`, `HostSandboxNotAvailableError`                                                                                                                                                                                                                                                                                                                                                                                 |
+| `@deepagents/sandbox/mxc`             | `mxc()`, `MxcPolicy`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `@deepagents/sandbox/srt`             | `srt()`, `SrtPolicy`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `@deepagents/sandbox/virtual`         | `createVirtualSandbox`, `VirtualSandboxEnvironment`, `defineSubcommandGroup`, `repairQuotedArg`, `stripQuoteArtifacts`, `buildSubcommandRepair`, `createBinaryBridges`, `asStaticWordText`, `asStaticWordPartText`                                                                                                                                                                                                                                                                                                                             |
+| `@deepagents/sandbox/strace`          | everything that was `@deepagents/context/sandbox/strace` until #7361, plus `withStraceFileChanges`, `FileChange`, `FileChangeOp`                                                                                                                                                                                                                                                                                                                                                                                                               |
+
+Every name is today's name (ADR 0006). The root imports no backend SDK (ADR 0002), and each class exists once across the subpaths (ADR 0003).
+
+## Next Steps
+
+- [Sandbox](/docs/sandbox/sandbox) - Execute commands through virtual, Docker, Apple Container, Microsandbox, Daytona, or host (MXC, SRT) backends
+- [Docker Sandbox](/docs/sandbox/docker-sandbox) - Run real binaries in isolated Docker containers
+- [Apple Container Sandbox](/docs/sandbox/apple-container-sandbox) - Run per-container lightweight VMs on Apple silicon
+- [Microsandbox Sandbox](/docs/sandbox/microsandbox-sandbox) - Run OCI images in local hardware-isolated microVMs
+- [Subcommand Builders](/docs/sandbox/subcommand) - Build just-bash command groups
+- [Architecture](/docs/sandbox/architecture-sandbox) - Container engines, creation strategies and binary bridges
+- [Recipes](/docs/sandbox/recipes) - Cloud storage volumes and host sandboxes in production
