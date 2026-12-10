@@ -170,9 +170,6 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "@ai-sdk/sandbox-just-bash": {
-      "just-bash": "$just-bash"
-    },
     "@nx/devkit": "$nx",
     "tar": "7.5.20"
   },

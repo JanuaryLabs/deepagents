@@ -183,6 +183,13 @@ export default defineConfig(
     },
   },
   {
+    // @ai-sdk/sandbox-just-bash pins just-bash ^2 and the sandbox runs ^3, so the
+    // adapter's parameter is the other copy's class and only a cast reaches it.
+    // Remove with the cast when the adapter moves to just-bash ^3 (#4043).
+    files: ['**/sandbox/src/virtual/virtual-sandbox.ts'],
+    rules: { '@typescript-eslint/consistent-type-assertions': 'off' },
+  },
+  {
     // A code block's line is its position in the code: lines only append while
     // the code streams and never reorder, the case where React keys by index.
     files: ['**/react/genai/src/lib/elements/code-block.tsx'],

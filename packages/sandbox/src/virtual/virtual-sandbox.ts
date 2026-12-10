@@ -32,7 +32,10 @@ export async function createVirtualSandbox({
   const native = await Sandbox.create(options);
   const dispose = () => native.stop();
   const sandbox: DisposableSandbox = Object.assign(
-    createJustBashSandboxSessionFromNativeSandbox(native),
+    // The adapter pins just-bash ^2 and we run ^3 for customCommands on Sandbox.
+    // Its parameter is the other copy's class, whose private members make the two
+    // nominally different, so no narrowing can reach it. Goes with #4043.
+    createJustBashSandboxSessionFromNativeSandbox(native as never),
     { dispose, [Symbol.asyncDispose]: dispose },
   );
 
