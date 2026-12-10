@@ -9,6 +9,7 @@ import { text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
 
 import {
+  ContainerSandboxError,
   type DisposableSandbox,
   InstallError,
   Installer,
@@ -1704,7 +1705,7 @@ await createDockerSandbox({ ...options, dockerfile }).then(
           }),
           (err: Error) => {
             assert.ok(err instanceof MissingRuntimeError);
-            assert.ok(err instanceof DockerSandboxError);
+            assert.ok(err instanceof ContainerSandboxError);
             assert.strictEqual(err.runtime, 'npm');
             assert.deepStrictEqual(err.required, ['node', 'npm']);
             return true;
@@ -1961,7 +1962,7 @@ await createDockerSandbox({ ...options, dockerfile }).then(
           }),
           (err: Error) => {
             assert.ok(err instanceof PackageInstallError);
-            assert.ok(err instanceof DockerSandboxError);
+            assert.ok(err instanceof ContainerSandboxError);
             assert.strictEqual(err.name, 'PackageInstallError');
             assert.deepStrictEqual(err.packages, [
               'nonexistent-package-xyz-12345',
@@ -1974,24 +1975,33 @@ await createDockerSandbox({ ...options, dockerfile }).then(
       });
     });
 
-    describe('DockerSandboxError base class', () => {
-      it('all errors extend DockerSandboxError', () => {
+    describe('error base classes', () => {
+      it('Docker errors extend DockerSandboxError, and installer errors, which every container backend shares, extend only ContainerSandboxError', () => {
         const volumeErr = new VolumePathError(
           '/host',
           '/container',
           'hostPath does not exist on host',
         );
-        const pkgErr = new PackageInstallError(
-          ['pkg'],
-          'alpine',
-          'apk',
-          'error',
-        );
+        const installerErrors = [
+          new PackageInstallError(['pkg'], 'alpine', 'apk', 'error'),
+          new InstallError({ target: 'tool', source: 'npm', reason: 'error' }),
+          new MissingRuntimeError('npm', ['node', 'npm']),
+        ];
 
         assert.ok(volumeErr instanceof DockerSandboxError);
-        assert.ok(pkgErr instanceof DockerSandboxError);
         assert.ok(Error.isError(volumeErr));
-        assert.ok(Error.isError(pkgErr));
+        assert.deepStrictEqual(
+          installerErrors.map((error) => ({
+            name: error.name,
+            container: error instanceof ContainerSandboxError,
+            docker: error instanceof DockerSandboxError,
+          })),
+          [
+            { name: 'PackageInstallError', container: true, docker: false },
+            { name: 'InstallError', container: true, docker: false },
+            { name: 'MissingRuntimeError', container: true, docker: false },
+          ],
+        );
       });
     });
   });

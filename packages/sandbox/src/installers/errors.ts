@@ -1,6 +1,6 @@
-import { DockerSandboxError } from '../docker/docker-sandbox-errors.ts';
+import { ContainerSandboxError } from '../container-sandbox-errors.ts';
 
-export class PackageInstallError extends DockerSandboxError {
+export class PackageInstallError extends ContainerSandboxError {
   readonly packages: string[];
   readonly image: string;
   readonly packageManager: 'apk' | 'apt-get';
@@ -45,7 +45,7 @@ export interface InstallErrorOptions {
   containerId?: string;
 }
 
-export class InstallError extends DockerSandboxError {
+export class InstallError extends ContainerSandboxError {
   readonly target: string;
   readonly source: InstallKind;
   readonly reason: string;
@@ -65,7 +65,7 @@ export class InstallError extends DockerSandboxError {
   }
 }
 
-export class MissingRuntimeError extends DockerSandboxError {
+export class MissingRuntimeError extends ContainerSandboxError {
   readonly runtime: string;
   readonly required: string[];
 

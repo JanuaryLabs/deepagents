@@ -596,7 +596,7 @@ free. Compose sandboxes run `docker compose down` to stop the stack.
 
 ## Error handling
 
-All errors extend `DockerSandboxError`:
+Every error extends `ContainerSandboxError` (from `@deepagents/sandbox`). The installer errors (`PackageInstallError`, `InstallError`, `MissingRuntimeError`) come from the installers that the Docker and Apple `container` backends share, so they extend `ContainerSandboxError` directly; every other error below extends `DockerSandboxError`:
 
 | Error                     | When                                                                                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
