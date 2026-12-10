@@ -294,7 +294,7 @@ const version = await useAppleContainerSandbox(
 
 ## Error handling
 
-All errors extend `AppleContainerSandboxError`:
+Every error extends `ContainerSandboxError` (from `@deepagents/sandbox`). The errors below extend `AppleContainerSandboxError`:
 
 | Error                              | When                                                  |
 | ---------------------------------- | ----------------------------------------------------- |
@@ -306,7 +306,7 @@ All errors extend `AppleContainerSandboxError`:
 | `AppleContainerVolumeCreateError`  | Managed volume cannot be created                      |
 | `AppleContainerVolumeRemoveError`  | Managed volume cannot be removed during cleanup       |
 
-Installer failures reuse `PackageInstallError` / `InstallError` from the shared installer suite.
+Installer failures throw `PackageInstallError`, `InstallError` or `MissingRuntimeError` from the shared installer suite. They extend `ContainerSandboxError` directly, not `AppleContainerSandboxError`.
 
 ## Next steps
 
