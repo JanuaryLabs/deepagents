@@ -113,7 +113,7 @@
     "cronstrue": "^3.24.0",
     "fast-content-type-parse": "^4.0.1",
     "hono": "^4.12.33",
-    "just-bash": "^3.6.0",
+    "just-bash": "^3.6.4",
     "p-memoize": "^8.0.0",
     "pg-boss": "^12.40.0",
     "rrule": "^2.8.1",
@@ -127,7 +127,7 @@
     "@sinonjs/fake-timers": "^15.4.0",
     "@types/pg": "^8.20.0",
     "@zukhruf/parameterized-test": "^0.8.413",
-    "just-bash": "^3.6.0",
+    "just-bash": "^3.6.4",
     "msw": "^3.0.8"
   },
   "peerDependencies": {

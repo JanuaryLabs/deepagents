@@ -86,7 +86,7 @@
     "@zukhruf/fs": "^0.8.413",
     "ai": "^7.1.0",
     "fast-glob": "^3.3.3",
-    "just-bash": "^3.6.0",
+    "just-bash": "^3.6.4",
     "nano-spawn": "^2.1.0",
     "p-memoize": "^8.0.0",
     "zod": "^4.6.7"

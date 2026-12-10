@@ -35,6 +35,6 @@
   },
   "devDependencies": {
     "ai": "^7.1.0",
-    "just-bash": "^3.6.0"
+    "just-bash": "^3.6.4"
   }
 }

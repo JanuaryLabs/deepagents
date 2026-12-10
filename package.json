@@ -148,7 +148,7 @@
     "fumadocs-core": "^16.11.5",
     "graphql": "^17.0.2",
     "isbot": "^5.2.1",
-    "just-bash": "^3.6.0",
+    "just-bash": "^3.6.4",
     "lodash-es": "^4.18.1",
     "motion": "^12.42.2",
     "nano-spawn": "^2.1.0",
