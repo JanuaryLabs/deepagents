@@ -18,11 +18,14 @@ The program reads the token from a secret file. Pass its path as the first argum
 ```ts title="server-token.ts"
 import { generateText } from 'ai';
 import { readFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
 
 import { createClaude } from '@deepagents/agent/providers/claude';
 
 // The secret store gives the token as a file, for example a Docker or Kubernetes secret.
-const [tokenFile] = process.argv.slice(2);
+const {
+  positionals: [tokenFile],
+} = parseArgs({ allowPositionals: true });
 if (tokenFile === undefined)
   throw new Error('Give the path of the token file.');
 const token = (await readFile(tokenFile, 'utf8')).trim();

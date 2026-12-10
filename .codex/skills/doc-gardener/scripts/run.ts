@@ -380,7 +380,7 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.main) {
   main().catch((error) => {
     process.stderr.write(`${String(error)}\n`);
     process.exit(1);

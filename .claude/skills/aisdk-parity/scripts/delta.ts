@@ -11,8 +11,12 @@ import { execFile } from 'node:child_process';
 import { glob, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import ts from 'typescript';
+
+const { values: flags } = parseArgs({
+  options: { write: { type: 'boolean', default: false } },
+});
 
 const ORGS = ['vercel', 'vercel-labs'] as const;
 type Org = (typeof ORGS)[number];
@@ -489,7 +493,7 @@ if (stale.length) {
 
 console.log(report.join('\n'));
 
-if (process.argv.includes('--write')) {
+if (flags.write) {
   const next: Snapshot = {
     checkedAt: new Date().toISOString().slice(0, 10),
     watch: snapshot.watch.toSorted(),
