@@ -11,6 +11,9 @@
   "exclude": ["src/**/*.test.ts"],
   "references": [
     {
+      "path": "../../sessions/tsconfig.lib.json"
+    },
+    {
       "path": "../../agent/tsconfig.lib.json"
     }
   ]

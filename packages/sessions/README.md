@@ -1,6 +1,6 @@
 # @deepagents/sessions
 
-> **Design ruled on 2026-12-16 (#8732).** The code still lives in `@deepagents/agent` (`packages/agent/src`) until the move lands (step 3 of #8732).
+> **Design ruled on 2026-12-16 (#8732).** The code lives in this package (moved 2026-12-16, step 3 of #8732).
 
 What a session is, on any engine: the conversation tree and its paths, turn ids, the session errors, the tombstones of deleted chats, the session read, preview and title, and the status events a session list watches. The engine (`@deepagents/agent` today, eve later) runs the turns and produces the events; this package says what they are.
 
@@ -54,7 +54,7 @@ A `ConversationStatusEvent` is a `change`, `deleted`, `archived`, `unarchived`, 
 
 One import, `@deepagents/sessions`. No subpath: `pg` is a type-only import of the Postgres tombstone store, and `node:sqlite` is built in.
 
-| Group               | Exports                                                                                                                                                                                              | Public in `@deepagents/agent` today                |
+| Group               | Exports                                                                                                                                                                                              | Public in `@deepagents/agent` before the move      |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | Conversation tree   | `ConversationId`, `AgentThread`, `AgentThreadOptions`, `AgentPath`, `AgentDirectory`                                                                                                                 | all but `AgentDirectory`                           |
 | Turn ids            | `AgentTurnId`, `agentTurnIdSchema`, `conversationNamespace`                                                                                                                                          | none                                               |
@@ -68,15 +68,15 @@ One import, `@deepagents/sessions`. No subpath: `pg` is a type-only import of th
 | Child activity      | `ChildActivity`, `ChildProgress`, `childActivitySchema`, `childActivitiesSchema`, `childActivityMetadataSchema`, `withChildActivity`                                                                 | `ChildActivity`, `ChildProgress`, as types         |
 | Approval predicates | `hasUnansweredApprovals`, `hasPendingClientInput`, `isPausedHead`                                                                                                                                    | none                                               |
 
-52 exports. Every name is today's name (ADR 0002) but the two of the status decision, which the prepare step took out of `conversationStatusOf` (see Open). 24 are public in `@deepagents/agent` today; the other 28 are modules the engine imported by relative path and now imports across a package boundary (ADR 0006).
+52 exports. Every name is today's name (ADR 0002) but the two of the status decision, which the prepare step took out of `conversationStatusOf` (see Open). 24 were public in `@deepagents/agent` before the move; the other 28 are modules the engine imported by relative path and now imports across a package boundary (ADR 0006).
 
-`SessionSource` is today a private interface of `session-read.ts`. It took its shape in the prepare step (cut 7 of ADR 0001): `streams` maps a turn id to `{ status: SessionTurnStatus; error?: string }` instead of context's `StreamData`, and `current` is `{ streamId; question? }` instead of the engine's `TurnRef`. The engine's `turnStatusOf` map is in `runtime/turn-status.ts`. No public name changes.
+`SessionSource` was a private interface of `session-read.ts` until the move exported it. It took its shape in the prepare step (cut 7 of ADR 0001): `streams` maps a turn id to `{ status: SessionTurnStatus; error?: string }` instead of context's `StreamData`, and `current` is `{ streamId; question? }` instead of the engine's `TurnRef`. The engine's `turnStatusOf` map is in `runtime/turn-status.ts`. No public name changes.
 
 ## Where each export comes from
 
-The prepare step (step 2 of #8732) gathered every module in one folder, `packages/agent/src/sessions`, that imports nothing outside it but the packages under Dependencies.
+The prepare step (step 2 of #8732) gathered every module in one folder, `packages/agent/src/sessions`, that imported nothing outside it but the packages under Dependencies; the move (step 3) took that folder whole to `packages/sessions/src`.
 
-| Export                                                              | Today's file under `packages/agent/src/sessions`                                                                   |
+| Export                                                              | File under `packages/sessions/src`                                                                                 |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `AgentThread`, `AgentThreadOptions`                                 | `agent-thread.ts`                                                                                                  |
 | `AgentPath`                                                         | `agent-path.ts`                                                                                                    |
@@ -98,7 +98,7 @@ The prepare step (step 2 of #8732) gathered every module in one folder, `package
 | the approval predicates                                             | `approval-predicates.ts`, cut out of `runtime/approval-controller.ts`; `ApprovalController` stays                  |
 | `ConversationId`                                                    | `conversation-id.ts`, cut out of `mailbox/types.ts`; the communication types go to `@deepagents/team`              |
 
-What stays in the engine: `ConversationStatusProjector` and its options, `conversationStatusOf`, `ConversationStatusChangeSource`, `ConversationStatusChangeHint`, `PgBossConversationStatusChangeSource`, `ApprovalController`, `isUserQuestion`, and every integration test that drives `AgentRuntime`. The tests that move with the code are `agent-path.integration.test.ts` and `agent-thread.integration.test.ts`; they import only `AgentPath` and `AgentThread`.
+What stays in the engine: `ConversationStatusProjector` and its options, `conversationStatusOf`, `ConversationStatusChangeSource`, `ConversationStatusChangeHint`, `PgBossConversationStatusChangeSource`, `ApprovalController`, `isUserQuestion`, and every integration test that drives `AgentRuntime`. The tests that moved with the code are `test/agent-path.integration.test.ts` and `test/agent-thread.integration.test.ts`; they import only `AgentPath` and `AgentThread`.
 
 ## Errors
 
@@ -150,7 +150,7 @@ ADRs 0001 to 0003 hold for `@deepagents/team` and `@deepagents/providers` too; t
 | `ConversationDeleted`, `…Archived`, `…Titled` | `thread/deleted`, `thread/archived`, `thread/name/updated` | no session list or delete: our copy plus eve `end`   |
 | `AgentThread`, `AgentPath`                    | the thread tree of the multi-agent tools                   | session membership is native                         |
 
-Codex names come from the doc comments of our port (`projector.ts:37-84`, `session-read.ts:12-30`); the Codex source was not reopened for this paper.
+Codex names come from the doc comments of our port (`projector.ts:35-82`, `session-read.ts:12-30`); the Codex source was not reopened for this paper.
 
 ## Who uses what
 
@@ -159,7 +159,7 @@ Codex names come from the doc comments of our port (`projector.ts:37-84`, `sessi
 | `@deepagents/agent` (engine)                              | every export; 87 import edges after the move (plan, `packages3.mjs`) |
 | `@deepagents/team`                                        | `ConversationId`, `AgentThread`, `AgentPath`; 5 import edges         |
 | Meddit (`apps/backend/src/routes/answer-rating.route.ts`) | `TurnNotFoundError`: one import line, in the one bump at the end     |
-| demos, `apps/docs`, `packages/devtool`                    | the moved names they import today; they switch in the move commit    |
+| demos, `apps/docs`, `packages/devtool`                    | the moved names, from this package since the move commit             |
 
 ## What changes for a caller
 

@@ -17,8 +17,6 @@ import { z } from 'zod';
 
 import {
   AgentRuntime,
-  type ChildProgress,
-  type ConversationStatusChange,
   PgBossConversationStatusChangeSource,
   PgBossTurnQueue,
   SqliteMailboxStore,
@@ -30,6 +28,10 @@ import {
 import { type HttpEnv, type OwnerEvent, http } from '@deepagents/agent/http';
 import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import type {
+  ChildProgress,
+  ConversationStatusChange,
+} from '@deepagents/sessions';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { ownerEvents } from '../testing/owner-events.fixture.ts';

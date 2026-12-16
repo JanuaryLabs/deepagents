@@ -274,7 +274,8 @@ delete, which a second call finishes.
 refuses its new turns, scheduled ones included, interrupts its turns as Stop
 does and stops its sandboxes; `host.unarchiveSession(conversation)` brings it
 back and runs nothing. `host.setSessionTitle(conversation, title)` renames a session
-with the trimmed title, and rejects an empty one with `EmptySessionTitleError`.
+with the trimmed title, and rejects an empty one with `EmptySessionTitleError`
+(from `@deepagents/sessions`).
 See session delete and archive in
 [`src/DESIGN.md`](./src/DESIGN.md).
 
@@ -369,10 +370,11 @@ sub-agent turn whose tree has no free agent slot answers 429
 answers 409 `zukhruf/session-archived`, an unarchive of a session that is
 not archived answers 409 `zukhruf/session-not-archived`, and a title that is
 empty once trimmed answers 400 `zukhruf/session-title-empty`. Hosts that call the
-runtime directly catch the same refusals as `ConversationNotFoundError`,
-`TurnNotFoundError`, `StaleTurnError`, `AgentThreadLimitError`,
-`ConversationArchivedError`, `ConversationNotArchivedError` and
-`EmptySessionTitleError` from the main entry.
+runtime directly catch the same refusals as `StaleTurnError` and
+`AgentThreadLimitError` from the main entry, and `ConversationNotFoundError`,
+`TurnNotFoundError`, `ConversationArchivedError`,
+`ConversationNotArchivedError` and `EmptySessionTitleError` from
+[`@deepagents/sessions`](../sessions/README.md).
 A turn `POST` is checked before any write, so a refused turn starts no session:
 its message must be an AI SDK `UIMessage` (`safeValidateUIMessages`) from the
 user or the assistant, and no string in the body may hold U+0000 or a lone

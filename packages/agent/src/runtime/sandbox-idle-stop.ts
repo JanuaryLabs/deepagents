@@ -2,6 +2,12 @@ import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 
 import type { StreamStore } from '@deepagents/context';
+import {
+  type AgentDirectory,
+  type AgentThread,
+  type ConversationId,
+  conversationNamespace,
+} from '@deepagents/sessions';
 
 import type {
   StoppableSandboxDeclaration,
@@ -12,10 +18,6 @@ import type { AgentResidency } from '../control-plane/agent-residency.ts';
 import { NonRetryableError } from '../non-retryable-error.ts';
 import type { Wake, WakeScheduler } from '../queue/wake-scheduler.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
-import type { AgentDirectory } from '../sessions/agent-directory.ts';
-import type { AgentThread } from '../sessions/agent-thread.ts';
-import { conversationNamespace } from '../sessions/agent-turn-id.ts';
-import type { ConversationId } from '../sessions/conversation-id.ts';
 import type { AdmissionScope } from '../storage/agent-storage.ts';
 import {
   type ConversationStatusProjector,

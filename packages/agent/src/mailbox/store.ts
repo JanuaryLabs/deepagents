@@ -1,4 +1,5 @@
-import type { ConversationId } from '../sessions/conversation-id.ts';
+import type { ConversationId } from '@deepagents/sessions';
+
 import type { InterAgentCommunication } from './types.ts';
 
 export interface MailboxEnqueueResult {

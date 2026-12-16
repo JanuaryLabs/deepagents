@@ -10,28 +10,26 @@ import {
   type StreamManager,
   type StreamStore,
 } from '@deepagents/context';
+import {
+  type AgentDirectory,
+  AgentThread,
+  AgentTurnId,
+  type ChildActivity,
+  type ChildProgress,
+  type ConversationDeleted,
+  type ConversationId,
+  type ConversationStatus,
+  type ConversationStatusChange,
+  type ConversationStatusEvent,
+  childActivityMetadataSchema,
+  decideConversationStatus,
+  withChildActivity,
+} from '@deepagents/sessions';
 
 import type {
   TransactionalTurnQueue,
   TurnQueue,
 } from '../../queue/turn-queue.ts';
-import type { AgentDirectory } from '../../sessions/agent-directory.ts';
-import { AgentThread } from '../../sessions/agent-thread.ts';
-import { AgentTurnId } from '../../sessions/agent-turn-id.ts';
-import type { ConversationId } from '../../sessions/conversation-id.ts';
-import {
-  type ChildActivity,
-  type ChildProgress,
-  childActivityMetadataSchema,
-} from '../../sessions/conversation-status/child-progress.ts';
-import { decideConversationStatus } from '../../sessions/conversation-status/status-decision.ts';
-import {
-  type ConversationDeleted,
-  type ConversationStatus,
-  type ConversationStatusChange,
-  type ConversationStatusEvent,
-  withChildActivity,
-} from '../../sessions/conversation-status/status.ts';
 import { turnStatusOf } from '../turn-status.ts';
 import type { ConversationStatusChangeSource } from './change-source.ts';
 

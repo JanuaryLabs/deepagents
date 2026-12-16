@@ -3,16 +3,18 @@ import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 
 import { isRecord } from '@deepagents/context';
+import {
+  type ConversationArchivedError,
+  type ConversationId,
+  type ConversationNotFoundError,
+  conversationNamespace,
+} from '@deepagents/sessions';
 
 import type { Clock } from '../../clock.ts';
 import { isNamedError } from '../../is-named-error.ts';
 import { NonRetryableError } from '../../non-retryable-error.ts';
 import type { Wake, WakeScheduler } from '../../queue/wake-scheduler.ts';
 import type { AgentPluginHost } from '../../runtime/agent-runtime.ts';
-import { conversationNamespace } from '../../sessions/agent-turn-id.ts';
-import type { ConversationArchivedError } from '../../sessions/conversation-archived-error.ts';
-import type { ConversationId } from '../../sessions/conversation-id.ts';
-import type { ConversationNotFoundError } from '../../sessions/conversation-not-found-error.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const CRON_LIFETIME_MS = 7 * DAY_MS;

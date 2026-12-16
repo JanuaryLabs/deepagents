@@ -82,7 +82,8 @@ for await (const change of await host.subscribeConversationStatus(
 | `unarchiveSession(conversation)`       | brings it back                                                            |
 | `deleteSession(conversation)`          | deletes the session, its subagent chats and their sandboxes               |
 
-The runtime refuses with named errors from the main entry:
-`ConversationNotFoundError`, `TurnNotFoundError`, `StaleTurnError`,
-`AgentThreadLimitError`, `ConversationArchivedError`,
-`ConversationNotArchivedError` and `EmptySessionTitleError`.
+The runtime refuses with named errors: `StaleTurnError` and
+`AgentThreadLimitError` from the main entry, and `ConversationNotFoundError`,
+`TurnNotFoundError`, `ConversationArchivedError`,
+`ConversationNotArchivedError` and `EmptySessionTitleError` from
+`@deepagents/sessions`.

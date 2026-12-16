@@ -1,14 +1,14 @@
 import { poll } from '@zukhruf/async';
 import pMemoize from 'p-memoize';
 
+import { AgentTurnId, type ConversationId } from '@deepagents/sessions';
+
 import type {
   Admission,
   AgentResidency,
 } from '../control-plane/agent-residency.ts';
 import { AgentThreadLimitError } from '../control-plane/agent-thread-limit-error.ts';
 import type { TurnRef } from '../queue/turn-queue.ts';
-import { AgentTurnId } from '../sessions/agent-turn-id.ts';
-import { type ConversationId } from '../sessions/conversation-id.ts';
 import type { MailboxStore } from './store.ts';
 import {
   type InterAgentCommunication,

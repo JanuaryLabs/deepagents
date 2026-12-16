@@ -3,11 +3,10 @@ import {
   type MessageFragment,
   user,
 } from '@deepagents/context';
-
 import {
   ModelOnlyContentKind,
   contentKindMetadata,
-} from '../sessions/content-kind.ts';
+} from '@deepagents/sessions';
 
 /** Codex's `TurnAborted::INTERRUPTED_GUIDANCE` (`core/src/context/turn_aborted.rs`). */
 const INTERRUPTED_GUIDANCE =

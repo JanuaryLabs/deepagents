@@ -2,6 +2,18 @@ import type { UIMessage } from 'ai';
 import { hash } from 'node:crypto';
 import { v5 as uuidv5 } from 'uuid';
 
+import {
+  AgentDirectory,
+  type AgentThread,
+  AgentTurnId,
+  type ChildActivity,
+  ConversationArchivedError,
+  type ConversationId,
+  TurnNotFoundError,
+  sessionPreview,
+  withChildActivity,
+} from '@deepagents/sessions';
+
 import type { AgentDeclaration } from '../agent.ts';
 import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
 import type {
@@ -15,15 +27,6 @@ import {
 } from '../mailbox/types.ts';
 import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
 import type { TurnInterruption } from '../runtime/turn-interruption.ts';
-import { AgentDirectory } from '../sessions/agent-directory.ts';
-import type { AgentThread } from '../sessions/agent-thread.ts';
-import { AgentTurnId } from '../sessions/agent-turn-id.ts';
-import { ConversationArchivedError } from '../sessions/conversation-archived-error.ts';
-import type { ConversationId } from '../sessions/conversation-id.ts';
-import type { ChildActivity } from '../sessions/conversation-status/child-progress.ts';
-import { withChildActivity } from '../sessions/conversation-status/status.ts';
-import { sessionPreview } from '../sessions/session-preview.ts';
-import { TurnNotFoundError } from '../sessions/turn-not-found-error.ts';
 import { AgentDeclarationRegistry } from './agent-declaration-registry.ts';
 import { AgentHistoryForker } from './agent-history-forker.ts';
 import type { AgentResidency } from './agent-residency.ts';

@@ -3,15 +3,17 @@ import {
   type ContextStore,
   type StreamStore,
 } from '@deepagents/context';
+import {
+  AgentDirectory,
+  AgentThread,
+  type ConversationId,
+  ConversationNotFoundError,
+  isPausedHead,
+} from '@deepagents/sessions';
 
 import type { AdmittedMessageStore } from '../admitted-messages/store.ts';
 import type { TransactionalMailboxStore } from '../mailbox/store.ts';
 import type { TransactionalTurnQueue, TurnRef } from '../queue/turn-queue.ts';
-import { AgentDirectory } from '../sessions/agent-directory.ts';
-import { AgentThread } from '../sessions/agent-thread.ts';
-import { isPausedHead } from '../sessions/approval-predicates.ts';
-import type { ConversationId } from '../sessions/conversation-id.ts';
-import { ConversationNotFoundError } from '../sessions/conversation-not-found-error.ts';
 import type {
   AdmissionScope,
   AgentStorage,

@@ -7,6 +7,7 @@ import {
   type StreamManager,
   type StreamStatus,
 } from '@deepagents/context';
+import type { AgentDirectory, AgentThread } from '@deepagents/sessions';
 
 import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
 import {
@@ -16,8 +17,6 @@ import {
 } from '../mailbox/types.ts';
 import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
 import type { ApprovalController } from '../runtime/approval-controller.ts';
-import type { AgentDirectory } from '../sessions/agent-directory.ts';
-import type { AgentThread } from '../sessions/agent-thread.ts';
 
 export const listedAgentStatusSchema = z.union([
   z.enum(['pending_init', 'running', 'interrupted', 'shutdown', 'not_found']),

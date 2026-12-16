@@ -1,7 +1,7 @@
 import { type SandboxContext, SandboxNotFoundError } from '@deepagents/sandbox';
+import { ConversationNotFoundError } from '@deepagents/sessions';
 
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
-import { ConversationNotFoundError } from '../sessions/conversation-not-found-error.ts';
 
 type Acquisition = () => Promise<ZukhrufSandbox>;
 

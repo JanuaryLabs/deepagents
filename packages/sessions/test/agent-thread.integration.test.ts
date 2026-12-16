@@ -1,7 +1,7 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 
-import { AgentPath, AgentThread } from '@deepagents/agent';
+import { AgentPath, AgentThread } from '@deepagents/sessions';
 
 test('agent threads round-trip the reserved metadata without disturbing other fields', () => {
   const thread = new AgentThread({

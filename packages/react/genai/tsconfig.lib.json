@@ -41,10 +41,13 @@
       "path": "../../context/tsconfig.lib.json"
     },
     {
-      "path": "../../agent/tsconfig.lib.json"
+      "path": "../../sessions/tsconfig.lib.json"
     },
     {
       "path": "../../sandbox/tsconfig.lib.json"
+    },
+    {
+      "path": "../../agent/tsconfig.lib.json"
     }
   ]
 }

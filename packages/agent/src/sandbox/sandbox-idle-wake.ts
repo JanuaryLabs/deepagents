@@ -1,4 +1,4 @@
-import type { ConversationId } from '../sessions/conversation-id.ts';
+import type { ConversationId } from '@deepagents/sessions';
 
 /** A due stop of a chat's sandbox, armed when the chat went idle. */
 export interface SandboxIdleWake {

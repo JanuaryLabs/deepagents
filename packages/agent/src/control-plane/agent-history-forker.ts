@@ -8,8 +8,8 @@ import {
   isRecord,
   isSyntheticReminderMessage,
 } from '@deepagents/context';
+import type { AgentThread } from '@deepagents/sessions';
 
-import type { AgentThread } from '../sessions/agent-thread.ts';
 import type { ForkTurns } from './fork-turns.ts';
 
 interface HistoryForkRecord {

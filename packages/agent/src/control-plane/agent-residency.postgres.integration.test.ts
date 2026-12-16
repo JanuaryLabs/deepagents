@@ -13,12 +13,12 @@ import {
   type AgentHost,
   AgentRuntime,
   AgentThreadLimitError,
-  type ConversationId,
   PostgresAgentStorage,
   Team,
   defineAgent,
   defineStack,
 } from '@deepagents/agent';
+import type { ConversationId } from '@deepagents/sessions';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';

@@ -17,7 +17,6 @@ import {
   type AgentHost,
   AgentRuntime,
   AgentThreadLimitError,
-  type ConversationId,
   EmbeddedAgentStorage,
   SqliteMailboxStore,
   Team,
@@ -27,6 +26,7 @@ import {
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import type { ConversationId } from '@deepagents/sessions';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

@@ -1395,7 +1395,7 @@ lifecycle}` per member.
   and a host lists its preview. With it, a root turn of a session that has a preview and no stored
   title starts a title call beside the turn, after `chat()` returns its stream:
   `generateText` with `Output.object({ title })`, the title prompt context's `role()` rendered
-  (`runtime/session-title.ts`), and the chain's first user message as `sessionText` normalizes it
+  (`SessionTitles` in `@deepagents/sessions`, `packages/sessions/src/session-title.ts`), and the chain's first user message as `sessionText` normalizes it
   (markers of attached uploads dropped, whitespace collapsed, not cut), with the turn's resolved
   `providerOptions` and telemetry under `functionId: 'zukhruf.session-title'`. The turn never
   waits for it, so the answer, its write and its usage end as they would without it (#6449). A
@@ -1595,9 +1595,9 @@ work({concurrency?}) → AsyncDisposable }`.
   initialization; removed files pause rather than delete their durable tasks. The AgentHost
   adapter supports new- and existing-conversation targets; other execution targets remain
   application choices rather than scheduler concepts.
-- `control-plane/agent-path.ts`, `agent-thread.ts`, and `agent-directory.ts` — canonical rooted
-  addressing, durable thread identity, and ContextStore-backed tree discovery.
-  `agent-status-projector.ts`
+- `@deepagents/sessions` (`packages/sessions/src/agent-path.ts`, `agent-thread.ts`, and
+  `agent-directory.ts`) — canonical rooted addressing, durable thread identity, and
+  ContextStore-backed tree discovery. `control-plane/agent-status-projector.ts`
   translates transcript and stream state into agent-list status and terminal mail without leaking
   `ContextEngine` into `AgentControlPlane`. `collaboration/spawn-agent.ts`, `message-tools.ts`,
   `list-agents.ts`, `wait-agent.ts`, and `interrupt-agent.ts` are thin model-facing adapters over

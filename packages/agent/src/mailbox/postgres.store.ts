@@ -6,8 +6,8 @@ import {
   PostgresStoreDatabase,
   type PostgresTransaction,
 } from '@deepagents/context';
+import type { ConversationId } from '@deepagents/sessions';
 
-import { type ConversationId } from '../sessions/conversation-id.ts';
 import { communicationSchema } from './communication-schema.ts';
 import { declaration } from './ddl.postgres.ts';
 import {

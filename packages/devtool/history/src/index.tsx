@@ -16,16 +16,16 @@ import {
   useState,
 } from 'react';
 
+import type { AgentHistoryItem } from '@deepagents/agent';
+import type { ConversationOwnerEvent } from '@deepagents/agent/http';
+import type { ScheduledChange } from '@deepagents/agent/schedules';
 import type {
-  AgentHistoryItem,
   ChildActivity,
   ChildProgress,
   ConversationStatus,
-} from '@deepagents/agent';
-import type { ConversationOwnerEvent } from '@deepagents/agent/http';
-import type { ScheduledChange } from '@deepagents/agent/schedules';
+} from '@deepagents/sessions';
 
-export type { ConversationStatus } from '@deepagents/agent';
+export type { ConversationStatus } from '@deepagents/sessions';
 
 /** One event of the runtime's `GET /events`, as `ZukhrufChatTransport.events()` yields it. */
 export type RuntimeEvent =

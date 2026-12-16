@@ -44,7 +44,7 @@ interface OpenTurn {
  * error. `current.question` is set only when the current turn is a user's
  * submitted question.
  */
-interface SessionSource {
+export interface SessionSource {
   readonly chain: readonly UIMessage[];
   readonly streams: ReadonlyMap<
     string,

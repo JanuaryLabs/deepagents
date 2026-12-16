@@ -13,6 +13,7 @@
 @source "../../../../react/genai";
 @source "../../../../react/input";
 @source "../../../../sandbox";
+@source "../../../../sessions";
 @source "../../../history";
 /* nx-tailwind-sources:end */
 @import "@zukhruf/shadcn/styles.css";

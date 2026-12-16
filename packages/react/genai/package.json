@@ -66,6 +66,7 @@
     "@base-ui/react": "^1.9.0",
     "@deepagents/agent": "7.16.0",
     "@deepagents/sandbox": "7.16.0",
+    "@deepagents/sessions": "7.16.0",
     "@rolldown/plugin-babel": "^0.2.3",
     "@sinonjs/fake-timers": "^15.4.0",
     "@tailwindcss/vite": "^4.3.3",

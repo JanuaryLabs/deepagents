@@ -11,15 +11,15 @@ import {
   type ContextStore,
   assistant,
 } from '@deepagents/context';
+import {
+  type ConversationId,
+  hasUnansweredApprovals,
+  isPausedHead,
+} from '@deepagents/sessions';
 
 import type { AgentResidency } from '../control-plane/agent-residency.ts';
 import { AgentThreadLimitError } from '../control-plane/agent-thread-limit-error.ts';
 import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
-import {
-  hasUnansweredApprovals,
-  isPausedHead,
-} from '../sessions/approval-predicates.ts';
-import type { ConversationId } from '../sessions/conversation-id.ts';
 import type { ZukhrufToolSet } from '../tool.ts';
 
 export interface ApprovalControllerOptions {

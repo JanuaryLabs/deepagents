@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { ConversationId } from '../sessions/conversation-id.ts';
+import type { ConversationId } from '@deepagents/sessions';
 
 export const MessageDeliveryModes = {
   QueueOnly: 'queue-only',

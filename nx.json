@@ -110,6 +110,7 @@
           "@deepagents/context",
           "@deepagents/sandbox",
           "@deepagents/providers",
+          "@deepagents/sessions",
           "@deepagents/elements",
           "@deepagents/devtool-history",
           "@deepagents/evals",

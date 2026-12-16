@@ -22,6 +22,9 @@
       "path": "./packages/providers"
     },
     {
+      "path": "./packages/sessions"
+    },
+    {
       "path": "./packages/compaction"
     },
     {

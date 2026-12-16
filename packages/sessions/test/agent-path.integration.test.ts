@@ -1,7 +1,7 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 
-import { AgentPath } from '@deepagents/agent';
+import { AgentPath } from '@deepagents/sessions';
 
 test('agent paths keep siblings absolute and resolve relative names as descendants', () => {
   assert.equal(AgentPath.parse('/root/reviewer').toString(), '/root/reviewer');

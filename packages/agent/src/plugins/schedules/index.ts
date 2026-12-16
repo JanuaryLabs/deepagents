@@ -2,13 +2,14 @@ import { isToolUIPart } from 'ai';
 import type { JobPollingOptions, PgBoss } from 'pg-boss';
 import { z } from 'zod';
 
+import type { ConversationId } from '@deepagents/sessions';
+
 import {
   AgentPluginCapability,
   type AgentPluginDefinition,
   type AgentPluginHost,
   type AgentPluginInitialization,
 } from '../../runtime/agent-runtime.ts';
-import type { ConversationId } from '../../sessions/conversation-id.ts';
 import {
   type CreateScheduledTaskInput,
   type ScheduledExecutionObservation,

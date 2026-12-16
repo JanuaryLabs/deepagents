@@ -5,6 +5,7 @@ import { quote } from 'shlex';
 import z from 'zod';
 
 import { reminder } from '@deepagents/context';
+import { attachedUploads } from '@deepagents/sessions';
 
 import type { ZukhrufSandbox } from '../../agent.ts';
 import type {
@@ -12,7 +13,6 @@ import type {
   AgentPluginHost,
   AgentPluginInitialization,
 } from '../../runtime/agent-runtime.ts';
-import { attachedUploads } from '../../sessions/attached-uploads.ts';
 import type { TurnContext } from '../../turn-context.ts';
 
 const extensionByMediaType = {

@@ -1,9 +1,10 @@
 import type { Telemetry, TelemetryOptions } from 'ai';
 
+import type { ConversationId } from '@deepagents/sessions';
+
 import type { AgentDeclaration } from '../../agent.ts';
 import type { Team } from '../../collaboration/team.ts';
 import type { AgentDeclarationRegistry } from '../../control-plane/agent-declaration-registry.ts';
-import type { ConversationId } from '../../sessions/conversation-id.ts';
 import type { ZukhrufToolSet } from '../../tool.ts';
 import type { TurnContext } from '../../turn-context.ts';
 import type {

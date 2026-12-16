@@ -8,11 +8,11 @@ import type { TestContext } from 'node:test';
 import { type Db, PgBoss, fromPglite } from 'pg-boss';
 
 import {
-  type ConversationId,
   type ConversationStatusChangeHint,
   type ConversationStatusChangeSource,
   PgBossConversationStatusChangeSource,
 } from '@deepagents/agent';
+import type { ConversationId } from '@deepagents/sessions';
 
 const testPostgres = new Postgres({ environment: process.env });
 

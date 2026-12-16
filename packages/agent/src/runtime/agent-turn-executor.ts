@@ -29,6 +29,14 @@ import {
   elementsFragment,
   elementsStreamTransform,
 } from '@deepagents/elements/context';
+import {
+  type AgentThread,
+  type ConversationId,
+  ModelOnlyContentKind,
+  type SessionTitles,
+  contentKindMetadata,
+  sessionText,
+} from '@deepagents/sessions';
 
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 import type { Clock } from '../clock.ts';
@@ -38,14 +46,6 @@ import type { AgentControlPlane } from '../control-plane/agent-control-plane.ts'
 import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
 import type { InterAgentCommunication } from '../mailbox/types.ts';
 import type { ConsumeContext, TurnRef } from '../queue/turn-queue.ts';
-import type { AgentThread } from '../sessions/agent-thread.ts';
-import {
-  ModelOnlyContentKind,
-  contentKindMetadata,
-} from '../sessions/content-kind.ts';
-import type { ConversationId } from '../sessions/conversation-id.ts';
-import { sessionText } from '../sessions/session-preview.ts';
-import type { SessionTitles } from '../sessions/session-title.ts';
 import type { TurnContext } from '../turn-context.ts';
 import type { ApprovalController } from './approval-controller.ts';
 import { createCompaction } from './compaction.ts';

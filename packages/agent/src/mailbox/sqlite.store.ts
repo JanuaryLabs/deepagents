@@ -2,7 +2,8 @@ import { transaction } from '@zukhruf/sqlite-transaction';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 
-import { type ConversationId } from '../sessions/conversation-id.ts';
+import type { ConversationId } from '@deepagents/sessions';
+
 import { communicationSchema } from './communication-schema.ts';
 import { declaration } from './ddl.sqlite.ts';
 import {

@@ -1,6 +1,5 @@
 import type { StreamStatus } from '@deepagents/context';
-
-import type { SessionTurnStatus } from '../sessions/session-read.ts';
+import type { SessionTurnStatus } from '@deepagents/sessions';
 
 /** A turn stream's status in the words of the session read. */
 export const turnStatusOf: Record<StreamStatus, SessionTurnStatus> = {

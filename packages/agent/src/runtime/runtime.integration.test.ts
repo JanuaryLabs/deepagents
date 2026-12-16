@@ -38,10 +38,7 @@ import {
   type AgentPluginHost,
   AgentRuntime,
   type AgentStack,
-  AgentThread,
   type ClientToolSet,
-  type ConversationActiveFlag,
-  type ConversationStatus,
   MessageDeliveryModes,
   PgBossConversationStatusChangeSource,
   PgBossTurnQueue,
@@ -75,6 +72,11 @@ import {
   createBashTool,
 } from '@deepagents/sandbox';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import {
+  AgentThread,
+  type ConversationActiveFlag,
+  type ConversationStatus,
+} from '@deepagents/sessions';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

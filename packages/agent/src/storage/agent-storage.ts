@@ -3,6 +3,10 @@ import type {
   StreamManager,
   StreamStore,
 } from '@deepagents/context';
+import type {
+  DeletedConversationStore,
+  DeletedConversations,
+} from '@deepagents/sessions';
 
 import type { AdmittedMessageStore } from '../admitted-messages/store.ts';
 import type {
@@ -19,10 +23,6 @@ import type {
   WakeScheduler,
 } from '../queue/wake-scheduler.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
-import type {
-  DeletedConversationStore,
-  DeletedConversations,
-} from '../sessions/deleted-conversations/store.ts';
 
 /** An agent tree: the root conversation and every sub-agent under it. */
 export interface AgentTree {

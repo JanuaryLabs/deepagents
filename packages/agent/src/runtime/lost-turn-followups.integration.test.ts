@@ -27,7 +27,6 @@ import {
   type AgentDeclaration,
   type AgentHost,
   AgentRuntime,
-  type ConversationStatus,
   PgBossTurnQueue,
   SqliteMailboxStore,
   type TurnRef,
@@ -36,6 +35,7 @@ import {
   defineTool,
 } from '@deepagents/agent';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import type { ConversationStatus } from '@deepagents/sessions';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

@@ -2,14 +2,16 @@ import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 
 import type { StreamStatus, StreamStore } from '@deepagents/context';
+import {
+  type AgentDirectory,
+  type AgentThread,
+  type ConversationId,
+  conversationNamespace,
+} from '@deepagents/sessions';
 
 import { isNonRetryableError } from '../non-retryable-error.ts';
 import type { SettleIntent, SettleQueue } from '../queue/settle-intent.ts';
 import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
-import type { AgentDirectory } from '../sessions/agent-directory.ts';
-import type { AgentThread } from '../sessions/agent-thread.ts';
-import { conversationNamespace } from '../sessions/agent-turn-id.ts';
-import type { ConversationId } from '../sessions/conversation-id.ts';
 import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
 
 /**

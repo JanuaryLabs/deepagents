@@ -1,4 +1,4 @@
-import type { ConversationId } from '../../sessions/conversation-id.ts';
+import type { ConversationId } from '@deepagents/sessions';
 
 /**
  * Cross-process wake hints for conversation status.

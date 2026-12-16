@@ -13,6 +13,7 @@ chat flows, and Text2SQL assistants.
 | `@deepagents/evals`            | Run LLM evals with datasets, scorers, persistence, and reports.                                                                           |
 | `@deepagents/agent`            | Declare and run durable background agents with the Zukhruf runtime and its plugins.                                                       |
 | `@deepagents/providers`        | Call Claude and Codex through a user's own subscription, with per-user accounts and token refresh (`/claude`, `/codex`).                  |
+| `@deepagents/sessions`         | Define what a session is on any engine: conversation tree, turn ids, session errors, tombstones, session read and status events.          |
 | `@deepagents/experimental`     | Ship unstable surfaces, such as the coding-agent reminders, before they graduate into stable packages.                                    |
 | `@deepagents/sandbox`          | Run agent commands apart from the host: Docker, Apple container, microsandbox, Daytona, host and virtual sandboxes, and the bash toolkit. |
 | `@deepagents/text2sql`         | Convert natural language to SQL, index database schemas, and run validated SQL through the package `sql` CLI inside a sandbox.            |

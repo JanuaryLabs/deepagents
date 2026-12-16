@@ -13,7 +13,6 @@ import {
   AgentRuntime,
   type ConsumeContext,
   type ConsumeOptions,
-  type ConversationId,
   type InterAgentCommunication,
   type MailboxEnqueueResult,
   MessageDeliveryModes,
@@ -31,6 +30,7 @@ import {
   SqliteStreamStore,
   isRecord,
 } from '@deepagents/context';
+import type { ConversationId } from '@deepagents/sessions';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

@@ -1,4 +1,4 @@
-import type { ConversationId } from '../sessions/conversation-id.ts';
+import type { ConversationId } from '@deepagents/sessions';
 
 /** A settle follow-up still owed to one turn of a conversation, once that turn has settled. */
 export interface SettleIntent {

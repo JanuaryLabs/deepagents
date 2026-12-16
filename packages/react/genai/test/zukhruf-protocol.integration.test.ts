@@ -20,9 +20,7 @@ import { z } from 'zod';
 import {
   type AgentHistoryItem,
   AgentRuntime,
-  type ChildProgress,
   EmbeddedAgentStorage,
-  type SessionRead,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -47,6 +45,7 @@ import {
   useAgentStatus,
 } from '@deepagents/react-genai';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import type { ChildProgress, SessionRead } from '@deepagents/sessions';
 
 // Each test starts a runtime on SQLite and runs real turns.
 vi.setConfig({ testTimeout: 30_000 });
