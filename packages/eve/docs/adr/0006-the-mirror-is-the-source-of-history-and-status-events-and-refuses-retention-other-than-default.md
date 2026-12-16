@@ -2,6 +2,16 @@
 
 Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved).
 
+Update 2026-12-16 (#8799 step 3): step 3 built the registry, the lines, the leader and the status feed. Where it differs from the text below:
+
+- The mirror opens with `SessionMirror.open({ pool, client, schema? })` after the host applies `SessionMirror.declaration(schema)` with `rows: 'keep'` and runs `PostgresStore.install` of `@zukhruf/mutex/postgres` on the same schema, as every Postgres store of the repo opens (schema-drift check, no DDL), rather than a constructor.
+- It takes no `store` and no `tombstones` yet: the chat-store projection (and with it the head message, so `waitingOnApproval` and `waitingOnUserInput`, and the `child` progress of a change) is not built. The feed carries `change` events decided from `turn.started` and `turn.settled` (`cancelled` as `interrupted`); `turn.paused` decides nothing yet.
+- `$retention` is read from `workflow.workflow_runs.attributes` (Open R8 not probed), so the mirror's pool must reach the world's database. A run with no `$retention` attribute keeps its data: that is how eve records `"default"` (probe-mirror, point 4).
+- The fencing token is checked per session: each line's transaction sets the session row's epoch only when it is not above the term's, so commits of different sessions do not queue on one row.
+- A child whose retention is not `"default"` makes `run` reject with `RetentionNotDefaultError`; only a root refusal is tested.
+- The cursor stored is eve's `meta.next` when a reader gives it, else the line plus one, as eve's `SessionEventMeta` asks.
+- The parity test against the old projector is not written: ADR 0001 says the two engines never import each other "in source or tests", which a test in this package that runs `@deepagents/agent` would break.
+
 ## Context
 
 eve 1.16.0 has no session list, no title, archive or delete route, and no cross-session feed (`channels/eve.mdx` route table; probe-mirror). Our UI needs all of them: `/history`, the session read, `/events` with `ConversationStatusEvent` (`@deepagents/sessions`).

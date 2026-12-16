@@ -13,6 +13,12 @@
   "references": [
     {
       "path": "../sandbox/tsconfig.lib.json"
+    },
+    {
+      "path": "../context/tsconfig.lib.json"
+    },
+    {
+      "path": "../sessions/tsconfig.lib.json"
     }
   ]
 }

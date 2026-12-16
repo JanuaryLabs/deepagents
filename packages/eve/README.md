@@ -1,6 +1,6 @@
 # @deepagents/eve
 
-> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Every other subpath below is still the API on paper.
+> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Step 3 built `/mirror` in part: the registry, the lines, the leader and the status feed; how it differs from the API below is in ADR 0006's update. Every other subpath below is still the API on paper.
 
 The engine host on self-hosted eve. Each subpath is one adapter that plugs a gap package (`@deepagents/sessions`, `@deepagents/team`) or `@deepagents/sandbox` into one eve seam. `@deepagents/providers` needs none. The old engine, `@deepagents/agent`, runs beside it until the last consumer moves (strangler fig); then this package takes the name `@deepagents/agent` (ADR 0002).
 
