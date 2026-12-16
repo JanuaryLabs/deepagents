@@ -24,7 +24,7 @@ deepagents exists to fill AI SDK gaps. Once upstream covers a concept, we stop o
   - AGENTS.md "Force the deployment into the design": several processes on any number of hosts, with ownership in the shared store.
   - Self-hosted deploy target: a service that runs only on Vercel's platform cannot replace self-hosted code.
   - Postgres-backed stores take a host-supplied `pg.Pool` only.
-  - Owner decision, 2026-11-26: no Vercel Workflow (`workflow`, `@workflow/*`, `@ai-sdk/workflow`, `@ai-sdk/workflow-harness`, eve). pg-boss stays.
+  - Owner decision, 2026-11-26: no Vercel Workflow (`workflow`, `@workflow/*`, `@ai-sdk/workflow`, `@ai-sdk/workflow-harness`, eve). Its only reason is no deploy on Vercel (owner, 2026-12-06); self-hosted eve and the self-hosted Workflow worlds meet it, so it blocks no row. The #7360 probe (2026-12-16) ran eve 1.16.0 on two processes over a Postgres world built on a host `pg.Pool`: eve's durable core passed, so its engine rows are `covered`, and the rows where regenerate, owned history and the events feed, or Codex's queue-only team answers stay ours are `partial`. eve is the target backbone (#8732 splits the engine first).
 - `gap`: nothing upstream does it. Keep ours.
 - `domain`: not an AI SDK concern.
 
