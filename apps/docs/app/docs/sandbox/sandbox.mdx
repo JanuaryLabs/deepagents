@@ -104,6 +104,12 @@ on one engine reach the same sandboxes.
   sandbox when it runs, starts it when it is stopped, and creates it when there
   is none. Two callers that open the same chat at once get the same sandbox.
   The environment's options apply only when `open` creates the sandbox.
+- `resume(chat)` returns a handle to the chat's existing sandbox: it attaches
+  when the sandbox runs and starts it when it is stopped, but never creates
+  one. It rejects with `SandboxNotFoundError` when the chat has no sandbox, and
+  runs `readiness` as `open` does. On Daytona it finds the sandbox by a name
+  search that can lag a few seconds behind a create; a virtual environment
+  resumes only the chats it opened itself.
 - `delete(chat)` removes the sandbox and everything in it outside its volumes.
   It never starts the sandbox, never touches a volume, and resolves when there
   is no sandbox.

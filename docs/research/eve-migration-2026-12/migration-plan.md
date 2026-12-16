@@ -102,7 +102,7 @@ Contract: one `@deepagents/sandbox` environment backs every eve session's sandbo
 | eve provider                                    | `@deepagents/sandbox`                                                                                                                                     |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `start`                                         | `environment.open({ chatId: session.id, userId })`, which already creates the sandbox when there is none and is safe under concurrent opens (types.ts:99) |
-| `resume`                                        | `ChatSandbox.resume()`; a `SandboxNotFoundError` becomes `SandboxSessionGoneError`                                                                        |
+| `resume`                                        | `environment.resume(chat)` (sandbox ADR 0007, #8798); a `SandboxNotFoundError` becomes `SandboxSessionGoneError`                                          |
 | `onSessionIdle`                                 | `environment.stop`                                                                                                                                        |
 | `onSessionEnd`                                  | `environment.delete`                                                                                                                                      |
 | `connection.close`                              | `ChatSandbox.close()`                                                                                                                                     |
