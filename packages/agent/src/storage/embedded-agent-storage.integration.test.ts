@@ -15,14 +15,16 @@ import {
   AdmissionScopeError,
   AgentRuntime,
   EmbeddedAgentStorage,
-  InterAgentCommunicationTypes,
   type SandboxIdleWake,
   type TurnRef,
   type Wake,
-  createInterAgentCommunication,
   defineAgent,
   defineStack,
 } from '@deepagents/agent';
+import {
+  InterAgentCommunicationTypes,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { textResult } from '../testing/stream-results.fixture.ts';

@@ -11,16 +11,16 @@ import type {
   AgentThread,
   ConversationId,
 } from '@deepagents/sessions';
-
-import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
-import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
-import type { ApprovalController } from '../runtime/approval-controller.ts';
-import type { ListedAgent, ListedAgentStatus } from '../team/listed-agent.ts';
+import type { ListedAgent, ListedAgentStatus } from '@deepagents/team';
 import {
   InterAgentCommunicationTypes,
   MessageDeliveryModes,
   createInterAgentCommunication,
-} from '../team/mailbox/types.ts';
+} from '@deepagents/team';
+
+import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
+import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
+import type { ApprovalController } from '../runtime/approval-controller.ts';
 
 export interface AgentStatusProjectorOptions {
   store: ContextStore;

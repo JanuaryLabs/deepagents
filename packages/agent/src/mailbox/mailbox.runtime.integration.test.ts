@@ -13,15 +13,17 @@ import { z } from 'zod';
 import {
   type AgentDeclaration,
   AgentRuntime,
-  MessageDeliveryModes,
   PgBossTurnQueue,
-  SqliteMailboxStore,
   TurnQueue,
   type TurnRef,
-  createInterAgentCommunication,
   defineStack,
 } from '@deepagents/agent';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import {
+  MessageDeliveryModes,
+  SqliteMailboxStore,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

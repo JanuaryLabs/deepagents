@@ -7,19 +7,17 @@ import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
-import {
-  AgentRuntime,
-  MessageDeliveryModes,
-  SqliteMailboxStore,
-  createInterAgentCommunication,
-  defineAgent,
-  defineStack,
-} from '@deepagents/agent';
+import { AgentRuntime, defineAgent, defineStack } from '@deepagents/agent';
 import {
   InMemoryContextStore,
   SqliteStreamStore,
   type StreamUpdater,
 } from '@deepagents/context';
+import {
+  MessageDeliveryModes,
+  SqliteMailboxStore,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

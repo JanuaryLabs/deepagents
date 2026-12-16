@@ -25,6 +25,7 @@
     "@deepagents/agent": "*",
     "@deepagents/context": "*",
     "@deepagents/sandbox": "*",
+    "@deepagents/team": "*",
     "ai": "^7.1.0"
   }
 }

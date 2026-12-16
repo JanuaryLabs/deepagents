@@ -13,6 +13,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type AgentHost,
   AgentRuntime,
+  defineAgent,
+  defineStack,
+} from '@deepagents/agent';
+import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { type BashToolkitTools } from '@deepagents/sandbox';
+import {
   CodeModeTools,
   DirectTools,
   MessageDeliveryModes,
@@ -24,11 +30,7 @@ import {
   WaitBounds,
   Waiting,
   createInterAgentCommunication,
-  defineAgent,
-  defineStack,
-} from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
-import { type BashToolkitTools } from '@deepagents/sandbox';
+} from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

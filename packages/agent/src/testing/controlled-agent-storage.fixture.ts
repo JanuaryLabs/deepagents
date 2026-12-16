@@ -6,7 +6,6 @@ import {
   AdmittedMessageStore,
   AgentStorage,
   type AgentTree,
-  type MailboxStore,
   type SandboxIdleWake,
   type SettleQueue,
   type TurnQueue,
@@ -18,6 +17,7 @@ import type {
   StreamStore,
 } from '@deepagents/context';
 import { DeletedConversationStore } from '@deepagents/sessions';
+import { type MailboxStore } from '@deepagents/team';
 
 import { ControlledSettleQueues } from './controlled-settle-queues.fixture.ts';
 

@@ -2,21 +2,21 @@ import { poll } from '@zukhruf/async';
 import pMemoize from 'p-memoize';
 
 import { AgentTurnId, type ConversationId } from '@deepagents/sessions';
+import {
+  AgentThreadLimitError,
+  type InterAgentCommunication,
+  InterAgentCommunicationTypes,
+  type MailboxStore,
+  type MessageDeliveryMode,
+  MessageDeliveryModes,
+  assertCommunication,
+} from '@deepagents/team';
 
 import type {
   Admission,
   AgentResidency,
 } from '../control-plane/agent-residency.ts';
 import type { TurnRef } from '../queue/turn-queue.ts';
-import { AgentThreadLimitError } from '../team/agent-thread-limit-error.ts';
-import type { MailboxStore } from '../team/mailbox/store.ts';
-import {
-  type InterAgentCommunication,
-  InterAgentCommunicationTypes,
-  type MessageDeliveryMode,
-  MessageDeliveryModes,
-  assertCommunication,
-} from '../team/mailbox/types.ts';
 
 export interface MailboxCoordinatorOptions {
   store: MailboxStore;

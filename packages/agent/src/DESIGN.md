@@ -663,7 +663,7 @@ instead of introducing a Runner or separate thread database:
   the current agent may spawn. `AgentTurnExecutor` injects the team's collaboration tools for every
   turn; by default those are the AI SDK `spawn_agent`, `send_message`, `followup_task`,
   `wait_agent`, `interrupt_agent`, and `list_agents` tools.
-- The stack recipe’s `multiAgent` field takes a `Team` (`team/team.ts`), the collaboration
+- The stack recipe’s `multiAgent` field takes a `Team` (`@deepagents/team`, `packages/team/src/team.ts`), the collaboration
   capabilities a tree of agents shares; omitted, it is `Team.codex()`. A team always has `Spawning`
   (`spawn_agent`), since every other capability acts on spawned agents. `.with()` returns a team
   that also has `DirectMessaging` (`send_message`, `followup_task`), `Waiting` (`wait_agent`, within
@@ -1599,11 +1599,11 @@ work({concurrency?}) → AsyncDisposable }`.
   `agent-directory.ts`) — canonical rooted addressing, durable thread identity, and
   ContextStore-backed tree discovery. `control-plane/agent-status-projector.ts`
   translates transcript and stream state into agent-list status and terminal mail without leaking
-  `ContextEngine` into `AgentControlPlane`. `team/spawn-agent.ts`, `message-tools.ts`,
-  `list-agents.ts`, `wait-agent.ts`, and `interrupt-agent.ts` are thin model-facing adapters over
-  `TeamControl` (`team/team-control.ts`), which `AgentControlPlane` implements. These collaborators and adapters are package-internal; the customer barrel
+  `ContextEngine` into `AgentControlPlane`. `@deepagents/team` (`packages/team/src/spawn-agent.ts`, `message-tools.ts`,
+  `list-agents.ts`, `wait-agent.ts`, and `interrupt-agent.ts`) holds the thin model-facing adapters over
+  `TeamControl` (`team-control.ts`), which `AgentControlPlane` implements. The projector is package-internal and the adapters are internal to `@deepagents/team`; the customer barrel
   exposes the runtime, DSL, domain values, and store/queue ports and adapters.
-- `team/mailbox/` and `mailbox/coordinator.ts` — caller-owned durable `MailboxStore` / `SqliteMailboxStore` / `PostgresMailboxStore`, stable communication IDs,
+- `@deepagents/team` (`packages/team/src/mailbox/`) and `mailbox/coordinator.ts` — caller-owned durable `MailboxStore` / `SqliteMailboxStore` / `PostgresMailboxStore`, stable communication IDs,
   durable-before-wake delivery, FIFO drain, and a transactional begin/enqueue-active/end
   handoff keyed by the active turn's stream ID. This tiny activity record orders queue-only delivery
   across worker processes and rejects stale end-turn attempts; it is not a thread store, execution

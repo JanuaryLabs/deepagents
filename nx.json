@@ -111,6 +111,7 @@
           "@deepagents/sandbox",
           "@deepagents/providers",
           "@deepagents/sessions",
+          "@deepagents/team",
           "@deepagents/elements",
           "@deepagents/devtool-history",
           "@deepagents/evals",

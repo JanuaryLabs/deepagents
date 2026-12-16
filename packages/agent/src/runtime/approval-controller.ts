@@ -16,10 +16,10 @@ import {
   hasUnansweredApprovals,
   isPausedHead,
 } from '@deepagents/sessions';
+import { AgentThreadLimitError } from '@deepagents/team';
 
 import type { AgentResidency } from '../control-plane/agent-residency.ts';
 import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
-import { AgentThreadLimitError } from '../team/agent-thread-limit-error.ts';
 import type { ZukhrufToolSet } from '../tool.ts';
 
 export interface ApprovalControllerOptions {

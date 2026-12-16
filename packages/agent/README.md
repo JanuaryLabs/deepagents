@@ -184,8 +184,10 @@ const stack = defineStack(async (resources) => ({
 }));
 ```
 
-`multiAgent` takes a `Team`, the collaboration tools and guidance every agent
-of the tree gets; omitted, it is `Team.codex()`, all six tools.
+`multiAgent` takes a `Team` from [`@deepagents/team`](../team/README.md), the
+collaboration tools and guidance every agent of the tree gets; omitted, it is
+`Team.codex()`, all six tools. The mailbox stores, the communication types and
+`AgentThreadLimitError` come from `@deepagents/team` too.
 
 Multi-agent mode: every turn of the root and of each subagent ends its system
 prompt with Codex's `<multi_agent_mode>` message, apart from the guidance, so a
@@ -370,8 +372,8 @@ sub-agent turn whose tree has no free agent slot answers 429
 answers 409 `zukhruf/session-archived`, an unarchive of a session that is
 not archived answers 409 `zukhruf/session-not-archived`, and a title that is
 empty once trimmed answers 400 `zukhruf/session-title-empty`. Hosts that call the
-runtime directly catch the same refusals as `StaleTurnError` and
-`AgentThreadLimitError` from the main entry, and `ConversationNotFoundError`,
+runtime directly catch the same refusals as `StaleTurnError` from the main entry,
+`AgentThreadLimitError` from [`@deepagents/team`](../team/README.md), and `ConversationNotFoundError`,
 `TurnNotFoundError`, `ConversationArchivedError`,
 `ConversationNotArchivedError` and `EmptySessionTitleError` from
 [`@deepagents/sessions`](../sessions/README.md).

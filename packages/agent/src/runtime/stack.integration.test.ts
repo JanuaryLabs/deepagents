@@ -13,7 +13,6 @@ import {
   type AgentPluginDefinition,
   AgentRuntime,
   PgBossTurnQueue,
-  SqliteMailboxStore,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -21,6 +20,7 @@ import {
 import { type HttpEnv, http } from '@deepagents/agent/http';
 import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { textResult } from '../testing/stream-results.fixture.ts';

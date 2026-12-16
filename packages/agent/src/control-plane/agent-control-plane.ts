@@ -13,29 +13,28 @@ import {
   sessionPreview,
   withChildActivity,
 } from '@deepagents/sessions';
+import type {
+  AgentActor,
+  InterAgentCommunicationType,
+  ListedAgent,
+  ListedAgentStatus,
+  MessageDeliveryMode,
+  SpawnAgentInput,
+  SpawnAgentOutput,
+  TeamControl,
+} from '@deepagents/team';
+import {
+  AgentHistoryForker,
+  AgentThreadLimitError,
+  InterAgentCommunicationTypes,
+  MessageDeliveryModes,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import type { AgentDeclaration } from '../agent.ts';
 import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
 import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
 import type { TurnInterruption } from '../runtime/turn-interruption.ts';
-import { AgentHistoryForker } from '../team/agent-history-forker.ts';
-import { AgentThreadLimitError } from '../team/agent-thread-limit-error.ts';
-import type { ListedAgent, ListedAgentStatus } from '../team/listed-agent.ts';
-import type {
-  InterAgentCommunicationType,
-  MessageDeliveryMode,
-} from '../team/mailbox/types.ts';
-import {
-  InterAgentCommunicationTypes,
-  MessageDeliveryModes,
-  createInterAgentCommunication,
-} from '../team/mailbox/types.ts';
-import type {
-  AgentActor,
-  SpawnAgentInput,
-  SpawnAgentOutput,
-  TeamControl,
-} from '../team/team-control.ts';
 import { AgentDeclarationRegistry } from './agent-declaration-registry.ts';
 import type { AgentResidency } from './agent-residency.ts';
 import type { AgentStatusProjector } from './agent-status-projector.ts';

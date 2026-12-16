@@ -14,6 +14,7 @@
 @source "../../../../react/input";
 @source "../../../../sandbox";
 @source "../../../../sessions";
+@source "../../../../team";
 @source "../../../history";
 /* nx-tailwind-sources:end */
 @import "@zukhruf/shadcn/styles.css";

@@ -11,9 +11,6 @@ import {
   type AgentDeclaration,
   type AgentHost,
   AgentRuntime,
-  MessageDeliveryModes,
-  SqliteMailboxStore,
-  createInterAgentCommunication,
   defineStack,
   defineTool,
 } from '@deepagents/agent';
@@ -22,6 +19,11 @@ import {
   type MessageData,
   SqliteStreamStore,
 } from '@deepagents/context';
+import {
+  MessageDeliveryModes,
+  SqliteMailboxStore,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

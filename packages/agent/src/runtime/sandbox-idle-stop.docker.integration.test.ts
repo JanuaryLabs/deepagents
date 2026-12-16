@@ -18,12 +18,10 @@ import {
   AgentStorage,
   type AgentTree,
   EmbeddedAgentStorage,
-  MessageDeliveryModes,
   PostgresAgentStorage,
   type SandboxIdleWake,
   type Wake,
   WakeScheduler,
-  createInterAgentCommunication,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -34,6 +32,10 @@ import {
   type StoppableSandboxEnvironment,
 } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
+import {
+  MessageDeliveryModes,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import {
   textResult,

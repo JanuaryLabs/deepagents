@@ -13,14 +13,8 @@ import {
   AgentRuntime,
   type ConsumeContext,
   type ConsumeOptions,
-  type InterAgentCommunication,
-  type MailboxEnqueueResult,
-  MessageDeliveryModes,
-  SqliteMailboxStore,
-  Team,
   TurnQueue,
   type TurnRef,
-  createInterAgentCommunication,
   defineAgent,
   defineStack,
   defineTool,
@@ -31,6 +25,14 @@ import {
   isRecord,
 } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
+import {
+  type InterAgentCommunication,
+  type MailboxEnqueueResult,
+  MessageDeliveryModes,
+  SqliteMailboxStore,
+  Team,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  PostgresMailboxStore,
-  createInterAgentCommunication,
-} from '@deepagents/agent';
-import {
   PostgresStoreDatabase,
   postgresTransaction,
 } from '@deepagents/context';
+import {
+  PostgresMailboxStore,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 /** Installs the mailbox tables in the schema, as a host does at deploy, then opens the store. */
 async function openPostgresMailbox(

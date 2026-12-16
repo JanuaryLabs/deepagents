@@ -7,7 +7,7 @@ import {
   InterAgentCommunicationTypes,
   SqliteMailboxStore,
   createInterAgentCommunication,
-} from '@deepagents/agent';
+} from '@deepagents/team';
 
 const sqlite = new Sqlite();
 

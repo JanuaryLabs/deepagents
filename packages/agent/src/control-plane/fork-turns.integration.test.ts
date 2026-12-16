@@ -7,13 +7,9 @@ import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 
-import {
-  AgentRuntime,
-  SqliteMailboxStore,
-  defineAgent,
-  defineStack,
-} from '@deepagents/agent';
+import { AgentRuntime, defineAgent, defineStack } from '@deepagents/agent';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

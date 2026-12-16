@@ -19,7 +19,6 @@ import {
   AgentRuntime,
   PgBossConversationStatusChangeSource,
   PgBossTurnQueue,
-  SqliteMailboxStore,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -32,6 +31,7 @@ import type {
   ChildProgress,
   ConversationStatusChange,
 } from '@deepagents/sessions';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { ownerEvents } from '../testing/owner-events.fixture.ts';

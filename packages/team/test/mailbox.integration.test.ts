@@ -6,6 +6,7 @@ import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
+import { PostgresStoreDatabase } from '@deepagents/context';
 import {
   type InterAgentCommunication,
   InterAgentCommunicationTypes,
@@ -13,8 +14,7 @@ import {
   PostgresMailboxStore,
   SqliteMailboxStore,
   createInterAgentCommunication,
-} from '@deepagents/agent';
-import { PostgresStoreDatabase } from '@deepagents/context';
+} from '@deepagents/team';
 
 const testPostgres = new Postgres({ environment: process.env });
 

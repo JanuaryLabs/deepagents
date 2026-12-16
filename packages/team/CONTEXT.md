@@ -1,6 +1,6 @@
 # Team: glossary
 
-> Design ruled on 2026-12-16 (#8732). The code still lives in `@deepagents/agent` (`packages/agent/src`) until the move lands. Session words (conversation, agent thread, agent path) are in `@deepagents/sessions`' CONTEXT.md.
+> Design ruled on 2026-12-16 (#8732). The code lives in this package. Session words (conversation, agent thread, agent path) are in `@deepagents/sessions`' CONTEXT.md.
 
 - **Team** (`Team`): the Codex multi-agent tools one agent gets, composed from capabilities, with a concurrency limit (`maxConcurrentThreads`, default 4). `Team.codex()` gives every capability in Codex order.
 - **Capability** (`Spawning`, `DirectMessaging`, `Supervision`, `Waiting`): one group of team tools with its guidance text. Spawning gives `spawn_agent`; direct messaging `send_message` and `followup_task`; supervision `list_agents` and `interrupt_agent`; waiting `wait_agent`.

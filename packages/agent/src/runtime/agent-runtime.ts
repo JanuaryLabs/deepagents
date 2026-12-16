@@ -29,6 +29,11 @@ import {
   assertConversationOwner,
   projectSession,
 } from '@deepagents/sessions';
+import type {
+  InterAgentCommunication,
+  MessageDeliveryMode,
+} from '@deepagents/team';
+import { Team } from '@deepagents/team';
 
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 import type { Clock } from '../clock.ts';
@@ -39,11 +44,6 @@ import { AgentStatusProjector } from '../control-plane/agent-status-projector.ts
 import { MailboxCoordinator } from '../mailbox/coordinator.ts';
 import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
 import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
-import type {
-  InterAgentCommunication,
-  MessageDeliveryMode,
-} from '../team/mailbox/types.ts';
-import { Team } from '../team/team.ts';
 import type { ZukhrufToolSet } from '../tool.ts';
 import type { TurnContext } from '../turn-context.ts';
 import { AgentTurnExecutor } from './agent-turn-executor.ts';

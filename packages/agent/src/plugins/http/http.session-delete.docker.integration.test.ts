@@ -18,11 +18,9 @@ import {
   type AgentStack,
   type AgentStorage,
   EmbeddedAgentStorage,
-  MessageDeliveryModes,
   PgBossConversationStatusChangeSource,
   PgBossWakeScheduler,
   PostgresAgentStorage,
-  createInterAgentCommunication,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -52,6 +50,10 @@ import {
 import { type SandboxEnvironment } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import {
+  MessageDeliveryModes,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import { ownerEvents } from '../../testing/owner-events.fixture.ts';
 import {

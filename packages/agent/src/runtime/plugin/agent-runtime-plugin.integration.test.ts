@@ -16,13 +16,6 @@ import {
   type AgentPluginDefinition,
   type AgentPluginHost,
   AgentRuntime,
-  CodeModeTools,
-  DirectMessaging,
-  Spawning,
-  SqliteMailboxStore,
-  Supervision,
-  Team,
-  Waiting,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -31,6 +24,15 @@ import {
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
 import { type SandboxContext } from '@deepagents/sandbox';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import {
+  CodeModeTools,
+  DirectMessaging,
+  Spawning,
+  SqliteMailboxStore,
+  Supervision,
+  Team,
+  Waiting,
+} from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';

@@ -8,12 +8,14 @@ import { PgBoss } from 'pg-boss';
 import {
   type AdmissionScope,
   AgentStorageDatabaseMismatchError,
-  InterAgentCommunicationTypes,
   PostgresAgentStorage,
   type SandboxIdleWake,
   type Wake,
-  createInterAgentCommunication,
 } from '@deepagents/agent';
+import {
+  InterAgentCommunicationTypes,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 const testPostgres = new Postgres({ environment: process.env });
 

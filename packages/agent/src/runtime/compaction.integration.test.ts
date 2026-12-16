@@ -27,7 +27,6 @@ import {
   type AgentDeclaration,
   type AgentHost,
   AgentRuntime,
-  SqliteMailboxStore,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -46,6 +45,7 @@ import {
   role,
 } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { ControlledTurnQueue } from '../testing/controlled-turn-queue.fixture.ts';

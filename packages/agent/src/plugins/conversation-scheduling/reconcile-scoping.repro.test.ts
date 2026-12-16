@@ -11,7 +11,6 @@ import { z } from 'zod';
 
 import {
   AgentRuntime,
-  SqliteMailboxStore,
   type Wake,
   WakeScheduler,
   defineAgent,
@@ -23,6 +22,7 @@ import {
   conversationSchedulingCapabilities,
 } from '@deepagents/agent/conversation-scheduling';
 import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';

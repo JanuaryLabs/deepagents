@@ -19,7 +19,6 @@ import {
   type AgentStorage,
   EmbeddedAgentStorage,
   PostgresAgentStorage,
-  SqliteMailboxStore,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -42,6 +41,7 @@ import {
   type SandboxEnvironment,
 } from '@deepagents/sandbox';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
 import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture.ts';

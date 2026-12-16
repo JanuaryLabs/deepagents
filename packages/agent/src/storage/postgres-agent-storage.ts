@@ -12,6 +12,7 @@ import {
   postgresTransaction,
 } from '@deepagents/context';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
+import { PostgresMailboxStore } from '@deepagents/team';
 
 import { PostgresAdmittedMessageStore } from '../admitted-messages/postgres.store.ts';
 import {
@@ -25,7 +26,6 @@ import {
 import { PgBossWakeScheduler } from '../queue/pg-boss.wake-scheduler.ts';
 import type { SettleQueue } from '../queue/settle-intent.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
-import { PostgresMailboxStore } from '../team/mailbox/postgres.store.ts';
 import {
   type AdmissionScope,
   AgentStorage,

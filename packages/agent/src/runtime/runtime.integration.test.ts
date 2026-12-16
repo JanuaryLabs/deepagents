@@ -39,13 +39,10 @@ import {
   AgentRuntime,
   type AgentStack,
   type ClientToolSet,
-  MessageDeliveryModes,
   PgBossConversationStatusChangeSource,
   PgBossTurnQueue,
-  SqliteMailboxStore,
   TurnQueue,
   type TurnRef,
-  createInterAgentCommunication,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -77,6 +74,11 @@ import {
   type ConversationActiveFlag,
   type ConversationStatus,
 } from '@deepagents/sessions';
+import {
+  MessageDeliveryModes,
+  SqliteMailboxStore,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';

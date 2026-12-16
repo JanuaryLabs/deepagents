@@ -36,17 +36,18 @@ await using worker = await host.work();
 
 ## Entry points
 
-| Import                                      | Contents                                              |
-| ------------------------------------------- | ----------------------------------------------------- |
-| `@deepagents/agent`                         | declarations, `AgentRuntime`, storage, queues, `Team` |
-| `@deepagents/agent/http`                    | the Hono session protocol                             |
-| `@deepagents/agent/schedules`               | durable recurring tasks                               |
-| `@deepagents/agent/schedules/http`          | schedule routes for the HTTP plugin                   |
-| `@deepagents/agent/conversation-scheduling` | cron and wake-up tools for the model                  |
-| `@deepagents/agent/mcp`                     | tools from an MCP server                              |
-| `@deepagents/agent/uploads`                 | composer uploads stored in the conversation sandbox   |
-| `@deepagents/agent/uploads/http`            | upload routes for the HTTP plugin                     |
-| `@deepagents/agent/opentelemetry`           | AI SDK OpenTelemetry spans per turn                   |
+| Import                                      | Contents                                               |
+| ------------------------------------------- | ------------------------------------------------------ |
+| `@deepagents/agent`                         | declarations, `AgentRuntime`, storage, queues          |
+| `@deepagents/agent/http`                    | the Hono session protocol                              |
+| `@deepagents/agent/schedules`               | durable recurring tasks                                |
+| `@deepagents/agent/schedules/http`          | schedule routes for the HTTP plugin                    |
+| `@deepagents/agent/conversation-scheduling` | cron and wake-up tools for the model                   |
+| `@deepagents/agent/mcp`                     | tools from an MCP server                               |
+| `@deepagents/agent/uploads`                 | composer uploads stored in the conversation sandbox    |
+| `@deepagents/agent/uploads/http`            | upload routes for the HTTP plugin                      |
+| `@deepagents/team`                          | `Team`, the mailbox stores and the communication types |
+| `@deepagents/agent/opentelemetry`           | AI SDK OpenTelemetry spans per turn                    |
 
 ## Demos
 

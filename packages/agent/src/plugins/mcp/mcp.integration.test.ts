@@ -14,7 +14,6 @@ import { setTimeout } from 'node:timers/promises';
 
 import {
   AgentRuntime,
-  SqliteMailboxStore,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -22,6 +21,7 @@ import {
 import { mcp } from '@deepagents/agent/mcp';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
 import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture.ts';

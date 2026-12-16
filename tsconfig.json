@@ -25,6 +25,9 @@
       "path": "./packages/sessions"
     },
     {
+      "path": "./packages/team"
+    },
+    {
       "path": "./packages/compaction"
     },
     {

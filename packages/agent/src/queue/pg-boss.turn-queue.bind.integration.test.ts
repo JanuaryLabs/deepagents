@@ -4,17 +4,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PgBoss } from 'pg-boss';
 
-import {
-  InterAgentCommunicationTypes,
-  PgBossTurnQueue,
-  PostgresMailboxStore,
-  type TurnRef,
-  createInterAgentCommunication,
-} from '@deepagents/agent';
+import { PgBossTurnQueue, type TurnRef } from '@deepagents/agent';
 import {
   PostgresStoreDatabase,
   postgresTransaction,
 } from '@deepagents/context';
+import {
+  InterAgentCommunicationTypes,
+  PostgresMailboxStore,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 /** Installs the mailbox tables in the schema, as a host does at deploy, then opens the store. */
 async function openPostgresMailbox(

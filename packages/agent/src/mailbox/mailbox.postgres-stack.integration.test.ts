@@ -7,14 +7,16 @@ import { PgBoss } from 'pg-boss';
 
 import {
   AgentRuntime,
-  MessageDeliveryModes,
   PostgresAgentStorage,
-  createInterAgentCommunication,
   defineAgent,
   defineSandbox,
   defineStack,
 } from '@deepagents/agent';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import {
+  MessageDeliveryModes,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import {
   textResult,

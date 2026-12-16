@@ -16,7 +16,6 @@ import { z } from 'zod';
 import {
   AgentRuntime,
   PgBossTurnQueue,
-  SqliteMailboxStore,
   defineAgent,
   defineSandbox,
   defineStack,
@@ -24,6 +23,7 @@ import {
 } from '@deepagents/agent';
 import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';

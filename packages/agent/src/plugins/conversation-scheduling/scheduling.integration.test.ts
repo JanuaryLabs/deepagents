@@ -24,11 +24,7 @@ import {
   AgentRuntime,
   AgentStorage,
   type AgentTree,
-  DirectTools,
   EmbeddedAgentStorage,
-  SqliteMailboxStore,
-  Team,
-  ToolNamespace,
   type TurnRef,
   type Wake,
   WakeScheduler,
@@ -52,6 +48,12 @@ import {
   type StoredChatData,
   isRecord,
 } from '@deepagents/context';
+import {
+  DirectTools,
+  SqliteMailboxStore,
+  Team,
+  ToolNamespace,
+} from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';

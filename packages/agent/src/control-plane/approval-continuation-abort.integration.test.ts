@@ -10,13 +10,13 @@ import { z } from 'zod';
 import {
   type AgentHost,
   AgentRuntime,
-  SqliteMailboxStore,
   defineAgent,
   defineStack,
   defineTool,
 } from '@deepagents/agent';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
+import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
