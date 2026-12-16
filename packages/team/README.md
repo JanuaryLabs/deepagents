@@ -2,7 +2,7 @@
 
 > **Design ruled on 2026-12-16 (#8732).** The code lives in this package (moved 2026-12-16, step 5 of #8732).
 
-The Codex multi-agent tools an agent gets (`spawn_agent`, `send_message`, `followup_task`, `list_agents`, `interrupt_agent`, `wait_agent`), the mailbox that carries messages between agents, and the one seam an engine implements to run them: `TeamControl`. The owner ruled on 2026-12-16 (#8732 DECIDED) that the team must be able to sit on our engine, on eve's native tasks, or on a Codex emulation, decided at migration time.
+The Codex multi-agent tools an agent gets (`spawn_agent`, `send_message`, `followup_task`, `list_agents`, `interrupt_agent`, `wait_agent`), the mailbox that carries messages between agents, and the one seam an engine implements to run them: `TeamControl`. The owner ruled on 2026-12-16 (#8732 DECIDED) that the team must be able to sit on our engine, on eve's native tasks, or on a Codex emulation; on 2026-12-16 (#8794) the owner chose the Codex emulation (option B) for eve.
 
 ## Scope
 

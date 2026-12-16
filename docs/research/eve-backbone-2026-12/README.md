@@ -26,6 +26,12 @@ The owner chose not to move at once. The monolith splits first along the engine 
 | 2026-12-16 | Two engines only while migrating (strangler fig, Meddit last).                                                                       | owner |
 | 2026-12-16 | Team behavior on eve (eve's native tasks or the Codex emulation) is decided at migration.                                            | owner |
 | 2026-12-16 | Package names `@deepagents/sessions`, `@deepagents/team`, `@deepagents/providers`; the split runs through subagents, step by step.   | owner |
+| 2026-12-16 | Plan the engine migration onto eve next (#8794).                                                                                     | owner |
+| 2026-12-16 | Team on eve: the Codex emulation (option B).                                                                                         | owner |
+| 2026-12-16 | `@deepagents/agent` keeps its name and later points at the eve host.                                                                 | owner |
+| 2026-12-16 | World run data is kept forever (`WORKFLOW_POSTGRES_DATA_RETENTION_DAYS` unset).                                                      | owner |
+| 2026-12-16 | Context `lib/stream` and `@deepagents/compaction` are kept at the final step.                                                        | owner |
+| 2026-12-16 | factory and finetuning go straight to eve (#8774, #8775 superseded).                                                                 | owner |
 
 ## Probe results (eve 1.16.0)
 
