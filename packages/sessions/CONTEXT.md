@@ -1,6 +1,6 @@
 # Sessions: glossary
 
-> Design for review (#8732). Nothing here is built yet: the code still lives in `@deepagents/agent` (`packages/agent/src`).
+> Design ruled on 2026-12-16 (#8732). The code still lives in `@deepagents/agent` (`packages/agent/src`) until the move lands.
 
 - **Engine**: what runs turns: the pg-boss turn queue, the turn executor, approval, interruption, settlement, admission, the outbox and context's stream module. `@deepagents/agent` is the engine. eve can replace it (#7360); this package outlives it.
 - **Gap layer**: what we keep on any engine: sessions, the team, the providers, the chat store and the UI protocol. This package is the session part of it.

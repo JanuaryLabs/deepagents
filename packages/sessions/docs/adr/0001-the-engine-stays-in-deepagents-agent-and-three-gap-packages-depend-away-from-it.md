@@ -1,6 +1,6 @@
 # The engine stays in @deepagents/agent, and three gap packages depend away from it
 
-Status: proposed for review (#8732, 2026-12-16). Spans `@deepagents/sessions`, `@deepagents/team` and `@deepagents/providers`.
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). Spans `@deepagents/sessions`, `@deepagents/team` and `@deepagents/providers`.
 
 ## Context
 
@@ -40,7 +40,7 @@ The 8 cuts, done in the prepare steps (2 and 4 of #8732) before any file moves:
 | 1   | `collaboration/agent-tool-context.ts:4` → `AgentControlPlane`                          | `AgentToolContext.controlPlane` becomes `TeamControl`, which `AgentControlPlane` implements; `AgentActor` narrows (team ADR 0002)          | yes, the only one |
 | 2   | `collaboration/interrupt-agent.ts:7` → `agent-status-projector.ts`                     | `listedAgentStatusSchema`, `ListedAgentStatus` move to team                                                                                | no                |
 | 3   | `collaboration/list-agents.ts:7` → `agent-status-projector.ts`                         | `listedAgentSchema`, `ListedAgent` move to team                                                                                            | no                |
-| 4   | `providers/claude/accounts.ts:4` → `clock.ts`                                          | providers declares its own `Clock` (providers ADR 0002)                                                                                    | no                |
+| 4   | `providers/claude/accounts.ts:4` → `clock.ts`                                          | providers types the clock as `Pick<WallClock, 'Date'>` from `@zukhruf/async` (providers ADR 0002)                                          | no                |
 | 5   | `runtime/conversation-status/projector.ts:22` → `TurnQueue`                            | the file splits: the status types and `withChildActivity` go to sessions; the projector, `conversationStatusOf` and the change source stay | no                |
 | 6   | `projector.ts:26` → the approval predicates                                            | the three predicates move to sessions; the engine's `ApprovalController` imports them                                                      | no                |
 | 7   | `runtime/session-read.ts:3`, `:7`, `:10` → `StreamStatus`, `TurnRef`, `isUserQuestion` | `SessionSource` speaks sessions' own words; the engine maps its streams and queue onto it                                                  | no (a data type)  |

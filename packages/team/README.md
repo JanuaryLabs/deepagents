@@ -1,6 +1,6 @@
 # @deepagents/team
 
-> **Design for review (#8732, 2026-12-16).** This folder holds the API on paper and nothing else. The code still lives in `@deepagents/agent` (`packages/agent/src/collaboration`, `mailbox`, `control-plane`). It moves only after the review (step 5 of #8732).
+> **Design ruled on 2026-12-16 (#8732).** The code still lives in `@deepagents/agent` (`packages/agent/src/collaboration`, `mailbox`, `control-plane`) until the move lands (step 5 of #8732).
 
 The Codex multi-agent tools an agent gets (`spawn_agent`, `send_message`, `followup_task`, `list_agents`, `interrupt_agent`, `wait_agent`), the mailbox that carries messages between agents, and the one seam an engine implements to run them: `TeamControl`. The owner ruled on 2026-12-16 (#8732 DECIDED) that the team must be able to sit on our engine, on eve's native tasks, or on a Codex emulation, decided at migration time.
 
@@ -104,9 +104,9 @@ One import, `@deepagents/team`. No subpath: `pg` is a type-only import of the Po
 | Mailbox        | `MailboxStore`, `TransactionalMailboxStore`, `MailboxEnqueueResult`, `MailboxEndTurnResult`, `PostgresMailboxStore`, `PostgresMailboxStoreOptions`, `SqliteMailboxStore`                                                      | all                                 |
 | Communications | `InterAgentCommunication`, `NewInterAgentCommunication`, `InterAgentCommunicationTypes`, `InterAgentCommunicationType`, `MessageDeliveryModes`, `MessageDeliveryMode`, `createInterAgentCommunication`, `assertCommunication` | all                                 |
 | History fork   | `AgentHistoryForker`, `ForkTurns`                                                                                                                                                                                             | none                                |
-| Errors         | `AgentThreadLimitError`, `MessageIdReusedError`, `StaleTurnError`                                                                                                                                                             | all                                 |
+| Errors         | `AgentThreadLimitError`                                                                                                                                                                                                       | all                                 |
 
-42 exports: 31 public in `@deepagents/agent` today, 10 the engine imported by relative path (sessions ADR 0006), and `TeamControl`, the one new name. Every other name is today's (sessions ADR 0002). `ConversationId` is imported from `@deepagents/sessions`, not re-exported here.
+40 exports: 29 public in `@deepagents/agent` today, 10 the engine imported by relative path (sessions ADR 0006), and `TeamControl`, the one new name. Every other name is today's (sessions ADR 0002). `ConversationId` is imported from `@deepagents/sessions`, not re-exported here.
 
 ## Where each export comes from
 
@@ -118,19 +118,17 @@ One import, `@deepagents/team`. No subpath: `pg` is a type-only import of the Po
 | the mailbox stores and their DDL (internal), `communicationSchema` (internal)             | `mailbox/{store,postgres.store,sqlite.store,ddl.*,communication-schema}.ts`           |
 | the communication types                                                                   | `mailbox/types.ts:9-70`; `ConversationId` goes to sessions                            |
 | `AgentHistoryForker`, `ForkTurns`                                                         | `control-plane/agent-history-forker.ts`, `control-plane/fork-turns.ts`                |
-| the three errors                                                                          | `control-plane/{agent-thread-limit,message-id-reused,stale-turn}-error.ts`            |
+| `AgentThreadLimitError`                                                                   | `control-plane/agent-thread-limit-error.ts`                                           |
 
-What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `MailboxCoordinator`, `AgentResidency`, `AgentStatusProjector`, `AgentDeclarationRegistry`, and every test that drives `AgentRuntime` (`multi-agent`, `spawn-agent`, `fork-turns`, `mailbox.defects`, `mailbox.postgres-stack`, `mailbox.runtime`). The tests that move: `mailbox.integration`, `mailbox.existing-file.integration` and `mailbox.postgres-transaction.integration`; they import only mailbox names and `@deepagents/context`.
+What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `MessageIdReusedError` and `StaleTurnError` (only the engine's enqueue throws them, `agent-control-plane.ts:156`, `:223`, and only the HTTP turn routes map them), `MailboxCoordinator`, `AgentResidency`, `AgentStatusProjector`, `AgentDeclarationRegistry`, and every test that drives `AgentRuntime` (`multi-agent`, `spawn-agent`, `fork-turns`, `mailbox.defects`, `mailbox.postgres-stack`, `mailbox.runtime`). The tests that move: `mailbox.integration`, `mailbox.existing-file.integration` and `mailbox.postgres-transaction.integration`; they import only mailbox names and `@deepagents/context`.
 
 ## Errors
 
-| Error                   | When                                                   | What the caller does   |
-| ----------------------- | ------------------------------------------------------ | ---------------------- |
-| `AgentThreadLimitError` | the team's concurrency limit is full                   | wait or retry later    |
-| `MessageIdReusedError`  | a request reuses a message id with a different message | send a new id          |
-| `StaleTurnError`        | a continuation names a turn that is no longer the head | read the session again |
+| Error                   | When                                 | What the caller does |
+| ----------------------- | ------------------------------------ | -------------------- |
+| `AgentThreadLimitError` | the team's concurrency limit is full | wait or retry later  |
 
-The engine throws all three (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:156`, `:161`, `:223`, `approval-controller.ts:235`) and imports the classes from here.
+The engine throws it (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:161`, `approval-controller.ts:235`) and imports the class from here.
 
 ## Dependencies
 
@@ -150,7 +148,6 @@ The engine throws all three (`mailbox/coordinator.ts:61`, `agent-control-plane.t
 | Question                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The probe that settles it                                                                                                                                                                                                                                                                                                                                            | What each result decides                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The exact `TeamControl` signature: how `AgentActor` narrows. The team reads only `declaration.subagents[].name/description`; the engine needs the full `AgentDeclaration`, `thread` and `turn`. Candidates: (A) a non-generic `AgentActor` with `declaration: { name; description?; subagents?: readonly … }`, which `AgentControlPlane` accepts through method-parameter bivariance and resolves the child declaration through `AgentDeclarationRegistry` by name; (B) `TeamControl<Actor extends TeamActor>` and `AgentToolContext<Actor>`, generic over the engine's actor. | Write each candidate in a patch file under the scratch folder, apply one at a time, and run `npx nx run @deepagents/agent:typecheck` and the `spawn-agent`, `multi-agent` and `fork-turns` integration tests. For (A), also check that a subagent's name is unique in a declaration graph, as `agent.ts:91-95` says, so a lookup by name finds the same declaration. | Both pass: take (A), the smaller surface (no generic). Only (B) typechecks without a cast: take (B). Neither: the actor stays opaque to the team, and the team's tools take the subagent list as a separate field of `AgentToolContext`. |
-| Where `StaleTurnError` and `MessageIdReusedError` belong. The plan puts them here, but only the engine's enqueue throws them (`agent-control-plane.ts:156`, `:223`), only the HTTP turn routes map them, and no team tool can raise them.                                                                                                                                                                                                                                                                                                                                      | none: a placement ruling                                                                                                                                                                                                                                                                                                                                             | Here, as the plan says; or they stay in the engine, and this package has 40 exports. `AgentThreadLimitError` stays here either way: it is the team's concurrency limit.                                                                  |
 
 ## The same concepts in other systems
 
@@ -165,12 +162,12 @@ Codex names come from our port's tool names and comments; the Codex source was n
 
 ## Who uses what
 
-| User                                                                             | Uses                                                                 |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `@deepagents/agent` (engine)                                                     | every export; 37 import edges after the move (plan, `packages3.mjs`) |
-| Meddit (`apps/backend/src/agent/stack.ts`, evals `answer-compare/src/answer.ts`) | `Team`, `Spawning`                                                   |
-| dynamic-subagents (`packages/runtime/src/stack.ts`)                              | team names, at step 5                                                |
-| demos, `apps/docs`, `packages/devtool`                                           | the moved names they import today; they switch in the move commit    |
+| User                                                                             | Uses                                                                                                              |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `@deepagents/agent` (engine)                                                     | every export; 31 import edges after the move (plan, `packages3.mjs`, with the two turn errors left in the engine) |
+| Meddit (`apps/backend/src/agent/stack.ts`, evals `answer-compare/src/answer.ts`) | `Team`, `Spawning`                                                                                                |
+| dynamic-subagents (`packages/runtime/src/stack.ts`)                              | team names, at step 5                                                                                             |
+| demos, `apps/docs`, `packages/devtool`                                           | the moved names they import today; they switch in the move commit                                                 |
 
 ## What changes for a caller
 

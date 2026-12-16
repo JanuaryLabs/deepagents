@@ -1,6 +1,6 @@
 # The move renames no export and keeps no re-export in @deepagents/agent
 
-Status: proposed for review (#8732, 2026-12-16). Spans `@deepagents/sessions`, `@deepagents/team` and `@deepagents/providers`.
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). Spans `@deepagents/sessions`, `@deepagents/team` and `@deepagents/providers`.
 
 ## Context
 

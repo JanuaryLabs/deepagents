@@ -1,6 +1,6 @@
 # The team package owns the Codex collaboration tools and the mailbox
 
-Status: proposed for review (#8732, 2026-12-16).
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732), with `StaleTurnError` and `MessageIdReusedError` kept in the engine.
 
 ## Context
 
@@ -17,7 +17,9 @@ Today the team lives in `packages/agent/src/collaboration`, with its mailbox in 
 - Codex's `list_agents` wire shape: `ListedAgent`, `ListedAgentStatus` and their schemas, moved out of the engine's `agent-status-projector.ts`;
 - the mailbox stores (`MailboxStore`, Postgres, SQLite) and the inter-agent communication types;
 - the history forker (`AgentHistoryForker`, `ForkTurns`);
-- `AgentThreadLimitError`, and, as the plan places them, `MessageIdReusedError` and `StaleTurnError` (their placement is open; see the README).
+- `AgentThreadLimitError`, the team's concurrency limit.
+
+`MessageIdReusedError` and `StaleTurnError` stay in the engine: only the engine's enqueue throws them (`agent-control-plane.ts:156`, `:223`), only the HTTP turn routes map them, and no team tool can raise them.
 
 It depends on `@deepagents/sessions` for `ConversationId`, `AgentThread` and `AgentPath`, and on `@deepagents/context`. The engine keeps `AgentControlPlane`, `MailboxCoordinator`, `AgentResidency`, `AgentStatusProjector` and `AgentDeclarationRegistry`.
 

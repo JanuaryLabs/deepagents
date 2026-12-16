@@ -1,12 +1,12 @@
 # Modules the engine imported by path become root exports
 
-Status: proposed for review (#8732, 2026-12-16). Applies to `@deepagents/sessions` and `@deepagents/team`.
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). Applies to `@deepagents/sessions` and `@deepagents/team`.
 
 ## Context
 
 The engine imports many moved modules by relative path today, without `@deepagents/agent` exporting them: `AgentDirectory`, `AgentTurnId`, `SessionTitles`, `projectSession`, the approval predicates, the tombstone stores, `AgentHistoryForker`, the `listedAgent*` schemas and others. After the move the engine imports them from another package, so that package must export them.
 
-In sessions, 26 of 50 exports were not public before; in team, 11 of 42 (`TeamControl`, `AgentActor` and `AgentToolContext` among them).
+In sessions, 26 of 50 exports were not public before; in team, 11 of 40 (`TeamControl`, `AgentActor` and `AgentToolContext` among them).
 
 ## Decision
 

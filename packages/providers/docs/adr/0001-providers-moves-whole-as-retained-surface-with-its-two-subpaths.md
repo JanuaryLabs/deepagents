@@ -1,6 +1,6 @@
 # Providers moves whole as retained surface, with its two subpaths
 
-Status: proposed for review (#8732, 2026-12-16).
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732).
 
 ## Context
 

@@ -1,6 +1,6 @@
 # The two subpaths share one PostgresAccountStore class through code splitting
 
-Status: proposed for review (#8732, 2026-12-16). No caller sees it.
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). No caller sees it.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # TeamControl, the six Codex verbs, is the team's only seam
 
-Status: proposed for review (#8732, 2026-12-16). The exact signature is open (README, Open).
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). The exact signature stays open (README, Open): a typecheck probe in step 4 settles it.
 
 ## Context
 

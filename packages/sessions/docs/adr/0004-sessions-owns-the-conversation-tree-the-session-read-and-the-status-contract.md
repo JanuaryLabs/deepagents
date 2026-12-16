@@ -1,6 +1,6 @@
 # Sessions owns the conversation tree, the session read and the status contract
 
-Status: proposed for review (#8732, 2026-12-16).
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). Whether the status decision moves here stays open (README, Open): a typecheck probe in step 2 settles it.
 
 ## Context
 
