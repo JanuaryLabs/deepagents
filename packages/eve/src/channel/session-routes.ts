@@ -1,0 +1,218 @@
+import { validate } from '@sdk-it/hono/runtime';
+import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
+
+import {
+  type ConversationOwnerEvent,
+  type ConversationStatusEvent,
+  type OwnerEvent,
+  historyArchivedSchema,
+  sessionIdSchema,
+  titleBodySchema,
+} from '@deepagents/sessions';
+
+import {
+  type ChannelEnv,
+  type ChannelHost,
+  NO_STORE,
+  callerConversation,
+  methodNotAllowed,
+} from './channel-host.ts';
+
+export const SESSION_ROUTE_PATH = '/session/:sessionId';
+export const SESSION_ARCHIVE_ROUTE_PATH = '/session/:sessionId/archive';
+export const SESSION_UNARCHIVE_ROUTE_PATH = '/session/:sessionId/unarchive';
+export const SESSION_TITLE_ROUTE_PATH = '/session/:sessionId/title';
+export const EVENTS_ROUTE_PATH = '/events';
+export const HISTORY_ROUTE_PATH = '/history';
+
+const HEARTBEAT_MS = 15_000;
+
+const sessionParams = validate((payload) => ({
+  sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
+}));
+
+/**
+ * The session routes over the mirror's registry and feed (ADR 0008):
+ * `GET /history`, archive, unarchive, title, `DELETE /session/:sessionId` and
+ * the owner feed `GET /events`. `DELETE` shares its path with the turn
+ * routes, so the channel answers that path's other methods.
+ */
+export function sessionRoutes(host: ChannelHost) {
+  const app = new Hono<ChannelEnv>();
+
+  app.get(
+    HISTORY_ROUTE_PATH,
+    validate((payload) => ({
+      archived: {
+        select: payload.query.archived,
+        against: historyArchivedSchema,
+      },
+    })),
+    async (context) => {
+      const mirror = await host.mirror();
+      return context.json(
+        await mirror.history(context.var.auth.principalId, {
+          archived: context.var.input.archived === 'true',
+        }),
+        200,
+        NO_STORE,
+      );
+    },
+  );
+  app.all(HISTORY_ROUTE_PATH, (context) => methodNotAllowed(context, 'GET'));
+
+  app.delete(SESSION_ROUTE_PATH, sessionParams, async (context) => {
+    const conversation = callerConversation(
+      context.var.auth,
+      context.var.input.sessionId,
+    );
+    const mirror = await host.mirror();
+    const { sessionId } = await mirror.session(conversation);
+    // Our copy goes first, as ADR 0008 orders it: from then on the chat id is
+    // refused, and ending the eve session stops its running turn.
+    await host.serialized(sessionId, () => mirror.delete(conversation));
+    await context.env.args
+      .attachSession(sessionId)
+      .end({ auth: context.var.auth, reason: 'deleted' });
+    return context.body(null, 204, NO_STORE);
+  });
+
+  app.post(SESSION_ARCHIVE_ROUTE_PATH, sessionParams, async (context) => {
+    const conversation = callerConversation(
+      context.var.auth,
+      context.var.input.sessionId,
+    );
+    const mirror = await host.mirror();
+    const { sessionId } = await mirror.session(conversation);
+    // Under the lock a send takes, so no turn starts once the archive answers.
+    await host.serialized(sessionId, async () => {
+      await mirror.archive(conversation);
+      await context.env.args
+        .attachSession(sessionId)
+        .cancel({ auth: context.var.auth });
+    });
+    return context.body(null, 204, NO_STORE);
+  });
+  app.all(SESSION_ARCHIVE_ROUTE_PATH, (context) =>
+    methodNotAllowed(context, 'POST'),
+  );
+
+  app.post(SESSION_UNARCHIVE_ROUTE_PATH, sessionParams, async (context) => {
+    const mirror = await host.mirror();
+    return context.json(
+      await mirror.unarchive(
+        callerConversation(context.var.auth, context.var.input.sessionId),
+      ),
+      200,
+      NO_STORE,
+    );
+  });
+  app.all(SESSION_UNARCHIVE_ROUTE_PATH, (context) =>
+    methodNotAllowed(context, 'POST'),
+  );
+
+  app.post(
+    SESSION_TITLE_ROUTE_PATH,
+    validate('application/json', (payload) => ({
+      body: { select: payload.body, against: titleBodySchema },
+      sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
+    })),
+    async (context) => {
+      const { body, sessionId } = context.var.input;
+      const mirror = await host.mirror();
+      await mirror.rename(
+        callerConversation(context.var.auth, sessionId),
+        body.title,
+      );
+      return context.body(null, 204, NO_STORE);
+    },
+  );
+  app.all(SESSION_TITLE_ROUTE_PATH, (context) =>
+    methodNotAllowed(context, 'POST'),
+  );
+
+  app.get(EVENTS_ROUTE_PATH, (context) => {
+    const userId = context.var.auth.principalId;
+    const signal = context.req.raw.signal;
+    const response = streamSSE(context, async (stream) => {
+      const stop = new AbortController();
+      stream.onAbort(() => stop.abort());
+      const heartbeat = setInterval(() => {
+        void stream.write(': heartbeat\n\n');
+      }, HEARTBEAT_MS);
+      try {
+        const mirror = await host.mirror();
+        const feed = mirror.subscribe(AbortSignal.any([signal, stop.signal]));
+        // The feed subscribes on its first read, so `ready` follows that
+        // read's start, not the subscription itself (README, /channel).
+        const first = feed.next();
+        // Awaited below; this keeps a rejection while `ready` is written from going unhandled.
+        first.catch(() => undefined);
+        await stream.writeSSE({ data: JSON.stringify({ type: 'ready' }) });
+        const write = async (event: ConversationStatusEvent) => {
+          const owned = ownerEvent(event, userId);
+          if (owned !== undefined) {
+            await stream.writeSSE({ data: JSON.stringify(owned) });
+          }
+        };
+        const head = await first;
+        if (head.done === true) return;
+        await write(head.value);
+        for await (const event of feed) await write(event);
+      } catch (error) {
+        if (!(Error.isError(error) && error.name === 'AbortError')) throw error;
+      } finally {
+        clearInterval(heartbeat);
+        stop.abort();
+      }
+    });
+    // streamSSE always writes cache-control: no-cache, so the stream's own response carries no-store.
+    response.headers.set('cache-control', 'no-store');
+    return response;
+  });
+  app.all(EVENTS_ROUTE_PATH, (context) => methodNotAllowed(context, 'GET'));
+
+  return app;
+}
+
+/**
+ * The owner event of a feed row for `userId`, or `undefined` for another
+ * user's conversation. Copy of the old engine's mapping in
+ * packages/agent/src/plugins/http/session-routes.ts, which this package may
+ * not import (ADR 0001); the mirror's feed holds no `reset`. Both go at plan
+ * step 10; mirror a fix in both until then.
+ */
+function ownerEvent(
+  event: ConversationStatusEvent,
+  userId: string,
+): OwnerEvent | undefined {
+  if (event.type === 'reset' || event.conversation.userId !== userId) {
+    return undefined;
+  }
+  const id = event.conversation.chatId;
+  switch (event.type) {
+    case 'change':
+      return {
+        type: 'change',
+        resource: 'conversation',
+        id,
+        status: event.status,
+        ...(event.child ? { child: event.child } : {}),
+      } satisfies ConversationOwnerEvent;
+    case 'titled':
+      return {
+        type: 'change',
+        resource: 'conversation',
+        id,
+        title: event.title,
+      } satisfies ConversationOwnerEvent;
+    default:
+      return {
+        type: 'change',
+        resource: 'conversation',
+        id,
+        lifecycle: event.type,
+      } satisfies ConversationOwnerEvent;
+  }
+}

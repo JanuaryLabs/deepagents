@@ -4,6 +4,7 @@ import {
   type UIMessage,
   type UIMessageChunk,
   isTextUIPart,
+  isToolUIPart,
   parseJsonEventStream,
   readUIMessageStream,
   uiMessageChunkSchema,
@@ -25,6 +26,8 @@ import {
 import {
   builtApp,
   credentials,
+  facts,
+  settled,
   startedEve,
   worldDatabase,
   worldEnv,
@@ -41,7 +44,8 @@ function basic(user: 'grace' | 'mallory') {
 
 /**
  * A real eve app on the Postgres world with the deepagents channel, the
- * regenerate strategy and the mirror's leader in this process. Disposal
+ * regenerate strategy, a just-bash sandbox and the mirror's leader in this
+ * process. Disposal
  * stops the app and drops its database.
  */
 async function served(signal: AbortSignal) {
@@ -62,7 +66,8 @@ async function served(signal: AbortSignal) {
       await builtApp(
         {
           overlays: ['regenerate-fixture', 'channel-fixture'],
-          prewarm: false,
+          // eve opens only a sandbox its build prepared: the approval tool's just-bash one.
+          prewarm: true,
           env,
         },
         signal,
@@ -380,7 +385,15 @@ test('GET /health answers without auth, GET /info describes the agent, and POST 
     described.agents.map((agent) => agent.name),
     [name],
   );
-  assert.deepEqual(described.capabilities, { chat: { href: '/session' } });
+  assert.deepEqual(described.capabilities, {
+    history: { href: '/history' },
+    chat: { href: '/session' },
+    events: { href: '/events' },
+    archive: { href: '/session' },
+    unarchive: { href: '/session' },
+    delete: { href: '/session' },
+    title: { href: '/session' },
+  });
   const wrongInfoMethod = await request(app.origin, '/info', {
     method: 'PUT',
     user: 'grace',
@@ -466,7 +479,7 @@ test('GET /health answers without auth, GET /info describes the agent, and POST 
     `/session/${sessionId}`,
     { method: 'PUT', user: 'grace' },
   );
-  assert.equal(wrongSessionMethod.headers.get('allow'), 'GET, POST');
+  assert.equal(wrongSessionMethod.headers.get('allow'), 'GET, POST, DELETE');
   assert.equal(wrongSessionMethod.status, 405);
   const unknown = await request(app.origin, `/session/${sessionId}`, {
     user: 'grace',
@@ -725,4 +738,652 @@ test('a regenerate through POST /session/:sessionId answers the latest question 
     { signal: t.signal },
   );
   assert.equal(final.messages.length, 4);
+});
+
+const historyItemSchema = z.looseObject({
+  chatId: z.string(),
+  userId: z.string(),
+  title: z.string().optional(),
+  preview: z.string().optional(),
+  archivedAt: z.number().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  messageCount: z.number(),
+  status: z.looseObject({ type: z.string() }),
+  children: z.array(z.unknown()),
+});
+
+async function history(origin: string, user: 'grace' | 'mallory', query = '') {
+  const response = await get(origin, `/history${query}`, user);
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  return z.array(historyItemSchema).parse(await response.json());
+}
+
+function sessionAction(
+  origin: string,
+  sessionId: string,
+  action: 'archive' | 'unarchive' | 'title',
+  user: 'grace' | 'mallory',
+  body?: unknown,
+) {
+  return request(origin, `/session/${sessionId}/${action}`, {
+    method: 'POST',
+    user,
+    ...(body === undefined
+      ? {}
+      : {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+  });
+}
+
+test('the session routes list, archive, unarchive, rename and delete a session for its owner only, each at the path /info advertises', async (t) => {
+  await using app = await served(t.signal);
+  // Arabic, a skin-tone emoji, a subdivision flag and a variation selector.
+  const greeting =
+    'مرحبا 👋🏽 🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} ✌️';
+  const sessionId = randomUUID();
+  const unknownId = randomUUID();
+  const first = await accepted(
+    await post(app.origin, sessionId, userMessage(greeting)),
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    first.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  const { capabilities } = z
+    .looseObject({
+      capabilities: z.record(z.string(), z.strictObject({ href: z.string() })),
+    })
+    .parse(await (await get(app.origin, '/info', 'grace')).json());
+  const href = (name: string) => {
+    const capability = capabilities[name];
+    assert.ok(capability, `capability "${name}" is advertised`);
+    return capability.href;
+  };
+  assert.equal(href('history'), '/history');
+
+  const listed = await history(app.origin, 'grace');
+  assert.deepEqual(
+    listed.map(({ chatId, userId, preview, status }) => ({
+      chatId,
+      userId,
+      preview,
+      status,
+    })),
+    [
+      {
+        chatId: sessionId,
+        userId: 'grace',
+        preview: greeting,
+        status: { type: 'idle' },
+      },
+    ],
+  );
+  assert.deepEqual(await history(app.origin, 'mallory'), []);
+
+  const archive = (id: string, user: 'grace' | 'mallory' = 'grace') =>
+    request(app.origin, `${href('archive')}/${id}/archive`, {
+      method: 'POST',
+      user,
+    });
+  const unarchive = (id: string, user: 'grace' | 'mallory' = 'grace') =>
+    request(app.origin, `${href('unarchive')}/${id}/unarchive`, {
+      method: 'POST',
+      user,
+    });
+  assert.deepEqual(await refused(await archive(unknownId)), {
+    status: 404,
+    code: 'zukhruf/session-not-found',
+  });
+  assert.deepEqual(await refused(await archive(sessionId, 'mallory')), {
+    status: 404,
+    code: 'zukhruf/session-not-found',
+  });
+  const archived = await archive(sessionId);
+  assert.equal(archived.status, 204, await archived.clone().text());
+  assert.equal(archived.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await history(app.origin, 'grace'), []);
+  assert.deepEqual(await history(app.origin, 'grace', '?archived=false'), []);
+  assert.deepEqual(
+    (await history(app.origin, 'grace', '?archived=true')).map(
+      ({ chatId, archivedAt }) => ({
+        chatId,
+        archived: typeof archivedAt === 'number',
+      }),
+    ),
+    [{ chatId: sessionId, archived: true }],
+  );
+  assert.deepEqual(await history(app.origin, 'mallory', '?archived=true'), []);
+  assert.deepEqual(
+    await refused(await get(app.origin, '/history?archived=maybe', 'grace')),
+    { status: 400, code: 'api/validation-failed' },
+  );
+  const archivedRead = await get(app.origin, `/session/${sessionId}`, 'grace');
+  assert.equal(archivedRead.status, 200);
+  assert.equal(
+    typeof z
+      .looseObject({ archivedAt: z.number() })
+      .parse(await archivedRead.json()).archivedAt,
+    'number',
+  );
+  assert.deepEqual(
+    await refused(await post(app.origin, sessionId, userMessage('refused'))),
+    { status: 409, code: 'zukhruf/session-archived' },
+  );
+  assert.deepEqual(await refused(await archive(sessionId)), {
+    status: 409,
+    code: 'zukhruf/session-archived',
+  });
+  assert.deepEqual(await refused(await unarchive(sessionId, 'mallory')), {
+    status: 404,
+    code: 'zukhruf/session-not-found',
+  });
+
+  const restored = await unarchive(sessionId);
+  assert.equal(restored.status, 200, await restored.clone().text());
+  assert.equal(restored.headers.get('cache-control'), 'no-store');
+  const item = historyItemSchema.parse(await restored.json());
+  assert.deepEqual(
+    { ...item, createdAt: typeof item.createdAt },
+    {
+      chatId: sessionId,
+      userId: 'grace',
+      preview: greeting,
+      createdAt: 'number',
+      updatedAt: item.updatedAt,
+      messageCount: 2,
+      status: { type: 'idle' },
+      children: [],
+    },
+  );
+  assert.deepEqual(
+    (await history(app.origin, 'grace')).map(({ chatId }) => chatId),
+    [sessionId],
+  );
+  const next = await accepted(
+    await post(app.origin, sessionId, userMessage('back')),
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    next.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  assert.deepEqual(await refused(await unarchive(sessionId)), {
+    status: 409,
+    code: 'zukhruf/session-not-archived',
+  });
+
+  const title = (id: string, body: unknown, user: 'grace' | 'mallory') =>
+    request(app.origin, `${href('title')}/${id}/title`, {
+      method: 'POST',
+      user,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const renamed = await title(sessionId, { title: '  Renamed  ' }, 'grace');
+  assert.equal(renamed.status, 204, await renamed.clone().text());
+  assert.deepEqual(
+    (await history(app.origin, 'grace')).map(({ title }) => title),
+    ['Renamed'],
+  );
+  assert.deepEqual(
+    await Promise.all(
+      [
+        await title(sessionId, { title: '   ' }, 'grace'),
+        await title(sessionId, { name: 'Renamed' }, 'grace'),
+        await title(sessionId, { title: 'Mine' }, 'mallory'),
+        await title(unknownId, { title: 'Nobody' }, 'grace'),
+      ].map(refused),
+    ),
+    [
+      { status: 400, code: 'zukhruf/session-title-empty' },
+      { status: 400, code: 'api/validation-failed' },
+      { status: 404, code: 'zukhruf/session-not-found' },
+      { status: 404, code: 'zukhruf/session-not-found' },
+    ],
+  );
+  const wrongMethods = await Promise.all(
+    ['archive', 'unarchive', 'title'].map((action) =>
+      request(app.origin, `/session/${sessionId}/${action}`, { user: 'grace' }),
+    ),
+  );
+  assert.deepEqual(
+    await Promise.all(
+      wrongMethods.map(async (wrong) => ({
+        allow: wrong.headers.get('allow'),
+        ...(await refused(wrong)),
+      })),
+    ),
+    wrongMethods.map(() => ({
+      allow: 'POST',
+      status: 405,
+      code: 'api/method-not-allowed',
+    })),
+  );
+  const wrongHistory = await request(app.origin, '/history', {
+    method: 'POST',
+    user: 'grace',
+  });
+  assert.equal(wrongHistory.headers.get('allow'), 'GET');
+  assert.equal(wrongHistory.status, 405);
+
+  const remove = (id: string, user: 'grace' | 'mallory' = 'grace') =>
+    request(app.origin, `${href('delete')}/${id}`, { method: 'DELETE', user });
+  assert.deepEqual(
+    await Promise.all(
+      [await remove(unknownId), await remove(sessionId, 'mallory')].map(
+        refused,
+      ),
+    ),
+    [
+      { status: 404, code: 'zukhruf/session-not-found' },
+      { status: 404, code: 'zukhruf/session-not-found' },
+    ],
+  );
+  assert.equal(
+    (await get(app.origin, `/session/${sessionId}`, 'grace')).status,
+    200,
+  );
+  const deleted = await remove(sessionId);
+  assert.equal(deleted.status, 204, await deleted.clone().text());
+  assert.deepEqual(
+    await Promise.all(
+      [
+        await get(app.origin, `/session/${sessionId}`, 'grace'),
+        await remove(sessionId),
+        await post(app.origin, sessionId, userMessage('after delete')),
+      ].map(refused),
+    ),
+    [
+      { status: 404, code: 'zukhruf/session-not-found' },
+      { status: 404, code: 'zukhruf/session-not-found' },
+      { status: 404, code: 'zukhruf/session-not-found' },
+    ],
+  );
+  assert.deepEqual(await history(app.origin, 'grace'), []);
+  assert.deepEqual(await history(app.origin, 'grace', '?archived=true'), []);
+});
+
+const ownerEventSchema = z.looseObject({
+  type: z.string(),
+  resource: z.string().optional(),
+  id: z.string().optional(),
+  title: z.string().optional(),
+  lifecycle: z.string().optional(),
+  status: z.looseObject({ type: z.string() }).optional(),
+});
+type OwnerFeedEvent = z.infer<typeof ownerEventSchema>;
+
+/** `GET /events` as `user` reads it, until disposal or `signal`. */
+async function ownerFeed(
+  origin: string,
+  user: 'grace' | 'mallory',
+  signal: AbortSignal,
+) {
+  const stop = new AbortController();
+  const response = await fetch(`${origin}/events`, {
+    headers: { authorization: basic(user) },
+    signal: AbortSignal.any([stop.signal, signal]),
+  });
+  // The body never ends, so the status is the whole check.
+  assert.equal(response.status, 200);
+  assert.ok(response.body !== null);
+  const reader = parseJsonEventStream({
+    stream: response.body,
+    schema: ownerEventSchema,
+  }).getReader();
+  const events: OwnerFeedEvent[] = [];
+  return {
+    response,
+    events,
+    /** Reads on until `done` holds for the events read so far. */
+    async until(done: (read: readonly OwnerFeedEvent[]) => boolean) {
+      while (!done(events)) {
+        const next = await reader.read();
+        assert.ok(next.done !== true, 'the owner feed ended');
+        assert.ok(next.value.success);
+        events.push(next.value.value);
+      }
+      return events;
+    },
+    [Symbol.dispose]() {
+      stop.abort();
+    },
+  };
+}
+
+test('GET /events tells each owner, after ready, of their own sessions only: a rename, an archive, an unarchive, the turn status and a delete', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const mallorySession = randomUUID();
+  const first = await accepted(
+    await post(app.origin, sessionId, userMessage('hello')),
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    first.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  await accepted(
+    await post(app.origin, mallorySession, userMessage('hello'), {
+      user: 'mallory',
+    }),
+  );
+
+  using graceFeed = await ownerFeed(app.origin, 'grace', t.signal);
+  using malloryFeed = await ownerFeed(app.origin, 'mallory', t.signal);
+  assert.match(
+    graceFeed.response.headers.get('content-type') ?? '',
+    /^text\/event-stream/,
+  );
+  assert.equal(graceFeed.response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await graceFeed.until((read) => read.length > 0), [
+    { type: 'ready' },
+  ]);
+  assert.deepEqual(await malloryFeed.until((read) => read.length > 0), [
+    { type: 'ready' },
+  ]);
+
+  const actions = [
+    await sessionAction(app.origin, sessionId, 'title', 'grace', {
+      title: '  Renamed  ',
+    }),
+    await sessionAction(app.origin, sessionId, 'archive', 'grace'),
+    await sessionAction(app.origin, sessionId, 'unarchive', 'grace'),
+  ];
+  assert.deepEqual(
+    actions.map((response) => response.status),
+    [204, 204, 200],
+  );
+  const next = await accepted(
+    await post(app.origin, sessionId, userMessage('again')),
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    next.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  const deleted = await request(app.origin, `/session/${sessionId}`, {
+    method: 'DELETE',
+    user: 'grace',
+  });
+  assert.equal(deleted.status, 204);
+  const seen = await graceFeed.until((read) =>
+    read.some((event) => event.lifecycle === 'deleted'),
+  );
+  assert.deepEqual(
+    seen.filter((event) => event.status === undefined),
+    [
+      { type: 'ready' },
+      {
+        type: 'change',
+        resource: 'conversation',
+        id: sessionId,
+        title: 'Renamed',
+      },
+      {
+        type: 'change',
+        resource: 'conversation',
+        id: sessionId,
+        lifecycle: 'archived',
+      },
+      {
+        type: 'change',
+        resource: 'conversation',
+        id: sessionId,
+        lifecycle: 'unarchived',
+      },
+      {
+        type: 'change',
+        resource: 'conversation',
+        id: sessionId,
+        lifecycle: 'deleted',
+      },
+    ],
+  );
+  const statuses = seen
+    .slice(
+      seen.findIndex((event) => event.lifecycle === 'unarchived'),
+      seen.findIndex((event) => event.lifecycle === 'deleted'),
+    )
+    .flatMap((event) =>
+      event.status === undefined ? [] : [[event.id, event.status.type]],
+    );
+  assert.ok(
+    statuses.findIndex(([, type]) => type === 'active') <
+      statuses.findLastIndex(([, type]) => type === 'idle'),
+    JSON.stringify(statuses),
+  );
+  assert.ok(statuses.every(([id]) => id === sessionId));
+
+  const mine = await sessionAction(
+    app.origin,
+    mallorySession,
+    'title',
+    'mallory',
+    { title: 'Mine' },
+  );
+  assert.equal(mine.status, 204);
+  const malloryRead = await malloryFeed.until((read) =>
+    read.some((event) => event.title === 'Mine'),
+  );
+  assert.deepEqual(
+    malloryRead.filter((event) => event.id === sessionId),
+    [],
+  );
+
+  const wrongMethod = await request(app.origin, '/events', {
+    method: 'POST',
+    user: 'grace',
+  });
+  assert.equal(wrongMethod.headers.get('allow'), 'GET');
+  assert.equal(wrongMethod.status, 405);
+});
+
+test('GET /session/:sessionId/stream answers 404 for a registered session that has run no turn', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const { session } = await app.client.sessions.create();
+  await app.mirror.register({
+    sessionId: session.id,
+    conversation: { chatId: sessionId, userId: 'grace' },
+    agentName: (await app.client.info()).agent.name,
+  });
+
+  assert.deepEqual(
+    await refused(
+      await get(app.origin, `/session/${sessionId}/stream`, 'grace'),
+    ),
+    { status: 404, code: 'zukhruf/session-stream-not-found' },
+  );
+  const wrongMethod = await request(
+    app.origin,
+    `/session/${sessionId}/stream`,
+    { method: 'POST', user: 'grace' },
+  );
+  assert.equal(wrongMethod.headers.get('allow'), 'GET');
+  assert.deepEqual(await refused(wrongMethod), {
+    status: 405,
+    code: 'api/method-not-allowed',
+  });
+});
+
+test('an approval answered through POST /session/:sessionId runs the approved tool in the same turn, and an answer on a turn that is no longer the latest is refused with 409 and runs nothing', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const asked = await accepted(
+    await post(app.origin, sessionId, userMessage('write:alpha')),
+  );
+  const paused = await streamed(app.origin, sessionId);
+  assert.equal(paused.chunks.at(-1)?.type, 'finish');
+  const message = paused.message;
+  assert.ok(message !== undefined);
+  assert.equal(message.id, asked.turnId);
+  const answer: UIMessage = {
+    ...message,
+    parts: message.parts.map((part) =>
+      isToolUIPart(part) && part.state === 'approval-requested'
+        ? {
+            ...part,
+            state: 'approval-responded',
+            approval: { id: part.approval.id, approved: true },
+          }
+        : part,
+    ),
+  };
+  assert.notDeepEqual(answer.parts, message.parts);
+
+  const answered = await accepted(await post(app.origin, sessionId, answer));
+  t.diagnostic(
+    `the answer's 202 names ${answered.turnId === asked.turnId ? 'the asking turn' : 'another turn'}`,
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    answered.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  const read = await waitFor(
+    async () => {
+      const body = readSchema.parse(
+        await (await get(app.origin, `/session/${sessionId}`, 'grace')).json(),
+      );
+      const outputs = body.messages
+        .flatMap((each) => each.parts)
+        .flatMap((part) =>
+          isToolUIPart(part) && part.state === 'output-available'
+            ? [part.output]
+            : [],
+        );
+      assert.deepEqual(outputs, [{ wrote: 'alpha' }]);
+      return body;
+    },
+    { signal: t.signal },
+  );
+
+  const later = await accepted(
+    await post(app.origin, sessionId, userMessage('hello')),
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    later.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  const stale = await post(app.origin, sessionId, answer);
+  assert.equal(stale.status, 409);
+  assert.equal(stale.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await stale.json(), {
+    error: 'Session turn is stale',
+    cause: {
+      code: 'zukhruf/session-turn-stale',
+      detail: `Turn ${asked.turnId} is not the latest turn of session ${sessionId}`,
+    },
+  });
+  const after = readSchema.parse(
+    await (await get(app.origin, `/session/${sessionId}`, 'grace')).json(),
+  );
+  assert.deepEqual(
+    after.turns.map((turn) => [turn.turnId, turn.status]),
+    [...new Set([asked.turnId, answered.turnId, later.turnId])].map((id) => [
+      id,
+      'completed',
+    ]),
+  );
+  assert.ok(read.turns.length > 0);
+});
+
+test('archiving a session interrupts its running turn, and deleting one ends its eve session and stops its running turn', async (t) => {
+  await using app = await served(t.signal);
+  const archivedId = randomUUID();
+  const slow = await accepted(
+    await post(app.origin, archivedId, userMessage('slow')),
+  );
+  await turnStatus(
+    app.origin,
+    archivedId,
+    slow.turnId,
+    t.signal,
+    (status) => status === 'inProgress',
+  );
+  const archived = await sessionAction(
+    app.origin,
+    archivedId,
+    'archive',
+    'grace',
+  );
+  assert.equal(archived.status, 204, await archived.clone().text());
+  assert.equal(
+    (
+      await turnStatus(
+        app.origin,
+        archivedId,
+        slow.turnId,
+        t.signal,
+        (status) => status !== 'inProgress',
+      )
+    ).status,
+    'interrupted',
+  );
+
+  const deletedId = randomUUID();
+  const running = await accepted(
+    await post(app.origin, deletedId, userMessage('slow')),
+  );
+  await turnStatus(
+    app.origin,
+    deletedId,
+    running.turnId,
+    t.signal,
+    (status) => status === 'inProgress',
+  );
+  assert.deepEqual(
+    await refused(
+      await get(
+        app.origin,
+        `/session/${archivedId}/turn/${running.turnId}`,
+        'grace',
+      ),
+    ),
+    { status: 404, code: 'zukhruf/session-turn-not-found' },
+  );
+  const { sessionId: eveSessionId } = await app.mirror.session({
+    chatId: deletedId,
+    userId: 'grace',
+  });
+  const startedAt = performance.now();
+  const deleted = await request(app.origin, `/session/${deletedId}`, {
+    method: 'DELETE',
+    user: 'grace',
+  });
+  assert.equal(deleted.status, 204, await deleted.clone().text());
+  const all = await waitFor(
+    async () => {
+      const read = await facts(app.origin, eveSessionId);
+      assert.ok(read.some((fact) => fact.type === 'session.ended'));
+      return read;
+    },
+    { signal: t.signal },
+  );
+  t.diagnostic(
+    `eve ended the session ${Math.round(performance.now() - startedAt)} ms after DELETE; turn outcomes: ${JSON.stringify(settled(all).map((fact) => fact.data.outcome))}`,
+  );
+  assert.deepEqual(
+    settled(all).map((fact) => fact.data.outcome),
+    ['cancelled'],
+  );
 });

@@ -31,6 +31,16 @@ import {
   methodNotAllowed,
 } from './channel-host.ts';
 import { DeliveryStartedNoTurnError } from './delivery-started-no-turn-error.ts';
+import {
+  EVENTS_ROUTE_PATH,
+  HISTORY_ROUTE_PATH,
+  SESSION_ARCHIVE_ROUTE_PATH,
+  SESSION_ROUTE_PATH,
+  SESSION_TITLE_ROUTE_PATH,
+  SESSION_UNARCHIVE_ROUTE_PATH,
+  sessionRoutes,
+} from './session-routes.ts';
+import { StaleTurnError } from './stale-turn-error.ts';
 import { turnRoutes } from './turn-routes.ts';
 
 export interface DeepagentsChannelOptions {
@@ -50,25 +60,41 @@ export interface DeepagentsChannelOptions {
 
 const HEALTH_ROUTE_PATH = '/health';
 const INFO_ROUTE_PATH = '/info';
-const SESSION_ROUTE_PATH = '/session/:sessionId';
 
 /** Every path the channel answers; each method of each one reaches the same router. */
 const PATHS = [
   HEALTH_ROUTE_PATH,
   INFO_ROUTE_PATH,
+  HISTORY_ROUTE_PATH,
+  EVENTS_ROUTE_PATH,
   SESSION_ROUTE_PATH,
+  SESSION_ARCHIVE_ROUTE_PATH,
+  SESSION_UNARCHIVE_ROUTE_PATH,
+  SESSION_TITLE_ROUTE_PATH,
   '/session/:sessionId/stream',
   '/session/:sessionId/cancel',
   '/session/:sessionId/turn/:turnId',
   '/session/:sessionId/turn/:turnId/cancel',
 ] as const;
 
+/** The features `/info` advertises, each at its path under the channel's root, as today's `http()` lists them. */
+const CAPABILITIES = {
+  history: { href: HISTORY_ROUTE_PATH },
+  chat: { href: '/session' },
+  events: { href: EVENTS_ROUTE_PATH },
+  archive: { href: '/session' },
+  unarchive: { href: '/session' },
+  delete: { href: '/session' },
+  title: { href: '/session' },
+} as const;
+
 /**
- * The eve channel that serves today's `@deepagents/agent/http` turn contract
- * over eve (ADR 0008): `POST /session/:sessionId`, its stream, read, turn
- * status and cancel routes, `/info` and `/health`. The session's address is
- * the conversation, and every call that reaches eve comes after the mirror's
- * owner check.
+ * The eve channel that serves today's `@deepagents/agent/http` contract over
+ * eve (ADR 0008): `POST /session/:sessionId`, its stream, read, turn status
+ * and cancel routes, the session routes (history, archive, unarchive, title,
+ * delete and the `/events` owner feed), `/info` and `/health`. The
+ * session's address is the conversation, and every call that reaches eve
+ * comes after the mirror's owner check.
  */
 export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
   const app = new Hono<ChannelEnv>();
@@ -95,6 +121,19 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
             detail: error.message,
           },
           error: 'Nothing to regenerate',
+        },
+        409,
+        NO_STORE,
+      );
+    }
+    if (error instanceof StaleTurnError) {
+      return context.json(
+        {
+          cause: {
+            code: 'zukhruf/session-turn-stale',
+            detail: `Turn ${error.turnId} is not the latest turn of session ${context.req.param('sessionId')}`,
+          },
+          error: 'Session turn is stale',
         },
         409,
         NO_STORE,
@@ -157,7 +196,7 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
             tools: agent.tools.map((tool) => tool.name),
           },
         ],
-        capabilities: { chat: { href: '/session' } },
+        capabilities: CAPABILITIES,
       },
       200,
       NO_STORE,
@@ -165,9 +204,11 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
   });
   app.all(INFO_ROUTE_PATH, (context) => methodNotAllowed(context, 'GET'));
 
-  app.route('/', turnRoutes(host(options)));
+  const routesHost = host(options);
+  app.route('/', turnRoutes(routesHost));
+  app.route('/', sessionRoutes(routesHost));
   app.all(SESSION_ROUTE_PATH, (context) =>
-    methodNotAllowed(context, 'GET, POST'),
+    methodNotAllowed(context, 'GET, POST, DELETE'),
   );
 
   const handler = (request: Request, args: RouteHandlerArgs) =>

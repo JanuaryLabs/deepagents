@@ -3,6 +3,8 @@ import type { AuthResult } from 'eve/channels/auth';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import type { ConversationId } from '@deepagents/sessions';
+
 import type { SessionMirror } from '../mirror/index.ts';
 import type { RegenerateMarks } from '../regenerate/index.ts';
 
@@ -31,4 +33,12 @@ export function methodNotAllowed(context: Context, allow: string): never {
       detail: `This endpoint only accepts ${allow} requests`,
     },
   });
+}
+
+/** The conversation a route names: the caller's own chat id, so one user's chat id never reaches another user's session. */
+export function callerConversation(
+  auth: AuthResult,
+  sessionId: string,
+): ConversationId {
+  return { chatId: sessionId, userId: auth.principalId };
 }

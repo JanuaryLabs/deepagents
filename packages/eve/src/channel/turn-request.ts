@@ -14,6 +14,8 @@ export type TurnRequest =
   | { readonly kind: 'message'; readonly message: UIMessage }
   | {
       readonly kind: 'answers';
+      /** The assistant message the answers come on: the turn whose approvals they answer. */
+      readonly turnId: string;
       readonly answers: ReturnType<typeof parseAnswers>;
     }
   | { readonly kind: 'regenerate' };
@@ -79,7 +81,7 @@ export async function turnRequest(
           detail: 'An assistant message must answer an approval',
         },
       });
-    return { kind: 'answers', answers };
+    return { kind: 'answers', turnId: message.id, answers };
   }
   return body.trigger === 'regenerate-message'
     ? { kind: 'regenerate' }
