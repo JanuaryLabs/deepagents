@@ -10,7 +10,7 @@
       "outputs": ["{options.outputPath}"],
       "options": {
         "main": "packages/eve/src/world/index.ts",
-        "outputFileName": "world/index.js",
+        "additionalEntryPoints": ["packages/eve/src/sandbox/index.ts"],
         "assets": []
       }
     }

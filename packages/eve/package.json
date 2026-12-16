@@ -19,6 +19,11 @@
       "types": "./dist/world/index.d.ts",
       "import": "./dist/world/index.js",
       "default": "./dist/world/index.js"
+    },
+    "./sandbox": {
+      "types": "./dist/sandbox/index.d.ts",
+      "import": "./dist/sandbox/index.js",
+      "default": "./dist/sandbox/index.js"
     }
   },
   "files": [
@@ -28,6 +33,7 @@
     "!**/*.test.*"
   ],
   "dependencies": {
+    "@deepagents/sandbox": "7.16.0",
     "@workflow/world-postgres": "5.6.3",
     "eve": "1.16.0"
   },

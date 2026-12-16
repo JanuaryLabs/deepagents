@@ -1,6 +1,6 @@
 # @deepagents/eve
 
-> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Step 1 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) is built: `/world` and the `ai` bump (#8799). Every other subpath below is still the API on paper.
+> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Every other subpath below is still the API on paper.
 
 The engine host on self-hosted eve. Each subpath is one adapter that plugs a gap package (`@deepagents/sessions`, `@deepagents/team`) or `@deepagents/sandbox` into one eve seam. `@deepagents/providers` needs none. The old engine, `@deepagents/agent`, runs beside it until the last consumer moves (strangler fig); then this package takes the name `@deepagents/agent` (ADR 0002).
 
@@ -138,19 +138,17 @@ ADRs 0003, 0004.
 ### `@deepagents/eve/sandbox`
 
 ```ts
-import type {
-  SandboxProvider,
-  SandboxSession,
-  WithPrepareOption,
-} from 'eve/sandbox/provider';
+import type { SandboxSession } from 'eve/sandbox';
+import type { SandboxProvider, WithPrepareOption } from 'eve/sandbox/provider';
 
 import type { StoppableSandboxEnvironment } from '@deepagents/sandbox';
 
+export interface DeepagentsSandboxOptions {
+  readonly environment: StoppableSandboxEnvironment;
+}
+
 export const DeepagentsSandbox: SandboxProvider<
-  WithPrepareOption<
-    { readonly environment: StoppableSandboxEnvironment },
-    SandboxSession
-  >,
+  WithPrepareOption<DeepagentsSandboxOptions, SandboxSession>,
   undefined,
   SandboxSession
 >;
@@ -158,17 +156,17 @@ export const DeepagentsSandbox: SandboxProvider<
 
 Named like eve's own `DockerSandbox` (`eve/sandbox/docker`). It is the value `defineSandboxProvider` returns, as every eve provider is.
 
-| eve calls                                                  | What happens underneath                                                                                                                                      |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `start(ctx, undefined, artifact)`                          | `environment.open({ chatId: ctx.session.id, userId })`; state is `{ chatId }`                                                                                |
-| `resume(ctx, artifact, state)`                             | attach to `state.chatId` without creating; `environment.resume(chat)` (sandbox ADR 0007); its `SandboxNotFoundError` becomes eve's `SandboxSessionGoneError` |
-| `onSessionIdle(ctx, state, { signal })`                    | `environment.stop({ chatId })`                                                                                                                               |
-| `onSessionEnd(ctx, state, { reason })`                     | `environment.delete({ chatId })`, for every `reason`, known or not                                                                                           |
-| `connection.stop()`                                        | `environment.stop({ chatId })`                                                                                                                               |
-| `connection.close()`                                       | `ChatSandbox.close()`                                                                                                                                        |
-| `connection.spawn`, `readFile`, `writeFiles`, `removePath` | the AI SDK session methods of `ChatSandbox`: `spawn`, `readFile`, `writeBinaryFile` per file, `deleteFile` or a `run` of `rm`                                |
-| `connection.workspaceRoot`                                 | `ChatSandbox.defaultWorkingDirectory`                                                                                                                        |
-| `prepare(ctx)`                                             | no artifact when `ctx.isEmpty`; otherwise an image through `ContainerEngine.buildImage` (unproven, Open R6)                                                  |
+| eve calls                                                  | What happens underneath                                                                                                                                         |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start(ctx, undefined, artifact)`                          | `environment.open({ chatId: ctx.session.id, userId: initiator.principalId })`; state is that `{ chatId, userId }`; a session with no initiator is refused (R5)  |
+| `resume(ctx, artifact, state)`                             | `environment.resume(state)` (sandbox ADR 0007), which never creates; its `SandboxNotFoundError` becomes eve's `SandboxSessionGoneError`                         |
+| `onSessionIdle(ctx, state, { signal })`                    | `environment.stop(state)`, or the session's chat when eve saved no state                                                                                        |
+| `onSessionEnd(ctx, state, { reason })`                     | `environment.delete(state)`, or the session's chat when eve saved no state, for every `reason`, known or not                                                    |
+| `connection.stop()`                                        | `environment.stop(chat)`                                                                                                                                        |
+| `connection.close()`                                       | `ChatSandbox.close()`                                                                                                                                           |
+| `connection.spawn`, `readFile`, `writeFiles`, `removePath` | the AI SDK session methods of `ChatSandbox`: `spawn` with `SANDBOX_AGENT_ENV` beneath the call's `env`, `readFile`, `writeBinaryFile` per file, a `run` of `rm` |
+| `connection.workspaceRoot`                                 | `ChatSandbox.defaultWorkingDirectory`                                                                                                                           |
+| `prepare(ctx)`                                             | `null` when `ctx.isEmpty`; otherwise it throws, so an agent with workspace or skill files or a sandbox `prepare` cannot build yet (Open R6)                     |
 
 ADR 0005.
 

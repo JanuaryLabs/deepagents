@@ -2,6 +2,8 @@
 
 Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved).
 
+Update 2026-12-16 (#8799 step 2): built as decided, with these changes from the real eve 1.16.0 contract. The saved state is `{ chatId, userId }`, because eve calls `resume` with no auth and `SandboxEnvironment.resume` needs the owner. `resume` calls `environment.resume(chat)` (sandbox ADR 0007, #8798), which closed the gap below. `removePath` is one `rm` run for a file or a directory, as eve's own Docker provider does. `spawn` sets eve's `SANDBOX_AGENT_ENV` under the call's `env`. `SandboxSession` comes from `eve/sandbox`. `prepare` throws for an agent that is not empty, until R6 is proven. `VirtualSandboxEnvironment` cannot be passed, because it has no `stop`. A session with no initiator is refused (R5 is still open).
+
 ## Context
 
 eve's built-in Docker provider keeps each sandbox on the daemon of the host that made it, so a replica on another host starts a fresh sandbox without the earlier files, or fails with `SandboxTemplateNotProvisionedError` (`self-hosted-operations.md:33`). eve's answer for replicas on several hosts is a provider every replica can reach, through `defineSandboxProvider` (`eve/sandbox/provider`).
