@@ -1,0 +1,450 @@
+# @deepagents/eve
+
+> **Design for review (#8794 step 0, 2026-12-16).** This folder holds the API on paper and the proposed ADRs, and nothing else: no package.json, no tsconfig, no code. The code comes after the owner rules on each ADR (step 1 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md)).
+
+The engine host on self-hosted eve. Each subpath is one adapter that plugs a gap package (`@deepagents/sessions`, `@deepagents/team`) or `@deepagents/sandbox` into one eve seam. `@deepagents/providers` needs none. The old engine, `@deepagents/agent`, runs beside it until the last consumer moves (strangler fig); then this package takes the name `@deepagents/agent` (ADR 0002).
+
+Every eve name below was read in `eve@1.16.0`'s `docs/` and `dist/**/*.d.ts`, and every world name in `@workflow/world-postgres@5.6.3`'s `dist/*.d.ts`, both installed in a scratch folder on 2026-12-16. Every gap-package name was read in that package's `src/index.ts`.
+
+## Scope
+
+| Now (steps 1-6 of the plan)                                                                    | Later                                                                       | Never                                                                                   |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `/world`: the Postgres world on the host pool, with boot refusals                              | the name `@deepagents/agent`, at step 10 (ADR 0002)                         | any import of `@deepagents/agent` (the old engine), or the reverse (ADR 0001)           |
+| `/sandbox`: one eve sandbox provider over a `@deepagents/sandbox` environment                  | the MCP tool-name wrapper, only if eve's `<conn>__<tool>` names are refused | a permanent engine interface or a `SessionOperations` port (sessions ADR 0005)          |
+| `/mirror`: the session registry, history and the status feed, from eve's streams               | an uploads mapping, only if probe U1 says the session read needs it         | eve's own `/eve/v1` routes or `useEveAgent` in our UI: the wire format stays (ADR 0008) |
+| `/regenerate`: regenerate in place, as a compaction strategy                                   |                                                                             | a session whose retention is not `"default"` (ADR 0006)                                 |
+| `/channel`: today's HTTP contract and AI SDK UI-message SSE                                    |                                                                             | authored `agent/schedules/` in a consumer (ADR 0010)                                    |
+| `/team`: the Codex team emulation behind `TeamControl` (option B)                              |                                                                             | eve tasks as the team (option A) or eve's built-in agent tools as the team (option C)   |
+| `/schedules`: dynamic schedules on a Postgres `ScheduleProvider`                               |                                                                             | deleting context `lib/stream` or `@deepagents/compaction` (owner decision 4)            |
+| `/instructions`: context fragments and reminders as eve dynamic instructions (after its probe) |                                                                             |                                                                                         |
+
+## Serve an agent from several processes
+
+Each host keeps a small local workspace package, `world/`, because eve imports the world by a package specifier and calls its factory with no arguments (probe-setup, Refusal 2). It builds the pool, so the host owns it.
+
+```ts
+// world/index.ts (a host's local package, selected as `experimental.workflow.world: 'world'`)
+import pg from 'pg';
+
+import { createHostWorld } from '@deepagents/eve/world';
+
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 20,
+});
+
+export default function createWorld() {
+  return createHostWorld({
+    pool,
+    deploymentId: process.env.WORKFLOW_POSTGRES_DEPLOYMENT_ID ?? '',
+    queueConcurrency: 18,
+    jobLockStaleSeconds: 30,
+    env: process.env,
+  });
+}
+```
+
+```ts
+// agent/agent.ts
+import { defineAgent } from 'eve';
+
+export default defineAgent({
+  model,
+  experimental: {
+    workflow: { world: 'world', retention: 'default' },
+    compaction: regenerateCompaction(marks),
+  },
+});
+```
+
+## Run sessions in our sandboxes
+
+```ts
+// agent/sandbox.ts
+import { DeepagentsSandbox } from '@deepagents/eve/sandbox';
+import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
+
+export const environment = DeepagentsSandbox.environment({
+  environment: new DockerSandboxEnvironment(dockerOptions),
+  idleTimeoutMs: 300_000,
+});
+```
+
+## Serve today's HTTP contract
+
+```ts
+// agent/channels/deepagents.ts
+import { deepagentsChannel } from '@deepagents/eve/channel';
+
+export default deepagentsChannel({ mirror, marks, auth: [verifyJwtHmac(jwt)] });
+```
+
+A client that speaks `@deepagents/agent/http` today (react-genai's transport, devtool, Meddit) speaks to this channel unchanged.
+
+## The API
+
+### `@deepagents/eve/world`
+
+```ts
+import type { createWorld } from '@workflow/world-postgres';
+import type pg from 'pg';
+
+export interface HostWorldOptions {
+  /** The world's own pool, sized for Graphile Worker: max >= queueConcurrency + 2. Never ended here. */
+  readonly pool: pg.Pool;
+  /** Unique per build. Required: an unpinned world strands sessions on upgrade. */
+  readonly deploymentId: string;
+  readonly queueConcurrency: number;
+  /** Same value on every process; eve's docs give 30 for more than one process. */
+  readonly jobLockStaleSeconds: number;
+  /** Read only to refuse world settings that break this design. */
+  readonly env: NodeJS.ProcessEnv;
+}
+
+/** world-postgres's own world, whose `start()` first runs the connection budget check. */
+export type HostWorld = ReturnType<typeof createWorld>;
+
+export function createHostWorld(options: HostWorldOptions): HostWorld;
+
+/** The connections the given pools hold in one process: each pool's max, plus the world's 2 LISTEN clients. */
+export function connectionBudget(world: pg.Pool, ...others: pg.Pool[]): number;
+
+export class WorldBootError extends Error {
+  readonly detail:
+    | { readonly reason: 'deployment-id'; readonly deploymentId: string }
+    | {
+        readonly reason: 'pool';
+        readonly max: number;
+        readonly queueConcurrency: number;
+      }
+    | {
+        readonly reason: 'connection-budget';
+        readonly free: number;
+        readonly needed: number;
+      }
+    | { readonly reason: 'setting'; readonly name: string };
+}
+```
+
+| Call                      | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createHostWorld(o)`      | refuses an empty id or `latest`, `queueConcurrency > pool.options.max - 2`, and any of `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS`, `WORKFLOW_POSTGRES_METADATA_RETENTION_DAYS`, `WORKFLOW_POSTGRES_INVOKE`, `WORKFLOW_POSTGRES_SKIP_WORKERS` set in `env`; then calls world-postgres `createWorld({ pool, deploymentId, queueConcurrency, jobLockStaleSeconds })`, which refuses the other bad ids itself (`assertValidDeploymentId`) |
+| `world.start()`           | reads `max_connections` and the connections in use; refuses when the free ones are below `connectionBudget`; then world-postgres `start()`                                                                                                                                                                                                                                                                                         |
+| `connectionBudget(w, …o)` | the sum of each pool's `options.max`, plus 2                                                                                                                                                                                                                                                                                                                                                                                       |
+
+ADRs 0003, 0004.
+
+### `@deepagents/eve/sandbox`
+
+```ts
+import type {
+  SandboxProvider,
+  SandboxSession,
+  WithPrepareOption,
+} from 'eve/sandbox/provider';
+
+import type { StoppableSandboxEnvironment } from '@deepagents/sandbox';
+
+export const DeepagentsSandbox: SandboxProvider<
+  WithPrepareOption<
+    { readonly environment: StoppableSandboxEnvironment },
+    SandboxSession
+  >,
+  undefined,
+  SandboxSession
+>;
+```
+
+Named like eve's own `DockerSandbox` (`eve/sandbox/docker`). It is the value `defineSandboxProvider` returns, as every eve provider is.
+
+| eve calls                                                  | What happens underneath                                                                                                        |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `start(ctx, undefined, artifact)`                          | `environment.open({ chatId: ctx.session.id, userId })`; state is `{ chatId }`                                                  |
+| `resume(ctx, artifact, state)`                             | attach to `state.chatId` without creating; `SandboxNotFoundError` becomes eve's `SandboxSessionGoneError` (a gap, see Open S2) |
+| `onSessionIdle(ctx, state, { signal })`                    | `environment.stop({ chatId })`                                                                                                 |
+| `onSessionEnd(ctx, state, { reason })`                     | `environment.delete({ chatId })`, for every `reason`, known or not                                                             |
+| `connection.stop()`                                        | `environment.stop({ chatId })`                                                                                                 |
+| `connection.close()`                                       | `ChatSandbox.close()`                                                                                                          |
+| `connection.spawn`, `readFile`, `writeFiles`, `removePath` | the AI SDK session methods of `ChatSandbox`: `spawn`, `readFile`, `writeBinaryFile` per file, `deleteFile` or a `run` of `rm`  |
+| `connection.workspaceRoot`                                 | `ChatSandbox.defaultWorkingDirectory`                                                                                          |
+| `prepare(ctx)`                                             | no artifact when `ctx.isEmpty`; otherwise an image through `ContainerEngine.buildImage` (unproven, Open R6)                    |
+
+ADR 0005.
+
+### `@deepagents/eve/mirror`
+
+```ts
+import type { Client } from 'eve/client';
+import type pg from 'pg';
+
+import type { ContextStore } from '@deepagents/context';
+import type {
+  ConversationId,
+  ConversationStatusEvent,
+  DeletedConversationStore,
+} from '@deepagents/sessions';
+
+export class SessionMirror implements AsyncDisposable {
+  constructor(options: {
+    /** A host pool for the registry, the lines, the cursors and the feed. Never ended here. */
+    readonly pool: pg.Pool;
+    readonly store: ContextStore;
+    readonly tombstones: DeletedConversationStore;
+    readonly client: Client;
+  });
+  /** Before the first send: the session's lines are followed from line 0. */
+  register(root: {
+    readonly sessionId: string;
+    readonly conversation: ConversationId;
+  }): Promise<void>;
+  /** Campaigns for the mirror's leadership and, while it leads, follows every open session. */
+  run(signal: AbortSignal): Promise<void>;
+  /** The status feed, from the shared feed table, on any process. */
+  subscribe(signal: AbortSignal): AsyncIterable<ConversationStatusEvent>;
+  [Symbol.asyncDispose](): Promise<void>;
+}
+
+export class RetentionNotDefaultError extends Error {
+  readonly sessionId: string;
+  readonly retention: string;
+}
+```
+
+| Call                | What happens underneath                                                                                                                                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register(root)`    | reads the run's `$retention` and throws `RetentionNotDefaultError` unless it is `"default"`; inserts the registry row with cursor 0                                                                                                                                                                                                                                 |
+| `run(signal)`       | wins leadership through `@zukhruf/mutex`'s `MutexElection` on its Postgres store; follows each open session with `client.sessions.attach(id).stream({ startIndex: cursor })`; per whole line, in one transaction: the line's rows keyed `(sessionId, line, index)`, the chat-store projection, the feed rows and the cursor, written under the term's fencing token |
+| on `child.opened`   | registers the child under its parent, with the same retention check                                                                                                                                                                                                                                                                                                 |
+| on a turn's facts   | builds `ConversationStatusFacts` and calls sessions' `decideConversationStatus`; a change is a feed row                                                                                                                                                                                                                                                             |
+| `subscribe(signal)` | reads the feed table from a gap-safe cursor, woken by `LISTEN`                                                                                                                                                                                                                                                                                                      |
+
+ADR 0006.
+
+### `@deepagents/eve/regenerate`
+
+```ts
+import type { CompactionStrategy } from 'eve/experimental/compaction';
+import type pg from 'pg';
+
+export class RegenerateMarks {
+  constructor(pool: pg.Pool);
+  /** Marks the session's last exchange as superseded. */
+  mark(
+    sessionId: string,
+    superseded: { readonly turnId: string },
+  ): Promise<void>;
+}
+
+/** Drops the marked exchange before the next model call; otherwise runs `inner`, or eve's own compaction. */
+export function regenerateCompaction(
+  marks: RegenerateMarks,
+  inner?: CompactionStrategy,
+): CompactionStrategy;
+```
+
+`inner` absent means eve's own compaction (`below()`): a real state, not filler. ADR 0007.
+
+### `@deepagents/eve/channel`
+
+```ts
+import type { AuthFn, Channel } from 'eve/channels';
+
+import type { SessionMirror } from '@deepagents/eve/mirror';
+import type { RegenerateMarks } from '@deepagents/eve/regenerate';
+
+export function deepagentsChannel(options: {
+  readonly mirror: SessionMirror;
+  readonly marks: RegenerateMarks;
+  readonly auth: AuthFn | readonly AuthFn[];
+}): Channel;
+```
+
+| Route (today's paths)                                               | What happens underneath                                                                                                                           |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /session/:sessionId`, `submit-message`, new conversation      | owner check; `from(address).create({ auth })`; `mirror.register`; `from(address).send(message, { auth, idempotencyKey })`; `202` with the turn id |
+| `POST /session/:sessionId`, `submit-message`, existing conversation | owner check; `from(address).send(...)`                                                                                                            |
+| `POST /session/:sessionId`, `regenerate-message`                    | owner check; `marks.mark(sessionId, { turnId })`; re-send the last user text                                                                      |
+| `POST /session/:sessionId`, an approval or a client tool answer     | owner check; `from(address).respond(answers, { auth })`                                                                                           |
+| `GET /session/:sessionId/stream`                                    | owner check; eve's stream translated to `UIMessageChunk` SSE by our translator (eve's own is internal, Open R1)                                   |
+| `POST /session/:sessionId/cancel`, `…/turn/:turnId/cancel`          | owner check; `from(address).cancel({ turnId })`                                                                                                   |
+| `GET /session/:sessionId`, `…/turn/:turnId`                         | sessions' `projectSession` over the mirror's chat store                                                                                           |
+| `GET /history`, `POST …/archive`, `…/unarchive`, `…/title`          | the mirror's registry                                                                                                                             |
+| `DELETE /session/:sessionId`                                        | tombstone, our copy purged, `from(address).end()`; eve keeps its run data (no delete API)                                                         |
+| `GET /events`                                                       | `mirror.subscribe`, filtered to the caller                                                                                                        |
+
+`address` is the conversation, `{ userId: auth.principalId, chatId: sessionId }`. Every `eve/server` call comes after our owner check, because those APIs skip membership (probe-owner). ADR 0008.
+
+### `@deepagents/eve/team`
+
+```ts
+import type { Channel } from 'eve/channels';
+import type pg from 'pg';
+
+import type { SessionMirror } from '@deepagents/eve/mirror';
+import type { TeamControl } from '@deepagents/team';
+
+/** The six Codex verbs on eve: detached root sessions, our lineage, our inbox. */
+export function eveTeamControl(options: {
+  readonly pool: pg.Pool;
+  readonly mirror: SessionMirror;
+}): TeamControl;
+
+/** The channel a spawned agent's session starts on (`receive`, one route). */
+export function teamChannel(options: { readonly pool: pg.Pool }): Channel;
+
+/** An eve dynamic that injects unread child results at the parent's next turn and picks a child's declared profile. */
+export function teamInstructions(options: { readonly pool: pg.Pool }): unknown; // eve's defineDynamic result; its exact type is settled in step 5
+```
+
+ADR 0009.
+
+### `@deepagents/eve/schedules`
+
+```ts
+import type { ScheduleProvider } from 'eve/schedules';
+import type pg from 'pg';
+
+export function postgresScheduleProvider(options: {
+  readonly pool: pg.Pool;
+}): ScheduleProvider;
+```
+
+ADR 0010.
+
+### `@deepagents/eve/instructions`
+
+```ts
+import type { DynamicContext } from 'eve/instructions';
+
+import type { ContextFragment } from '@deepagents/context';
+
+/** Renders context fragments and reminders as eve dynamic instructions. */
+export function fragmentInstructions(
+  build: (
+    ctx: DynamicContext,
+  ) => readonly ContextFragment[] | Promise<readonly ContextFragment[]>,
+): unknown; // eve's defineDynamic result; settled by its probe (Open I1)
+```
+
+No ADR: the shape follows eve's `defineDynamic` and has no fork yet. Its probe comes first (plan step 6).
+
+### `@deepagents/providers`: no adapter
+
+A subscription model plugs in through `model: defineDynamic((ctx) => …)` from `eve/models`, which may return a live AI SDK model (agent-config.md:159-185; a probe passed a `MockLanguageModelV4` once `modelContextWindowTokens` was set). The account per owner is chosen from `ctx.session.auth` inside that function.
+
+## Errors
+
+| Error                      | Thrown by                                | When                                                                                      | What the caller does                                                        |
+| -------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `WorldBootError`           | `createHostWorld`, `world.start`         | a bad deployment id, an undersized pool, too few free connections, a banned world setting | fix the deployment's configuration; `detail` says which                     |
+| `RetentionNotDefaultError` | `SessionMirror`                          | a session or child whose run retention is not `"default"`                                 | set `experimental.workflow.retention: 'default'` on that agent              |
+| `SandboxSessionGoneError`  | `DeepagentsSandbox.resume` (eve's class) | the chat's sandbox no longer exists                                                       | none: eve starts a fresh sandbox                                            |
+| the sessions errors        | the channel                              | as in `@deepagents/sessions` (`ConversationNotFoundError`, …)                             | as today: the session wire contract maps them to HTTP status (plan step 4a) |
+
+One class per next step: every world refusal is fixed the same way, in the deployment's configuration, so it is one class with a discriminated `detail` rather than the plan's `DeploymentIdError` and `ConnectionBudgetError`.
+
+## Dependencies
+
+```
+@deepagents/eve (scope:engine)                @deepagents/agent (scope:engine, deleted at step 10)
+   ├─> eve 1.16.0 (exact), @workflow/world-postgres 5.6.3 (exact), pg
+   ├─> @deepagents/team ──> @deepagents/sessions ──> @deepagents/context ──> @deepagents/sandbox
+   ├─> @deepagents/sessions, @deepagents/context, @deepagents/sandbox
+   ├─> @zukhruf/mutex (the mirror's leadership)
+   └─x never @deepagents/agent, and @deepagents/agent never this package
+```
+
+- Peer: `ai`, as eve's peer range says (`^7.1.4`). The repo installs 7.1.0 today, so the `ai` bump lands before step 1's code (plan step 0); it is not part of this paper.
+- The direction is a check, not prose (ADR 0001).
+
+## Decisions
+
+| ADR                                                                                                                                        | Decision                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [0001](./docs/adr/0001-the-eve-host-is-a-new-engine-package-that-depends-on-the-gap-packages-and-never-on-the-old-engine.md)               | a new `scope:engine` package; it depends on the gap packages, never on `@deepagents/agent`; a lint rule says so                                  |
+| [0002](./docs/adr/0002-the-package-is-named-deepagents-eve-while-migrating-and-becomes-deepagents-agent-when-the-old-engine-is-deleted.md) | `@deepagents/eve` is a working name; it becomes `@deepagents/agent` at step 10, with no alias                                                    |
+| [0003](./docs/adr/0003-eve-and-world-postgres-are-pinned-exactly-and-move-together.md)                                                     | exact pins of `eve` and `@workflow/world-postgres`, bumped in one commit, proven by a boot test                                                  |
+| [0004](./docs/adr/0004-the-world-runs-on-a-host-pool-and-refuses-to-boot-on-a-setting-that-breaks-the-design.md)                           | the world on a host pool, the host's `world/` package, and the boot refusals                                                                     |
+| [0005](./docs/adr/0005-one-eve-sandbox-provider-runs-sessions-in-a-deepagents-sandbox-environment.md)                                      | one eve sandbox provider over any `StoppableSandboxEnvironment`, named by the session id                                                         |
+| [0006](./docs/adr/0006-the-mirror-is-the-source-of-history-and-status-events-and-refuses-retention-other-than-default.md)                  | the cursor mirror owns history, the registry and the feed; one elected leader; retention `"default"` enforced                                    |
+| [0007](./docs/adr/0007-regenerate-is-a-compaction-strategy-that-drops-the-marked-exchange-in-the-same-session.md)                          | regenerate in place, as a compaction strategy over a mark that names the superseded turn                                                         |
+| [0008](./docs/adr/0008-the-channel-serves-todays-http-contract-and-ui-message-stream-over-eve.md)                                          | a custom eve channel serves today's paths and UI-message SSE; our own stream translator                                                          |
+| [0009](./docs/adr/0009-the-team-emulates-codex-behind-teamcontrol-and-closes-its-races-before-it-ships.md)                                 | option B: Codex emulation behind `TeamControl`; lineage before spawn, the hook registered before the inbox read, the inbox written by the mirror |
+| [0010](./docs/adr/0010-schedules-are-dynamic-schedules-on-a-postgres-provider-and-no-replica-runs-authored-schedules.md)                   | dynamic schedules on our Postgres provider, any replica; no authored schedules                                                                   |
+
+## Open
+
+The plan's risks R1-R10, tightened by this paper's reading of eve 1.16.0, and the questions this paper found. None is answered here.
+
+| #   | Question                                                                                                                                                                                                                                                                         | The probe that settles it                                                                                                                                                                                   | What each result decides                                                                                                                              |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Can our channel translate eve's stream into `UIMessageChunk` with full fidelity (tool parts, approvals, `data-*` parts, elements)? eve's own translator (`hosts/runtime/ui-message-stream.js`) is not exported and refuses `regenerate-message`.                                 | Replay the probe-mirror NDJSON through a translator into `readUIMessageStream`; diff against the old engine's `UIMessage[]` for the same scripted turn.                                                     | Full: ADR 0008 holds. A part that cannot be carried: the owner rules whether the UI drops it or the plan stops.                                       |
+| R2  | Can Meddit's existing chats continue on eve?                                                                                                                                                                                                                                     | A scratch app imports one chat's `UIMessage[]` through `from(address).create({ auth, history })` (`ChannelCreateOptions.history`), then a follow-up turn.                                                   | Yes: step 9M imports. No: Meddit's old chats stay read-only on the old store, an owner ruling.                                                        |
+| R3  | `experimental.compaction` and `experimental.workflow.retention` carry no compatibility promise.                                                                                                                                                                                  | Step 1's CI boots eve on every eve bump and runs the regenerate and retention tests (ADR 0003).                                                                                                             | A bump that breaks either fails CI; the bump waits.                                                                                                   |
+| R4  | Does eve accept a subpath (`@deepagents/eve/world`) or an absolute path as the world specifier? A relative path is refused (probe-setup, Refusal 2).                                                                                                                             | `eve build` with `world: '<pkg>/world'` in a scratch app.                                                                                                                                                   | Yes: the hosts' `world/` packages go, and `/world` exports a default factory reading its options from env (ADR 0004 changes). No: they stay.          |
+| R5  | Which owner does the provider pass as `SandboxContext.userId`? `ctx.session.auth.initiator` is `SessionAuthContext \| null` (read in `context/keys.d.ts`), and no `@deepagents/sandbox` backend reads `userId` (grep of `packages/sandbox/src`: only `types.ts:54` declares it). | Log `ctx.session.auth` in a scratch provider's `start()` for a channel session, a schedule session and a spawned child.                                                                                     | Always set: pass `initiator.principalId`. Sometimes null: `@deepagents/sandbox` drops `userId` from `SandboxContext` (a sandbox ADR, its own change). |
+| R6  | Can `prepare` build a template from `ctx.resourcesDirectory()` with `ContainerEngine.buildImage`?                                                                                                                                                                                | `eve build` with a scratch provider over `@deepagents/sandbox/docker`.                                                                                                                                      | Yes: ADR 0005's `prepare`. No: consumers with workspace or skill files wait, or seed through `ctx.populate` at start.                                 |
+| R7  | Do the team emulation's hooks and inbox hold across two processes, and do the races close?                                                                                                                                                                                       | Step 5's red tests on two processes, one per race in ADR 0009, then green.                                                                                                                                  | Green: ADR 0009 ships. Red after the fixes: the owner re-rules on option A.                                                                           |
+| R8  | Can the mirror read `$retention` through the World API rather than the `workflow.workflow_runs` table?                                                                                                                                                                           | `world.runs.get(id)` in a scratch script.                                                                                                                                                                   | Yes: the World API. No: a read of the table, pinned by ADR 0003's test.                                                                               |
+| R9  | Does `EVE_SCHEDULES_DISABLED=1` (or `--no-schedules`) leave dynamic schedules on a custom provider firing?                                                                                                                                                                       | A scratch app with our provider and the variable set on both of two processes; one occurrence fires once.                                                                                                   | Yes: every replica sets it and runs the same (ADR 0010). No: ADR 0010 needs a one-replica deploy check.                                               |
+| R10 | Does the step 9M drain of the old engine end with zero parked approvals?                                                                                                                                                                                                         | Count Meddit's queued turns and parked approvals on a production snapshot.                                                                                                                                  | Zero: cut over. Not zero: a drain step before cutover.                                                                                                |
+| S2  | `@deepagents/sandbox` has no way to attach to a chat's sandbox without creating it: `SandboxEnvironment.open` creates when absent, and eve's `resume()` must never create. This is a gap in `@deepagents/sandbox`, found by this paper.                                          | none: a design ruling for `@deepagents/sandbox` (e.g. an `attach(chat)` that rejects with `SandboxNotFoundError`), made in that package and its ADRs, before step 2.                                        | The sandbox package gains the verb; ADR 0005's `resume` uses it.                                                                                      |
+| M1  | The mirror follows every open session from one leader. Sessions stay open 30 idle days by default. How many open sessions does one leader follow within the latency the feed needs?                                                                                              | Step 3: N open sessions, one leader, the lag from a line's write to its feed row; the probe measured a no-op bounded read at 2.5-6 ms.                                                                      | Within budget: one leader. Not: shard the sessions across leaders by a hash, a new ADR.                                                               |
+| M2  | A channel's `committed(line)` handler is a push alternative to the cursor mirror. eve runs hooks at most once after an interruption (`guides/hooks.md:151,206`). Do channel event handlers share that rule?                                                                      | Kill an eve process mid-line with a `committed` handler that writes a row; count rows against the stream.                                                                                                   | At most once: pull stays (ADR 0006). Exactly once by position: the owner may rule on push.                                                            |
+| M3  | Can the mirror read in process with `eve/server`'s `sessions.attach(id)` instead of `eve/client` over HTTP?                                                                                                                                                                      | Resume `sessions.attach(id).stream` from a stored index in a scratch app and compare positions with the client's.                                                                                           | Same positions: the mirror drops `client`. Not: it keeps `client`.                                                                                    |
+| G1  | Can the regenerate strategy find the marked turn's messages in `ctx.history` (`StoredHistoryMessage[]`)?                                                                                                                                                                         | Log `ctx.history` in a scratch strategy after a tool turn.                                                                                                                                                  | Yes: ADR 0007 as written. No: the mark holds the user text, and the strategy drops the last exchange whose user text matches.                         |
+| C1  | Today's schedules plugin can target an existing conversation (`plugins/schedules/index.ts:36`, `existing-conversation`). An eve dynamic schedule's `to().send` always starts a new session ("even when the target names an existing thread", `providers-retries-delivery.mdx`).  | A scratch schedule whose `run` sends into an existing session through our channel's `from(address)`.                                                                                                        | Works: ADR 0010 keeps both targets. Not: the owner rules whether existing-conversation schedules go.                                                  |
+| C2  | What fires our provider's occurrences? eve's docs: "the management interface alone does not start a clock".                                                                                                                                                                      | Compare, on two processes: Graphile Worker jobs on the world's database (world-postgres already depends on `graphile-worker` 0.16.6) and a Workflow run per schedule that sleeps until the next occurrence. | The one that fires once per occurrence across a process kill.                                                                                         |
+| I1  | Can `defineDynamic` instructions carry context fragments and reminders with the prompt-cache placement the context package keeps today?                                                                                                                                          | A scratch agent with `fragmentInstructions` and a reminder; read the request eve sends.                                                                                                                     | Yes: `/instructions` as written. No: the reminders need another seam, a new ADR.                                                                      |
+| U1  | Does the session read need `attachedUploads` metadata that eve's `uploadPolicy` and `fetchFile` do not keep?                                                                                                                                                                     | Upload a file through eve's channel and read the mirror's projection.                                                                                                                                       | Kept: no uploads adapter. Lost: an uploads mapping in `/channel`.                                                                                     |
+| X1  | Is `@deepagents/eve` public on npm from its first release, or private until step 10?                                                                                                                                                                                             | none: an owner ruling (lib-creator step 4). It is `"private": true` until the owner answers.                                                                                                                | Public: `npm:public` tag. Private: no release until it takes the name.                                                                                |
+| X2  | Does `@deepagents/compaction` offer an eve `CompactionStrategy` to pass as `inner`? It stays (owner decision 4), but its strategy shape is its own.                                                                                                                              | Read `@deepagents/compaction`'s exports against `CompactionStrategy` in step 4b.                                                                                                                            | Matches: consumers pass it. Not: a consumer passes eve's own `defaultCompaction` until compaction gains an eve strategy, in that package.             |
+
+## The same concepts in other systems
+
+| Here                       | eve 1.16.0                                                     | The old engine (`@deepagents/agent`)                   | Codex (parity target)                  |
+| -------------------------- | -------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------- |
+| `createHostWorld`          | `experimental.workflow.world` and world-postgres `createWorld` | `PostgresAgentStorage` with pg-boss                    | -                                      |
+| `DeepagentsSandbox`        | `defineSandboxProvider`, `DockerSandbox`                       | `conversation-sandboxes.ts`, `sandbox-idle-stop.ts`    | the exec sandbox per thread            |
+| `SessionMirror`            | the session stream, `(sessionId, line, index)` keys            | the conversation-status projector over pg-boss         | `thread/read`, `thread/status/changed` |
+| `regenerateCompaction`     | `experimental.compaction`, `below()`                           | `engine.rewind`                                        | -                                      |
+| `deepagentsChannel`        | `defineChannel`, `from(address)`, `AuthFn`                     | `plugins/http` (`session-routes.ts`, `turn-routes.ts`) | the app-server protocol                |
+| `eveTeamControl`           | tasks (`ctx.agent`), `ctx.to`, `createHook`                    | `AgentControlPlane`                                    | the multi-agent tools, queue-only      |
+| `postgresScheduleProvider` | `ScheduleProvider`, `defineDynamicSchedules`                   | `plugins/schedules` on pg-boss                         | -                                      |
+
+## Who uses what
+
+| Consumer                                                                     | Needs                                                                       | Moves at plan step    |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------- |
+| zukhruf-simple, durable-turns demos                                          | world, sandbox, mirror, channel, regenerate                                 | 7 (after 4b)          |
+| research-bot, group-chat, self-extending-agent-tree, dynamic-subagents demos | the above and team                                                          | 7 (after 5)           |
+| schedules demo                                                               | the above and schedules                                                     | 7 (after 6)           |
+| whatsapp demo                                                                | world, channel                                                              | 7                     |
+| devtool                                                                      | mirror (history), eve OTel (traces), schedules                              | 8                     |
+| dynamic-subagents, finetuning, factory                                       | world, channel; finetuning the MCP wrapper if needed; factory uploads       | 9                     |
+| Meddit                                                                       | world, sandbox, mirror, channel, regenerate, uploads, OTel; the import (R2) | 9M, on the owner's go |
+
+About 13 consumers need `/world` and `/channel`, past strike 3 by places.
+
+## What changes for a caller
+
+Before (an agent on the old engine):
+
+```ts
+import { defineAgent, defineStack } from '@deepagents/agent';
+import { http } from '@deepagents/agent/http';
+```
+
+After (an eve app):
+
+```ts
+// agent/agent.ts, agent/sandbox.ts, agent/channels/deepagents.ts, world/index.ts
+import { defineAgent } from 'eve';
+
+import { deepagentsChannel } from '@deepagents/eve/channel';
+import { DeepagentsSandbox } from '@deepagents/eve/sandbox';
+import { createHostWorld } from '@deepagents/eve/world';
+```
+
+The HTTP paths, the JSON bodies and the UI-message stream do not change. At step 10 the imports read `@deepagents/agent/channel`, `/sandbox`, `/world` (ADR 0002).
