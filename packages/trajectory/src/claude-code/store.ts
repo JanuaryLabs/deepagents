@@ -135,7 +135,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
 
   /**
    * The segments of the session's /clear chain, oldest first (ADR 0007, as
-   * agent-plugin housekeeping's `lib/session.mjs` walks it). It follows every
+   * agent-plugin housekeeping's `apps/personal/skills/housekeeping/src/session.mjs` walks it). It follows every
    * `claude_code_session` a `derived-from` entry names, whatever its `via`,
    * skips ids already in the chain (a resume names its own session), and looks
    * beside the current transcript before every project. Each segment carries
