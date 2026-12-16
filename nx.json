@@ -13,7 +13,9 @@
       "!{projectRoot}/test/**",
       "!{projectRoot}/tests/**",
       "!{projectRoot}/**/*.eval.[jt]s?(x)",
-      "!{projectRoot}/src/evals/**"
+      "!{projectRoot}/src/evals/**",
+      "!{projectRoot}/docs/**",
+      "!{projectRoot}/CONTEXT.md"
     ],
     "sharedGlobals": []
   },
