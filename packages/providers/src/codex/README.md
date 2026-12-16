@@ -123,8 +123,9 @@ AI SDK's `ProviderV4` / `LanguageModelV4`; there is no separate harness protocol
    and Zukhruf's tool/history flow, alongside that provider's login behavior.
 
 Claude uses `createAnthropic`; its credential store and refresh behavior live in
-its adapter. Codex's forced `store: false` and
-stream-to-generate conversion remain Codex-specific. AI SDK's
+its adapter. Codex's forced `store: false` and its stream-to-generate conversion
+(`generateFromStreamMiddleware` of `@zukhruf/model-middleware`) remain
+Codex-specific. AI SDK's
 `defaultSettingsMiddleware` allows caller overrides, so it cannot enforce the
 Codex storage requirement. `simulateStreamingMiddleware` converts generation to
 streaming, the opposite of what Codex's stream-only endpoint needs.

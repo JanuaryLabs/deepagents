@@ -43,6 +43,7 @@
     "@opencoredev/loginwithchatgpt-core": "^0.2.0",
     "@zukhruf/async": "^0.8.413",
     "@zukhruf/keyring": "^0.8.584",
+    "@zukhruf/model-middleware": "^0.8.585",
     "@zukhruf/mutex": "^0.8.413",
     "@zukhruf/schema-drift": "^0.8.413",
     "ai": "^7.1.0",

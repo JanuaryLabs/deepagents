@@ -50,7 +50,7 @@ Recipes: [`src/claude/docs/recipes`](./src/claude/docs/recipes). Each subpath ha
 | `@deepagents/providers/claude` | `claude`, `createClaude`, `ClaudeOptions`, `createClaudeAccounts`, `ClaudeAccounts`, `ClaudeAccountsOptions`, `ClaudeConnectionState`, `ClaudeTokens`, `ClaudeUser`, `ClaudeAuthError`, `ClaudeAuthErrorCode`, `PostgresAccountStore`, `PostgresAccountStoreOptions` |
 | `@deepagents/providers/codex`  | `codex`, `createCodex`, `createCodexAccounts`, `CodexAccounts`, `CodexAccountsOptions`, `CodexConnectionState`, `CodexAuthError`, `CodexAuthErrorCode`, `PostgresAccountStore`, `PostgresAccountStoreOptions`                                                        |
 
-No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `PostgresAccountStore` and its options are on both, as today. Every name and signature is the one `@deepagents/agent` published (sessions ADR 0002), in `src/{claude,codex}/index.ts`. Internal modules stay internal: `account-tokens.ts`, `language-model-provider.ts`, `request-signal.ts`, each provider's `provider.ts`, `oauth.ts`, `local-credentials.ts`, `generate-via-stream.ts`.
+No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `PostgresAccountStore` and its options are on both, as today. Every name and signature is the one `@deepagents/agent` published (sessions ADR 0002), in `src/{claude,codex}/index.ts`. Internal modules stay internal: `account-tokens.ts`, `language-model-provider.ts`, `request-signal.ts`, each provider's `provider.ts`, `oauth.ts`, `local-credentials.ts`.
 
 ## Errors
 

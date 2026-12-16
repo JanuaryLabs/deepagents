@@ -362,6 +362,78 @@ test('generateText uses streaming transport, including host tool calls', async (
   );
 });
 
+function partialResponse(...tail: object[]) {
+  const events = [
+    {
+      type: 'response.created',
+      response: {
+        id: 'response-1',
+        created_at: 1_700_000_000,
+        model: 'gpt-5.5',
+      },
+    },
+    {
+      type: 'response.output_item.added',
+      output_index: 0,
+      item: { type: 'message', id: 'message-1' },
+    },
+    {
+      type: 'response.output_text.delta',
+      item_id: 'message-1',
+      output_index: 0,
+      delta: 'blue',
+    },
+    ...tail,
+  ];
+  return new Response(
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
+    { headers: { 'content-type': 'text/event-stream' } },
+  );
+}
+
+test('generateText answers a stream that ends before response.completed as interrupted', async (t) => {
+  await using _home = await localHome(t);
+  void _home;
+  fakeFetch(t, async () => partialResponse());
+  const result = await generateText({
+    model: createCodex()('gpt-5.5'),
+    prompt: 'Read the marker.',
+    maxRetries: 0,
+  });
+  assert.deepStrictEqual(
+    { text: result.text, finishReason: result.finishReason },
+    { text: 'blue', finishReason: 'interrupted' },
+  );
+});
+
+test('generateText rejects with the error of an error event as it is', async (t) => {
+  await using _home = await localHome(t);
+  void _home;
+  fakeFetch(t, async () =>
+    partialResponse({
+      type: 'error',
+      code: 'server_error',
+      message: 'The server had an error.',
+      param: null,
+      sequence_number: 4,
+    }),
+  );
+  await assert.rejects(
+    generateText({
+      model: createCodex()('gpt-5.5'),
+      prompt: 'Read the marker.',
+      maxRetries: 0,
+    }),
+    (error: { message: unknown; code: unknown }) => {
+      assert.deepStrictEqual(
+        { message: error.message, code: error.code },
+        { message: 'The server had an error.', code: 'server_error' },
+      );
+      return true;
+    },
+  );
+});
+
 test('authentication is lazy, notices account changes, and never uses an API key', async (t) => {
   await using home = await localHome(t);
   await writeFile(
