@@ -44,6 +44,11 @@
       "types": "./dist/team/index.d.ts",
       "import": "./dist/team/index.js",
       "default": "./dist/team/index.js"
+    },
+    "./instructions": {
+      "types": "./dist/instructions/index.d.ts",
+      "import": "./dist/instructions/index.js",
+      "default": "./dist/instructions/index.js"
     }
   },
   "files": [
