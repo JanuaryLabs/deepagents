@@ -46,6 +46,9 @@
       "path": "./packages/agent"
     },
     {
+      "path": "./packages/eve"
+    },
+    {
       "path": "./packages/react/formatters"
     },
     {

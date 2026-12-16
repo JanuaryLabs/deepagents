@@ -35,9 +35,9 @@
     "access": "public"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.114",
-    "@ai-sdk/openai": "^4.0.129",
-    "@ai-sdk/provider": "^4.0.40",
+    "@ai-sdk/anthropic": "^4.0.122",
+    "@ai-sdk/openai": "^4.0.137",
+    "@ai-sdk/provider": "^4.0.42",
     "@deepagents/context": "7.16.0",
     "@iarna/toml": "^2.2.5",
     "@opencoredev/loginwithchatgpt-core": "^0.2.0",
@@ -46,7 +46,7 @@
     "@zukhruf/model-middleware": "^0.8.585",
     "@zukhruf/mutex": "^0.8.413",
     "@zukhruf/schema-drift": "^0.8.413",
-    "ai": "^7.1.0",
+    "ai": "^7.1.8",
     "atomically": "^2.1.1",
     "zod": "^4.6.7"
   },

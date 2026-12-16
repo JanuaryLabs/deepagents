@@ -1,0 +1,45 @@
+{
+  "name": "@deepagents/eve",
+  "version": "7.16.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JanuaryLabs/deepagents",
+    "directory": "packages/eve"
+  },
+  "bugs": {
+    "url": "https://github.com/JanuaryLabs/deepagents/issues"
+  },
+  "homepage": "https://github.com/JanuaryLabs/deepagents#readme",
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    "./world": {
+      "types": "./dist/world/index.d.ts",
+      "import": "./dist/world/index.js",
+      "default": "./dist/world/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/spec/**",
+    "!**/*.tsbuildinfo",
+    "!**/*.test.*"
+  ],
+  "dependencies": {
+    "@workflow/world-postgres": "5.6.3",
+    "eve": "1.16.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.20.0",
+    "@zukhruf/fs": "^0.8.413",
+    "@zukhruf/parameterized-test": "^0.8.413",
+    "@zukhruf/process": "^0.8.413",
+    "@zukhruf/testing": "^0.8.413"
+  },
+  "peerDependencies": {
+    "ai": "^7.1.4",
+    "pg": "^8.23.1"
+  }
+}

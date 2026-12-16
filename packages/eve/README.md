@@ -1,6 +1,6 @@
 # @deepagents/eve
 
-> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. This folder still holds only the API on paper and the ADRs; the code starts at step 1 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) (`/world` and the `ai` bump).
+> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Step 1 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) is built: `/world` and the `ai` bump (#8799). Every other subpath below is still the API on paper.
 
 The engine host on self-hosted eve. Each subpath is one adapter that plugs a gap package (`@deepagents/sessions`, `@deepagents/team`) or `@deepagents/sandbox` into one eve seam. `@deepagents/providers` needs none. The old engine, `@deepagents/agent`, runs beside it until the last consumer moves (strangler fig); then this package takes the name `@deepagents/agent` (ADR 0002).
 
@@ -355,7 +355,7 @@ One class per next step: every world refusal is fixed the same way, in the deplo
    └─x never @deepagents/agent, and @deepagents/agent never this package
 ```
 
-- Peer: `ai`, as eve's peer range says (`^7.1.4`). The repo installs 7.1.0 today, so the `ai` bump lands before step 1's code (plan step 0); it is not part of this paper.
+- Peer: `ai`, as eve's peer range says (`^7.1.4`). The repo installs 7.1.8 since step 1.
 - The direction is a check, not prose (ADR 0001).
 
 ## Decisions

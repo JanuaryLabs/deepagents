@@ -1,0 +1,14 @@
+{
+  "name": "eve-world-fixture",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#world": "./world/index.ts"
+  },
+  "dependencies": {
+    "@deepagents/eve": "*",
+    "ai": "*",
+    "eve": "*",
+    "pg": "*"
+  }
+}

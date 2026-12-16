@@ -1,0 +1,18 @@
+{
+  "name": "@deepagents/eve",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/eve/src",
+  "projectType": "library",
+  "tags": ["scope:engine", "engine:eve"],
+  "targets": {
+    "build": {
+      "executor": "@nx/esbuild:esbuild",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "packages/eve/src/world/index.ts",
+        "outputFileName": "world/index.js",
+        "assets": []
+      }
+    }
+  }
+}

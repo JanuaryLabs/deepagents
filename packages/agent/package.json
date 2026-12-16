@@ -73,11 +73,11 @@
     "access": "public"
   },
   "dependencies": {
-    "@ai-sdk/mcp": "^2.0.110",
-    "@ai-sdk/openai": "^4.0.129",
-    "@ai-sdk/otel": "^1.0.190",
-    "@ai-sdk/provider": "^4.0.40",
-    "@ai-sdk/provider-utils": "^5.0.88",
+    "@ai-sdk/mcp": "^2.0.117",
+    "@ai-sdk/openai": "^4.0.137",
+    "@ai-sdk/otel": "^1.0.199",
+    "@ai-sdk/provider": "^4.0.42",
+    "@ai-sdk/provider-utils": "^5.0.94",
     "@deepagents/compaction": "7.16.0",
     "@deepagents/context": "7.16.0",
     "@deepagents/elements": "7.16.0",
@@ -93,7 +93,7 @@
     "@zukhruf/mutex": "^0.8.413",
     "@zukhruf/schema-drift": "^0.8.413",
     "@zukhruf/sqlite-open": "^0.8.413",
-    "ai": "^7.1.0",
+    "ai": "^7.1.8",
     "cron-parser": "^5.10.6",
     "cronstrue": "^3.24.0",
     "fast-content-type-parse": "^4.0.1",
@@ -108,7 +108,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@ai-sdk/provider": "^4.0.40",
+    "@ai-sdk/provider": "^4.0.42",
     "@deepagents/providers": "7.16.0",
     "@opentelemetry/sdk-trace-base": "2.11.0",
     "@sinonjs/fake-timers": "^15.4.0",

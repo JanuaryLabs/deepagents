@@ -8,12 +8,12 @@
     "start": "node run.ts"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.129",
+    "@ai-sdk/openai": "^4.0.137",
     "@deepagents/agent": "*",
     "@deepagents/context": "*",
     "@deepagents/devtool": "*",
     "@deepagents/sandbox": "*",
-    "ai": "^7.1.0",
+    "ai": "^7.1.8",
     "microsandbox": "^0.7.16"
   }
 }

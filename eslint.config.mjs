@@ -91,10 +91,20 @@ export default defineConfig(
               onlyDependOnLibsWithTags: ['npm:public'],
             },
             // The gap layer runs on any engine, so it never imports ours
-            // (sessions ADR 0001).
+            // (sessions ADR 0001), nor eve's npm packages (eve ADR 0001).
             {
               sourceTag: 'scope:gap',
               notDependOnLibsWithTags: ['scope:engine'],
+              bannedExternalImports: ['eve', 'eve/*', '@workflow/*'],
+            },
+            // The two engines never import each other while both exist (eve ADR 0001).
+            {
+              sourceTag: 'engine:eve',
+              notDependOnLibsWithTags: ['engine:legacy'],
+            },
+            {
+              sourceTag: 'engine:legacy',
+              notDependOnLibsWithTags: ['engine:eve'],
             },
           ],
         }),

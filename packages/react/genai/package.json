@@ -30,15 +30,15 @@
     "./styles.css": "./styles.css"
   },
   "dependencies": {
-    "@ai-sdk/provider-utils": "^5.0.88",
-    "@ai-sdk/react": "^4.0.195",
+    "@ai-sdk/provider-utils": "^5.0.94",
+    "@ai-sdk/react": "^4.0.204",
     "@deepagents/context": "7.16.0",
     "@deepagents/elements": "7.16.0",
     "@deepagents/react-formatters": "7.16.0",
     "@deepagents/react-input": "7.16.0",
     "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",
-    "ai": "^7.1.0",
+    "ai": "^7.1.8",
     "cn": "^0.4.0",
     "lodash-es": "^4.18.1",
     "lucide-react": "^1.77.0",

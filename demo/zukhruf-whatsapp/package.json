@@ -21,7 +21,7 @@
     }
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.129",
+    "@ai-sdk/openai": "^4.0.137",
     "@deepagents/agent": "*",
     "@deepagents/context": "*",
     "@deepagents/sandbox": "*",
