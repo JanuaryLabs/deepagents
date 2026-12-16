@@ -4,6 +4,8 @@ Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs a
 
 Update 2026-12-16 (#8799): R2 is ruled — no old Meddit chat is imported into eve. Route A, the fork, kept below only for that import, now has no use; route B stands as decided.
 
+Update 2026-12-17 (#8799 step 4b): Open G1 is probed. eve 1.16.0 stores each person's message in `ctx.history` as `{ kind: 'user', metadata: { 'eve.turn': 'turn_<n>' }, role: 'user', content }`; the model's and the tools' messages carry no metadata. So the strategy finds the marked turn's user message by `metadata['eve.turn']` and drops it and everything up to the next `kind: 'user'` message, as the decision says; the text-matching fallback is not needed. `metadata` is in neither `StoredHistoryMessage`'s type nor eve's docs, so the strategy reads it through a runtime check, and the regenerate test pins it on every eve bump (R3). Probe: a scratch `eve dev` app on the local world whose strategy logged `ctx.history` before each model call of a tool turn and a second turn.
+
 ## Context
 
 eve 1.16.0 has no regenerate, edit or rewind of history; its own AI SDK bridge answers `regenerate-message` with `400 Message regeneration is not supported on durable eve sessions` (probe-regen, route C). Our UI regenerates today (`engine.rewind`), and the AI SDK's `useChat().regenerate()` sends `trigger: 'regenerate-message'`.
