@@ -8,6 +8,7 @@
 @source "../../../../compaction";
 @source "../../../../context";
 @source "../../../../elements";
+@source "../../../../providers";
 @source "../../../../react/formatters";
 @source "../../../../react/genai";
 @source "../../../../react/input";
