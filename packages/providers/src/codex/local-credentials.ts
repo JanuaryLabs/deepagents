@@ -179,11 +179,11 @@ async function credentialStore(home: string): Promise<CredentialStore> {
   };
   if (mode === 'file') return file;
 
-  const { AsyncEntry } = await import('@napi-rs/keyring');
-  const account = `cli|${hash('sha256', home).slice(0, 16)}`;
-  const entry = new AsyncEntry('Codex Auth', account, {
-    linux: { store: 'secret-service' },
-  });
+  const { Entry } = await import('@zukhruf/keyring');
+  const entry = new Entry(
+    'Codex Auth',
+    `cli|${hash('sha256', home).slice(0, 16)}`,
+  );
   const keyring: CredentialStore = {
     read: () => entry.getPassword(),
     write: (value) => entry.setPassword(value),

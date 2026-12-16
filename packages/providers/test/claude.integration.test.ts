@@ -23,11 +23,12 @@ import { TestLocal } from './helpers/test-local.ts';
 
 // The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
 // the provider reads process.env, process.platform, globalThis.fetch and
-// @napi-rs/keyring, which the whole process shares. A t.mock of one of them
-// reached the tests beside it: a test met the fake keychain of another test's
-// home, and the file ran until the runner's limit (#6864). Each is replaced
-// once here and reads the fake of the test that calls it, a TestLocal, or the
-// real one outside a test and where the test set none.
+// @napi-rs/keyring (through @zukhruf/keyring), which the whole process
+// shares. A t.mock of one of them reached the tests beside it: a test met the
+// fake keychain of another test's home, and the file ran until the runner's
+// limit (#6864). Each is replaced once here and reads the fake of the test
+// that calls it, a TestLocal, or the real one outside a test and where the
+// test set none.
 type Keyring = new (
   ...args: ConstructorParameters<typeof import('@napi-rs/keyring').AsyncEntry>
 ) => object;
@@ -469,7 +470,8 @@ test('refresh cannot overwrite a newer native login', async (t) => {
 
 test('macOS uses the configured home keychain first and falls back only when absent', async (t) => {
   await using home = await localHome(t, 'darwin');
-  let password: string | undefined = JSON.stringify(
+  // The binding gives null for a missing item (#7523).
+  let password: string | null = JSON.stringify(
     login('keychain', Date.now() - 1000),
   );
   fakeKeyring(
@@ -508,7 +510,7 @@ test('macOS uses the configured home keychain first and falls back only when abs
   });
   assert.ok(password);
   assert.equal(JSON.parse(password).claudeAiOauth.refreshToken, 'rotated');
-  password = undefined;
+  password = null;
   await generateText({
     model: claude('claude-sonnet-4-6'),
     prompt: 'hello',
@@ -524,6 +526,79 @@ test('macOS uses the configured home keychain first and falls back only when abs
     /claude auth login/,
   );
   assert.deepEqual(tokens, ['Bearer keychain-fresh', 'Bearer access-a']);
+});
+
+test('macOS reads the keychain item of CLAUDE_SECURESTORAGE_CONFIG_DIR and falls back to its credentials file', async (t) => {
+  await using storage = await localHome(t, 'darwin');
+  await using config = await new TemporaryFiles().directory('claude-provider-');
+  fakeEnv(t, {
+    ...process.env,
+    CLAUDE_SECURESTORAGE_CONFIG_DIR: storage.path,
+    CLAUDE_CONFIG_DIR: config.path,
+  });
+  await writeFile(
+    join(config.path, '.credentials.json'),
+    JSON.stringify(login('config-folder')),
+  );
+  const services: string[] = [];
+  fakeKeyring(
+    t,
+    class {
+      constructor(service: string) {
+        services.push(service);
+      }
+      async getPassword() {
+        return null;
+      }
+    },
+  );
+  const tokens: (string | null)[] = [];
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    tokens.push(new Headers(init?.headers).get('authorization'));
+    return response('ok');
+  });
+  await generateText({
+    model: claude('claude-sonnet-4-6'),
+    prompt: 'hello',
+    maxRetries: 0,
+  });
+  assert.deepEqual(
+    [...new Set(services)],
+    [
+      `Claude Code-credentials-${hash('sha256', storage.path.normalize('NFC')).slice(0, 8)}`,
+    ],
+  );
+  assert.deepEqual(tokens, ['Bearer access-a']);
+});
+
+test('macOS reads the keychain item of account claude-code-user when USER has a character outside [A-Za-z0-9._-]', async (t) => {
+  await using _home = await localHome(t, 'darwin');
+  void _home;
+  fakeEnv(t, { ...process.env, USER: 'first last' });
+  const accounts: string[] = [];
+  fakeKeyring(
+    t,
+    class {
+      constructor(_service: string, account: string) {
+        accounts.push(account);
+      }
+      async getPassword() {
+        return JSON.stringify(login('keychain'));
+      }
+    },
+  );
+  const tokens: (string | null)[] = [];
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    tokens.push(new Headers(init?.headers).get('authorization'));
+    return response('ok');
+  });
+  await generateText({
+    model: claude('claude-sonnet-4-6'),
+    prompt: 'hello',
+    maxRetries: 0,
+  });
+  assert.deepEqual([...new Set(accounts)], ['claude-code-user']);
+  assert.deepEqual(tokens, ['Bearer keychain']);
 });
 
 test('refresh failures preserve credentials and hide server response bodies', async (t) => {

@@ -54,7 +54,7 @@ CLAUDE_CODE_OAUTH_TOKEN in process.env: false
 
 ## Why it works
 
-The `env` option replaces `process.env` for the provider's reads of `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`, and `USER`. A nonempty token takes precedence over the stored login. The provider sends it on each request without refreshing it. Passing `env` here does not add the token to the process environment or to child processes' inherited environments.
+The `env` option replaces `process.env` for the provider's reads of `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, and `USER`. A nonempty token takes precedence over the stored login. The provider sends it on each request without refreshing it. Passing `env` here does not add the token to the process environment or to child processes' inherited environments.
 
 ## Things to know
 

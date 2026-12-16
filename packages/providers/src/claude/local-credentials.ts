@@ -39,7 +39,7 @@ export async function getLocalClaudeAuth(
   const token = env.CLAUDE_CODE_OAUTH_TOKEN;
   if (token) return token;
   const directory = (
-    env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
+    configuredFolder(env) || join(homedir(), '.claude')
   ).normalize('NFC');
   const home = await realpath(directory).catch(
     (error: NodeJS.ErrnoException) => {
@@ -47,7 +47,7 @@ export async function getLocalClaudeAuth(
       throw error;
     },
   );
-  const initial = await snapshot(home, directory, env);
+  const initial = await snapshot(home, env);
   if (initial.value.claudeAiOauth.expiresAt > Date.now() + 60_000)
     return initial.value.claudeAiOauth.accessToken;
 
@@ -61,7 +61,7 @@ export async function getLocalClaudeAuth(
     async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         signal?.throwIfAborted();
-        const current = await snapshot(home, directory, env);
+        const current = await snapshot(home, env);
         const tokens = current.value.claudeAiOauth;
         if (tokens.expiresAt > Date.now() + 60_000) return tokens.accessToken;
         let fresh;
@@ -117,12 +117,8 @@ export async function getLocalClaudeAuth(
   );
 }
 
-async function snapshot(
-  home: string,
-  directory: string,
-  env: NodeJS.ProcessEnv,
-) {
-  const store = await credentialStore(home, directory, env);
+async function snapshot(home: string, env: NodeJS.ProcessEnv) {
+  const store = await credentialStore(home, env);
   const raw = await store.read();
   try {
     return { store, raw, value: nativeLogin.parse(JSON.parse(raw ?? 'null')) };
@@ -131,21 +127,10 @@ async function snapshot(
   }
 }
 
-async function credentialStore(
-  home: string,
-  directory: string,
-  env: NodeJS.ProcessEnv,
-) {
+async function credentialStore(home: string, env: NodeJS.ProcessEnv) {
   if (process.platform === 'darwin') {
-    const { AsyncEntry } = await import('@napi-rs/keyring');
-    // Claude namespaces explicitly configured homes, even the default path.
-    const suffix = env.CLAUDE_CONFIG_DIR
-      ? `-${hash('sha256', directory).slice(0, 8)}`
-      : '';
-    const entry = new AsyncEntry(
-      `Claude Code-credentials${suffix}`,
-      env.USER || userInfo().username,
-    );
+    const { Entry } = await import('@zukhruf/keyring');
+    const entry = new Entry(claudeCodeService(env), claudeCodeAccount(env));
     const keychain = {
       read: () => entry.getPassword(),
       write: (value: string) => entry.setPassword(value),
@@ -161,4 +146,27 @@ async function credentialStore(
       }),
     write: (value: string) => atomicWriteFile(path, value, { mode: 0o600 }),
   };
+}
+
+// Claude Code 2.1.332's rule for where it keeps its login. agent-plugin's
+// tools/claude-pool/token-store.ts (nativeLogin) holds the same rule: mirror
+// each fix in both (agent-plugin docs/copied-code.md C12).
+
+/** The folder that CLAUDE_SECURESTORAGE_CONFIG_DIR, else CLAUDE_CONFIG_DIR, names. */
+function configuredFolder(env: NodeJS.ProcessEnv) {
+  return env.CLAUDE_SECURESTORAGE_CONFIG_DIR ?? env.CLAUDE_CONFIG_DIR;
+}
+
+/** A named folder, even the default path, adds the first 8 hex digits of its sha256; an empty one adds none. */
+function claudeCodeService(env: NodeJS.ProcessEnv) {
+  const configured = configuredFolder(env);
+  return configured
+    ? `Claude Code-credentials-${hash('sha256', configured.normalize('NFC')).slice(0, 8)}`
+    : 'Claude Code-credentials';
+}
+
+/** $USER, else the OS user name, or claude-code-user when it holds a character outside [A-Za-z0-9._-]. */
+function claudeCodeAccount(env: NodeJS.ProcessEnv) {
+  const user = env.USER || userInfo().username;
+  return /^[\w.-]+$/.test(user) ? user : 'claude-code-user';
 }

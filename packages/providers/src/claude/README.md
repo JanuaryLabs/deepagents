@@ -30,8 +30,9 @@ Each recipe includes a runnable program for one use case.
 
 The provider resolves credentials on each request. A nonempty
 `CLAUDE_CODE_OAUTH_TOKEN` takes precedence over the stored Claude Code login.
-By default, the provider reads `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`,
-and `USER` from `process.env`. Pass `createClaude({ env })` to use another
+By default, the provider reads `CLAUDE_CODE_OAUTH_TOKEN`,
+`CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, and `USER` from
+`process.env`. Pass `createClaude({ env })` to use another
 environment. The supplied environment replaces `process.env` for these reads;
 include any values you want to retain. Changes to its values apply to the next
 request.
@@ -49,11 +50,14 @@ through to the stored login.
 
 Run `claude auth login` as the same OS user as the application. When
 `CLAUDE_CODE_OAUTH_TOKEN` is unset or empty, the provider reads credentials from
-`CLAUDE_CONFIG_DIR`, or `~/.claude` when unset:
+`CLAUDE_SECURESTORAGE_CONFIG_DIR`, else `CLAUDE_CONFIG_DIR`, or `~/.claude` when
+both are unset or the chosen one is empty:
 
-- macOS: read the native `Claude Code-credentials` keychain entry. An explicit
-  config directory selects its native hash-suffixed entry. Only an absent entry
-  falls back to `.credentials.json`; malformed or inaccessible entries fail.
+- macOS: read the native `Claude Code-credentials` keychain entry of account
+  `USER`, or `claude-code-user` when that name has a character outside
+  `[A-Za-z0-9._-]`. A nonempty config directory variable selects its native
+  hash-suffixed entry. Only an absent entry falls back to `.credentials.json`;
+  malformed or inaccessible entries fail.
 - Linux and Windows: read `.credentials.json` in that config directory.
 
 The stored login must contain Claude inference scopes. Tokens within one minute

@@ -61,7 +61,7 @@ No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `Postg
 
 ## Dependencies
 
-- Runtime: `@deepagents/context` (`PostgresStoreDatabase` in `postgres-account-store.ts:7`), `ai`, `@ai-sdk/anthropic`, `@ai-sdk/openai`, `@ai-sdk/provider`, `@opencoredev/loginwithchatgpt-core`, `@napi-rs/keyring` (dynamic import), `@iarna/toml`, `atomically`, `zod`, `@zukhruf/async` (`WallClock`, the type of the accounts' clock; ADR 0002), `@zukhruf/mutex`, `@zukhruf/schema-drift`, `pg` as an optional peer.
+- Runtime: `@deepagents/context` (`PostgresStoreDatabase` in `postgres-account-store.ts:7`), `ai`, `@ai-sdk/anthropic`, `@ai-sdk/openai`, `@ai-sdk/provider`, `@opencoredev/loginwithchatgpt-core`, `@zukhruf/keyring` (dynamic import), `@iarna/toml`, `atomically`, `zod`, `@zukhruf/async` (`WallClock`, the type of the accounts' clock; ADR 0002), `@zukhruf/mutex`, `@zukhruf/schema-drift`, `pg` as an optional peer.
 - The direction rule: this package never imports `@deepagents/agent`. No engine source imports it either (grep of `packages/agent/src`, 2026-12-16): it is a leaf. The engine takes it as a devDependency for one test (ADR 0001).
 - Build: `splitting: true`, so the two subpaths share one `PostgresAccountStore` class (ADR 0003).
 

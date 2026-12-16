@@ -24,13 +24,13 @@ import { codex, createCodex } from '@deepagents/providers/codex';
 import { TestLocal } from './helpers/test-local.ts';
 
 // The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
-// the provider reads process.env, globalThis.fetch and @napi-rs/keyring, which
-// the whole process shares. A t.mock of one of them reached the tests beside
-// it: one test's restore put its neighbour on the real fetch with the real
-// ~/.codex login, which sent a request to chatgpt.com, and the file ran until
-// the runner's limit (#6864). Each is replaced once here and reads the fake of
-// the test that calls it, a TestLocal, or the real one outside a test and where
-// the test set none.
+// the provider reads process.env, globalThis.fetch and @napi-rs/keyring
+// (through @zukhruf/keyring), which the whole process shares. A t.mock of one
+// of them reached the tests beside it: one test's restore put its neighbour on
+// the real fetch with the real ~/.codex login, which sent a request to
+// chatgpt.com, and the file ran until the runner's limit (#6864). Each is
+// replaced once here and reads the fake of the test that calls it, a
+// TestLocal, or the real one outside a test and where the test set none.
 type Keyring = new (
   ...args: ConstructorParameters<typeof import('@napi-rs/keyring').AsyncEntry>
 ) => object;
@@ -585,6 +585,35 @@ test('keyring mode uses the Codex service and canonical-home account', async (t)
   });
   await generateText({
     model: createCodex()('gpt-5.5'),
+    prompt: 'hello',
+    maxRetries: 0,
+  });
+});
+
+test('auto mode reads auth.json when the keyring has no Codex item', async (t) => {
+  await using home = await localHome(t);
+  await writeFile(
+    join(home.path, 'config.toml'),
+    'cli_auth_credentials_store = "auto"\n',
+  );
+  fakeKeyring(
+    t,
+    class {
+      // The binding gives null for a missing item (#7523).
+      async getPassword() {
+        return null;
+      }
+    },
+  );
+  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    assert.equal(
+      new Headers(init?.headers).get('chatgpt-account-id'),
+      'account-a',
+    );
+    return response('ok');
+  });
+  await generateText({
+    model: codex('gpt-5.5'),
     prompt: 'hello',
     maxRetries: 0,
   });

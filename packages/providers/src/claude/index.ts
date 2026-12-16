@@ -4,8 +4,9 @@ import { claudeProvider, withBearer } from './provider.ts';
 
 export interface ClaudeOptions {
   /**
-   * The environment that holds `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`
-   * and `USER`, read on each request. Default: `process.env`, as for the `env`
+   * The environment that holds `CLAUDE_CODE_OAUTH_TOKEN`,
+   * `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR` and `USER`, read on
+   * each request. Default: `process.env`, as for the `env`
    * option of `child_process.spawn`.
    */
   env?: NodeJS.ProcessEnv;
