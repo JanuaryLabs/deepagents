@@ -4,7 +4,7 @@
 
 ```ts
 
-import type { AgentHistoryItem } from '@deepagents/agent';
+import type { AgentHistoryItem } from '@deepagents/sessions';
 import type { ChildProgress } from '@deepagents/sessions';
 import type { ConversationOwnerEvent } from '@deepagents/sessions';
 import { ConversationStatus } from '@deepagents/sessions';
