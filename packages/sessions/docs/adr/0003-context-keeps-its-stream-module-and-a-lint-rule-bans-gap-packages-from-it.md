@@ -16,6 +16,7 @@ Moving the stream into the engine now gains no direction: the engine already dep
 - An ESLint rule bans the stream symbols in the three gap packages: `no-restricted-imports` with `importNames` on `@deepagents/context` (`StreamManager`, `StreamStore`, `StreamData`, `StreamStatus`, `StreamChange`, `StreamChangeSource`, `PollingChangeSource`, `PostgresNotifyChangeSource`, `PostgresStreamStore`, `SqliteStreamStore` and their option and event types), scoped by `files` to `packages/{sessions,team,providers}/src/**`.
 - nx scope tags cannot carry this ban: they forbid a whole project, and the gap packages need the rest of context.
 - The stream is deleted with our engine, when eve takes over, not before.
+- Live since #8732 step 7: the ban is a `no-restricted-imports` block in the root `eslint.config.mjs`, scoped by `files`, and it covers `@deepagents/context` and `@deepagents/context/browser`.
 
 ## Consequences
 

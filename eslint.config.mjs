@@ -90,6 +90,12 @@ export default defineConfig(
               sourceTag: 'npm:public',
               onlyDependOnLibsWithTags: ['npm:public'],
             },
+            // The gap layer runs on any engine, so it never imports ours
+            // (sessions ADR 0001).
+            {
+              sourceTag: 'scope:gap',
+              notDependOnLibsWithTags: ['scope:engine'],
+            },
           ],
         }),
       ],
@@ -250,6 +256,57 @@ export default defineConfig(
             message:
               '@deepagents/trajectory takes its store root from the caller (ADR 0005).',
           })),
+        },
+      ],
+    },
+  },
+  // Context's stream module is engine, which eve replaces, and stays in
+  // @deepagents/context only until then (sessions ADR 0003). nx tags forbid a
+  // whole project, and the gap packages need the rest of context, so the ban
+  // names the symbols: every export of packages/context/src/lib/stream that
+  // the index and browser barrels re-export.
+  {
+    basePath: import.meta.dirname,
+    files: ['packages/{sessions,team,providers}/src/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: ['@deepagents/context', '@deepagents/context/browser'].map(
+            (name) => ({
+              name,
+              importNames: [
+                'collectStreamFailures',
+                'ListStreamIdsOptions',
+                'PersistStreamOptions',
+                'PollingChangeSource',
+                'PollingChangeSourceOptions',
+                'PollingChangeSourceReads',
+                'PollingTelemetryEvent',
+                'PostgresNotifyChangeSource',
+                'PostgresNotifyChangeSourceOptions',
+                'PostgresStreamStore',
+                'PostgresStreamStoreOptions',
+                'SqliteStreamStore',
+                'StreamChange',
+                'StreamChangeSource',
+                'StreamChunkData',
+                'StreamData',
+                'StreamFailure',
+                'StreamManager',
+                'StreamManagerOptions',
+                'StreamPart',
+                'StreamStatus',
+                'StreamStore',
+                'StreamUpdate',
+                'StreamUpdater',
+                'StreamUpdateResult',
+                'StreamWatchTelemetryEvent',
+              ],
+              message:
+                'The stream is engine; a gap package never imports it (sessions ADR 0003).',
+            }),
+          ),
         },
       ],
     },

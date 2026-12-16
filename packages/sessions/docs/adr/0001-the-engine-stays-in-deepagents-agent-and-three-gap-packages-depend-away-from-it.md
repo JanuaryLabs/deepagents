@@ -52,7 +52,7 @@ The order of moves: 0 this paper and the nx scope tags; 1 move providers; 2 prep
 
 ## Enforcement
 
-The direction is a check, not prose: nx scope tags, `scope:engine` on `@deepagents/agent` and `scope:gap` on the three packages, with a `moduleBoundaries` constraint in `eslint.config.mjs` that a `scope:gap` project depends on no `scope:engine` project. The repo already runs `moduleBoundaries` from `@zukhruf/eslint/nx` for `npm:public`. The tags land in step 0's code commit, not in this paper.
+The direction is a check, not prose: nx scope tags, `scope:engine` on `@deepagents/agent` and `scope:gap` on the three packages, with a `moduleBoundaries` constraint in `eslint.config.mjs` that a `scope:gap` project depends on no `scope:engine` project. The repo already runs `moduleBoundaries` from `@zukhruf/eslint/nx` for `npm:public`. Live since #8732 step 7: the tags are in each package's `project.json`, and the constraint is in the root `eslint.config.mjs`. Because `@deepagents/agent` depends on all three gap packages, an import of the engine from a gap package is also a dependency cycle, which `@nx/enforce-module-boundaries` reports first.
 
 ## Alternatives
 
