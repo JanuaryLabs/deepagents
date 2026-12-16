@@ -103,6 +103,7 @@ test('a sandbox skill whose description holds an unquoted colon is listed for th
           });
           return backend;
         },
+        resume: (chat) => environment.resume(chat),
         delete: (chat) => environment.delete(chat),
       }),
     }),

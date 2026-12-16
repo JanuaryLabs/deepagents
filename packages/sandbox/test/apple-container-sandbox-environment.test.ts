@@ -449,5 +449,75 @@ describe(
         await removeNamespace(namespace);
       }
     });
+
+    it('rejects resume with SandboxNotFoundError and creates no container, for a chat never opened and for a deleted one', async () => {
+      const namespace = uniqueNamespace();
+      const environment = new AppleContainerSandboxEnvironment({ namespace });
+      try {
+        await assert.rejects(environment.resume(chat('never')), {
+          name: 'SandboxNotFoundError',
+        });
+        assert.deepStrictEqual(await chatContainers(namespace), []);
+
+        const opened = await environment.open(chat('deleted'));
+        await opened.close();
+        await environment.delete(chat('deleted'));
+        await assert.rejects(environment.resume(chat('deleted')), {
+          name: 'SandboxNotFoundError',
+        });
+        assert.deepStrictEqual(await chatContainers(namespace), []);
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    it("resumes from another environment the chat's running container, and starts a stopped one with its files", async () => {
+      const namespace = uniqueNamespace();
+      const ready: string[] = [];
+      const environment = new AppleContainerSandboxEnvironment({ namespace });
+      const otherWorker = new AppleContainerSandboxEnvironment({
+        namespace,
+        readiness: async (sandbox) => {
+          ready.push((await sandbox.run({ command: 'echo ready' })).stdout);
+        },
+      });
+      try {
+        const opened = await environment.open(chat('c'));
+        await opened.writeTextFile({ path: 'note.txt', content: 'kept' });
+        await opened.close();
+
+        const running = await otherWorker.resume(chat('c'));
+        const fromRunning = await running.readTextFile({ path: 'note.txt' });
+        await running.close();
+        const stateAfterClose = await state(namespace, 'c');
+
+        await environment.stop(chat('c'));
+        assert.strictEqual(await state(namespace, 'c'), 'stopped');
+        await using started = await new AppleContainerSandboxEnvironment({
+          namespace,
+        }).resume(chat('c'));
+
+        assert.deepStrictEqual(
+          {
+            fromRunning,
+            stateAfterClose,
+            ready,
+            fromStopped: await started.readTextFile({ path: 'note.txt' }),
+            state: await state(namespace, 'c'),
+            containers: (await chatContainers(namespace)).length,
+          },
+          {
+            fromRunning: 'kept',
+            stateAfterClose: 'running',
+            ready: ['ready\n'],
+            fromStopped: 'kept',
+            state: 'running',
+            containers: 1,
+          },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
   },
 );

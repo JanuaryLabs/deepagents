@@ -64,6 +64,7 @@ function stallingSandbox() {
         },
       });
     },
+    resume: (chat) => virtual.resume(chat),
     delete: (chat) => virtual.delete(chat),
   };
   return {

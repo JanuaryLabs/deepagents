@@ -173,9 +173,10 @@ export type DaytonaSandboxEnvironmentOptions = SandboxReadinessOptions &
  *
  * A Linux Daytona sandbox has no stopped state, so this environment has no
  * `stop`: bound idle cost with the create option `lifecyclePolicy`, such as
- * `{ idleExpirySeconds, onIdleTimeout: 'delete' }`. `delete` finds the
- * sandbox by name through Daytona search, which lags a create by a few
- * seconds: a `delete` in that window misses a sandbox just created. A handle
+ * `{ idleExpirySeconds, onIdleTimeout: 'delete' }`. `resume` and `delete`
+ * find the sandbox by name through Daytona search, which lags a create by a
+ * few seconds: in that window `resume` rejects with `SandboxNotFoundError`
+ * and `delete` misses a sandbox just created. A handle
  * holds nothing but the HTTP client, so `close` releases nothing and never
  * deletes the sandbox.
  */
@@ -221,7 +222,33 @@ export class DaytonaSandboxEnvironment implements SandboxEnvironment {
       if (!existing) throw error;
       sandbox = existing;
     }
+    return this.#handle(sdk, chat, sandbox, { commandTimeout, readiness });
+  }
 
+  /**
+   * Finds the chat's sandbox by name through Daytona search, which lags a
+   * create by a few seconds: a `resume` in that window rejects with
+   * `SandboxNotFoundError` although the sandbox exists, and an `open` then
+   * returns that same sandbox. Never creates one.
+   */
+  async resume(chat: SandboxContext): Promise<ChatSandbox> {
+    const sdk = await import('@daytona/sdk/v2');
+    const name = this.#name(chat);
+    const [found] = await this.#client.findByName(name);
+    if (!found) throw new SandboxNotFoundError(name);
+    return this.#handle(sdk, chat, found, this.#options);
+  }
+
+  /** The handle of the chat's `sandbox`, after readiness; a failed readiness closes it. */
+  async #handle(
+    sdk: DaytonaSdk,
+    chat: SandboxContext,
+    sandbox: Sandbox,
+    {
+      commandTimeout,
+      readiness,
+    }: Pick<DaytonaSandboxEnvironmentOptions, 'commandTimeout' | 'readiness'>,
+  ): Promise<ChatSandbox> {
     const workdir = await startingDirectory(sdk, sandbox);
     const handle = chatSandboxHandle(
       chat.chatId,

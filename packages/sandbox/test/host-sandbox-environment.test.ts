@@ -4,13 +4,13 @@ import assert from 'node:assert';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { type SandboxContext } from '@deepagents/sandbox';
+import { type SandboxContext, SandboxNotFoundError } from '@deepagents/sandbox';
 import {
   HostSandboxEnvironment,
   HostSandboxError,
@@ -489,6 +489,87 @@ void describe.each(
               result: { stdout: 'started\n', stderr: '', exitCode: 0 },
               late: null,
             },
+          );
+        });
+
+        it('rejects resume with SandboxNotFoundError and makes no folder, for a missing root, a chat never opened and a deleted one', async () => {
+          await using root = await temporaryFiles.directory('host-env-');
+          const missingRoot = `${root.path}/missing`;
+          await assert.rejects(
+            environmentIn(missingRoot).resume(chat('c')),
+            SandboxNotFoundError,
+          );
+          assert.equal(existsSync(missingRoot), false);
+
+          const environment = environmentIn(root.path);
+          await assert.rejects(
+            environment.resume(chat('never')),
+            SandboxNotFoundError,
+          );
+          assert.deepStrictEqual(await readdir(root.path), []);
+
+          const opened = await environment.open(chat('deleted'));
+          await opened.close();
+          await environment.delete(chat('deleted'));
+          await assert.rejects(
+            environment.resume(chat('deleted')),
+            SandboxNotFoundError,
+          );
+          assert.deepStrictEqual(await readdir(root.path), []);
+        });
+
+        it("resumes from another environment the chat's folder, whose handle rejects with SandboxNotFoundError once the chat is deleted", async () => {
+          await using root = await temporaryFiles.directory('host-env-');
+          const opened = await environmentIn(root.path).open(chat('c'));
+          await opened.writeTextFile({ path: 'note.txt', content: 'kept' });
+          await opened.close();
+
+          const otherWorker = environmentIn(root.path);
+          await using resumed = await otherWorker.resume(chat('c'));
+          const before = {
+            note: await resumed.readTextFile({ path: 'note.txt' }),
+            folder: resumed.defaultWorkingDirectory,
+          };
+          await otherWorker.delete(chat('c'));
+          await using reopened = await otherWorker.open(chat('c'));
+
+          assert.deepStrictEqual(
+            { before, afterDelete: await outcomes(resumed) },
+            {
+              before: { note: 'kept', folder: opened.defaultWorkingDirectory },
+              afterDelete: every('SandboxNotFoundError'),
+            },
+          );
+          assert.equal(await reopened.readTextFile({ path: 'note.txt' }), null);
+        });
+
+        it("runs readiness on resume, and a failed readiness rejects the resume and keeps the chat's folder", async () => {
+          await using root = await temporaryFiles.directory('host-env-');
+          const ready: string[] = [];
+          let fail = false;
+          const environment = new HostSandboxEnvironment({
+            namespace: 'app',
+            root: root.path,
+            sandbox: plain(),
+            readiness: async (sandbox) => {
+              ready.push((await sandbox.run({ command: 'echo ready' })).stdout);
+              if (fail) throw new Error('not ready');
+            },
+          });
+          const opened = await environment.open(chat('c'));
+          await opened.writeTextFile({ path: 'note.txt', content: 'kept' });
+          await opened.close();
+
+          await using resumed = await environment.resume(chat('c'));
+          fail = true;
+          await assert.rejects(environment.resume(chat('c')), /not ready/);
+
+          assert.deepStrictEqual(
+            {
+              ready,
+              note: await resumed.readTextFile({ path: 'note.txt' }),
+            },
+            { ready: ['ready\n', 'ready\n', 'ready\n'], note: 'kept' },
           );
         });
       },

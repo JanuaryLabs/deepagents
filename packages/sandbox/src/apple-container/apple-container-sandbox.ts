@@ -27,6 +27,7 @@ import type {
 import {
   ContainerfileStrategy,
   RuntimeStrategy,
+  resumeChatContainer,
 } from '../container-sandbox.ts';
 import {
   chatContainerSandbox,
@@ -842,10 +843,28 @@ export class AppleContainerSandboxEnvironment implements StoppableSandboxEnviron
   }
 
   async open(chat: SandboxContext): Promise<ChatSandbox> {
-    const container = await this.#strategy(chat).openChat(
-      this.#name(chat),
-      chatSandboxLabels(this.#options.namespace, chat),
+    return this.#handle(
+      chat,
+      await this.#strategy(chat).openChat(
+        this.#name(chat),
+        chatSandboxLabels(this.#options.namespace, chat),
+      ),
     );
+  }
+
+  /** `container start` of the chat's container; never `container create`. */
+  async resume(chat: SandboxContext): Promise<ChatSandbox> {
+    return this.#handle(
+      chat,
+      await resumeChatContainer(appleEngine, this.#name(chat)),
+    );
+  }
+
+  /** The handle of `container`, after readiness; a failed readiness closes it. */
+  async #handle(
+    chat: SandboxContext,
+    container: ChatEngineContainer,
+  ): Promise<ChatSandbox> {
     const sandbox = chatContainerSandbox(
       container,
       appleEngine.errors,

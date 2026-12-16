@@ -222,20 +222,67 @@ export class HostSandboxEnvironment implements SandboxEnvironment {
   }
 
   async open(chat: SandboxContext): Promise<ChatSandbox> {
-    const { namespace, sandbox: sandboxer, commandTimeout } = this.#options;
     const paths = await this.#paths(chat);
     const folders = await realFolders(paths.folder, paths.temporary);
+    return this.#handle(chat, paths.root, folders, () =>
+      claimIdentity(paths.identity),
+    );
+  }
+
+  /** The chat's folder as `open` left it; never makes a folder or an id. */
+  async resume(chat: SandboxContext): Promise<ChatSandbox> {
+    const name = chatSandboxName(this.#options.namespace, chat);
+    let root: string;
+    let folders: HostFolders;
+    let id: string | undefined;
+    try {
+      root = await realpath(this.#options.root);
+      const paths = chatPaths(root, name);
+      id = await currentIdentity(paths.identity);
+      folders = {
+        folder: await realpath(paths.folder),
+        temporary: await realpath(paths.temporary),
+      };
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+      throw new SandboxNotFoundError(name, { cause: error });
+    }
+    if (id === undefined) throw new SandboxNotFoundError(name);
+    const current = id;
+    return this.#handle(chat, root, folders, async () => current);
+  }
+
+  async delete(chat: SandboxContext): Promise<void> {
+    const paths = await this.#paths(chat);
+    await rm(paths.identity, { force: true });
+    await rm(paths.folder, { recursive: true, force: true });
+    await rm(paths.temporary, { recursive: true, force: true });
+  }
+
+  /**
+   * The handle of the chat's `folders`, confined by the sandboxer, whose
+   * identity is the id `identify` gives once the confinement is prepared.
+   * It proves a command runs and then runs readiness; a failure closes it.
+   */
+  async #handle(
+    chat: SandboxContext,
+    root: string,
+    folders: HostFolders,
+    identify: () => Promise<string>,
+  ): Promise<ChatSandbox> {
+    const { namespace, sandbox: sandboxer, commandTimeout } = this.#options;
     await using prepared = new AsyncDisposableStack();
     const confinement = await sandboxer.prepare({
       ...folders,
-      root: paths.root,
+      root,
       context: chat,
     });
     prepared.defer(() => confinement.release());
-    const id = await claimIdentity(paths.identity);
+    const id = await identify();
     const name = chatSandboxName(namespace, chat);
+    const identity = chatPaths(root, name).identity;
     const assertCurrent = async () => {
-      if ((await currentIdentity(paths.identity)) !== id) {
+      if ((await currentIdentity(identity)) !== id) {
         throw new SandboxNotFoundError(name);
       }
     };
@@ -258,24 +305,23 @@ export class HostSandboxEnvironment implements SandboxEnvironment {
     return sandbox;
   }
 
-  async delete(chat: SandboxContext): Promise<void> {
-    const paths = await this.#paths(chat);
-    await rm(paths.identity, { force: true });
-    await rm(paths.folder, { recursive: true, force: true });
-    await rm(paths.temporary, { recursive: true, force: true });
-  }
-
   async #paths(chat: SandboxContext) {
     await mkdir(this.#options.root, { recursive: true });
     const root = await realpath(this.#options.root);
-    const name = chatSandboxName(this.#options.namespace, chat);
     return {
       root,
-      folder: join(root, name),
-      temporary: join(root, `${name}.tmp`),
-      identity: join(root, `${name}.id`),
+      ...chatPaths(root, chatSandboxName(this.#options.namespace, chat)),
     };
   }
+}
+
+/** Where the chat sandbox `name` keeps its folder, temporary folder and id under `root`. */
+function chatPaths(root: string, name: string) {
+  return {
+    folder: join(root, name),
+    temporary: join(root, `${name}.tmp`),
+    identity: join(root, `${name}.id`),
+  };
 }
 
 interface HostFolders {

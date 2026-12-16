@@ -7,9 +7,10 @@
 - **Host-only metadata** (`meta`): data on a command result that the host keeps and the model never sees, such as text2sql's `formattedSql` or strace's `fileChanges`. `withHostOnlyToolMetadata` removes it from model output (ADR 0005).
 - **Backend**: one way to run a sandbox: Docker, Apple `container`, microsandbox (microVM), Daytona (remote), host (a confined process on this machine, with the MXC or SRT sandboxer) and virtual (just-bash, in memory). Each backend is its own subpath (ADR 0002).
 - **Chat sandbox** (`ChatSandbox`): a live handle to one chat's sandbox. Other handles, in this process or another, reach the same sandbox. `close` releases this process's hold and never stops the sandbox.
-- **Sandbox environment** (`SandboxEnvironment`): where the sandboxes of chats live: a backend's options and a namespace. `open(chat)` attaches, starts or creates the chat's sandbox; `delete(chat)` removes it. A **stoppable** environment also has `stop(chat)`, which keeps the files.
+- **Sandbox environment** (`SandboxEnvironment`): where the sandboxes of chats live: a backend's options and a namespace. `open(chat)` attaches, starts or creates the chat's sandbox; `resume(chat)` attaches or starts it and never creates it (ADR 0007); `delete(chat)` removes it. A **stoppable** environment also has `stop(chat)`, which keeps the files.
+- **Chat** (`SandboxContext`): `chatId`, which with the namespace names and finds the chat's sandbox, and `userId`, the user the chat belongs to, which the environment hands to its per-chat callbacks and never uses to find the sandbox.
 - **Namespace**: the prefix an environment names its sandboxes with. The backend names each sandbox from the namespace and the chat id; the caller never names one.
-- **Readiness**: a caller's hook that runs once per create or open and gates its return. A sandbox that fails it is released.
+- **Readiness**: a caller's hook that runs once per create, open or resume and gates its return. A sandbox that fails it is released.
 - **Installer**: a declarative step that puts a tool into a container sandbox at creation: `pkg` (the OS package manager), `npm`, `pip`, `urlBinary`, `githubRelease`, `bin`.
 - **Container engine** (`ContainerEngine`, `ChatContainerEngine`): the bridge that both container backends (Docker, Apple `container`) implement, so chat naming and exec-based file IO are written once.
 - **Sandboxer** (`HostSandboxer`): what confines a host sandbox's commands: `mxc()` (Microsoft eXecution Containers) or `srt()` (Anthropic sandbox-runtime).

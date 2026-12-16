@@ -559,4 +559,114 @@ describe('DockerSandboxEnvironment', () => {
       await removeNamespace(namespace);
     }
   });
+
+  it('rejects resume with SandboxNotFoundError and creates no container, for a chat never opened and for a deleted one', async () => {
+    const namespace = uniqueNamespace();
+    const environment = new DockerSandboxEnvironment({ namespace, container });
+    try {
+      await assert.rejects(environment.resume(chat('never')), {
+        name: 'SandboxNotFoundError',
+      });
+      assert.deepStrictEqual(await chatContainers(namespace), []);
+
+      const opened = await environment.open(chat('deleted'));
+      await opened.close();
+      await environment.delete(chat('deleted'));
+      await assert.rejects(environment.resume(chat('deleted')), {
+        name: 'SandboxNotFoundError',
+      });
+      assert.deepStrictEqual(await chatContainers(namespace), []);
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
+
+  it("resumes from another environment the chat's running container, which keeps running when either handle closes", async () => {
+    const namespace = uniqueNamespace();
+    const thisWorker = new DockerSandboxEnvironment({ namespace, container });
+    const otherWorker = new DockerSandboxEnvironment({ namespace, container });
+    try {
+      await using opened = await thisWorker.open(chat('c'));
+      await opened.writeTextFile({ path: 'note.txt', content: 'written' });
+
+      const resumed = await otherWorker.resume(chat('c'));
+      assert.strictEqual(
+        await resumed.readTextFile({ path: 'note.txt' }),
+        'written',
+      );
+      await resumed.close();
+
+      assert.strictEqual(await status(namespace, 'c'), 'running');
+      const after = await opened.run({ command: 'echo after' });
+      assert.strictEqual(after.stdout, 'after\n');
+      assert.strictEqual((await chatContainers(namespace, 'c')).length, 1);
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
+
+  it('starts a stopped container and unpauses a paused one through resume from a new environment, with its files', async () => {
+    const namespace = uniqueNamespace();
+    const environment = new DockerSandboxEnvironment({ namespace, container });
+    try {
+      const opened = await environment.open(chat('c'));
+      await opened.writeTextFile({ path: 'note.txt', content: 'kept' });
+      await opened.close();
+
+      await environment.stop(chat('c'));
+      assert.strictEqual(await status(namespace, 'c'), 'exited');
+      await using started = await new DockerSandboxEnvironment({
+        namespace,
+        container,
+      }).resume(chat('c'));
+      assert.deepStrictEqual(
+        {
+          status: await status(namespace, 'c'),
+          note: await started.readTextFile({ path: 'note.txt' }),
+        },
+        { status: 'running', note: 'kept' },
+      );
+
+      await (await chatContainer(namespace, 'c')).pause();
+      await using unpaused = await new DockerSandboxEnvironment({
+        namespace,
+        container,
+      }).resume(chat('c'));
+      const echo = await unpaused.run({ command: 'echo unpaused' });
+      assert.deepStrictEqual(
+        { exitCode: echo.exitCode, stdout: echo.stdout },
+        { exitCode: 0, stdout: 'unpaused\n' },
+      );
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
+
+  it('runs readiness on resume, and a failed readiness rejects the resume and leaves the container', async () => {
+    const namespace = uniqueNamespace();
+    const ready: string[] = [];
+    let fail = false;
+    const environment = new DockerSandboxEnvironment({
+      namespace,
+      container,
+      readiness: async (sandbox) => {
+        const { stdout } = await sandbox.run({ command: 'echo ready' });
+        ready.push(stdout);
+        if (fail) throw new Error('not ready');
+      },
+    });
+    try {
+      await using opened = await environment.open(chat('c'));
+      await using resumed = await environment.resume(chat('c'));
+      fail = true;
+      await assert.rejects(environment.resume(chat('c')), /not ready/);
+
+      assert.deepStrictEqual(ready, ['ready\n', 'ready\n', 'ready\n']);
+      assert.strictEqual(await status(namespace, 'c'), 'running');
+      const after = await resumed.run({ command: 'echo after' });
+      assert.strictEqual(after.stdout, 'after\n');
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
 });

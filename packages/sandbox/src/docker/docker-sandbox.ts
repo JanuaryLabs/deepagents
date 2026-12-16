@@ -45,6 +45,7 @@ import {
   ContainerSandboxStrategy,
   ContainerfileStrategy,
   RuntimeStrategy,
+  resumeChatContainer,
 } from '../container-sandbox.ts';
 import {
   chatContainerSandbox,
@@ -1127,14 +1128,38 @@ export class DockerSandboxEnvironment implements StoppableSandboxEnvironment {
     });
   }
 
-  async open(chat: SandboxContext): Promise<ChatSandbox> {
+  open(chat: SandboxContext): Promise<ChatSandbox> {
+    return this.#handle(chat, (engine) =>
+      this.#strategy(engine, chat).openChat(
+        chatSandboxName(this.#options.namespace, chat),
+        chatSandboxLabels(this.#options.namespace, chat),
+      ),
+    );
+  }
+
+  /** `docker start` or `docker unpause` of the chat's container; never `docker create`. */
+  resume(chat: SandboxContext): Promise<ChatSandbox> {
+    return this.#handle(chat, (engine) =>
+      resumeChatContainer(
+        engine,
+        chatSandboxName(this.#options.namespace, chat),
+      ),
+    );
+  }
+
+  /**
+   * Holds the engine for the handle of the container `reach` gives, and runs
+   * readiness on it. The engine is released when `reach` rejects, and the
+   * handle closed when readiness does.
+   */
+  async #handle(
+    chat: SandboxContext,
+    reach: (engine: DockerEngine) => Promise<ChatEngineContainer>,
+  ): Promise<ChatSandbox> {
     const engine = await this.#acquire();
     let container: ChatEngineContainer;
     try {
-      container = await this.#strategy(engine, chat).openChat(
-        chatSandboxName(this.#options.namespace, chat),
-        chatSandboxLabels(this.#options.namespace, chat),
-      );
+      container = await reach(engine);
     } catch (error) {
       await this.#release();
       throw error;

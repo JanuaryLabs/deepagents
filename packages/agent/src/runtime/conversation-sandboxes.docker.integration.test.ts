@@ -388,6 +388,7 @@ test('a caller whose check of the removed container ends after another caller cl
         });
       },
       stop: (chat) => environment.stop(chat),
+      resume: (chat) => environment.resume(chat),
       delete: (chat) => environment.delete(chat),
     });
     await using host = runtime;

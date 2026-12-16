@@ -670,4 +670,46 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
     assert.strictEqual(await chats.idOf(again), id);
     assert.strictEqual(await state(id), 'started');
   });
+
+  it('rejects resume with SandboxNotFoundError and creates no sandbox, for a chat never opened and for a deleted one', async (t) => {
+    await using chats = new Chats();
+    const environment = chats.environment();
+    await assert.rejects(environment.resume(chat('never-opened')), {
+      name: 'SandboxNotFoundError',
+    });
+    assert.deepStrictEqual(await chats.listed('never-opened'), []);
+
+    await using handle = await chats.open(environment, 'chat-1');
+    const id = await chats.idOf(handle);
+    await waitFor(
+      async () => assert.deepStrictEqual(await chats.listed('chat-1'), [id]),
+      { signal: t.signal },
+    );
+    await environment.delete(chat('chat-1'));
+    await assert.rejects(environment.resume(chat('chat-1')), {
+      name: 'SandboxNotFoundError',
+    });
+    assert.deepStrictEqual(await chats.listed('chat-1'), []);
+  });
+
+  it("resumes from another environment the chat's sandbox once search lists it, with its files", async (t) => {
+    await using chats = new Chats();
+    await using opened = await chats.open(chats.environment(), 'chat-1');
+    const id = await chats.idOf(opened);
+    await opened.writeTextFile({ path: '/tmp/marker', content: 'first' });
+
+    const otherWorker = chats.environment();
+    const resumed = await waitFor(() => otherWorker.resume(chat('chat-1')), {
+      signal: t.signal,
+    });
+    await using held = resumed;
+
+    assert.deepStrictEqual(
+      {
+        id: await chats.idOf(held),
+        marker: await held.readTextFile({ path: '/tmp/marker' }),
+      },
+      { id, marker: 'first' },
+    );
+  });
 });

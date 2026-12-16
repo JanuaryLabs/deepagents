@@ -244,6 +244,7 @@ async function harness(
           acquisitions.push(chat);
           return environment.open(chat);
         },
+        resume: (chat) => environment.resume(chat),
         delete: (chat) => environment.delete(chat),
       }),
       instructions: [],

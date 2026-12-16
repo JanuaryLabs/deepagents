@@ -48,14 +48,22 @@ export interface DisposableSandbox extends SandboxSession, AsyncDisposable {
   dispose(): Promise<void>;
 }
 
-/** The chat whose sandbox an environment opens, stops or deletes. */
+/** The chat whose sandbox an environment opens, resumes, stops or deletes. */
 export interface SandboxContext {
+  /** Names and finds the chat's sandbox, with the environment's namespace. */
   readonly chatId: string;
+  /**
+   * The user the chat belongs to. The environment passes it to its per-chat
+   * callbacks (`customCommands`, `volumes`, a host sandboxer's `policy`), so
+   * a command can act as that user; it never names or finds the sandbox,
+   * which is the chat's alone.
+   */
   readonly userId: string;
 }
 
 /**
- * A live handle to one chat's sandbox, from {@link SandboxEnvironment.open}.
+ * A live handle to one chat's sandbox, from {@link SandboxEnvironment.open}
+ * or {@link SandboxEnvironment.resume}.
  * Other handles, in this process or another, can reach the same sandbox.
  * Once {@link SandboxEnvironment.delete} removes the chat's sandbox, every
  * operation of a handle opened before it (`run`, `spawn`, each file
@@ -75,7 +83,8 @@ export interface ChatSandbox extends SandboxSession, AsyncDisposable {
    * stopped, and resolves at once when it runs. Rejects with
    * {@link SandboxNotFoundError} when the sandbox no longer exists, or when
    * another sandbox now has its name; the owner then closes this handle and
-   * opens the chat again. Never creates a sandbox.
+   * opens the chat again. Never creates a sandbox. A caller with no handle
+   * uses {@link SandboxEnvironment.resume}.
    */
   resume(): Promise<void>;
   /**
@@ -103,6 +112,15 @@ export interface SandboxEnvironment {
    * at once get the same sandbox.
    */
   open(chat: SandboxContext): Promise<ChatSandbox>;
+  /**
+   * The chat's existing sandbox, live: attached when it runs, started when it
+   * is stopped. Never creates one: rejects with {@link SandboxNotFoundError}
+   * when the chat has no sandbox, and an `open` after that creates it. Runs
+   * `readiness` as `open` does, and on failure closes the handle and keeps
+   * the sandbox. Any other failure, such as an engine outage, propagates
+   * unchanged.
+   */
+  resume(chat: SandboxContext): Promise<ChatSandbox>;
   /**
    * Removes the chat's sandbox and everything in it outside its volumes.
    * Never starts it, never touches a volume, and resolves when there is none.
@@ -136,10 +154,11 @@ export class SandboxNotFoundError extends Error {
 /**
  * Readiness option accepted by every sandbox factory and environment.
  * Readiness is workload policy supplied by the caller. The hook runs once per
- * `create` or `open`, so it must be safe to repeat, and gates its return; on
- * failure the sandbox is released and the error propagates, so callers either
- * receive a sandbox that satisfies their readiness condition or no sandbox at
- * all. Recurring health monitoring stays the caller's responsibility.
+ * `create`, `open` or `resume`, so it must be safe to repeat, and gates its
+ * return; on failure the sandbox is released and the error propagates, so
+ * callers either receive a sandbox that satisfies their readiness condition
+ * or no sandbox at all. Recurring health monitoring stays the caller's
+ * responsibility.
  *
  * @example
  * ```typescript

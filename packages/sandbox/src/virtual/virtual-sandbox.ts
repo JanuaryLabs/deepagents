@@ -53,8 +53,9 @@ export type VirtualSandboxEnvironmentOptions = Omit<
   'fs' | 'customCommands'
 > & {
   /**
-   * The custom commands of a chat's sandbox, given on every `open` with the
-   * chat it opens, so a command can act as that chat and its user.
+   * The custom commands of a chat's sandbox, given on every `open` or
+   * `resume` with the chat it opens, so a command can act as that chat and
+   * its user.
    */
   customCommands?: (chat: SandboxContext) => CustomCommand[];
 };
@@ -87,6 +88,22 @@ export class VirtualSandboxEnvironment implements SandboxEnvironment {
       fs = new InMemoryFs();
       this.#filesystems.set(chat.chatId, fs);
     }
+    return this.#handle(chat, fs);
+  }
+
+  /** The chat's filesystem in this environment; another one rejects. */
+  async resume(chat: SandboxContext): Promise<ChatSandbox> {
+    const fs = this.#filesystems.get(chat.chatId);
+    if (fs === undefined) throw new SandboxNotFoundError(chat.chatId);
+    return this.#handle(chat, fs);
+  }
+
+  async delete(chat: SandboxContext): Promise<void> {
+    this.#filesystems.delete(chat.chatId);
+  }
+
+  /** A handle that runs its own interpreter over the chat's `fs`. */
+  async #handle(chat: SandboxContext, fs: IFileSystem): Promise<ChatSandbox> {
     const {
       customCommands,
       cwd = VIRTUAL_WORKING_DIRECTORY,
@@ -109,9 +126,5 @@ export class VirtualSandboxEnvironment implements SandboxEnvironment {
       assertCurrent,
       defaultWorkingDirectory: cwd,
     });
-  }
-
-  async delete(chat: SandboxContext): Promise<void> {
-    this.#filesystems.delete(chat.chatId);
   }
 }

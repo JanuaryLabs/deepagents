@@ -696,6 +696,7 @@ test('host.sandbox attaches the configured root sandbox before the conversation 
           contexts.push(context);
           return environment.open(context);
         },
+        resume: (context) => environment.resume(context),
         delete: (context) => environment.delete(context),
       }),
       instructions: [],

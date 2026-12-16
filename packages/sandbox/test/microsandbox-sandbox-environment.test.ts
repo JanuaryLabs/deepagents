@@ -562,5 +562,74 @@ describe('MicrosandboxSandboxEnvironment', async () => {
         await removeNamespace(namespace);
       }
     });
+
+    it('rejects resume with SandboxNotFoundError and creates no VM, for a chat never opened and for a deleted one', async () => {
+      const namespace = uniqueNamespace();
+      const environment = new MicrosandboxSandboxEnvironment({ namespace });
+      try {
+        await assert.rejects(environment.resume(chat('never')), {
+          name: 'SandboxNotFoundError',
+        });
+        assert.deepStrictEqual(await chatVms(namespace), []);
+
+        const opened = await environment.open(chat('deleted'));
+        await opened.close();
+        await environment.delete(chat('deleted'));
+        await assert.rejects(environment.resume(chat('deleted')), {
+          name: 'SandboxNotFoundError',
+        });
+        assert.deepStrictEqual(await chatVms(namespace), []);
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    it("resumes from another environment the chat's running VM, and starts a stopped one with its files", async () => {
+      const namespace = uniqueNamespace();
+      const ready: string[] = [];
+      const environment = new MicrosandboxSandboxEnvironment({ namespace });
+      const otherWorker = new MicrosandboxSandboxEnvironment({
+        namespace,
+        readiness: async (sandbox) => {
+          ready.push((await sandbox.run({ command: 'echo ready' })).stdout);
+        },
+      });
+      try {
+        await using opened = await environment.open(chat('c'));
+        await opened.writeTextFile({ path: 'note.txt', content: 'kept' });
+
+        const running = await otherWorker.resume(chat('c'));
+        const fromRunning = await running.readTextFile({ path: 'note.txt' });
+        await running.close();
+        const after = await opened.run({ command: 'echo after' });
+
+        await environment.stop(chat('c'));
+        assert.strictEqual(await status(namespace, 'c'), 'stopped');
+        await using started = await new MicrosandboxSandboxEnvironment({
+          namespace,
+        }).resume(chat('c'));
+
+        assert.deepStrictEqual(
+          {
+            fromRunning,
+            after: after.stdout,
+            ready,
+            fromStopped: await started.readTextFile({ path: 'note.txt' }),
+            status: await status(namespace, 'c'),
+            vms: (await chatVms(namespace)).length,
+          },
+          {
+            fromRunning: 'kept',
+            after: 'after\n',
+            ready: ['ready\n'],
+            fromStopped: 'kept',
+            status: 'running',
+            vms: 1,
+          },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
   });
 });

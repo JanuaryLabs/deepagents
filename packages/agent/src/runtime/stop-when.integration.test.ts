@@ -268,6 +268,7 @@ test('the turns of one chat borrow one sandbox, which stays open between turns, 
             [Symbol.asyncDispose]: closed,
           });
         },
+        resume: (chat) => environment.resume(chat),
         delete: (chat) => environment.delete(chat),
       }),
     }),

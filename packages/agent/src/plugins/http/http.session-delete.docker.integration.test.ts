@@ -395,6 +395,7 @@ function stallingDiscovery(until?: () => Promise<void>) {
         },
       });
     },
+    resume: (chat) => virtual.resume(chat),
     delete: (chat) => virtual.delete(chat),
   };
   return {
@@ -698,6 +699,7 @@ void describe.each(storages, ({ name, open }) =>
       let backendDown = true;
       const environment: SandboxEnvironment = {
         open: (chat) => virtual.open(chat),
+        resume: (chat) => virtual.resume(chat),
         delete: async (chat) => {
           deletes.push(chat.chatId);
           if (backendDown) {
@@ -1532,6 +1534,7 @@ test("postgres: while a DELETE cut short after removing the session's container 
     let engineFails = true;
     const failingAfterRemoval: SandboxEnvironment = {
       open: (chat) => docker.open(chat),
+      resume: (chat) => docker.resume(chat),
       delete: async (chat) => {
         await docker.delete(chat);
         if (engineFails) {
@@ -1644,6 +1647,7 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
           },
         });
       },
+      resume: (chat) => holderDocker.resume(chat),
       delete: (chat) => holderDocker.delete(chat),
     };
     const holder = await postgresStorage(resources, database);
@@ -1656,6 +1660,7 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
     // before the rows go.
     const deleterEnvironment: SandboxEnvironment = {
       open: (chat) => deleterDocker.open(chat),
+      resume: (chat) => deleterDocker.resume(chat),
       delete: async (chat) => {
         waitEnded.resolve(performance.now());
         await deleterDocker.delete(chat);

@@ -1220,6 +1220,7 @@ describe('zukhruf runtime — setup failure durability', () => {
         });
         return backend;
       },
+      resume: (chat) => environment.resume(chat),
       delete: (chat) => environment.delete(chat),
     });
 
@@ -1448,6 +1449,7 @@ describe('zukhruf runtime — background executor', () => {
         backends.push(backend);
         return backend;
       },
+      resume: (chat) => environment.resume(chat),
       delete: (chat) => environment.delete(chat),
     });
     agentDeclaration.skills = ['manage-schedules'];
@@ -1591,6 +1593,7 @@ describe('zukhruf runtime — background executor', () => {
           backends.push(backend);
           return backend;
         },
+        resume: (chat) => environment.resume(chat),
         delete: (chat) => environment.delete(chat),
       },
       {
@@ -1680,6 +1683,7 @@ describe('zukhruf runtime — background executor', () => {
         });
         return backend;
       },
+      resume: (chat) => environment.resume(chat),
       delete: (chat) => environment.delete(chat),
     });
 
@@ -1728,6 +1732,7 @@ describe('zukhruf runtime — background executor', () => {
         });
         return backend;
       },
+      resume: (chat) => environment.resume(chat),
       delete: (chat) => environment.delete(chat),
     });
 
@@ -4061,6 +4066,7 @@ function sandboxWithFiles(files: Record<string, string>) {
       }
       return backend;
     },
+    resume: (chat) => environment.resume(chat),
     delete: (chat) => environment.delete(chat),
   });
 }
@@ -4199,6 +4205,7 @@ describe('zukhruf runtime — skill limits', () => {
         backends.push(backend);
         return backend;
       },
+      resume: (chat) => environment.resume(chat),
       delete: (chat) => environment.delete(chat),
     });
     agentDeclaration.skills = ['code-review'];
@@ -4360,6 +4367,7 @@ async function sandboxSkills(
 function environmentSandbox(environment: VirtualSandboxEnvironment) {
   return defineSandbox({
     open: (chat) => environment.open(chat),
+    resume: (chat) => environment.resume(chat),
     delete: (chat) => environment.delete(chat),
   });
 }
@@ -4692,6 +4700,7 @@ describe('zukhruf runtime — explicit skill mentions', () => {
         });
         return backend;
       },
+      resume: (chat) => environment.resume(chat),
       delete: (chat) => environment.delete(chat),
     });
 

@@ -367,4 +367,67 @@ describe('VirtualSandboxEnvironment', () => {
       },
     );
   });
+
+  it('rejects resume with SandboxNotFoundError for a chat never opened and for a deleted one, and a later open is fresh', async () => {
+    const environment = new VirtualSandboxEnvironment();
+    const chat = { chatId: 'chat-1', userId: 'user-1' };
+
+    await assert.rejects(environment.resume(chat), SandboxNotFoundError);
+    const opened = await environment.open(chat);
+    await opened.writeTextFile({ path: '/tmp/a.txt', content: 'one' });
+    await opened.close();
+    await environment.delete(chat);
+    await assert.rejects(environment.resume(chat), SandboxNotFoundError);
+
+    await using fresh = await environment.open(chat);
+    assert.strictEqual(await fresh.stat({ path: '/tmp/a.txt' }), null);
+  });
+
+  it("resumes the chat's filesystem with the chat's custom commands and readiness, and leaves it when the handle closes", async () => {
+    const calls: string[] = [];
+    const environment = new VirtualSandboxEnvironment({
+      customCommands: (chat) => [
+        defineCommand('whoami-chat', async () => ({
+          stdout: `${chat.chatId}:${chat.userId}\n`,
+          stderr: '',
+          exitCode: 0,
+        })),
+      ],
+      readiness: async (sandbox) => {
+        calls.push((await sandbox.run({ command: 'echo ready' })).stdout);
+      },
+    });
+    const opened = await environment.open({ chatId: 'a', userId: 'ann' });
+    await opened.writeTextFile({ path: '/tmp/a.txt', content: 'one' });
+    await opened.close();
+
+    const resumed = await environment.resume({ chatId: 'a', userId: 'ann' });
+    const result = {
+      file: await resumed.readTextFile({ path: '/tmp/a.txt' }),
+      who: (await resumed.run({ command: 'whoami-chat' })).stdout,
+      calls,
+    };
+    await resumed.close();
+
+    assert.deepStrictEqual(result, {
+      file: 'one',
+      who: 'a:ann\n',
+      calls: ['ready\n', 'ready\n'],
+    });
+    await using again = await environment.resume({
+      chatId: 'a',
+      userId: 'ann',
+    });
+    assert.strictEqual(await again.readTextFile({ path: '/tmp/a.txt' }), 'one');
+  });
+
+  it('rejects resume from another environment, since its sandboxes live only in the environment that opened them', async () => {
+    const chat = { chatId: 'chat-1', userId: 'user-1' };
+    await using opened = await new VirtualSandboxEnvironment().open(chat);
+
+    await assert.rejects(
+      new VirtualSandboxEnvironment().resume(chat),
+      SandboxNotFoundError,
+    );
+  });
 });

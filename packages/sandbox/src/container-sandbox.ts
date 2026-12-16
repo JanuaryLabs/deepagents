@@ -25,6 +25,21 @@ function suppress(originalError: unknown, cleanupError: unknown): void {
 }
 
 /**
+ * The existing chat container `name`, running: started when it is stopped,
+ * unpaused when it is paused. Rejects with `SandboxNotFoundError` when there
+ * is none, or when it goes between the find and the start. Never creates one.
+ */
+export async function resumeChatContainer(
+  engine: ChatContainerEngine,
+  name: string,
+): Promise<ChatEngineContainer> {
+  const found = await engine.find(name);
+  if (!found) throw new SandboxNotFoundError(name);
+  await found.resume();
+  return found;
+}
+
+/**
  * Template Method base for sandbox creation strategies, shared across engines.
  * Subclasses choose the image and define post-start configuration; the base owns
  * the container lifecycle (create, volumes, disposal) and delegates every
@@ -99,14 +114,10 @@ export abstract class ContainerSandboxStrategy<
     name: string,
     labels: Record<string, string>,
   ): Promise<ChatEngineContainer> {
-    const found = await this.engine.find(name);
-    if (found) {
-      try {
-        await found.resume();
-        return found;
-      } catch (error) {
-        if (!(error instanceof SandboxNotFoundError)) throw error;
-      }
+    try {
+      return await resumeChatContainer(this.engine, name);
+    } catch (error) {
+      if (!(error instanceof SandboxNotFoundError)) throw error;
     }
 
     const image = await this.getImage();

@@ -619,6 +619,10 @@ class FailOnceStopEnvironment implements StoppableSandboxEnvironment {
     return this.#inner.open(chat);
   }
 
+  resume(chat: SandboxContext) {
+    return this.#inner.resume(chat);
+  }
+
   delete(chat: SandboxContext) {
     return this.#inner.delete(chat);
   }

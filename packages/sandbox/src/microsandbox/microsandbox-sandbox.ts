@@ -314,7 +314,6 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
 
   async open(chat: SandboxContext): Promise<ChatSandbox> {
     const sdk = await importMicrosandbox();
-    const name = this.#name(chat);
     const workdir = this.#options.workdir ?? MICROSANDBOX_DEFAULT_DESTINATION;
     let vm: MicrosandboxVm;
     try {
@@ -329,7 +328,37 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
       await vm.detach();
       throw normalizeMicrosandboxError(error, sdk);
     }
+    return this.#handle(sdk, chat, vm);
+  }
 
+  /** The SDK's `connectOrStart` of the chat's VM; never its create. */
+  async resume(chat: SandboxContext): Promise<ChatSandbox> {
+    const sdk = await importMicrosandbox();
+    const name = this.#name(chat);
+    let found;
+    try {
+      found = await sdk.Sandbox.get(name);
+    } catch (error) {
+      if (error instanceof sdk.SandboxNotFoundError) {
+        throw new SandboxNotFoundError(name, { cause: error });
+      }
+      throw error;
+    }
+    return this.#handle(sdk, chat, await connectOrStart(sdk, name, found));
+  }
+
+  /**
+   * The handle of the chat's `connected` VM, after readiness; a failed
+   * readiness closes it.
+   */
+  async #handle(
+    sdk: MicrosandboxSdk,
+    chat: SandboxContext,
+    connected: MicrosandboxVm,
+  ): Promise<ChatSandbox> {
+    let vm = connected;
+    const name = this.#name(chat);
+    const workdir = this.#options.workdir ?? MICROSANDBOX_DEFAULT_DESTINATION;
     const gone = (cause?: unknown) =>
       new SandboxNotFoundError(name, cause === undefined ? {} : { cause });
     // A held VM runs a command in another VM that took its name, without an
@@ -360,18 +389,7 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
         resume: async () => {
           const found = await current();
           if (found.status === 'running') return;
-          let started: MicrosandboxVm;
-          try {
-            started = await found.connectOrStart({ detached: true });
-          } catch (error) {
-            if (
-              error instanceof sdk.SandboxNotFoundError ||
-              error instanceof sdk.SandboxReplacedError
-            ) {
-              throw gone(error);
-            }
-            throw error;
-          }
+          const started = await connectOrStart(sdk, name, found);
           const previous = vm;
           vm = started;
           await previous.detach();
@@ -403,6 +421,29 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
     await unlessGone(sdk, async () =>
       (await sdk.Sandbox.get(this.#name(chat))).destroy(),
     );
+  }
+}
+
+/**
+ * Connects to `found` when it runs, and starts it when it is created,
+ * stopped or crashed. Rejects with `SandboxNotFoundError` when it is gone or
+ * another VM took its name.
+ */
+async function connectOrStart(
+  sdk: MicrosandboxSdk,
+  name: string,
+  found: Awaited<ReturnType<MicrosandboxSdk['Sandbox']['get']>>,
+): Promise<MicrosandboxVm> {
+  try {
+    return await found.connectOrStart({ detached: true });
+  } catch (error) {
+    if (
+      error instanceof sdk.SandboxNotFoundError ||
+      error instanceof sdk.SandboxReplacedError
+    ) {
+      throw new SandboxNotFoundError(name, { cause: error });
+    }
+    throw error;
   }
 }
 

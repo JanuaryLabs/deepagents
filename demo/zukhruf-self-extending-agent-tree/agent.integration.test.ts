@@ -31,6 +31,7 @@ test('authors a missing skill before a fresh general task agent uses it', async 
   const sandbox = defineSandbox(
     {
       open: () => environment.open(catalog),
+      resume: () => environment.resume(catalog),
       delete: () => environment.delete(catalog),
     },
     { workingDirectory: '/agent' },
