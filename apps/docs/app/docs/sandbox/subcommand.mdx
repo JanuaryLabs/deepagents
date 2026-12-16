@@ -153,12 +153,12 @@ stripQuoteArtifacts('"unclosed'); // unclosed
 
 ### `repairQuotedArg(rawArgs)`
 
-Repairs a single quoted payload by stripping outer quotes, escaping inner
-single quotes with the POSIX `'\''` pattern, and re-wrapping the result:
+Repairs a single quoted payload by stripping outer quotes, quoting the payload as one
+shell word with npm shlex's `quote` (each inner single quote becomes `'"'"'`):
 
 ```typescript
 repairQuotedArg('SELECT 1'); // 'SELECT 1'
-repairQuotedArg(`don't`); // 'don'\''t'
+repairQuotedArg(`don't`); // 'don'"'"'t'
 repairQuotedArg(''); // null
 ```
 
