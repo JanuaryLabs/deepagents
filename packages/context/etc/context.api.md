@@ -438,6 +438,8 @@ export class ContextEngine {
     set(...fragments: ContextFragment[]): this;
     switchBranch(name: string): Promise<void>;
     trackUsage(usage: LanguageModelUsage): Promise<void>;
+    // (undocumented)
+    unset(_fragmentId: string): void;
     updateChat(update: ChatUpdater): Promise<StoredChatData>;
     writeAssistantSegment(message: UIMessage): Promise<void>;
 }
