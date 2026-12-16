@@ -39,6 +39,11 @@
       "types": "./dist/channel/index.d.ts",
       "import": "./dist/channel/index.js",
       "default": "./dist/channel/index.js"
+    },
+    "./team": {
+      "types": "./dist/team/index.d.ts",
+      "import": "./dist/team/index.js",
+      "default": "./dist/team/index.js"
     }
   },
   "files": [
@@ -51,6 +56,7 @@
     "@deepagents/context": "7.16.0",
     "@deepagents/sandbox": "7.16.0",
     "@deepagents/sessions": "7.16.0",
+    "@deepagents/team": "7.16.0",
     "@sdk-it/hono": "^0.52.2",
     "@workflow/world-postgres": "5.6.3",
     "@zukhruf/async": "^0.8.603",

@@ -4,7 +4,7 @@ import { Mutex, MutexElection } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
-import type { UIMessage } from 'ai';
+import { type UIMessage, isTextUIPart } from 'ai';
 import type { Client, SessionStreamEvent } from 'eve/client';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -39,10 +39,17 @@ import {
   decideConversationStatus,
   projectSession,
 } from '@deepagents/sessions';
+import {
+  AgentThreadLimitError,
+  InterAgentCommunicationTypes,
+  PostgresMailboxStore,
+  createInterAgentCommunication,
+} from '@deepagents/team';
 
 import { declaration } from './declaration.ts';
 import { LineProjection, agentTurnId, turnRequestId } from './projection.ts';
 import { RetentionNotDefaultError } from './retention-not-default-error.ts';
+import { notifyTeamMail } from './team-mail.ts';
 
 /** How often a leader looks for newly registered sessions, and a subscriber re-reads the feed without a wake. */
 const POLL_MS = 500;
@@ -244,6 +251,156 @@ export class SessionMirror implements AsyncDisposable {
         [root.sessionId, chatId, userId],
       );
     });
+  }
+
+  /**
+   * Before a team child's first send: the child session joins its parent's
+   * tree as `parentPath.resolve(taskName)`, with retention `"default"`
+   * enforced, and its lines are followed from line 0 into its chat (chat id
+   * = session id). Each of its settled turns then puts a `FINAL_ANSWER` in
+   * the parent's mailbox, in the line's transaction (ADR 0009). Spawns of one
+   * tree take turns on its root's registry row, so at most `residentLimit`
+   * team children are resident at once. Idempotent: a registered child
+   * resolves with its thread again. Throws `AgentThreadLimitError` when the
+   * tree is full, and an error naming the path when another child holds it.
+   */
+  async registerChild(child: {
+    readonly sessionId: string;
+    readonly parentSessionId: string;
+    /** One path segment under the parent. */
+    readonly taskName: string;
+    /** The declared subagent the child runs as. */
+    readonly declarationName: string;
+    /** Codex `max_concurrent_threads_per_session` less the root. */
+    readonly residentLimit: number;
+  }): Promise<AgentThread> {
+    await refuseRetention(this.#database, child.sessionId);
+    return this.#database.transaction(async (tx) => {
+      const db = this.#database.bind(tx);
+      const store = this.#store.bind(tx);
+      const [parent] = await db.rows(
+        memberRow,
+        `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
+        [child.parentSessionId],
+      );
+      if (parent === undefined) {
+        throw new Error(
+          `eve session ${child.parentSessionId} is not registered in the mirror`,
+        );
+      }
+      const root = await this.#member(
+        { chatId: parent.tree_id, userId: parent.user_id },
+        tx,
+      );
+      const conversation = { chatId: child.sessionId, userId: root.user_id };
+      const [registered] = await db.rows(
+        memberRow,
+        `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
+        [child.sessionId],
+      );
+      if (registered !== undefined) {
+        return agentThread(
+          conversation,
+          (await store.getChat(child.sessionId))?.metadata,
+        );
+      }
+      const parentConversation = {
+        chatId: parent.chat_id,
+        userId: parent.user_id,
+      };
+      const parentThread = agentThread(
+        parentConversation,
+        (await store.getChat(parent.chat_id))?.metadata,
+      );
+      const path = parentThread.path.resolve(child.taskName);
+      const [occupied] = await db.rows(
+        z.object({ session_id: z.string() }),
+        `SELECT session_id FROM ${this.#table('team_children')}
+          WHERE tree_id = $1 AND path = $2`,
+        [root.tree_id, path.toString()],
+      );
+      if (occupied !== undefined) {
+        throw new Error(`agent path "${path}" already exists`);
+      }
+      const [{ resident }] = await db.rows(
+        z.object({ resident: z.number() }),
+        `SELECT count(*)::int AS resident
+           FROM ${this.#table('team_children')} child
+           JOIN ${this.#table('sessions')} session USING (session_id)
+          WHERE child.tree_id = $1
+            AND (session.status IS NULL OR session.status->>'type' = 'active')`,
+        [root.tree_id],
+      );
+      if (resident >= child.residentLimit) throw new AgentThreadLimitError();
+      const thread = new AgentThread({
+        conversation,
+        treeId: root.tree_id,
+        path,
+        parentChatId: parent.chat_id,
+        declarationName: child.declarationName,
+      });
+      await store.upsertChat({
+        id: conversation.chatId,
+        userId: conversation.userId,
+        metadata: thread.toMetadata(undefined),
+      });
+      await db.query(
+        `INSERT INTO ${this.#table('sessions')}
+           (session_id, chat_id, user_id, tree_id, parent_session_id, next_line, status, ended, epoch)
+         VALUES ($1, $1, $2, $3, $4, 0, NULL, false, 0)`,
+        [child.sessionId, conversation.userId, root.tree_id, parent.session_id],
+      );
+      await db.query(
+        `INSERT INTO ${this.#table('team_children')} (session_id, tree_id, path)
+         VALUES ($1, $2, $3)`,
+        [child.sessionId, root.tree_id, path.toString()],
+      );
+      return thread;
+    });
+  }
+
+  /**
+   * The `AgentThread` of a registered eve session, root or child, as a team
+   * tool's actor needs it. Throws `ConversationNotFoundError`, naming the
+   * session id, for a session the mirror does not hold or a deleted tree.
+   */
+  async thread(sessionId: string): Promise<AgentThread> {
+    const [member] = await this.#database.rows(
+      memberRow,
+      `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
+      [sessionId],
+    );
+    if (member === undefined || (await this.#tombstones.has(member.tree_id))) {
+      throw new ConversationNotFoundError(sessionId);
+    }
+    const conversation = { chatId: member.chat_id, userId: member.user_id };
+    return agentThread(
+      conversation,
+      (await this.#store.getChat(member.chat_id))?.metadata,
+    );
+  }
+
+  /** Every member of the tree `thread` belongs to, root first, then the subagents in a stable order. */
+  async members(thread: AgentThread): Promise<AgentThread[]> {
+    const root = await this.#member({
+      chatId: thread.treeId,
+      userId: thread.conversation.userId,
+    });
+    const members = [
+      root,
+      ...(await this.#children(this.#database, root.tree_id)),
+    ];
+    const threads: AgentThread[] = [];
+    for (const member of members) {
+      const conversation = { chatId: member.chat_id, userId: member.user_id };
+      threads.push(
+        agentThread(
+          conversation,
+          (await this.#store.getChat(member.chat_id))?.metadata,
+        ),
+      );
+    }
+    return threads;
   }
 
   /**
@@ -711,6 +868,7 @@ export class SessionMirror implements AsyncDisposable {
       const conversation = { chatId: session.chat_id, userId: session.user_id };
       const projection = new LineProjection(store, conversation, sessionId);
       let facts: LineFacts | undefined;
+      let settled: SettledTurn | undefined;
       let ended = false;
       for (const event of line) {
         const { line: at, index } = event.meta.position;
@@ -743,6 +901,11 @@ export class SessionMirror implements AsyncDisposable {
           );
         }
         if (event.type === 'turn.settled') {
+          settled = {
+            id: `${sessionId}:${at}:${index}`,
+            outcome: event.data.outcome,
+            error: event.data.error?.message,
+          };
           await db.query(
             `UPDATE ${this.#table('turns')} SET status = $3, error = $4
               WHERE session_id = $1 AND turn_id = $2`,
@@ -758,6 +921,9 @@ export class SessionMirror implements AsyncDisposable {
         facts = lineFacts(event) ?? facts;
       }
       const head = await projection.flush();
+      if (settled !== undefined && session.parent_session_id !== null) {
+        await this.#deliverFinalAnswer(tx, sessionId, settled, head);
+      }
       let status = session.status;
       let fed = false;
       if (facts !== undefined) {
@@ -804,6 +970,76 @@ export class SessionMirror implements AsyncDisposable {
       );
       if (fed) await db.query(`SELECT pg_notify($1, '')`, [this.#channel]);
     });
+  }
+
+  /**
+   * Puts a team child's settled turn in its parent's mailbox, in the line's
+   * transaction, under the line's position key, so a line committed twice
+   * delivers once. Codex forwards no interrupted child; a child of eve's own
+   * (`child.opened`) is not the team's and gets nothing.
+   *
+   * Ledger (#8799, strike 2 of the terminal mail): the source is
+   * `AgentStatusProjector.projectTerminal` in
+   * packages/agent/src/control-plane/agent-status-projector.ts. This copy
+   * keys the mail by the line's position instead of the stream id and reads
+   * the reply from the line's projected head. ADR 0001 forbids importing the
+   * old engine, and plan step 10 deletes the source with it. Mirror every fix
+   * in both copies and name both files in the commit.
+   */
+  async #deliverFinalAnswer(
+    tx: PostgresTransaction,
+    sessionId: string,
+    settled: SettledTurn,
+    head: UIMessage | undefined,
+  ): Promise<void> {
+    if (settled.outcome === 'cancelled') return;
+    const db = this.#database.bind(tx);
+    const [child] = await db.rows(
+      z.object({ path: z.string(), chat_id: z.string(), user_id: z.string() }),
+      `SELECT child.path, parent.chat_id, parent.user_id
+         FROM ${this.#table('team_children')} child
+         JOIN ${this.#table('sessions')} member USING (session_id)
+         JOIN ${this.#table('sessions')} parent
+           ON parent.session_id = member.parent_session_id
+        WHERE child.session_id = $1`,
+      [sessionId],
+    );
+    if (child === undefined) return;
+    const recipient = { chatId: child.chat_id, userId: child.user_id };
+    const text =
+      head?.role === 'assistant'
+        ? head.parts
+            .filter(isTextUIPart)
+            .map((part) => part.text)
+            .join('\n')
+            .trim()
+        : '';
+    const content =
+      settled.outcome === 'failed'
+        ? `Agent failed: ${settled.error || 'unknown error'}`
+        : text || 'Agent completed without a text response.';
+    // Opened here, not with the mirror, so a host without a team needs no
+    // mailbox tables.
+    const mailbox = await PostgresMailboxStore.open({
+      pool: this.#pool,
+      schema: this.#database.schema,
+    });
+    const authorPath = child.path;
+    await mailbox.bind(tx).enqueue(
+      createInterAgentCommunication({
+        id: settled.id,
+        type: InterAgentCommunicationTypes.FinalAnswer,
+        author: { chatId: sessionId, userId: child.user_id },
+        recipient,
+        content,
+        metadata: {
+          authorPath,
+          recipientPath: authorPath.slice(0, authorPath.lastIndexOf('/')),
+          status: turnStatus[settled.outcome],
+        },
+      }),
+    );
+    await notifyTeamMail(db, recipient);
   }
 
   /** Registers a child under its parent, with the same retention check, and opens its chat as a member of the parent's tree. */
@@ -994,7 +1230,9 @@ export class SessionMirror implements AsyncDisposable {
     };
   }
 
-  #table(name: 'sessions' | 'lines' | 'turns' | 'feed'): string {
+  #table(
+    name: 'sessions' | 'lines' | 'turns' | 'team_children' | 'feed',
+  ): string {
     return this.#database.table(`eve_mirror_${name}`);
   }
 }
@@ -1018,6 +1256,13 @@ function agentThread(
     throw new Error(`chat ${conversation.chatId} holds no agent thread`);
   }
   return thread;
+}
+
+/** A line's `turn.settled`, keyed by its position. */
+interface SettledTurn {
+  readonly id: string;
+  readonly outcome: keyof typeof turnStatus;
+  readonly error: string | undefined;
 }
 
 /** What a line's last deciding event says of its session's activity. */

@@ -19,6 +19,9 @@
     },
     {
       "path": "../sessions/tsconfig.lib.json"
+    },
+    {
+      "path": "../team/tsconfig.lib.json"
     }
   ]
 }

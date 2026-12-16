@@ -38,3 +38,22 @@ Step 5: the team integration tests (spawn, `wait_agent`, send, followup, list, i
 
 - eve's UI shows nothing of the team; our UI reads the registry's lineage.
 - `control-plane/**` and `mailbox/coordinator.ts` are deleted with the old engine.
+
+## Update 2026-12-17 (#8799 step 5)
+
+The owner ruled W1 for the wait. On eve, `waitForMailbox` holds a step: it LISTENs on `eve_team_mail:<schema>`, then reads the mailbox, then waits for a NOTIFY that names the recipient, or for the timeout. The reason is a probe: a `defineWorkflowTool` whose body imports `@deepagents/team` failed `eve build` with `Workflow bundle cannot import Node.js builtin "node:util" (imported by ".../packages/team/dist/index.js")`. So `TeamControl.waitForMailbox` cannot suspend on `createHook` under eve 1.16.0. The cost is one running step and one pool connection per waiting parent, for up to `WaitBounds.maxMs`. Race 2 closes by LISTEN before the read, not by `getConflict()` before the read.
+
+As built in step 5:
+
+- There is no `team_child` table. Lineage is the mirror's registry plus its `eve_mirror_team_children` table.
+- Race 1 closes in `teamChannel`'s `receive`, not in `spawn`. It runs `create`, then `mirror.registerChild`, then `send`.
+- Mail lives in `@deepagents/team`'s `PostgresMailboxStore`.
+- Race 3 closes as decided. The mirror enqueues the child's `FINAL_ANSWER` through `bind(tx)` in the `turn.settled` line's transaction, with the line's position key as the message id.
+
+`test/team.integration.test.ts` runs the verbs and the cap on two eve processes. It also holds one red-then-green test per race that has a red:
+
+- Race 1, red: in the naive order (send, then register), the child's `list_agents` failed with `ConversationNotFoundError`. The test held the root's registry row for 8 s to stall the registration.
+- Race 3, red: a `turn.settled` hook wrote the inbox 5 s late, and every eve process was SIGKILLed after the child's `turn.settled`. No answer arrived in the 30 s after the restart, because eve ran the hook no more.
+- Race 2 has no deterministic red without a production seam.
+
+R7 is green.

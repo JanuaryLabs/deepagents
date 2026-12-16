@@ -14,7 +14,8 @@
           "packages/eve/src/sandbox/index.ts",
           "packages/eve/src/mirror/index.ts",
           "packages/eve/src/regenerate/index.ts",
-          "packages/eve/src/channel/index.ts"
+          "packages/eve/src/channel/index.ts",
+          "packages/eve/src/team/index.ts"
         ],
         "assets": []
       }

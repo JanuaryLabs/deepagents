@@ -74,3 +74,12 @@ Step 3: the probe-mirror SIGKILL scenario as a test (0 missed, 0 duplicated) on 
 - The world's default retention (forever) is the mirror's outage budget, so the budget is unbounded by the owner's ruling.
 - Delete hides and purges our copy and ends the eve session; eve keeps its run data, since it has no delete API.
 - `runtime/conversation-status/**` and the session operations of `AgentRuntime` are deleted with the old engine; the delete saga's eve copy is strike 2 (ADR 0001).
+
+## Update 2026-12-17 (#8799 step 5)
+
+The team (ADR 0009) adds three calls and one write to the mirror:
+
+- `registerChild` puts a team child, which is a detached root session with no `child.opened`, into its parent's tree before the child's first send. Its path is `parentPath.resolve(taskName)`, its chat id is its session id, and it runs the same retention check. A row in the new `eve_mirror_team_children` table marks it. Spawns of one tree take turns on the root's registry row, and a spawn is refused with `AgentThreadLimitError` once the tree's resident team children reach the cap.
+- `thread(sessionId)` reads the `AgentThread` of any registered session; the team's tools build the actor from it.
+- `members(thread)` reads every `AgentThread` of a tree; `list_agents` and target resolution use it.
+- The inbox write: when the mirror commits a team child's `turn.settled` line, it enqueues `FINAL_ANSWER` in the parent's mailbox in that line's transaction. The mailbox is `@deepagents/team`'s `PostgresMailboxStore`, opened at first use on the mirror's schema. The message id is `<sessionId>:<line>:<index>`, so a line committed twice delivers once. The same transaction NOTIFYs `eve_team_mail:<schema>`. Codex forwards no interrupted child, so a cancelled turn delivers nothing.
