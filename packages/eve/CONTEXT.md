@@ -1,6 +1,6 @@
 # eve host: glossary
 
-> Ruled (#8794, step 0, 2026-12-16): the owner accepted all ten ADRs. Steps 1 and 2 built `/world` and `/sandbox`, and step 3 built `/mirror` (#8799); the other adapters are still on paper.
+> Ruled (#8794, step 0, 2026-12-16): the owner accepted all ten ADRs. Steps 1 and 2 built `/world` and `/sandbox`, and step 3 built `/mirror` and step 4b-a its session operations (#8799); the other adapters are still on paper.
 
 - **eve**: Vercel's agent framework (`eve` on npm, 1.16.0). It runs sessions as durable Workflow runs, on a world we host. The owner ruled on 2026-12-06 that eve is the backbone and we fill its gaps (#7360).
 - **Old engine**: `@deepagents/agent` today: the pg-boss turn queue, the executor, approvals, streams, idle stop, storage bundles, the HTTP plugin and the plugins. Step 10 of the plan deletes it.
@@ -16,7 +16,7 @@
 - **Mirror**: the worker that follows every registered session's stream from a stored cursor and copies each line once into our tables, in one transaction per line (a Kafka consumer committing offsets).
 - **Registry**: the mirror's table of sessions (`eve_mirror_sessions`): the eve session, its chat, owner, tree and parent, the cursor (`next_line`), the decided status, the ended flag and the leader's epoch. eve has no session list; this is the only one. The title, preview and archive mark live on sessions' `AgentThread` in the chat store, and a delete is a sessions tombstone (ADR 0006).
 - **Retention**: how long the world keeps a finished run's data. Per agent, `experimental.workflow.retention` is `0` or `"default"`. The world's default is forever while `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS` and `WORKFLOW_POSTGRES_METADATA_RETENTION_DAYS` are unset (owner decision 3).
-- **Regenerate mark**: a row that names a session's superseded turn. Each model call of that session drops the turn's exchange while it is still in the history; the strategy never takes the mark, so a retried or repeated call changes nothing (ADR 0007).
+- **Regenerate mark**: a row that names a session's superseded turn. Each model call of that session drops the turn's exchange while it is still in the history; the strategy never takes the mark and the mirror never deletes it, so a retried or repeated call changes nothing; one row per session, upserted (ADRs 0006, 0007).
 - **Channel**: an eve `defineChannel` with HTTP routes. Ours serves today's `@deepagents/agent/http` paths, JSON and AI SDK UI-message SSE.
 - **Team emulation**: option B of the plan: Codex's queue-only team on eve primitives. A spawned agent is a detached root session; its final answer reaches the parent through our inbox at the parent's next turn, and an idle parent is not woken.
 - **Lineage**: the `team_child` row that ties a spawned session to its parent. Written before the child exists.

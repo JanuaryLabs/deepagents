@@ -29,7 +29,8 @@ export function agentTurnId(
   ).toString();
 }
 
-function turnRequestId(sessionId: string, turnId: string): string {
+/** The id of the user message an eve turn's first consumed delivery is stored under. */
+export function turnRequestId(sessionId: string, turnId: string): string {
   return `${sessionId}:${turnId}`;
 }
 

@@ -12,12 +12,17 @@ import { PostgresContextStore } from '@deepagents/context';
 import {
   RetentionNotDefaultError,
   SessionMirror,
+  agentTurnId,
 } from '@deepagents/eve/mirror';
 import {
   AgentThread,
+  ConversationArchivedError,
+  ConversationNotArchivedError,
   ConversationNotFoundError,
   type ConversationStatusEvent,
+  EmptySessionTitleError,
   PostgresDeletedConversationStore,
+  TurnNotFoundError,
 } from '@deepagents/sessions';
 
 import {
@@ -464,4 +469,257 @@ test('the mirror neither registers nor reads a deleted chat', async (t) => {
     ConversationNotFoundError,
   );
   await assert.rejects(mirror.read(deleted), ConversationNotFoundError);
+});
+
+test('the mirror names a session, its latest turn and each turn by our id, and supersede hides a regenerated exchange from the read', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['parity-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  await using feed = recordedFeed(mirror);
+  const { events } = feed;
+  await using _running = running(mirror);
+  const chat = { chatId: 'regen-chat', userId: 'frank' };
+  const stranger = { chatId: chat.chatId, userId: 'mallory' };
+  const { session } = await client.sessions.create();
+  await mirror.register({ sessionId: session.id, conversation: chat });
+  const fed = (length: number) =>
+    waitFor(async () => assert.equal(events.length, length), {
+      signal: t.signal,
+    });
+
+  assert.deepEqual(await mirror.session(chat), { sessionId: session.id });
+  await session.send('first');
+  await fed(2);
+  await session.send('second');
+  await fed(4);
+
+  const started = (
+    await Array.fromAsync(session.stream({ startIndex: 0, follow: false }))
+  ).findLast((event) => event.type === 'turn.started');
+  assert.ok(started?.type === 'turn.started');
+  const latest = {
+    turnId: started.data.turnId,
+    agentTurnId: agentTurnId(chat, session.id, started.data.turnId),
+    line: started.meta.position.line,
+    status: 'completed',
+  };
+  assert.deepEqual(await mirror.session(chat), {
+    sessionId: session.id,
+    latest,
+  });
+  assert.equal(
+    (await mirror.read(chat)).turns.at(-1)?.turnId,
+    latest.agentTurnId,
+  );
+  assert.deepEqual(await mirror.turn(chat, latest.agentTurnId), latest);
+  await assert.rejects(
+    mirror.turn(chat, 'zukhruf-turn:unknown'),
+    TurnNotFoundError,
+  );
+  await assert.rejects(mirror.supersede(chat, 'turn_99'), TurnNotFoundError);
+  for (const call of [
+    () => mirror.session(stranger),
+    () => mirror.turn(stranger, latest.agentTurnId),
+    () => mirror.supersede(stranger, latest.turnId),
+  ]) {
+    await assert.rejects(call, ConversationNotFoundError);
+  }
+
+  await mirror.supersede(chat, latest.turnId);
+  assert.deepEqual(
+    (await mirror.read(chat)).messages.map((message) => [
+      message.role,
+      messageText(message),
+    ]),
+    [
+      ['user', 'first'],
+      ['assistant', 'word 0 '],
+    ],
+  );
+  await session.send('second again');
+  await fed(6);
+
+  const read = await mirror.read(chat);
+  assert.deepEqual(
+    read.messages.map((message) => [message.role, messageText(message)]),
+    [
+      ['user', 'first'],
+      ['assistant', 'word 0 '],
+      ['user', 'second again'],
+      ['assistant', 'word 0 '],
+    ],
+  );
+  assert.deepEqual(
+    read.turns.map((turn) => turn.status),
+    ['completed', 'completed'],
+  );
+});
+
+test('the mirror lists, renames, archives and unarchives a root session with its subagents, announcing each on the feed', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['parity-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  await using feed = recordedFeed(mirror);
+  const { events } = feed;
+  await using _running = running(mirror);
+  const root = { chatId: 'listed-chat', userId: 'grace' };
+  const stranger = { chatId: root.chatId, userId: 'mallory' };
+  const { session } = await client.sessions.create();
+  await mirror.register({ sessionId: session.id, conversation: root });
+  await session.send('delegate');
+  await waitFor(async () => assert.equal(events.length, 4), {
+    signal: t.signal,
+  });
+  const child = {
+    chatId: String((await latest(session, 'child.opened')).sessionId),
+    userId: root.userId,
+  };
+  const fed = (length: number) =>
+    waitFor(async () => assert.equal(events.length, length), {
+      signal: t.signal,
+    });
+  const summary = (item: Awaited<ReturnType<SessionMirror['unarchive']>>) => ({
+    chatId: item.chatId,
+    userId: item.userId,
+    title: item.title,
+    preview: item.preview,
+    archived: item.archivedAt !== undefined,
+    status: item.status,
+    children: item.children?.map(({ chatId, state }) => ({ chatId, state })),
+  });
+  const listed = {
+    chatId: root.chatId,
+    userId: root.userId,
+    title: undefined,
+    preview: 'delegate',
+    archived: false,
+    status: idle,
+    children: [{ chatId: child.chatId, state: 'completed' }],
+  };
+
+  assert.deepEqual(
+    (await mirror.history(root.userId, { archived: false })).map(summary),
+    [listed],
+  );
+  assert.deepEqual(await mirror.history(root.userId, { archived: true }), []);
+  assert.deepEqual(
+    await mirror.history(stranger.userId, { archived: false }),
+    [],
+  );
+
+  await mirror.rename(root, '  Trip plan  ');
+  await fed(5);
+  await assert.rejects(mirror.rename(root, '   '), EmptySessionTitleError);
+  await mirror.archive(root);
+  await fed(7);
+  await assert.rejects(mirror.archive(root), ConversationArchivedError);
+  const archived = await mirror.history(root.userId, { archived: true });
+  assert.deepEqual(archived.map(summary), [
+    { ...listed, title: 'Trip plan', archived: true },
+  ]);
+  assert.deepEqual(await mirror.history(root.userId, { archived: false }), []);
+  assert.equal((await mirror.read(root)).archivedAt, archived[0].archivedAt);
+  assert.equal((await mirror.read(child)).archivedAt, archived[0].archivedAt);
+
+  const unarchived = await mirror.unarchive(root);
+  await fed(9);
+  await assert.rejects(mirror.unarchive(root), ConversationNotArchivedError);
+  assert.deepEqual(summary(unarchived), { ...listed, title: 'Trip plan' });
+  assert.equal((await mirror.read(child)).archivedAt, undefined);
+  assert.deepEqual(events.slice(4), [
+    { type: 'titled', conversation: root, title: 'Trip plan' },
+    { type: 'archived', conversation: root },
+    { type: 'archived', conversation: child },
+    { type: 'unarchived', conversation: root },
+    { type: 'unarchived', conversation: child },
+  ]);
+
+  for (const call of [
+    () => mirror.rename(stranger, 'Mine'),
+    () => mirror.archive(stranger),
+    () => mirror.unarchive(stranger),
+    () => mirror.rename(child, 'A subagent'),
+    () => mirror.archive(child),
+  ]) {
+    await assert.rejects(call, ConversationNotFoundError);
+  }
+});
+
+test('the mirror deletes a root session with its subagents: their chats go, their ids are refused, and the feed announces each', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['parity-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  await using feed = recordedFeed(mirror);
+  const { events } = feed;
+  await using _running = running(mirror);
+  const root = { chatId: 'doomed-chat', userId: 'heidi' };
+  const { session } = await client.sessions.create();
+  await mirror.register({ sessionId: session.id, conversation: root });
+  await session.send('delegate');
+  await waitFor(async () => assert.equal(events.length, 4), {
+    signal: t.signal,
+  });
+  const child = {
+    chatId: String((await latest(session, 'child.opened')).sessionId),
+    userId: root.userId,
+  };
+  const { latest: turn } = await mirror.session(root);
+  assert.ok(turn);
+
+  await assert.rejects(
+    mirror.delete({ chatId: root.chatId, userId: 'mallory' }),
+    ConversationNotFoundError,
+  );
+  await assert.rejects(mirror.delete(child), ConversationNotFoundError);
+  await mirror.delete(root);
+  await waitFor(async () => assert.equal(events.length, 6), {
+    signal: t.signal,
+  });
+
+  assert.deepEqual(events.slice(4), [
+    { type: 'deleted', conversation: child },
+    { type: 'deleted', conversation: root },
+  ]);
+  const store = await PostgresContextStore.open({ pool });
+  const tombstones = await PostgresDeletedConversationStore.open({ pool });
+  for (const member of [root, child]) {
+    assert.equal(await store.getChat(member.chatId), undefined);
+    assert.equal(await tombstones.has(member.chatId), true);
+  }
+  assert.deepEqual(await mirror.history(root.userId, { archived: false }), []);
+  for (const call of [
+    () => mirror.read(root),
+    () => mirror.read(child),
+    () => mirror.session(root),
+    () => mirror.turn(root, turn.agentTurnId),
+    () => mirror.rename(root, 'Gone'),
+    () => mirror.archive(root),
+    () => mirror.unarchive(root),
+    () => mirror.supersede(root, turn.turnId),
+    () => mirror.delete(root),
+    () => mirror.register({ sessionId: session.id, conversation: root }),
+  ]) {
+    await assert.rejects(call, ConversationNotFoundError);
+  }
 });

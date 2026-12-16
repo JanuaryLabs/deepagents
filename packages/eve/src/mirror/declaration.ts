@@ -27,6 +27,7 @@ export function declaration(schema: string): PostgresDeclaration {
   session_id TEXT NOT NULL,
   turn_id TEXT NOT NULL,
   agent_turn_id TEXT NOT NULL,
+  line INTEGER NOT NULL,
   status TEXT NOT NULL,
   error TEXT,
   PRIMARY KEY (session_id, turn_id)

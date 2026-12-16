@@ -13,28 +13,34 @@ import type pg from 'pg';
 import { z } from 'zod';
 
 import {
+  type ChatInfo,
   type PostgresContextStore,
   PostgresStoreDatabase,
+  type PostgresTransaction,
 } from '@deepagents/context';
 import {
   AgentThread,
   type ChildProgress,
+  ConversationArchivedError,
   type ConversationId,
+  ConversationNotArchivedError,
   ConversationNotFoundError,
   type ConversationStatus,
   type ConversationStatusChange,
   type ConversationStatusEvent,
   type ConversationStatusFacts,
+  EmptySessionTitleError,
   type PostgresDeletedConversationStore,
   type SessionRead,
   type SessionTurnStatus,
+  TurnNotFoundError,
   childActivityMetadataSchema,
   decideConversationStatus,
   projectSession,
 } from '@deepagents/sessions';
 
 import { declaration } from './declaration.ts';
-import { LineProjection, agentTurnId } from './projection.ts';
+import { LineProjection, agentTurnId, turnRequestId } from './projection.ts';
 import { RetentionNotDefaultError } from './retention-not-default-error.ts';
 
 /** How often a leader looks for newly registered sessions, and a subscriber re-reads the feed without a wake. */
@@ -46,12 +52,6 @@ const turnStatus = {
   cancelled: 'interrupted',
 } as const satisfies Record<string, SessionTurnStatus>;
 
-const childState = {
-  completed: 'completed',
-  failed: 'failed',
-  cancelled: 'interrupted',
-} as const satisfies Record<string, ChildProgress['state']>;
-
 const statusColumn = z.custom<ConversationStatus>().nullable();
 const retentionRow = z.object({ retention: z.string().nullable() });
 const openRow = z.object({ session_id: z.string(), next_line: z.number() });
@@ -62,17 +62,38 @@ const fencedRow = z.object({
   parent_session_id: z.string().nullable(),
   status: statusColumn,
 });
-const readRow = z.object({
+const memberRow = z.object({
   session_id: z.string(),
+  chat_id: z.string(),
   user_id: z.string(),
   tree_id: z.string(),
+  parent_session_id: z.string().nullable(),
   status: statusColumn,
 });
+type MemberRow = z.infer<typeof memberRow>;
+const turnStatusColumn = z.enum([
+  'completed',
+  'interrupted',
+  'failed',
+  'inProgress',
+]);
 const turnRow = z.object({
   agent_turn_id: z.string(),
-  status: z.enum(['completed', 'interrupted', 'failed', 'inProgress']),
+  status: turnStatusColumn,
   error: z.string().nullable(),
 });
+const mirroredTurnRow = z.object({
+  turn_id: z.string(),
+  agent_turn_id: z.string(),
+  line: z.number(),
+  status: turnStatusColumn,
+});
+const lastTurnRow = z.object({
+  session_id: z.string(),
+  status: turnStatusColumn,
+});
+const MEMBER_COLUMNS =
+  'session_id, chat_id, user_id, tree_id, parent_session_id, status';
 const uiMessage = z.custom<UIMessage>();
 const xminRow = z.object({ xid: z.string() });
 const feedRow = z.object({
@@ -92,6 +113,46 @@ export interface SessionMirrorOptions {
   readonly tombstones: PostgresDeletedConversationStore;
   /** The schema of the mirror's tables and of the leader lock's sequence. Default: `public`. */
   readonly schema?: string;
+}
+
+/** One eve turn of a mirrored session. */
+export interface MirroredTurn {
+  /** eve's turn id, which `cancel({ turnId })` and a regenerate mark take. */
+  readonly turnId: string;
+  /** Ours, `agentTurnId(conversation, sessionId, turnId)`: the id `read().turns` and the turn routes use. */
+  readonly agentTurnId: string;
+  /** The stream line of its `turn.started`, where a reader resumes the turn. */
+  readonly line: number;
+  readonly status: SessionTurnStatus;
+}
+
+/** The eve session behind a conversation; `latest` is absent before its first turn. */
+export interface MirroredSession {
+  readonly sessionId: string;
+  readonly latest?: MirroredTurn;
+}
+
+/**
+ * One root session of `GET /history`.
+ *
+ * Ledger (#8799, strike 2 of one wire shape): the same fields as
+ * `AgentHistoryItem` in packages/agent/src/runtime/agent-runtime.ts, which
+ * ADR 0001 forbids importing; plan step 10 deletes that copy with the old
+ * engine. Mirror every change in both and name both files in the commit.
+ */
+export interface SessionHistoryItem {
+  readonly chatId: string;
+  readonly userId: string;
+  readonly title?: string;
+  /** The session's first user message as one line of at most 60 graphemes. */
+  readonly preview?: string;
+  /** When the session was archived; absent while it is not. */
+  readonly archivedAt?: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly messageCount: number;
+  readonly status: ConversationStatus;
+  readonly children?: readonly ChildProgress[];
 }
 
 /** The session's leader lost its term: a newer one already wrote this session. */
@@ -200,19 +261,7 @@ export class SessionMirror implements AsyncDisposable {
    * deleted.
    */
   async read(conversation: ConversationId): Promise<SessionRead> {
-    const [session] = await this.#database.rows(
-      readRow,
-      `SELECT session_id, user_id, tree_id, status FROM ${this.#table('sessions')}
-        WHERE chat_id = $1`,
-      [conversation.chatId],
-    );
-    if (
-      session === undefined ||
-      session.user_id !== conversation.userId ||
-      (await this.#tombstones.has(session.tree_id))
-    ) {
-      throw new ConversationNotFoundError(conversation.chatId);
-    }
+    const session = await this.#member(conversation);
     const chat = await this.#store.getChat(conversation.chatId);
     const chain = (await this.#store.getMessages(conversation.chatId)).map(
       (message) => uiMessage.parse(message.data),
@@ -243,6 +292,250 @@ export class SessionMirror implements AsyncDisposable {
       status: session.status ?? { type: 'idle' },
       ...(archivedAt === undefined ? {} : { archivedAt }),
     };
+  }
+
+  /**
+   * The eve session behind a conversation and its latest turn, so the
+   * channel reaches the session and resumes the turn's stream from its line.
+   * Throws `ConversationNotFoundError` as `read` does.
+   */
+  async session(conversation: ConversationId): Promise<MirroredSession> {
+    const session = await this.#member(conversation);
+    const [latest] = await this.#database.rows(
+      mirroredTurnRow,
+      `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
+        WHERE session_id = $1 ORDER BY line DESC LIMIT 1`,
+      [session.session_id],
+    );
+    return {
+      sessionId: session.session_id,
+      ...(latest === undefined ? {} : { latest: mirroredTurn(latest) }),
+    };
+  }
+
+  /**
+   * The eve turn behind one of ours (`agentTurnId`), so the channel cancels
+   * it. Throws `ConversationNotFoundError` as `read` does, and
+   * `TurnNotFoundError` for an id the conversation never issued.
+   */
+  async turn(
+    conversation: ConversationId,
+    agentTurnId: string,
+  ): Promise<MirroredTurn> {
+    const session = await this.#member(conversation);
+    const [turn] = await this.#database.rows(
+      mirroredTurnRow,
+      `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
+        WHERE session_id = $1 AND agent_turn_id = $2`,
+      [session.session_id, agentTurnId],
+    );
+    if (turn === undefined) throw new TurnNotFoundError(agentTurnId);
+    return mirroredTurn(turn);
+  }
+
+  /**
+   * The user's root sessions, newest activity first: by default the ones not
+   * archived, and with `archived: true` only the archived ones, as the old
+   * engine's `listHistory` and Codex's thread/list give them. A deleted
+   * session is gone, since its delete removed its chat.
+   */
+  async history(
+    userId: string,
+    options: { readonly archived: boolean },
+  ): Promise<SessionHistoryItem[]> {
+    const roots = await this.#database.rows(
+      memberRow,
+      `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
+        WHERE user_id = $1 AND parent_session_id IS NULL`,
+      [userId],
+    );
+    const byChat = new Map(roots.map((root) => [root.chat_id, root]));
+    const items: SessionHistoryItem[] = [];
+    for (const chat of await this.#store.listChats({ userId })) {
+      const root = byChat.get(chat.id);
+      if (root === undefined) continue;
+      const item = await this.#historyItem(chat, root);
+      if ((item.archivedAt !== undefined) === options.archived) {
+        items.push(item);
+      }
+    }
+    return items;
+  }
+
+  /**
+   * Archives a root session and every subagent session of its tree, as the
+   * old engine's `archiveSession` marks them: each member's `AgentThread`
+   * gets `archivedAt`, and each gets an `archived` feed row, in one
+   * transaction. Stopping the tree's running turns is the caller's (eve's
+   * `cancel`). Throws `ConversationArchivedError` for an archived root and
+   * `ConversationNotFoundError` as `read` does, for a subagent's chat too.
+   */
+  async archive(conversation: ConversationId): Promise<void> {
+    const archivedAt = Date.now();
+    await this.#markTree(conversation, 'archived', (thread) => {
+      if (thread.path.isRoot && thread.archivedAt !== undefined) {
+        throw new ConversationArchivedError(conversation.chatId);
+      }
+      return thread.archivedAt === undefined
+        ? thread.archived(archivedAt)
+        : undefined;
+    });
+  }
+
+  /**
+   * Unarchives a root session and every subagent session of its tree, with
+   * an `unarchived` feed row for each, in one transaction, and resolves with
+   * its history item. Throws `ConversationNotArchivedError` for a root that
+   * is not archived and `ConversationNotFoundError` as `archive` does.
+   */
+  async unarchive(conversation: ConversationId): Promise<SessionHistoryItem> {
+    const root = await this.#markTree(conversation, 'unarchived', (thread) => {
+      if (thread.path.isRoot && thread.archivedAt === undefined) {
+        throw new ConversationNotArchivedError(conversation.chatId);
+      }
+      return thread.archivedAt === undefined ? undefined : thread.unarchived();
+    });
+    const chat = (
+      await this.#store.listChats({ userId: conversation.userId })
+    ).find(({ id }) => id === conversation.chatId);
+    if (chat === undefined) {
+      throw new ConversationNotFoundError(conversation.chatId);
+    }
+    return this.#historyItem(chat, root);
+  }
+
+  /**
+   * Renames a root session, as the old engine's `setSessionTitle` does: the
+   * title is trimmed, and the chat's title, the thread's `titledAt` and a
+   * `titled` feed row are written in one transaction, one for every rename,
+   * one to the same title included. Throws `EmptySessionTitleError` for an
+   * empty title and `ConversationNotFoundError` as `archive` does.
+   */
+  async rename(conversation: ConversationId, title: string): Promise<void> {
+    const trimmed = title.trim();
+    if (trimmed === '') throw new EmptySessionTitleError(conversation.chatId);
+    await this.#database.transaction(async (tx) => {
+      const db = this.#database.bind(tx);
+      await this.#root(conversation, tx);
+      await this.#store.bind(tx).updateChat(conversation.chatId, (chat) => {
+        const thread = agentThread(conversation, chat.metadata);
+        // Strictly later than the last rename, so two renames to the same
+        // title within one millisecond still read as two.
+        const titledAt = Math.max(Date.now(), (thread.titledAt ?? 0) + 1);
+        return {
+          title: trimmed,
+          metadata: thread.titled(titledAt).toMetadata(chat.metadata),
+        };
+      });
+      await this.#feed(db, [{ type: 'titled', conversation, title: trimmed }]);
+    });
+  }
+
+  /**
+   * Deletes a root session and every subagent session of its tree from our
+   * copy, in one transaction: each member's chat, lines and turns go, its
+   * tombstone is added, so its chat id is refused from then on, and it gets
+   * a `deleted` feed row, subagents first and the root last. The registry
+   * rows stay, ended, so a line the leader commits meanwhile finds the
+   * tombstone and only ends its follow. Ending the eve session is the
+   * caller's (`end()`): eve keeps its run data. Throws
+   * `ConversationNotFoundError` as `archive` does, for a deleted root too.
+   *
+   * Ledger (#8799, strike 2 of the delete saga): the source is
+   * `AgentRuntime.deleteSession` in packages/agent/src/runtime/agent-runtime.ts.
+   * This copy drops the deleting mark, the turn stop, the sandboxes, mail,
+   * streams and plugin cleanup, which eve and the channel own, and runs in
+   * one transaction, since only the mirror writes our copy. ADR 0001 forbids
+   * importing the old engine, and plan step 10 deletes the source with it.
+   * Mirror every fix in both copies and name both files in the commit.
+   */
+  async delete(conversation: ConversationId): Promise<void> {
+    await this.#database.transaction(async (tx) => {
+      const db = this.#database.bind(tx);
+      const store = this.#store.bind(tx);
+      const tombstones = this.#tombstones.bind(tx);
+      const root = await this.#root(conversation, tx);
+      const members = await db.rows(
+        memberRow,
+        `UPDATE ${this.#table('sessions')} SET ended = true
+          WHERE tree_id = $1
+          RETURNING ${MEMBER_COLUMNS}`,
+        [root.tree_id],
+      );
+      const deletedAt = Date.now();
+      const order = [
+        ...members.filter((member) => member.parent_session_id !== null),
+        root,
+      ];
+      for (const member of order) {
+        await db.query(
+          `DELETE FROM ${this.#table('lines')} WHERE session_id = $1`,
+          [member.session_id],
+        );
+        await db.query(
+          `DELETE FROM ${this.#table('turns')} WHERE session_id = $1`,
+          [member.session_id],
+        );
+        await store.deleteChat(member.chat_id, { userId: member.user_id });
+        await tombstones.add(member.chat_id, deletedAt);
+      }
+      await this.#feed(
+        db,
+        order.map((member) => ({
+          type: 'deleted',
+          conversation: { chatId: member.chat_id, userId: member.user_id },
+        })),
+      );
+    });
+  }
+
+  /**
+   * Hides a regenerated turn from the read: the chat's active branch head
+   * moves back to the parent of the turn's user message, so the re-sent
+   * message and its answer replace the exchange, and every later message
+   * goes with it. `turnId` is eve's, the turn the regenerate mark names; the
+   * caller supersedes a settled turn, before the re-send. Throws
+   * `TurnNotFoundError` for a turn the session never ran and
+   * `ConversationNotFoundError` as `archive` does.
+   */
+  async supersede(conversation: ConversationId, turnId: string): Promise<void> {
+    await this.#database.transaction(async (tx) => {
+      const db = this.#database.bind(tx);
+      const store = this.#store.bind(tx);
+      // The registry row's lock holds off the leader's commit of this
+      // session, which moves the same head.
+      const root = await this.#root(conversation, tx);
+      const [turn] = await db.rows(
+        mirroredTurnRow,
+        `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
+          WHERE session_id = $1 AND turn_id = $2`,
+        [root.session_id, turnId],
+      );
+      if (turn === undefined) throw new TurnNotFoundError(turnId);
+      const question = await store.getMessage(
+        turnRequestId(root.session_id, turnId),
+      );
+      if (question === undefined) {
+        throw new Error(
+          `turn ${turnId} of eve session ${root.session_id} holds no user message`,
+        );
+      }
+      const branch = await store.getActiveBranch(conversation.chatId);
+      if (branch === undefined) {
+        throw new Error(`chat ${conversation.chatId} has no branch`);
+      }
+      if (
+        !(await store.updateBranchHead(
+          branch.id,
+          question.parentId,
+          branch.headMessageId,
+        ))
+      ) {
+        throw new Error(
+          `the head of chat ${conversation.chatId} moved under the mirror`,
+        );
+      }
+    });
   }
 
   /**
@@ -446,13 +739,14 @@ export class SessionMirror implements AsyncDisposable {
         }
         if (event.type === 'turn.started') {
           await db.query(
-            `INSERT INTO ${this.#table('turns')} (session_id, turn_id, agent_turn_id, status, error)
-             VALUES ($1, $2, $3, 'inProgress', NULL)
+            `INSERT INTO ${this.#table('turns')} (session_id, turn_id, agent_turn_id, line, status, error)
+             VALUES ($1, $2, $3, $4, 'inProgress', NULL)
              ON CONFLICT (session_id, turn_id) DO NOTHING`,
             [
               sessionId,
               event.data.turnId,
               agentTurnId(conversation, sessionId, event.data.turnId),
+              at,
             ],
           );
         }
@@ -486,7 +780,14 @@ export class SessionMirror implements AsyncDisposable {
           const child =
             session.parent_session_id === null
               ? undefined
-              : await childProgress(store, conversation, next, facts);
+              : await childProgress(
+                  store,
+                  conversation,
+                  next,
+                  facts.kind === 'settled'
+                    ? turnStatus[facts.outcome]
+                    : 'inProgress',
+                );
           await db.query(
             `INSERT INTO ${this.#table('feed')} (event) VALUES ($1)`,
             [
@@ -554,9 +855,179 @@ export class SessionMirror implements AsyncDisposable {
     );
   }
 
+  /**
+   * The registry row of a conversation its caller owns, in a tree not
+   * deleted; inside a transaction the row is locked. Throws
+   * `ConversationNotFoundError` otherwise, so another owner's chat reads as
+   * absent.
+   */
+  async #member(
+    conversation: ConversationId,
+    tx?: PostgresTransaction,
+  ): Promise<MemberRow> {
+    const db = tx === undefined ? this.#database : this.#database.bind(tx);
+    const tombstones =
+      tx === undefined ? this.#tombstones : this.#tombstones.bind(tx);
+    const [member] = await db.rows(
+      memberRow,
+      `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
+        WHERE chat_id = $1${tx === undefined ? '' : ' FOR UPDATE'}`,
+      [conversation.chatId],
+    );
+    if (
+      member === undefined ||
+      member.user_id !== conversation.userId ||
+      (await tombstones.has(member.tree_id))
+    ) {
+      throw new ConversationNotFoundError(conversation.chatId);
+    }
+    return member;
+  }
+
+  /** As `#member`, for a root: a subagent's chat reads as absent, as the old engine's session operations read it. */
+  async #root(
+    conversation: ConversationId,
+    tx: PostgresTransaction,
+  ): Promise<MemberRow> {
+    const member = await this.#member(conversation, tx);
+    if (member.parent_session_id !== null) {
+      throw new ConversationNotFoundError(conversation.chatId);
+    }
+    return member;
+  }
+
+  /** The tree's subagent sessions, in a stable order. */
+  #children(db: PostgresStoreDatabase, treeId: string): Promise<MemberRow[]> {
+    return db.rows(
+      memberRow,
+      `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
+        WHERE tree_id = $1 AND parent_session_id IS NOT NULL
+        ORDER BY session_id`,
+      [treeId],
+    );
+  }
+
+  /**
+   * In one transaction, applies `mark` to the `AgentThread` of a root and of
+   * every subagent of its tree, and writes a `type` feed row for each, the
+   * root first. Resolves with the root's registry row.
+   */
+  async #markTree(
+    conversation: ConversationId,
+    type: 'archived' | 'unarchived',
+    mark: (thread: AgentThread) => AgentThread | undefined,
+  ): Promise<MemberRow> {
+    return this.#database.transaction(async (tx) => {
+      const db = this.#database.bind(tx);
+      const store = this.#store.bind(tx);
+      const root = await this.#root(conversation, tx);
+      const members = [root, ...(await this.#children(db, root.tree_id))];
+      for (const member of members) {
+        const id = { chatId: member.chat_id, userId: member.user_id };
+        await store.updateChat(member.chat_id, (chat) => {
+          const next = mark(agentThread(id, chat.metadata));
+          return next === undefined
+            ? undefined
+            : { metadata: next.toMetadata(chat.metadata) };
+        });
+      }
+      await this.#feed(
+        db,
+        members.map((member) => ({
+          type,
+          conversation: { chatId: member.chat_id, userId: member.user_id },
+        })),
+      );
+      return root;
+    });
+  }
+
+  /** Writes `events` to the feed in the caller's transaction, and wakes every subscriber when it commits. */
+  async #feed(
+    db: PostgresStoreDatabase,
+    events: readonly ConversationStatusEvent[],
+  ): Promise<void> {
+    for (const event of events) {
+      await db.query(`INSERT INTO ${this.#table('feed')} (event) VALUES ($1)`, [
+        JSON.stringify(event),
+      ]);
+    }
+    await db.query(`SELECT pg_notify($1, '')`, [this.#channel]);
+  }
+
+  /** A root's history item, with each subagent's progress, as the old engine's `#historyItem` makes it. */
+  async #historyItem(
+    chat: ChatInfo,
+    root: MemberRow,
+  ): Promise<SessionHistoryItem> {
+    const thread = AgentThread.fromMetadata(
+      { chatId: chat.id, userId: chat.userId },
+      chat.metadata,
+    );
+    const members = await this.#children(this.#database, root.tree_id);
+    const lastTurns = await this.#database.rows(
+      lastTurnRow,
+      `SELECT DISTINCT ON (session_id) session_id, status FROM ${this.#table('turns')}
+        WHERE session_id = ANY($1::text[])
+        ORDER BY session_id, line DESC`,
+      [members.map((member) => member.session_id)],
+    );
+    const lastTurn = new Map(
+      lastTurns.map((turn) => [turn.session_id, turn.status]),
+    );
+    const children: ChildProgress[] = [];
+    for (const member of members) {
+      children.push(
+        await childProgress(
+          this.#store,
+          { chatId: member.chat_id, userId: member.user_id },
+          member.status ?? { type: 'idle' },
+          lastTurn.get(member.session_id),
+        ),
+      );
+    }
+    return {
+      chatId: chat.id,
+      userId: chat.userId,
+      ...(chat.title === undefined ? {} : { title: chat.title }),
+      ...(thread?.preview === undefined ? {} : { preview: thread.preview }),
+      ...(thread?.archivedAt === undefined
+        ? {}
+        : { archivedAt: thread.archivedAt }),
+      createdAt: chat.createdAt,
+      updatedAt: chat.updatedAt,
+      messageCount: chat.messageCount,
+      status: root.status ?? { type: 'idle' },
+      children,
+    };
+  }
+
   #table(name: 'sessions' | 'lines' | 'turns' | 'feed'): string {
     return this.#database.table(`eve_mirror_${name}`);
   }
+}
+
+function mirroredTurn(row: z.infer<typeof mirroredTurnRow>): MirroredTurn {
+  return {
+    turnId: row.turn_id,
+    agentTurnId: row.agent_turn_id,
+    line: row.line,
+    status: row.status,
+  };
+}
+
+/** The chat's `AgentThread`; a root has one from its first mirrored line on. */
+function agentThread(
+  conversation: ConversationId,
+  metadata: Record<string, unknown> | undefined,
+): AgentThread {
+  const thread = AgentThread.fromMetadata(conversation, metadata);
+  if (thread === undefined) {
+    throw new Error(
+      `chat ${conversation.chatId} holds no agent thread: its session's first line is not mirrored yet`,
+    );
+  }
+  return thread;
 }
 
 /** What a line's last deciding event says of its session's activity. */
@@ -599,12 +1070,12 @@ function statusFacts(
   };
 }
 
-/** A subagent's progress, as the old engine's projector reports a child's. */
+/** A subagent's progress, as the old engine's projector reports a child's; `lastTurn` is absent before its first turn. */
 async function childProgress(
   store: PostgresContextStore,
   conversation: ConversationId,
   status: ConversationStatus,
-  facts: LineFacts,
+  lastTurn: SessionTurnStatus | undefined,
 ): Promise<ChildProgress> {
   const chat = await store.getChat(conversation.chatId);
   const thread = AgentThread.fromMetadata(conversation, chat?.metadata);
@@ -614,9 +1085,11 @@ async function childProgress(
   const state: ChildProgress['state'] =
     status.type === 'active' && status.activeFlags.length > 0
       ? status.activeFlags[0]
-      : facts.kind === 'settled'
-        ? childState[facts.outcome]
-        : 'running';
+      : lastTurn === undefined
+        ? 'pending'
+        : lastTurn === 'inProgress'
+          ? 'running'
+          : lastTurn;
   return {
     chatId: conversation.chatId,
     treeId: thread.treeId,
