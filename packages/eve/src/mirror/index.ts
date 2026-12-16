@@ -4,6 +4,5 @@ export {
   type MirroredSession,
   type MirroredTurn,
   SessionMirror,
-  type SessionHistoryItem,
   type SessionMirrorOptions,
 } from './session-mirror.ts';

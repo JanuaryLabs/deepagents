@@ -18,7 +18,6 @@ import { test, vi } from 'vitest';
 import { z } from 'zod';
 
 import {
-  type AgentHistoryItem,
   AgentRuntime,
   EmbeddedAgentStorage,
   defineAgent,
@@ -45,6 +44,7 @@ import {
 } from '@deepagents/react-genai';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import type {
+  AgentHistoryItem,
   ChildProgress,
   ConversationOwnerEvent,
   SessionRead,

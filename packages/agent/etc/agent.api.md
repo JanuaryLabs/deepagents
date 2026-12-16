@@ -6,6 +6,7 @@
 
 import type { AgentControls } from '@deepagents/context';
 import { AgentDirectory } from '@deepagents/sessions';
+import { AgentHistoryItem } from '@deepagents/sessions';
 import type { AgentModel } from '@deepagents/context';
 import type { AgentSandbox } from '@deepagents/sandbox';
 import { AgentThread } from '@deepagents/sessions';
@@ -123,28 +124,6 @@ export interface AgentDeclaration extends AgentControls {
     // (undocumented)
     tools?: ZukhrufToolSet;
     transform?: ZukhrufStreamTransform[];
-}
-
-// @public (undocumented)
-export interface AgentHistoryItem {
-    readonly archivedAt?: number;
-    // (undocumented)
-    readonly chatId: string;
-    // (undocumented)
-    readonly children?: readonly ChildProgress[];
-    // (undocumented)
-    readonly createdAt: number;
-    // (undocumented)
-    readonly messageCount: number;
-    readonly preview?: string;
-    // (undocumented)
-    readonly status: ConversationStatus;
-    // (undocumented)
-    readonly title?: string;
-    // (undocumented)
-    readonly updatedAt: number;
-    // (undocumented)
-    readonly userId: string;
 }
 
 // Warning: (ae-forgotten-export) The symbol "RuntimeHost" needs to be exported by the entry point index.d.ts
@@ -851,7 +830,7 @@ export type ZukhrufToolSet = Record<string, ToolSet[string] & {
 
 // Warnings were encountered during analysis:
 //
-// src/runtime/agent-runtime.ts:452:3 - (ae-forgotten-export) The symbol "Clock" needs to be exported by the entry point index.d.ts
+// src/runtime/agent-runtime.ts:437:3 - (ae-forgotten-export) The symbol "Clock" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

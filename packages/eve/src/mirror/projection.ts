@@ -65,8 +65,6 @@ export class LineProjection {
 
   async apply(event: SessionStreamEvent): Promise<void> {
     switch (event.type) {
-      case 'session.started':
-        return this.#started(event);
       case 'delivery.consumed':
         return this.#consumed(event);
       case 'content.completed':
@@ -109,23 +107,6 @@ export class LineProjection {
     }
     if (head === null) return undefined;
     return this.#message(head);
-  }
-
-  async #started(event: Event<'session.started'>): Promise<void> {
-    if (event.data.parent !== undefined) return;
-    const name = event.data.runtime?.agentName ?? event.data.runtime?.agentId;
-    if (name === undefined) {
-      throw new Error(`eve session ${this.#sessionId} started with no agent`);
-    }
-    await this.#store.updateChat(this.#conversation.chatId, (chat) =>
-      AgentThread.fromMetadata(this.#conversation, chat.metadata) === undefined
-        ? {
-            metadata: AgentThread.root(this.#conversation, name).toMetadata(
-              chat.metadata,
-            ),
-          }
-        : undefined,
-    );
   }
 
   async #consumed(event: Event<'delivery.consumed'>): Promise<void> {

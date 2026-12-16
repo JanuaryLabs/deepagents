@@ -19,6 +19,7 @@ import {
   type PostgresTransaction,
 } from '@deepagents/context';
 import {
+  type AgentHistoryItem,
   AgentThread,
   type ChildProgress,
   ConversationArchivedError,
@@ -132,29 +133,6 @@ export interface MirroredSession {
   readonly latest?: MirroredTurn;
 }
 
-/**
- * One root session of `GET /history`.
- *
- * Ledger (#8799, strike 2 of one wire shape): the same fields as
- * `AgentHistoryItem` in packages/agent/src/runtime/agent-runtime.ts, which
- * ADR 0001 forbids importing; plan step 10 deletes that copy with the old
- * engine. Mirror every change in both and name both files in the commit.
- */
-export interface SessionHistoryItem {
-  readonly chatId: string;
-  readonly userId: string;
-  readonly title?: string;
-  /** The session's first user message as one line of at most 60 graphemes. */
-  readonly preview?: string;
-  /** When the session was archived; absent while it is not. */
-  readonly archivedAt?: number;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-  readonly messageCount: number;
-  readonly status: ConversationStatus;
-  readonly children?: readonly ChildProgress[];
-}
-
 /** The session's leader lost its term: a newer one already wrote this session. */
 class StaleTermError extends Error {
   constructor(sessionId: string, epoch: bigint) {
@@ -229,13 +207,16 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   /**
-   * Before the first send: the session's lines are followed from line 0 into
-   * the conversation's chat. Throws `ConversationNotFoundError` for a deleted
-   * chat id.
+   * Before the first send: the conversation's chat gets the root's
+   * `AgentThread` of `agentName`, so it can be archived and renamed at once,
+   * and the session's lines are followed from line 0 into it. Idempotent: a thread already there stays.
+   * Throws `ConversationNotFoundError` for a deleted chat id.
    */
   async register(root: {
     readonly sessionId: string;
     readonly conversation: ConversationId;
+    /** The session's agent, as eve's `describe()` names it. */
+    readonly agentName: string;
   }): Promise<void> {
     const { chatId, userId } = root.conversation;
     if (await this.#tombstones.has(chatId)) {
@@ -243,7 +224,18 @@ export class SessionMirror implements AsyncDisposable {
     }
     await refuseRetention(this.#database, root.sessionId);
     await this.#database.transaction(async (tx) => {
-      await this.#store.bind(tx).upsertChat({ id: chatId, userId });
+      const store = this.#store.bind(tx);
+      await store.upsertChat({ id: chatId, userId });
+      await store.updateChat(chatId, (chat) =>
+        AgentThread.fromMetadata(root.conversation, chat.metadata) === undefined
+          ? {
+              metadata: AgentThread.root(
+                root.conversation,
+                root.agentName,
+              ).toMetadata(chat.metadata),
+            }
+          : undefined,
+      );
       await this.#database.bind(tx).query(
         `INSERT INTO ${this.#table('sessions')}
            (session_id, chat_id, user_id, tree_id, parent_session_id, next_line, status, ended, epoch)
@@ -342,7 +334,7 @@ export class SessionMirror implements AsyncDisposable {
   async history(
     userId: string,
     options: { readonly archived: boolean },
-  ): Promise<SessionHistoryItem[]> {
+  ): Promise<AgentHistoryItem[]> {
     const roots = await this.#database.rows(
       memberRow,
       `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
@@ -350,7 +342,7 @@ export class SessionMirror implements AsyncDisposable {
       [userId],
     );
     const byChat = new Map(roots.map((root) => [root.chat_id, root]));
-    const items: SessionHistoryItem[] = [];
+    const items: AgentHistoryItem[] = [];
     for (const chat of await this.#store.listChats({ userId })) {
       const root = byChat.get(chat.id);
       if (root === undefined) continue;
@@ -388,7 +380,7 @@ export class SessionMirror implements AsyncDisposable {
    * its history item. Throws `ConversationNotArchivedError` for a root that
    * is not archived and `ConversationNotFoundError` as `archive` does.
    */
-  async unarchive(conversation: ConversationId): Promise<SessionHistoryItem> {
+  async unarchive(conversation: ConversationId): Promise<AgentHistoryItem> {
     const root = await this.#markTree(conversation, 'unarchived', (thread) => {
       if (thread.path.isRoot && thread.archivedAt === undefined) {
         throw new ConversationNotArchivedError(conversation.chatId);
@@ -959,7 +951,7 @@ export class SessionMirror implements AsyncDisposable {
   async #historyItem(
     chat: ChatInfo,
     root: MemberRow,
-  ): Promise<SessionHistoryItem> {
+  ): Promise<AgentHistoryItem> {
     const thread = AgentThread.fromMetadata(
       { chatId: chat.id, userId: chat.userId },
       chat.metadata,
@@ -1016,16 +1008,14 @@ function mirroredTurn(row: z.infer<typeof mirroredTurnRow>): MirroredTurn {
   };
 }
 
-/** The chat's `AgentThread`; a root has one from its first mirrored line on. */
+/** The chat's `AgentThread`, which `register` writes for a root and `#open` for a subagent. */
 function agentThread(
   conversation: ConversationId,
   metadata: Record<string, unknown> | undefined,
 ): AgentThread {
   const thread = AgentThread.fromMetadata(conversation, metadata);
   if (thread === undefined) {
-    throw new Error(
-      `chat ${conversation.chatId} holds no agent thread: its session's first line is not mirrored yet`,
-    );
+    throw new Error(`chat ${conversation.chatId} holds no agent thread`);
   }
   return thread;
 }

@@ -16,9 +16,9 @@ import {
   useState,
 } from 'react';
 
-import type { AgentHistoryItem } from '@deepagents/agent';
 import type { ScheduledChange } from '@deepagents/agent/schedules';
 import type {
+  AgentHistoryItem,
   ChildActivity,
   ChildProgress,
   ConversationOwnerEvent,

@@ -13,9 +13,9 @@ import {
 import { type BashToolkitTools } from '@deepagents/sandbox';
 import {
   AgentDirectory,
+  type AgentHistoryItem,
   AgentThread,
   AgentTurnId,
-  type ChildProgress,
   ConversationArchivedError,
   type ConversationId,
   ConversationNotArchivedError,
@@ -234,21 +234,6 @@ export interface AgentRuntimeInfo {
     readonly tools: readonly string[];
     readonly subagents: readonly string[];
   }[];
-}
-
-export interface AgentHistoryItem {
-  readonly chatId: string;
-  readonly userId: string;
-  readonly title?: string;
-  /** The session's first user message as one line of at most 60 graphemes, stored when it was admitted. */
-  readonly preview?: string;
-  /** When the session was archived; absent while it is not. */
-  readonly archivedAt?: number;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-  readonly messageCount: number;
-  readonly status: ConversationStatus;
-  readonly children?: readonly ChildProgress[];
 }
 
 export interface AgentTurnStatus {

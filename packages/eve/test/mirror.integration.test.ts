@@ -35,6 +35,8 @@ import {
 } from './eve-app.ts';
 
 const conversation = { chatId: 'parity-chat', userId: 'parity-user' };
+/** The root agent's name, which the channel gives `register` from eve's `describe()`. */
+const agentName = 'agent';
 const active = { type: 'active', activeFlags: [] } as const;
 const idle = { type: 'idle' } as const;
 
@@ -186,7 +188,11 @@ test('the mirror loses and repeats no event when its leader is killed mid-turn a
   const { events } = feed;
   const chat = { chatId: 'chat-1', userId: 'alice' };
   const { session } = await client.sessions.create();
-  await mirror.register({ sessionId: session.id, conversation: chat });
+  await mirror.register({
+    sessionId: session.id,
+    conversation: chat,
+    agentName,
+  });
 
   await using first = await mirrorProcess(
     database.connectionString,
@@ -254,7 +260,7 @@ test('the mirror feeds the status sequence the old engine gives for the same scr
   const { events } = feed;
   await using _running = running(mirror);
   const { session } = await client.sessions.create();
-  await mirror.register({ sessionId: session.id, conversation });
+  await mirror.register({ sessionId: session.id, conversation, agentName });
   const fed = (length: number) =>
     waitFor(async () => assert.equal(events.length, length), {
       signal: t.signal,
@@ -334,7 +340,11 @@ test('a subagent session reports its progress as a child of the root that opened
   await using _running = running(mirror);
   const root = { chatId: 'tree-chat', userId: 'carol' };
   const { session } = await client.sessions.create();
-  await mirror.register({ sessionId: session.id, conversation: root });
+  await mirror.register({
+    sessionId: session.id,
+    conversation: root,
+    agentName,
+  });
 
   await session.send('delegate');
   await waitFor(async () => assert.equal(events.length, 4), {
@@ -409,6 +419,7 @@ test('the mirror refuses a session whose agent keeps its run data for no time', 
     mirror.register({
       sessionId: session.id,
       conversation: { chatId: 'chat-2', userId: 'bob' },
+      agentName,
     }),
     (error: unknown) =>
       error instanceof RetentionNotDefaultError &&
@@ -436,6 +447,7 @@ test('the mirror stops when a subagent keeps its run data for no time', async (t
   await mirror.register({
     sessionId: session.id,
     conversation: { chatId: 'chat-3', userId: 'dan' },
+    agentName,
   });
   await using runner = running(mirror);
 
@@ -465,7 +477,11 @@ test('the mirror neither registers nor reads a deleted chat', async (t) => {
   await tombstones.add(deleted.chatId, Date.now());
 
   await assert.rejects(
-    mirror.register({ sessionId: 'wrun_gone', conversation: deleted }),
+    mirror.register({
+      sessionId: 'wrun_gone',
+      conversation: deleted,
+      agentName,
+    }),
     ConversationNotFoundError,
   );
   await assert.rejects(mirror.read(deleted), ConversationNotFoundError);
@@ -488,7 +504,11 @@ test('the mirror names a session, its latest turn and each turn by our id, and s
   const chat = { chatId: 'regen-chat', userId: 'frank' };
   const stranger = { chatId: chat.chatId, userId: 'mallory' };
   const { session } = await client.sessions.create();
-  await mirror.register({ sessionId: session.id, conversation: chat });
+  await mirror.register({
+    sessionId: session.id,
+    conversation: chat,
+    agentName,
+  });
   const fed = (length: number) =>
     waitFor(async () => assert.equal(events.length, length), {
       signal: t.signal,
@@ -579,7 +599,11 @@ test('the mirror lists, renames, archives and unarchives a root session with its
   const root = { chatId: 'listed-chat', userId: 'grace' };
   const stranger = { chatId: root.chatId, userId: 'mallory' };
   const { session } = await client.sessions.create();
-  await mirror.register({ sessionId: session.id, conversation: root });
+  await mirror.register({
+    sessionId: session.id,
+    conversation: root,
+    agentName,
+  });
   await session.send('delegate');
   await waitFor(async () => assert.equal(events.length, 4), {
     signal: t.signal,
@@ -675,7 +699,11 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
   await using _running = running(mirror);
   const root = { chatId: 'doomed-chat', userId: 'heidi' };
   const { session } = await client.sessions.create();
-  await mirror.register({ sessionId: session.id, conversation: root });
+  await mirror.register({
+    sessionId: session.id,
+    conversation: root,
+    agentName,
+  });
   await session.send('delegate');
   await waitFor(async () => assert.equal(events.length, 4), {
     signal: t.signal,
@@ -718,8 +746,74 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
     () => mirror.unarchive(root),
     () => mirror.supersede(root, turn.turnId),
     () => mirror.delete(root),
-    () => mirror.register({ sessionId: session.id, conversation: root }),
+    () =>
+      mirror.register({ sessionId: session.id, conversation: root, agentName }),
   ]) {
     await assert.rejects(call, ConversationNotFoundError);
   }
+});
+
+test('the mirror renames and archives a root registered before its first send, and mirroring the send keeps both', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['mirror-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  await using feed = recordedFeed(mirror);
+  const { events } = feed;
+  await using _running = running(mirror);
+  const store = await PostgresContextStore.open({ pool });
+  const root = { chatId: 'early-chat', userId: 'heidi' };
+  const { session } = await client.sessions.create();
+  const registration = { sessionId: session.id, conversation: root, agentName };
+  await mirror.register(registration);
+
+  await mirror.rename(root, 'Early');
+  await mirror.archive(root);
+  await mirror.register(registration);
+  const before = AgentThread.fromMetadata(
+    root,
+    (await store.getChat(root.chatId))?.metadata,
+  );
+  await session.send('hello');
+  await waitFor(async () => assert.equal(events.length, 4), {
+    signal: t.signal,
+  });
+
+  assert.ok(before?.archivedAt !== undefined && before.titledAt !== undefined);
+  assert.equal(before.declarationName, agentName);
+  assert.deepEqual(
+    AgentThread.fromMetadata(
+      root,
+      (await store.getChat(root.chatId))?.metadata,
+    )?.toMetadata(undefined),
+    before.withPreview('hello').toMetadata(undefined),
+  );
+  assert.deepEqual(
+    (await mirror.history(root.userId, { archived: true })).map((item) => ({
+      chatId: item.chatId,
+      title: item.title,
+      preview: item.preview,
+      archivedAt: item.archivedAt,
+    })),
+    [
+      {
+        chatId: root.chatId,
+        title: 'Early',
+        preview: 'hello',
+        archivedAt: before.archivedAt,
+      },
+    ],
+  );
+  assert.deepEqual(events, [
+    { type: 'titled', conversation: root, title: 'Early' },
+    { type: 'archived', conversation: root },
+    { type: 'change', conversation: root, status: active },
+    { type: 'change', conversation: root, status: idle },
+  ]);
 });

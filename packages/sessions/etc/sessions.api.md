@@ -51,6 +51,28 @@ export class AgentDirectory {
 }
 
 // @public
+export interface AgentHistoryItem {
+    readonly archivedAt?: number;
+    // (undocumented)
+    readonly chatId: string;
+    // (undocumented)
+    readonly children?: readonly ChildProgress[];
+    // (undocumented)
+    readonly createdAt: number;
+    // (undocumented)
+    readonly messageCount: number;
+    readonly preview?: string;
+    // (undocumented)
+    readonly status: ConversationStatus;
+    // (undocumented)
+    readonly title?: string;
+    // (undocumented)
+    readonly updatedAt: number;
+    // (undocumented)
+    readonly userId: string;
+}
+
+// @public
 export class AgentPath {
     // (undocumented)
     contains(candidate: AgentPath): boolean;

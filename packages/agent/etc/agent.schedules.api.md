@@ -6,12 +6,12 @@
 
 import type { AgentControls } from '@deepagents/context';
 import { AgentDirectory } from '@deepagents/sessions';
+import { AgentHistoryItem } from '@deepagents/sessions';
 import type { AgentModel } from '@deepagents/context';
 import type { AgentSandbox } from '@deepagents/sandbox';
 import { AgentThread } from '@deepagents/sessions';
 import type { BashToolkitTools } from '@deepagents/sandbox';
 import type { ChatSandbox } from '@deepagents/sandbox';
-import { ChildProgress } from '@deepagents/sessions';
 import type { CompactionTrigger } from '@deepagents/compaction';
 import type { CompactOptions } from '@deepagents/compaction';
 import { ContextEngine } from '@deepagents/context';
