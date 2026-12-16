@@ -10,4 +10,12 @@ The full plan, with the adapter APIs on paper, the step table, the operational r
 
 ## Owner decisions
 
-Recorded in backlog #8794 as they are made.
+All made on 2026-12-16 and recorded in backlog #8794:
+
+| Question                                                   | Decision                                                                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Team behavior on eve                                       | Option B: the Codex emulation behind `TeamControl` (Codex-faithful, per the 2026-09-02 ruling) |
+| The npm name once the old engine is deleted                | `@deepagents/agent` points at the eve host, so consumers keep the name                         |
+| `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS`                    | Unset: the world keeps run data forever, so the mirror survives any outage                     |
+| Step 10: context `lib/stream` and `@deepagents/compaction` | Kept, as retained surface (like #7363)                                                         |
+| factory and finetuning                                     | Skip the intermediate move; they go straight to eve at step 9 (#8774, #8775 superseded)        |
