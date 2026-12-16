@@ -572,18 +572,8 @@ Collaboration tools stay on the direct model surface by default; pass
 `Team.codex({ exposure: new CodeModeTools() })` as `multiAgent` to expose them
 through AI SDK code mode instead.
 
-## `@deepagents/agent/providers/codex`
+## Subscription models
 
-`codex('gpt-5.5')` creates an AI SDK model using an existing ChatGPT login from
-`codex login`. Apps that own user accounts can use `createCodexAccounts()` for
-per-user ChatGPT device sign-in instead. Zukhruf continues to own tools, history,
-and turn execution. See the
-[provider API and credential behavior](./src/providers/codex/README.md).
-
-## `@deepagents/agent/providers/claude`
-
-`claude('claude-sonnet-4-6')` creates an AI SDK model using the existing Claude Code
-login. Apps that own user accounts can use `createClaudeAccounts()` for per-user
-Claude Pro or Max PKCE sign-in instead. It follows the same provider protocol
-while Zukhruf owns task execution. See the
-[provider API and credential behavior](./src/providers/claude/README.md).
+`codex('gpt-5.5')` and `claude('claude-sonnet-4-6')` give an agent a model
+through a ChatGPT or Claude Pro/Max login instead of an API key. They live in
+[`@deepagents/providers`](../providers/README.md).

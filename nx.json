@@ -109,6 +109,7 @@
           "@deepagents/text2sql",
           "@deepagents/context",
           "@deepagents/sandbox",
+          "@deepagents/providers",
           "@deepagents/elements",
           "@deepagents/devtool-history",
           "@deepagents/evals",

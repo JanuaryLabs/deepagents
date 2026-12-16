@@ -1,7 +1,7 @@
 # Codex model provider
 
 ```ts
-import { codex } from '@deepagents/agent/providers/codex';
+import { codex } from '@deepagents/providers/codex';
 
 const model = codex('gpt-5.5');
 ```
@@ -19,7 +19,7 @@ The standard provider API works too:
 ```ts
 import { createProviderRegistry } from 'ai';
 
-import { codex } from '@deepagents/agent/providers/codex';
+import { codex } from '@deepagents/providers/codex';
 
 const model = codex.languageModel('gpt-5.5');
 const registry = createProviderRegistry({ codex });
@@ -78,7 +78,7 @@ its own native login transport.
 import {
   PostgresAccountStore,
   createCodexAccounts,
-} from '@deepagents/agent/providers/codex';
+} from '@deepagents/providers/codex';
 
 await PostgresAccountStore.install({ pool }); // at deploy or at start
 const store = await PostgresAccountStore.open({ pool }); // the host's pg Pool

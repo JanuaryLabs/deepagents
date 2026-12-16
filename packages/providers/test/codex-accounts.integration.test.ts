@@ -11,7 +11,7 @@ import {
   type CodexConnectionState,
   PostgresAccountStore,
   createCodexAccounts,
-} from '@deepagents/agent/providers/codex';
+} from '@deepagents/providers/codex';
 
 /** Installs the account tables on the pool, as a host does at deploy, then opens the store. */
 async function openAccountStore(

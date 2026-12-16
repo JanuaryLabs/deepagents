@@ -61,16 +61,6 @@
       "types": "./dist/plugins/uploads/http.d.ts",
       "import": "./dist/plugins/uploads/http.js",
       "default": "./dist/plugins/uploads/http.js"
-    },
-    "./providers/codex": {
-      "types": "./dist/providers/codex/index.d.ts",
-      "import": "./dist/providers/codex/index.js",
-      "default": "./dist/providers/codex/index.js"
-    },
-    "./providers/claude": {
-      "types": "./dist/providers/claude/index.d.ts",
-      "import": "./dist/providers/claude/index.js",
-      "default": "./dist/providers/claude/index.js"
     }
   },
   "files": [
@@ -83,7 +73,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.114",
     "@ai-sdk/code-mode": "^2.0.0",
     "@ai-sdk/mcp": "^2.0.110",
     "@ai-sdk/openai": "^4.0.129",
@@ -95,9 +84,6 @@
     "@deepagents/elements": "7.16.0",
     "@deepagents/sandbox": "7.16.0",
     "@electric-sql/pglite": "^0.5.4",
-    "@iarna/toml": "^2.2.5",
-    "@napi-rs/keyring": "^2.1.0",
-    "@opencoredev/loginwithchatgpt-core": "^0.2.0",
     "@opentelemetry/api": "1.9.1",
     "@opentelemetry/semantic-conventions": "1.43.0",
     "@sdk-it/hono": "^0.52.2",
@@ -108,7 +94,6 @@
     "@zukhruf/sqlite-open": "^0.8.413",
     "@zukhruf/sqlite-transaction": "^0.8.413",
     "ai": "^7.1.0",
-    "atomically": "^2.1.1",
     "cron-parser": "^5.10.6",
     "cronstrue": "^3.24.0",
     "fast-content-type-parse": "^4.0.1",
@@ -124,12 +109,13 @@
   },
   "devDependencies": {
     "@ai-sdk/provider": "^4.0.40",
+    "@deepagents/providers": "7.16.0",
     "@opentelemetry/sdk-trace-base": "2.11.0",
     "@sinonjs/fake-timers": "^15.4.0",
     "@types/pg": "^8.20.0",
     "@zukhruf/parameterized-test": "^0.8.413",
-    "just-bash": "^3.6.4",
-    "msw": "^3.0.8"
+    "atomically": "^2.1.1",
+    "just-bash": "^3.6.4"
   },
   "peerDependencies": {
     "pg": "^8.22.0"

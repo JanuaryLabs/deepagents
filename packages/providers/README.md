@@ -1,6 +1,6 @@
 # @deepagents/providers
 
-> **Design ruled on 2026-12-16 (#8732).** The code still lives in `@deepagents/agent` (`packages/agent/src/providers`), published as `@deepagents/agent/providers/claude` and `/providers/codex`, until the move lands (step 1 of #8732).
+> **Design ruled on 2026-12-16 (#8732).** The code lives in this package (moved 2026-12-16, step 1 of #8732).
 
 AI SDK providers that call Claude and ChatGPT models with a subscription login instead of an API key: the local Claude Code or Codex login of this machine, or per-owner accounts that the application signs in and refreshes, shared across hosts through Postgres.
 
@@ -41,7 +41,7 @@ const accounts = createClaudeAccounts({
 });
 ```
 
-The recipes in `packages/agent/src/providers/claude/docs/recipes` and the two subpath READMEs move with the code.
+Recipes: [`src/claude/docs/recipes`](./src/claude/docs/recipes). Each subpath has its README: [`claude`](./src/claude/README.md), [`codex`](./src/codex/README.md).
 
 ## Imports
 
@@ -50,7 +50,7 @@ The recipes in `packages/agent/src/providers/claude/docs/recipes` and the two su
 | `@deepagents/providers/claude` | `claude`, `createClaude`, `ClaudeOptions`, `createClaudeAccounts`, `ClaudeAccounts`, `ClaudeAccountsOptions`, `ClaudeConnectionState`, `ClaudeTokens`, `ClaudeUser`, `ClaudeAuthError`, `ClaudeAuthErrorCode`, `PostgresAccountStore`, `PostgresAccountStoreOptions` |
 | `@deepagents/providers/codex`  | `codex`, `createCodex`, `createCodexAccounts`, `CodexAccounts`, `CodexAccountsOptions`, `CodexConnectionState`, `CodexAuthError`, `CodexAuthErrorCode`, `PostgresAccountStore`, `PostgresAccountStoreOptions`                                                        |
 
-No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `PostgresAccountStore` and its options are on both, as today. Every name and signature is today's (sessions ADR 0002), from `packages/agent/src/providers/{claude,codex}/index.ts`. Internal modules stay internal: `account-tokens.ts`, `language-model-provider.ts`, `request-signal.ts`, each provider's `provider.ts`, `oauth.ts`, `local-credentials.ts`, `generate-via-stream.ts`.
+No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `PostgresAccountStore` and its options are on both, as today. Every name and signature is the one `@deepagents/agent` published (sessions ADR 0002), in `src/{claude,codex}/index.ts`. Internal modules stay internal: `account-tokens.ts`, `language-model-provider.ts`, `request-signal.ts`, each provider's `provider.ts`, `oauth.ts`, `local-credentials.ts`, `generate-via-stream.ts`.
 
 ## Errors
 
@@ -83,13 +83,13 @@ No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `Postg
 
 ## Who uses what
 
-| User                                                                          | Uses                                                                                                                                      |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `demo/zukhruf-schedules/agent.ts`                                             | `codex`                                                                                                                                   |
-| `apps/docs` (`agent/providers.mdx`, `agent/index.mdx`, `agent/schedules.mdx`) | the docs pages                                                                                                                            |
-| `@deepagents/agent`, one test                                                 | `codex`, `createCodex` in `codex.integration.test.ts` ("Zukhruf executes a host tool and persists history across queued turns", line 666) |
-| Limerence                                                                     | intended consumer of accounts (#7546); no import today                                                                                    |
-| Meddit and the other consumer repos                                           | none (grep, 2026-12-16)                                                                                                                   |
+| User                                                                          | Uses                                                                                                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `demo/zukhruf-schedules/agent.ts`                                             | `codex`                                                                                                                               |
+| `apps/docs` (`agent/providers.mdx`, `agent/index.mdx`, `agent/schedules.mdx`) | the docs pages                                                                                                                        |
+| `@deepagents/agent`, one test                                                 | `codex` in `src/runtime/codex-provider.integration.test.ts` ("Zukhruf executes a host tool and persists history across queued turns") |
+| Limerence                                                                     | intended consumer of accounts (#7546); no import today                                                                                |
+| Meddit and the other consumer repos                                           | none (grep, 2026-12-16)                                                                                                               |
 
 ## What changes for a caller
 

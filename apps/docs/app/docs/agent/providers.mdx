@@ -15,8 +15,8 @@ application.
 
 ```ts
 import { defineAgent } from '@deepagents/agent';
-import { claude } from '@deepagents/agent/providers/claude';
-import { codex } from '@deepagents/agent/providers/codex';
+import { claude } from '@deepagents/providers/claude';
+import { codex } from '@deepagents/providers/codex';
 
 const writer = defineAgent({
   name: 'writer',
@@ -46,7 +46,7 @@ instance on the database: a sign-in started on one host finishes on another.
 import {
   PostgresAccountStore,
   createCodexAccounts,
-} from '@deepagents/agent/providers/codex';
+} from '@deepagents/providers/codex';
 
 await PostgresAccountStore.install({ pool });
 const store = await PostgresAccountStore.open({ pool });
@@ -72,7 +72,7 @@ Claude shows.
 import {
   PostgresAccountStore,
   createClaudeAccounts,
-} from '@deepagents/agent/providers/claude';
+} from '@deepagents/providers/claude';
 
 const accounts = createClaudeAccounts({
   store: await PostgresAccountStore.open({ pool }),

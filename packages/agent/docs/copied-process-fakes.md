@@ -10,13 +10,15 @@ tests are fixed in their package (#6864).
 Inside @deepagents/agent each code reached a third place, so it moved
 into the package's own test support, `src/testing/*.fixture.ts`, which
 `tsconfig.lib.json` leaves out of the published build. The copy in
-@deepagents/context stays a copy across packages. Mirror every fix in both
-copies and name their files in the commit.
+@deepagents/context stays a copy across packages, and so does the copy in
+@deepagents/providers, whose Claude and Codex tests moved there with the
+providers (#8732). Mirror every fix in every copy and name their files in the
+commit.
 
-| Code                                                    | Copies                                                                                    |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| The process's values that read the calling test's fakes | `src/testing/test-local.fixture.ts`, `packages/context/test/openai-traces.test.ts`        |
-| An event of the process that reaches only its own test  | `src/testing/warnings-recorder.fixture.ts`, `packages/context/test/openai-traces.test.ts` |
+| Code                                                    | Copies                                                                                                                              |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The process's values that read the calling test's fakes | `src/testing/test-local.fixture.ts`, `packages/context/test/openai-traces.test.ts`, `packages/providers/test/helpers/test-local.ts` |
+| An event of the process that reaches only its own test  | `src/testing/warnings-recorder.fixture.ts`, `packages/context/test/openai-traces.test.ts`                                           |
 
 ## The process's values that read the calling test's fakes
 
@@ -34,11 +36,13 @@ copies and name their files in the commit.
 
 - Experimental: `TestLocal<T>` holds the map, `set(t, value)` and `get()`.
   Each test file keeps the replacement of its own values and its fakes: the
-  Claude and Codex files replace `process.env`, `globalThis.fetch` and the
+  Claude and Codex files of @deepagents/providers replace `process.env`, `globalThis.fetch` and the
   `AsyncEntry` of a `mock.module('@napi-rs/keyring')` (`fakeEnv`, `fakeFetch`,
   a `t.mock.fn` so a test can count its calls, and `fakeKeyring`), and the
   Claude file also `process.platform` (`fakePlatform`), because the Claude
-  provider picks the macOS keychain by the platform. The HTTP file replaces the
+  provider picks the macOS keychain by the platform. The Codex provider test
+  that stays here (`src/runtime/codex-provider.integration.test.ts`) replaces
+  `process.env` and `globalThis.fetch` the same way. The HTTP file replaces the
   timers: a timer set in a test that has a fake-timers clock runs on that
   clock, and a clear goes to the timers that made the timer.
 

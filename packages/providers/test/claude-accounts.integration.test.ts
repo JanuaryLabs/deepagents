@@ -15,7 +15,7 @@ import {
   type ClaudeConnectionState,
   PostgresAccountStore,
   createClaudeAccounts,
-} from '@deepagents/agent/providers/claude';
+} from '@deepagents/providers/claude';
 
 /** Installs the account tables on the pool, as a host does at deploy, then opens the store. */
 async function openAccountStore(

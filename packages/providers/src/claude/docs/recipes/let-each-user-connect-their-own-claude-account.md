@@ -25,7 +25,7 @@ import pg from 'pg';
 import {
   PostgresAccountStore,
   createClaudeAccounts,
-} from '@deepagents/agent/providers/claude';
+} from '@deepagents/providers/claude';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 await PostgresAccountStore.install({ pool }); // at deploy or at start

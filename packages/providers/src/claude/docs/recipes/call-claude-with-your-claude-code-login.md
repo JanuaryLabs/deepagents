@@ -2,12 +2,12 @@
 
 **Use case.** Call a Claude model from a script using your existing Claude Code login, without creating or storing an API key.
 
-**What you need.** A [stored Claude Code login](../../README.md#stored-claude-code-login) for the OS user running the script, plus the `@deepagents/agent` and `ai` packages.
+**What you need.** A [stored Claude Code login](../../README.md#stored-claude-code-login) for the OS user running the script, plus the `@deepagents/providers` and `ai` packages.
 
 ## The steps
 
 1. Run `claude auth login` once.
-2. Import the `claude` provider from `@deepagents/agent/providers/claude`.
+2. Import the `claude` provider from `@deepagents/providers/claude`.
 3. Pass `claude('claude-haiku-5-5')` as the model to the AI SDK's `generateText`.
 
 ## The program
@@ -15,7 +15,7 @@
 ```ts title="first-call.ts"
 import { generateText } from 'ai';
 
-import { claude } from '@deepagents/agent/providers/claude';
+import { claude } from '@deepagents/providers/claude';
 
 const { text } = await generateText({
   model: claude('claude-haiku-5-5'),

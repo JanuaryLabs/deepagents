@@ -26,6 +26,9 @@
     },
     {
       "path": "../sandbox/tsconfig.lib.json"
+    },
+    {
+      "path": "../providers/tsconfig.lib.json"
     }
   ]
 }

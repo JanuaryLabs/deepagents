@@ -2,7 +2,7 @@
 
 **Use case.** Extract typed fields from a company page and ask the model to quote the source for each value. Discard values whose quotes are missing from the page. This checks that the quoted text exists; it does not prove that the text supports the value.
 
-**What you need.** An [existing login](../../README.md#existing-login), plus the `@deepagents/agent`, `ai`, and `zod` packages. The provider uses `@ai-sdk/anthropic` model options; see [Model behavior](../../README.md#model-behavior).
+**What you need.** An [existing login](../../README.md#existing-login), plus the `@deepagents/providers`, `ai`, and `zod` packages. The provider uses `@ai-sdk/anthropic` model options; see [Model behavior](../../README.md#model-behavior).
 
 ## The steps
 
@@ -16,7 +16,7 @@
 import { Output, generateText } from 'ai';
 import { z } from 'zod';
 
-import { claude } from '@deepagents/agent/providers/claude';
+import { claude } from '@deepagents/providers/claude';
 
 const page = `Acme Robotics builds warehouse robots. The company was founded in 2014
 in Lyon, France. Marie Dubois has led Acme as chief executive since 2019.

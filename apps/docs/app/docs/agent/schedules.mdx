@@ -15,8 +15,8 @@ an existing one when its `executionConfig.target` names a `chatId`.
 
 ```ts title="agent.ts"
 import { defineAgent } from '@deepagents/agent';
-import { codex } from '@deepagents/agent/providers/codex';
 import { schedules } from '@deepagents/agent/schedules';
+import { codex } from '@deepagents/providers/codex';
 
 import instructions from './instructions.ts';
 import sandbox from './sandbox.ts';

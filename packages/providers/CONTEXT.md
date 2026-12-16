@@ -1,6 +1,6 @@
 # Providers: glossary
 
-> Design ruled on 2026-12-16 (#8732). The code still lives in `@deepagents/agent` (`packages/agent/src/providers`) until the move lands.
+> Design ruled on 2026-12-16 (#8732). The code lives in this package.
 
 - **Subscription provider**: an AI SDK provider that calls a model with a person's subscription login instead of an API key: Claude Pro/Max (`claude`, `createClaude`) or ChatGPT through Codex (`codex`, `createCodex`).
 - **Local login**: the login of the Claude Code or Codex CLI on this machine, read on each request from its config folder or the OS keyring.

@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 
 import { defineAgent } from '@deepagents/agent';
-import { codex } from '@deepagents/agent/providers/codex';
 import { schedules } from '@deepagents/agent/schedules';
 import { fileTelemetry } from '@deepagents/devtool/traces';
+import { codex } from '@deepagents/providers/codex';
 
 import instructions from './instructions.ts';
 import sandbox from './sandbox.ts';

@@ -1,7 +1,7 @@
 # Claude model provider
 
 ```ts
-import { claude } from '@deepagents/agent/providers/claude';
+import { claude } from '@deepagents/providers/claude';
 
 const model = claude('claude-sonnet-4-6');
 ```
@@ -75,7 +75,7 @@ token. For credentials your application owns, see
 import {
   PostgresAccountStore,
   createClaudeAccounts,
-} from '@deepagents/agent/providers/claude';
+} from '@deepagents/providers/claude';
 
 await PostgresAccountStore.install({ pool }); // at deploy or at start
 const store = await PostgresAccountStore.open({ pool }); // the host's pg Pool

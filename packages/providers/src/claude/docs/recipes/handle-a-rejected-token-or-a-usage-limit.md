@@ -25,7 +25,7 @@ import {
   PostgresAccountStore,
   claude,
   createClaudeAccounts,
-} from '@deepagents/agent/providers/claude';
+} from '@deepagents/providers/claude';
 
 async function ask(model: LanguageModel) {
   try {

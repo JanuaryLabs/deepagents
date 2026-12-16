@@ -1,10 +1,7 @@
 import { NoSuchModelError } from '@ai-sdk/provider';
-import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
-import { open } from '@zukhruf/sqlite-open';
 import {
   createProviderRegistry,
   defaultSettingsMiddleware,
@@ -18,43 +15,13 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import { type TestContext, mock } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
-import {
-  AgentRuntime,
-  PgBossTurnQueue,
-  SqliteMailboxStore,
-  defineAgent,
-  defineSandbox,
-  defineStack,
-} from '@deepagents/agent';
-import { codex, createCodex } from '@deepagents/agent/providers/codex';
-import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
-import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import { codex, createCodex } from '@deepagents/providers/codex';
 
-import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
-import { streamsFor } from '../../testing/streams-for.fixture.ts';
-import { TestLocal } from '../../testing/test-local.fixture.ts';
-import { userTurn } from '../../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
-
-/** A database in memory that stores the context store's tables and search index, applied as a host applies them. */
-function installedContext(): DatabaseSync {
-  const database = open(':memory:');
-  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
-  return database;
-}
+import { TestLocal } from './helpers/test-local.ts';
 
 // The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
 // the provider reads process.env, globalThis.fetch and @napi-rs/keyring, which
@@ -661,98 +628,4 @@ test('cancellation reaches the model request', async (t) => {
     }),
     { name: 'AbortError' },
   );
-});
-
-test('Zukhruf executes a host tool and persists history across queued turns', async (t) => {
-  await using _home = await localHome(t);
-  void _home;
-  const requests: Record<string, unknown>[] = [];
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
-    requests.push(JSON.parse(String(init?.body)));
-    return response('blue', requests.length === 1);
-  });
-  let executions = 0;
-  const runtimeSetup = new AgentRuntime(
-    defineAgent({
-      name: 'ChatGPTTest',
-      model: codex('gpt-5.5'),
-      instructions: [],
-      sandbox: defineSandbox(new VirtualSandboxEnvironment()),
-      tools: {
-        read_marker: tool({
-          inputSchema: z.object({}),
-          execute: async () => {
-            executions++;
-            return 'blue';
-          },
-        }),
-      },
-    }),
-  );
-  const stack = defineStack(async (resources) => {
-    const database = resources.use(new PGlite());
-    const boss = resources.adopt(
-      new PgBoss({ db: fromPglite(database), backend: 'pglite' }),
-      (boss) => boss.stop({ graceful: false }),
-    );
-    boss.on('error', (error) => {
-      throw error;
-    });
-    await boss.start();
-    const queue = await PgBossTurnQueue.create(boss, {
-      pollingIntervalSeconds: 0.5,
-      schema: 'pgboss',
-    });
-    const streamStore = new SqliteStreamStore(
-      resources.use(installed(SqliteStreamStore.declaration)),
-    );
-    return {
-      storage: new ControlledAgentStorage({
-        store: new SqliteContextStore(resources.use(installedContext())),
-        streams: streamsFor(streamStore),
-        queue,
-        mailboxStore: new SqliteMailboxStore(
-          resources.use(installed(SqliteMailboxStore.declaration)),
-        ),
-      }),
-      clock: globalThis,
-    };
-  });
-  await using runtime = await runtimeSetup.initialize(stack);
-  await using worker = await runtime.work();
-  const conversation = { chatId: 'provider-test', userId: 'user' };
-  const askAndHearBlue = async (text: string) => {
-    const turn = await runtime.enqueue(
-      conversation,
-      userTurn(crypto.randomUUID(), text),
-    );
-    let answer = '';
-    for await (const chunk of turn.stream) {
-      if (chunk.type === 'error') assert.fail(chunk.errorText);
-      if (chunk.type === 'text-delta') answer += chunk.delta;
-    }
-    assert.equal(answer, 'blue');
-    assert.equal(
-      (await runtime.observe(conversation).status(turn.id))?.status,
-      'completed',
-    );
-  };
-  await askAndHearBlue('Read the marker.');
-  await askAndHearBlue('What was the marker?');
-  assert.equal(executions, 1);
-  assert.equal(requests.length, 3);
-  const history = responsesInput.parse(requests[2].input);
-  assert.ok(
-    history.some(
-      (item) => item.type === 'function_call_output' && item.output === 'blue',
-    ),
-  );
-  assert.ok(
-    history.some(
-      (item) =>
-        item.type === 'reasoning' &&
-        item.encrypted_content === 'encrypted-reasoning',
-    ),
-  );
-  assert.equal((await runtime.listHistory('user')).length, 1);
 });

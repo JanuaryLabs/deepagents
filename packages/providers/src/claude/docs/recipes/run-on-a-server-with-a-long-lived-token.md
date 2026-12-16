@@ -20,7 +20,7 @@ import { generateText } from 'ai';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 
-import { createClaude } from '@deepagents/agent/providers/claude';
+import { createClaude } from '@deepagents/providers/claude';
 
 // The secret store gives the token as a file, for example a Docker or Kubernetes secret.
 const {

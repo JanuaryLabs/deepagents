@@ -17,9 +17,9 @@ import { type TestContext, mock } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
-import { claude, createClaude } from '@deepagents/agent/providers/claude';
+import { claude, createClaude } from '@deepagents/providers/claude';
 
-import { TestLocal } from '../../testing/test-local.fixture.ts';
+import { TestLocal } from './helpers/test-local.ts';
 
 // The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
 // the provider reads process.env, process.platform, globalThis.fetch and

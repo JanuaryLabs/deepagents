@@ -19,6 +19,9 @@
       "path": "./packages/sandbox"
     },
     {
+      "path": "./packages/providers"
+    },
+    {
       "path": "./packages/compaction"
     },
     {
