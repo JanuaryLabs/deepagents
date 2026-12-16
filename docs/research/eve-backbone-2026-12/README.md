@@ -45,4 +45,4 @@ Setup and operating facts, such as matching `@workflow/world-postgres` to eve's 
 
 ## How these files were made
 
-The probe files are the hand-backs of the research subagents. They were copied here from `~/.claude/scratch/` on 2026-12-16 without edits, so their absolute paths name a scratch folder that no longer exists. The probe app, databases and containers were deleted after the run.
+The probe files are the hand-backs of the research subagents. They were copied here from `~/.claude/scratch/` on 2026-12-16 without edits, so their absolute paths still name the probe app's working copies in a session scratchpad, which were deleted after the run; the reports' originals and the core probe's harness stay in `~/.claude/scratch/` on the machine that ran them. The probe app, databases and containers were deleted after the run.
