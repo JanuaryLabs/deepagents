@@ -1,6 +1,6 @@
 # The mirror is the source of history and status events, and refuses retention other than default
 
-Status: proposed for review (#8794, 2026-12-16).
+Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved).
 
 ## Context
 

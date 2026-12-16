@@ -1,6 +1,6 @@
 # The team emulates Codex behind TeamControl and closes its races before it ships
 
-Status: proposed for review (#8794, 2026-12-16). Records the owner's decision 1 of 2026-12-16: option B.
+Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved). Records the owner's decision 1 of 2026-12-16: option B.
 
 ## Context
 

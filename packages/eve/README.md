@@ -1,6 +1,6 @@
 # @deepagents/eve
 
-> **Design for review (#8794 step 0, 2026-12-16).** This folder holds the API on paper and the proposed ADRs, and nothing else: no package.json, no tsconfig, no code. The code comes after the owner rules on each ADR (step 1 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md)).
+> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. This folder still holds only the API on paper and the ADRs; the code starts at step 1 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) (`/world` and the `ai` bump).
 
 The engine host on self-hosted eve. Each subpath is one adapter that plugs a gap package (`@deepagents/sessions`, `@deepagents/team`) or `@deepagents/sandbox` into one eve seam. `@deepagents/providers` needs none. The old engine, `@deepagents/agent`, runs beside it until the last consumer moves (strangler fig); then this package takes the name `@deepagents/agent` (ADR 0002).
 
