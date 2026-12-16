@@ -14,9 +14,9 @@
 - **Address**: a channel-local key that eve maps to the session that currently owns it (`from(address)` in a channel route). Our channel's address is a conversation.
 - **Stream line**: one immutable, positioned line of a session's event stream: `{ at, facts }` or a progress record. `(sessionId, line, index)` is the key eve documents for ingesting a stream without duplicates.
 - **Mirror**: the worker that follows every registered session's stream from a stored cursor and copies each line once into our tables, in one transaction per line (a Kafka consumer committing offsets).
-- **Registry**: the mirror's table of sessions: conversation, owner, parent, cursor, title, archive and delete marks. eve has no session list; this is the only one.
+- **Registry**: the mirror's table of sessions (`eve_mirror_sessions`): the eve session, its chat, owner, tree and parent, the cursor (`next_line`), the decided status, the ended flag and the leader's epoch. eve has no session list; this is the only one. The title, preview and archive mark live on sessions' `AgentThread` in the chat store, and a delete is a sessions tombstone (ADR 0006).
 - **Retention**: how long the world keeps a finished run's data. Per agent, `experimental.workflow.retention` is `0` or `"default"`. The world's default is forever while `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS` and `WORKFLOW_POSTGRES_METADATA_RETENTION_DAYS` are unset (owner decision 3).
-- **Regenerate mark**: a row that says "the next model call of this session drops the last exchange". The regenerate strategy takes it once.
+- **Regenerate mark**: a row that names a session's superseded turn. Each model call of that session drops the turn's exchange while it is still in the history; the strategy never takes the mark, so a retried or repeated call changes nothing (ADR 0007).
 - **Channel**: an eve `defineChannel` with HTTP routes. Ours serves today's `@deepagents/agent/http` paths, JSON and AI SDK UI-message SSE.
 - **Team emulation**: option B of the plan: Codex's queue-only team on eve primitives. A spawned agent is a detached root session; its final answer reaches the parent through our inbox at the parent's next turn, and an idle parent is not woken.
 - **Lineage**: the `team_child` row that ties a spawned session to its parent. Written before the child exists.
