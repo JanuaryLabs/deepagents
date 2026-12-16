@@ -1,4 +1,4 @@
-import type { ConversationId } from '../mailbox/types.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
 
 /** A due stop of a chat's sandbox, armed when the chat went idle. */
 export interface SandboxIdleWake {

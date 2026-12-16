@@ -6,17 +6,17 @@ import {
 
 import type { AdmittedMessageStore } from '../admitted-messages/store.ts';
 import type { TransactionalMailboxStore } from '../mailbox/store.ts';
-import type { ConversationId } from '../mailbox/types.ts';
 import type { TransactionalTurnQueue, TurnRef } from '../queue/turn-queue.ts';
-import { isPausedHead } from '../runtime/approval-controller.ts';
+import { AgentDirectory } from '../sessions/agent-directory.ts';
+import { AgentThread } from '../sessions/agent-thread.ts';
+import { isPausedHead } from '../sessions/approval-predicates.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
+import { ConversationNotFoundError } from '../sessions/conversation-not-found-error.ts';
 import type {
   AdmissionScope,
   AgentStorage,
   AgentTree,
 } from '../storage/agent-storage.ts';
-import { AgentDirectory } from './agent-directory.ts';
-import { AgentThread } from './agent-thread.ts';
-import { ConversationNotFoundError } from './conversation-not-found-error.ts';
 
 /**
  * One admission to an agent tree: the storage parts bound to its unit, and

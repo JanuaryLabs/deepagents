@@ -7,13 +7,13 @@ import {
   user,
 } from '@deepagents/context';
 
-import { AgentDirectory } from '../control-plane/agent-directory.ts';
-import { AgentTurnId } from '../control-plane/agent-turn-id.ts';
-import type { ConversationId } from '../mailbox/types.ts';
 import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
+import { AgentDirectory } from '../sessions/agent-directory.ts';
+import { AgentTurnId } from '../sessions/agent-turn-id.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
+import { withChildActivity } from '../sessions/conversation-status/status.ts';
 import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
 import type { ApprovalController } from './approval-controller.ts';
-import { withChildActivity } from './conversation-status/projector.ts';
 import { turnAbortedMessage } from './turn-aborted.ts';
 import type { TurnSettlement } from './turn-settlement.ts';
 import { type UserQuestion, isUserQuestion } from './user-question.ts';

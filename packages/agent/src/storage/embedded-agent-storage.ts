@@ -15,8 +15,6 @@ import {
 } from '@deepagents/context';
 
 import { SqliteAdmittedMessageStore } from '../admitted-messages/sqlite.store.ts';
-import { SqliteDeletedConversationStore } from '../deleted-conversations/sqlite.store.ts';
-import type { DeletedConversations } from '../deleted-conversations/store.ts';
 import { SqliteMailboxStore } from '../mailbox/sqlite.store.ts';
 import type { MailboxStore } from '../mailbox/store.ts';
 import {
@@ -32,6 +30,8 @@ import type { SettleQueue } from '../queue/settle-intent.ts';
 import type { TurnQueue } from '../queue/turn-queue.ts';
 import type { WakeScheduler } from '../queue/wake-scheduler.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
+import { SqliteDeletedConversationStore } from '../sessions/deleted-conversations/sqlite.store.ts';
+import type { DeletedConversations } from '../sessions/deleted-conversations/store.ts';
 import {
   type AdmissionScope,
   AgentStorage,

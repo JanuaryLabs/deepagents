@@ -9,7 +9,7 @@ import {
   type ContextStore,
 } from '@deepagents/context';
 
-import type { ConversationId } from '../mailbox/types.ts';
+import type { ConversationId } from './conversation-id.ts';
 
 /**
  * The title prompt as context's `role()` fragment rendered it through its

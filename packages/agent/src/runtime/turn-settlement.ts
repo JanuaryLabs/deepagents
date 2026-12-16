@@ -3,13 +3,13 @@ import { z } from 'zod';
 
 import type { StreamStatus, StreamStore } from '@deepagents/context';
 
-import type { AgentDirectory } from '../control-plane/agent-directory.ts';
-import type { AgentThread } from '../control-plane/agent-thread.ts';
-import { conversationNamespace } from '../control-plane/agent-turn-id.ts';
-import type { ConversationId } from '../mailbox/types.ts';
 import { isNonRetryableError } from '../non-retryable-error.ts';
 import type { SettleIntent, SettleQueue } from '../queue/settle-intent.ts';
 import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
+import type { AgentDirectory } from '../sessions/agent-directory.ts';
+import type { AgentThread } from '../sessions/agent-thread.ts';
+import { conversationNamespace } from '../sessions/agent-turn-id.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
 import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
 
 /**

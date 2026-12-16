@@ -8,14 +8,14 @@ import type {
   ZukhrufSandboxDeclaration,
 } from '../agent.ts';
 import type { AgentDeclarationRegistry } from '../control-plane/agent-declaration-registry.ts';
-import type { AgentDirectory } from '../control-plane/agent-directory.ts';
 import type { AgentResidency } from '../control-plane/agent-residency.ts';
-import type { AgentThread } from '../control-plane/agent-thread.ts';
-import { conversationNamespace } from '../control-plane/agent-turn-id.ts';
-import type { ConversationId } from '../mailbox/types.ts';
 import { NonRetryableError } from '../non-retryable-error.ts';
 import type { Wake, WakeScheduler } from '../queue/wake-scheduler.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
+import type { AgentDirectory } from '../sessions/agent-directory.ts';
+import type { AgentThread } from '../sessions/agent-thread.ts';
+import { conversationNamespace } from '../sessions/agent-turn-id.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
 import type { AdmissionScope } from '../storage/agent-storage.ts';
 import {
   type ConversationStatusProjector,

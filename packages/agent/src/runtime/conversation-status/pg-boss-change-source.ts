@@ -1,7 +1,7 @@
 import type { PgBoss } from 'pg-boss';
 
-import type { ConversationId } from '../../mailbox/types.ts';
 import { pgBossNotifications } from '../../queue/pg-boss-notifications.ts';
+import type { ConversationId } from '../../sessions/conversation-id.ts';
 import type {
   ConversationStatusChangeHint,
   ConversationStatusChangeSource,

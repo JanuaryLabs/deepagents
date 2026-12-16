@@ -6,11 +6,11 @@ import type {
   AgentResidency,
 } from '../control-plane/agent-residency.ts';
 import { AgentThreadLimitError } from '../control-plane/agent-thread-limit-error.ts';
-import { AgentTurnId } from '../control-plane/agent-turn-id.ts';
 import type { TurnRef } from '../queue/turn-queue.ts';
+import { AgentTurnId } from '../sessions/agent-turn-id.ts';
+import { type ConversationId } from '../sessions/conversation-id.ts';
 import type { MailboxStore } from './store.ts';
 import {
-  type ConversationId,
   type InterAgentCommunication,
   InterAgentCommunicationTypes,
   type MessageDeliveryMode,

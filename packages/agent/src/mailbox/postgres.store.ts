@@ -7,6 +7,7 @@ import {
   type PostgresTransaction,
 } from '@deepagents/context';
 
+import { type ConversationId } from '../sessions/conversation-id.ts';
 import { communicationSchema } from './communication-schema.ts';
 import { declaration } from './ddl.postgres.ts';
 import {
@@ -16,7 +17,6 @@ import {
   type TransactionalMailboxStore,
 } from './store.ts';
 import {
-  type ConversationId,
   type InterAgentCommunication,
   InterAgentCommunicationTypes,
 } from './types.ts';

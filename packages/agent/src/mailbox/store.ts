@@ -1,4 +1,5 @@
-import type { ConversationId, InterAgentCommunication } from './types.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
+import type { InterAgentCommunication } from './types.ts';
 
 export interface MailboxEnqueueResult {
   recipientActive: boolean;

@@ -1,13 +1,9 @@
 import type { UIMessage } from 'ai';
 
-import type { StreamData, StreamStatus } from '@deepagents/context';
-
-import { AgentTurnId } from '../control-plane/agent-turn-id.ts';
-import type { ConversationId } from '../mailbox/types.ts';
-import type { TurnRef } from '../queue/turn-queue.ts';
+import { AgentTurnId } from './agent-turn-id.ts';
 import { isModelOnlyMessage } from './content-kind.ts';
-import type { ConversationStatus } from './conversation-status/projector.ts';
-import { isUserQuestion } from './user-question.ts';
+import type { ConversationId } from './conversation-id.ts';
+import type { ConversationStatus } from './conversation-status/status.ts';
 
 /** Codex's `TurnStatus` wire values (`app-server-protocol/src/protocol/v2/turn.rs`). */
 export type SessionTurnStatus =
@@ -40,24 +36,24 @@ interface OpenTurn {
   readonly messageIds: string[];
 }
 
-const turnStatusOf: Record<StreamStatus, SessionTurnStatus> = {
-  completed: 'completed',
-  failed: 'failed',
-  cancelled: 'interrupted',
-  running: 'inProgress',
-  // A stream that is queued while its turn already holds messages was reopened, by a regenerate or an approval continuation.
-  queued: 'inProgress',
-};
-
 /**
  * What a session read is made of. `chain` holds only stored messages; a
  * question the queue still carries is `current`, the queue's active or
  * oldest eligible turn, and is never in the chain until its worker records it.
+ * `streams` holds each turn's status by turn id; only a failed turn has an
+ * error. `current.question` is set only when the current turn is a user's
+ * submitted question.
  */
 interface SessionSource {
   readonly chain: readonly UIMessage[];
-  readonly streams: ReadonlyMap<string, Pick<StreamData, 'status' | 'error'>>;
-  readonly current: TurnRef | undefined;
+  readonly streams: ReadonlyMap<
+    string,
+    { readonly status: SessionTurnStatus; readonly error?: string }
+  >;
+  readonly current?: {
+    readonly streamId: string;
+    readonly question?: UIMessage;
+  };
 }
 
 /**
@@ -107,25 +103,24 @@ export function projectSession(
     return {
       turnId,
       status:
-        stream.status === 'cancelled' && turnId === current?.streamId
+        stream.status === 'interrupted' && turnId === current?.streamId
           ? 'inProgress'
-          : turnStatusOf[stream.status],
+          : stream.status,
       messageIds,
-      ...(stream.status === 'failed' && stream.error !== null
+      ...(stream.status === 'failed' && stream.error !== undefined
         ? { error: stream.error }
         : {}),
     };
   });
   if (
-    current &&
-    isUserQuestion(current) &&
+    current?.question &&
     !opened.some(({ turnId }) => turnId === current.streamId)
   ) {
-    messages.push(current.message);
+    messages.push(current.question);
     turns.push({
       turnId: current.streamId,
       status: 'inProgress',
-      messageIds: [current.message.id],
+      messageIds: [current.question.id],
     });
   }
   return { messages, turns };

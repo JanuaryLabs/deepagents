@@ -35,17 +35,20 @@ import type { Clock } from '../clock.ts';
 import type { AgentToolContext } from '../collaboration/agent-tool-context.ts';
 import type { Team } from '../collaboration/team.ts';
 import type { AgentControlPlane } from '../control-plane/agent-control-plane.ts';
-import type { AgentThread } from '../control-plane/agent-thread.ts';
 import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
-import type {
-  ConversationId,
-  InterAgentCommunication,
-} from '../mailbox/types.ts';
+import type { InterAgentCommunication } from '../mailbox/types.ts';
 import type { ConsumeContext, TurnRef } from '../queue/turn-queue.ts';
+import type { AgentThread } from '../sessions/agent-thread.ts';
+import {
+  ModelOnlyContentKind,
+  contentKindMetadata,
+} from '../sessions/content-kind.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
+import { sessionText } from '../sessions/session-preview.ts';
+import type { SessionTitles } from '../sessions/session-title.ts';
 import type { TurnContext } from '../turn-context.ts';
 import type { ApprovalController } from './approval-controller.ts';
 import { createCompaction } from './compaction.ts';
-import { ModelOnlyContentKind, contentKindMetadata } from './content-kind.ts';
 import type { ConversationSandboxes } from './conversation-sandboxes.ts';
 import {
   type AgentSkills,
@@ -56,8 +59,6 @@ import {
 } from './plugin/agent-skills.ts';
 import type { PluginManager } from './plugin/plugin-manager.ts';
 import type { SandboxIdleStop } from './sandbox-idle-stop.ts';
-import { sessionText } from './session-preview.ts';
-import type { SessionTitles } from './session-title.ts';
 import { recordTurnAborted } from './turn-aborted.ts';
 import type { TurnInterruption } from './turn-interruption.ts';
 import type { TurnSettlement } from './turn-settlement.ts';

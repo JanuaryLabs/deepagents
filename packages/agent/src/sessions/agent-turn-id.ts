@@ -1,7 +1,7 @@
 import { v5 as uuidv5, validate as validateUuid } from 'uuid';
 import { z } from 'zod';
 
-import type { ConversationId } from '../mailbox/types.ts';
+import type { ConversationId } from './conversation-id.ts';
 import { TurnNotFoundError } from './turn-not-found-error.ts';
 
 const prefix = 'zukhruf-turn';

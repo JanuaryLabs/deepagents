@@ -12,7 +12,7 @@ import type {
   AgentPluginHost,
   AgentPluginInitialization,
 } from '../../runtime/agent-runtime.ts';
-import { attachedUploads } from '../../runtime/attached-uploads.ts';
+import { attachedUploads } from '../../sessions/attached-uploads.ts';
 import type { TurnContext } from '../../turn-context.ts';
 
 const extensionByMediaType = {

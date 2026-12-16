@@ -1,7 +1,6 @@
 import { Future, Latch } from '@zukhruf/async';
 import { Mutex } from '@zukhruf/mutex';
 import { MemoryStore } from '@zukhruf/mutex/memory';
-import type { UIMessage } from 'ai';
 import { EventEmitter, on } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -12,77 +11,29 @@ import {
   type StreamStore,
 } from '@deepagents/context';
 
-import type { AgentDirectory } from '../../control-plane/agent-directory.ts';
-import { AgentThread } from '../../control-plane/agent-thread.ts';
-import { AgentTurnId } from '../../control-plane/agent-turn-id.ts';
-import type { ConversationId } from '../../mailbox/types.ts';
 import type {
   TransactionalTurnQueue,
   TurnQueue,
 } from '../../queue/turn-queue.ts';
-import {
-  hasPendingClientInput,
-  hasUnansweredApprovals,
-} from '../approval-controller.ts';
-import type { ConversationStatusChangeSource } from './change-source.ts';
+import type { AgentDirectory } from '../../sessions/agent-directory.ts';
+import { AgentThread } from '../../sessions/agent-thread.ts';
+import { AgentTurnId } from '../../sessions/agent-turn-id.ts';
+import type { ConversationId } from '../../sessions/conversation-id.ts';
 import {
   type ChildActivity,
   type ChildProgress,
   childActivityMetadataSchema,
-} from './child-progress.ts';
-
-/** Why an active conversation is not making progress on its own. */
-export type ConversationActiveFlag = 'waitingOnApproval' | 'waitingOnUserInput';
-
-/**
- * Codex-shaped conversation status (`thread/status/changed`): a conversation
- * is `active` while durable work is queued or running, or while its head turn
- * waits on a host decision; `systemError` after its latest turn failed.
- */
-export type ConversationStatus =
-  | { type: 'idle' }
-  | { type: 'active'; activeFlags: readonly ConversationActiveFlag[] }
-  | { type: 'systemError' };
-
-export interface ConversationStatusChange {
-  type: 'change';
-  conversation: ConversationId;
-  status: ConversationStatus;
-  child?: ChildProgress;
-}
-
-/** Codex's `thread/deleted`: the conversation has no chat and no turn left. */
-export interface ConversationDeleted {
-  type: 'deleted';
-  conversation: ConversationId;
-}
-
-/** Codex's `thread/archived`: the conversation's tree was archived. */
-export interface ConversationArchived {
-  type: 'archived';
-  conversation: ConversationId;
-}
-
-/** Codex's `thread/unarchived`: the conversation's tree is no longer archived. */
-export interface ConversationUnarchived {
-  type: 'unarchived';
-  conversation: ConversationId;
-}
-
-/** Codex's `thread/name/updated`: the root conversation was renamed to `title`. */
-export interface ConversationTitled {
-  type: 'titled';
-  conversation: ConversationId;
-  title: string;
-}
-
-export type ConversationStatusEvent =
-  | ConversationStatusChange
-  | ConversationDeleted
-  | ConversationArchived
-  | ConversationUnarchived
-  | ConversationTitled
-  | { type: 'reset' };
+} from '../../sessions/conversation-status/child-progress.ts';
+import { decideConversationStatus } from '../../sessions/conversation-status/status-decision.ts';
+import {
+  type ConversationDeleted,
+  type ConversationStatus,
+  type ConversationStatusChange,
+  type ConversationStatusEvent,
+  withChildActivity,
+} from '../../sessions/conversation-status/status.ts';
+import { turnStatusOf } from '../turn-status.ts';
+import type { ConversationStatusChangeSource } from './change-source.ts';
 
 /** A root's title and the time it was last renamed. */
 interface RootTitle {
@@ -503,29 +454,6 @@ export class ConversationStatusProjector {
   }
 }
 
-/**
- * `metadata` with `activity` as the receipt of its kind, or `undefined` when
- * the chat already holds it or a later one.
- */
-export function withChildActivity(
-  metadata: Record<string, unknown> | undefined,
-  activity: ChildActivity,
-): Record<string, unknown> | undefined {
-  const zukhruf = childActivityMetadataSchema.parse(metadata?.zukhruf);
-  const activities = zukhruf.childActivities;
-  const previous = activities[activity.type];
-  if (previous?.id === activity.id || (previous && previous.at > activity.at)) {
-    return undefined;
-  }
-  return {
-    ...metadata,
-    zukhruf: {
-      ...zukhruf,
-      childActivities: { ...activities, [activity.type]: activity },
-    },
-  };
-}
-
 /** The storage parts a conversation's status is read through. */
 interface ConversationStatusParts {
   store: ContextStore;
@@ -539,7 +467,7 @@ export async function conversationStatusOf(
   conversation: ConversationId,
 ): Promise<ConversationStatus> {
   const activity = await parts.queue.getTurnActivity(conversation);
-  if (activity === 'running') return { type: 'active', activeFlags: [] };
+  if (activity === 'running') return decideConversationStatus({ activity });
 
   // Opening an engine creates its chat, and a deleted chat's last turn
   // still publishes its status when it settles.
@@ -557,22 +485,9 @@ export async function conversationStatusOf(
   const streamId =
     thread?.lastTurnId ?? (head?.role === 'assistant' ? head.id : undefined);
   const stream = streamId ? await parts.streams.getStream(streamId) : undefined;
-  // A queued or running continuation carries the host's answer; once it
-  // ends, however it ended, the head's open tool calls wait again.
-  const continuing =
-    stream?.status === 'queued' || stream?.status === 'running';
-  const activeFlags =
-    !continuing && head?.role === 'assistant' ? activeFlagsOf(head) : [];
-  if (activity === 'queued' || activeFlags.length > 0) {
-    return { type: 'active', activeFlags };
-  }
-  if (stream?.status === 'failed') return { type: 'systemError' };
-  return { type: 'idle' };
-}
-
-function activeFlagsOf(message: UIMessage): ConversationActiveFlag[] {
-  const flags: ConversationActiveFlag[] = [];
-  if (hasUnansweredApprovals(message)) flags.push('waitingOnApproval');
-  if (hasPendingClientInput(message)) flags.push('waitingOnUserInput');
-  return flags;
+  return decideConversationStatus({
+    activity,
+    head,
+    lastTurn: stream && turnStatusOf[stream.status],
+  });
 }

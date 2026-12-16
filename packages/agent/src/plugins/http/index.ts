@@ -15,18 +15,9 @@ import z from 'zod';
 import { elementsSchema } from '@deepagents/elements';
 
 import type { AgentThreadLimitError } from '../../control-plane/agent-thread-limit-error.ts';
-import { agentTurnIdSchema } from '../../control-plane/agent-turn-id.ts';
-import type {
-  ConversationArchivedError,
-  ConversationNotArchivedError,
-} from '../../control-plane/conversation-archived-error.ts';
-import type { ConversationNotFoundError } from '../../control-plane/conversation-not-found-error.ts';
-import type { EmptySessionTitleError } from '../../control-plane/empty-session-title-error.ts';
 import type { MessageIdReusedError } from '../../control-plane/message-id-reused-error.ts';
 import type { StaleTurnError } from '../../control-plane/stale-turn-error.ts';
-import type { TurnNotFoundError } from '../../control-plane/turn-not-found-error.ts';
 import { isNamedError } from '../../is-named-error.ts';
-import type { ConversationId } from '../../mailbox/types.ts';
 import type {
   AgentHost,
   AgentObservation,
@@ -34,8 +25,17 @@ import type {
   AgentPluginInitialization,
   TurnCancellation,
 } from '../../runtime/agent-runtime.ts';
-import type { ChildProgress } from '../../runtime/conversation-status/child-progress.ts';
-import type { ConversationStatus } from '../../runtime/conversation-status/projector.ts';
+import { agentTurnIdSchema } from '../../sessions/agent-turn-id.ts';
+import type {
+  ConversationArchivedError,
+  ConversationNotArchivedError,
+} from '../../sessions/conversation-archived-error.ts';
+import type { ConversationId } from '../../sessions/conversation-id.ts';
+import type { ConversationNotFoundError } from '../../sessions/conversation-not-found-error.ts';
+import type { ChildProgress } from '../../sessions/conversation-status/child-progress.ts';
+import type { ConversationStatus } from '../../sessions/conversation-status/status.ts';
+import type { EmptySessionTitleError } from '../../sessions/empty-session-title-error.ts';
+import type { TurnNotFoundError } from '../../sessions/turn-not-found-error.ts';
 
 export type HttpEnv = { Variables: { userId: string } };
 

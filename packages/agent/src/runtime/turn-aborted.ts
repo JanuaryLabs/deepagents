@@ -4,7 +4,10 @@ import {
   user,
 } from '@deepagents/context';
 
-import { ModelOnlyContentKind, contentKindMetadata } from './content-kind.ts';
+import {
+  ModelOnlyContentKind,
+  contentKindMetadata,
+} from '../sessions/content-kind.ts';
 
 /** Codex's `TurnAborted::INTERRUPTED_GUIDANCE` (`core/src/context/turn_aborted.rs`). */
 const INTERRUPTED_GUIDANCE =

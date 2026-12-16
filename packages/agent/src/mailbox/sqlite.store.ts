@@ -2,6 +2,7 @@ import { transaction } from '@zukhruf/sqlite-transaction';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 
+import { type ConversationId } from '../sessions/conversation-id.ts';
 import { communicationSchema } from './communication-schema.ts';
 import { declaration } from './ddl.sqlite.ts';
 import {
@@ -10,7 +11,6 @@ import {
   MailboxStore,
 } from './store.ts';
 import {
-  type ConversationId,
   type InterAgentCommunication,
   InterAgentCommunicationTypes,
 } from './types.ts';

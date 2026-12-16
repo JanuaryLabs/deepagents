@@ -1,4 +1,4 @@
-import type { ConversationId } from '../mailbox/types.ts';
+import type { ConversationId } from './conversation-id.ts';
 
 /** A conversation the caller does not own reads as absent, so its owner never leaks. */
 export class ConversationNotFoundError extends Error {

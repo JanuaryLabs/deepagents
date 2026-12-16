@@ -6,7 +6,6 @@ import {
   ChatNotFoundError,
   ContextEngine,
   type ContextStore,
-  type StreamData,
   type StreamManager,
   type StreamPart,
   type StreamStatus,
@@ -18,27 +17,38 @@ import type { Clock } from '../clock.ts';
 import { Team } from '../collaboration/team.ts';
 import { AgentControlPlane } from '../control-plane/agent-control-plane.ts';
 import type { AgentDeclarationRegistry } from '../control-plane/agent-declaration-registry.ts';
-import { AgentDirectory } from '../control-plane/agent-directory.ts';
 import { AgentResidency } from '../control-plane/agent-residency.ts';
 import { AgentStatusProjector } from '../control-plane/agent-status-projector.ts';
-import { AgentThread } from '../control-plane/agent-thread.ts';
-import { AgentTurnId } from '../control-plane/agent-turn-id.ts';
-import {
-  ConversationArchivedError,
-  ConversationNotArchivedError,
-} from '../control-plane/conversation-archived-error.ts';
-import {
-  ConversationNotFoundError,
-  assertConversationOwner,
-} from '../control-plane/conversation-not-found-error.ts';
-import { EmptySessionTitleError } from '../control-plane/empty-session-title-error.ts';
 import { MailboxCoordinator } from '../mailbox/coordinator.ts';
 import type {
-  ConversationId,
   InterAgentCommunication,
   MessageDeliveryMode,
 } from '../mailbox/types.ts';
 import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
+import { AgentDirectory } from '../sessions/agent-directory.ts';
+import { AgentThread } from '../sessions/agent-thread.ts';
+import { AgentTurnId } from '../sessions/agent-turn-id.ts';
+import {
+  ConversationArchivedError,
+  ConversationNotArchivedError,
+} from '../sessions/conversation-archived-error.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
+import {
+  ConversationNotFoundError,
+  assertConversationOwner,
+} from '../sessions/conversation-not-found-error.ts';
+import type { ChildProgress } from '../sessions/conversation-status/child-progress.ts';
+import {
+  type ConversationStatus,
+  type ConversationStatusEvent,
+} from '../sessions/conversation-status/status.ts';
+import { EmptySessionTitleError } from '../sessions/empty-session-title-error.ts';
+import {
+  type SessionRead,
+  type SessionTurnStatus,
+  projectSession,
+} from '../sessions/session-read.ts';
+import { SessionTitles } from '../sessions/session-title.ts';
 import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
 import type { ZukhrufToolSet } from '../tool.ts';
 import type { TurnContext } from '../turn-context.ts';
@@ -46,22 +56,17 @@ import { AgentTurnExecutor } from './agent-turn-executor.ts';
 import { ApprovalController } from './approval-controller.ts';
 import { ConversationSandboxes } from './conversation-sandboxes.ts';
 import type { ConversationStatusChangeSource } from './conversation-status/change-source.ts';
-import type { ChildProgress } from './conversation-status/child-progress.ts';
-import {
-  type ConversationStatus,
-  type ConversationStatusEvent,
-  ConversationStatusProjector,
-} from './conversation-status/projector.ts';
+import { ConversationStatusProjector } from './conversation-status/projector.ts';
 import { PluginManager } from './plugin/plugin-manager.ts';
 import { SandboxIdleStop } from './sandbox-idle-stop.ts';
-import { type SessionRead, projectSession } from './session-read.ts';
-import { SessionTitles } from './session-title.ts';
 import {
   SHUTDOWN_TIMEOUT_MS,
   type TurnCancellation,
   TurnInterruption,
 } from './turn-interruption.ts';
 import { TurnSettlement } from './turn-settlement.ts';
+import { turnStatusOf } from './turn-status.ts';
+import { isUserQuestion } from './user-question.ts';
 
 export type { TurnCancellation } from './turn-interruption.ts';
 
@@ -320,7 +325,20 @@ export class AgentObservation {
       this.#turnStreams(),
     ]);
     return {
-      ...projectSession(this.#conversation, { chain, streams, current }),
+      ...projectSession(this.#conversation, {
+        chain,
+        streams,
+        ...(current
+          ? {
+              current: {
+                streamId: current.streamId,
+                ...(isUserQuestion(current)
+                  ? { question: current.message }
+                  : {}),
+              },
+            }
+          : {}),
+      }),
       status,
       ...(root?.archivedAt === undefined
         ? {}
@@ -329,7 +347,7 @@ export class AgentObservation {
   }
 
   async #turnStreams(): Promise<
-    Map<string, Pick<StreamData, 'status' | 'error'>>
+    Map<string, { status: SessionTurnStatus; error?: string }>
   > {
     const store = this.#streams.store;
     const prefix = AgentTurnId.prefixOf(this.#conversation);
@@ -339,14 +357,18 @@ export class AgentObservation {
         ids: await store.listStreamIds({ prefix, status }),
       })),
     );
-    const streams = new Map<string, Pick<StreamData, 'status' | 'error'>>();
+    const streams = new Map<
+      string,
+      { status: SessionTurnStatus; error?: string }
+    >();
     for (const { status, ids } of byStatus) {
       for (const id of ids) {
         const error =
-          status === 'failed'
-            ? ((await store.getStream(id))?.error ?? null)
-            : null;
-        streams.set(id, { status, error });
+          status === 'failed' ? (await store.getStream(id))?.error : undefined;
+        streams.set(id, {
+          status: turnStatusOf[status],
+          ...(typeof error === 'string' ? { error } : {}),
+        });
       }
     }
     return streams;

@@ -14,8 +14,12 @@ import {
 
 import type { AgentResidency } from '../control-plane/agent-residency.ts';
 import { AgentThreadLimitError } from '../control-plane/agent-thread-limit-error.ts';
-import type { ConversationId } from '../mailbox/types.ts';
 import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
+import {
+  hasUnansweredApprovals,
+  isPausedHead,
+} from '../sessions/approval-predicates.ts';
+import type { ConversationId } from '../sessions/conversation-id.ts';
 import type { ZukhrufToolSet } from '../tool.ts';
 
 export interface ApprovalControllerOptions {
@@ -25,41 +29,6 @@ export interface ApprovalControllerOptions {
 }
 
 type ApprovalToolPart = DynamicToolUIPart | ToolUIPart;
-
-/** The head assistant message holds a tool call the host has not approved or denied. */
-export function hasUnansweredApprovals(message: UIMessage): boolean {
-  return message.parts.some(
-    (part) => isToolUIPart(part) && part.state === 'approval-requested',
-  );
-}
-
-/**
- * The head assistant message holds a tool call whose output must come from
- * outside the runtime. A turn writes its assistant message at each step's
- * end, after the step's server-side tools executed, so `input-available` at
- * a head whose turn is not running is a client tool.
- */
-export function hasPendingClientInput(message: UIMessage): boolean {
-  return message.parts.some(
-    (part) => isToolUIPart(part) && part.state === 'input-available',
-  );
-}
-
-const SETTLED_TOOL_STATES = new Set([
-  'output-available',
-  'output-error',
-  'output-denied',
-]);
-
-/** The head is an assistant message with a tool call that has not settled: it waits on the host or a client. */
-export function isPausedHead(message: UIMessage | undefined): boolean {
-  return (
-    message?.role === 'assistant' &&
-    message.parts.some(
-      (part) => isToolUIPart(part) && !SETTLED_TOOL_STATES.has(part.state),
-    )
-  );
-}
 
 /** Durable approval-response and continuation state machine. */
 export class ApprovalController {
