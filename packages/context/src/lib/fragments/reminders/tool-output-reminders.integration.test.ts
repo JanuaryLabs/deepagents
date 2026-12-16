@@ -4,6 +4,7 @@ import type {
   LanguageModelV4Prompt,
   LanguageModelV4StreamPart,
 } from '@ai-sdk/provider';
+import type { ToolResultOutput } from '@ai-sdk/provider-utils';
 import {
   type ToolSet,
   type UIMessage,
@@ -44,6 +45,14 @@ import {
 } from '../../../../test/helpers/stream-results.ts';
 import { usage } from '../../../../test/helpers/usage.ts';
 import { isUIMessage, requireUIMessage } from '../../ui-message-guards.ts';
+
+// typescript-eslint's no-deprecated reports `type` in a literal whose
+// contextual type is the whole content union, whose file-data and image-data
+// members are deprecated, so each file part names its own member.
+type FileContent = Extract<
+  Extract<ToolResultOutput, { type: 'content' }>['value'][number],
+  { type: 'file' }
+>;
 
 type StepSpec = { tool: string; input?: string } | { text: string };
 
@@ -305,7 +314,7 @@ const contentTool = tool({
         mediaType: 'text/plain',
         filename: 'artifact.txt',
         providerOptions: { test: { projection: 'content' } },
-      },
+      } satisfies FileContent,
     ],
   }),
 });

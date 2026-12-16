@@ -1,10 +1,5 @@
 import { type Adapter } from '../adapter.ts';
-import { type ColumnStatsGroundingConfig } from '../groundings/column-stats.grounding.ts';
 import { type ColumnValuesGroundingConfig } from '../groundings/column-values.grounding.ts';
-import { type ConstraintGroundingConfig } from '../groundings/constraint.grounding.ts';
-import { type IndexesGroundingConfig } from '../groundings/indexes.grounding.ts';
-import { type InfoGroundingConfig } from '../groundings/info.grounding.ts';
-import { type RowCountGroundingConfig } from '../groundings/row-count.grounding.ts';
 import { type TableGroundingConfig } from '../groundings/table.grounding.ts';
 import type { ViewGroundingConfig } from '../groundings/view.grounding.ts';
 import { SqliteColumnStatsGrounding } from './column-stats.sqlite.grounding.ts';
@@ -24,8 +19,8 @@ export function tables(config: TableGroundingConfig = {}) {
   return (adapter: Adapter) => new SqliteTableGrounding(adapter, config);
 }
 
-export function info(config: InfoGroundingConfig = {}) {
-  return (adapter: Adapter) => new SqliteInfoGrounding(adapter, config);
+export function info() {
+  return (adapter: Adapter) => new SqliteInfoGrounding(adapter);
 }
 
 export function views(config: ViewGroundingConfig = {}) {
@@ -34,9 +29,9 @@ export function views(config: ViewGroundingConfig = {}) {
   };
 }
 
-export function columnStats(config: ColumnStatsGroundingConfig = {}) {
+export function columnStats() {
   return (adapter: Adapter) => {
-    return new SqliteColumnStatsGrounding(adapter, config);
+    return new SqliteColumnStatsGrounding(adapter);
   };
 }
 
@@ -46,21 +41,21 @@ export function columnValues(config: ColumnValuesGroundingConfig = {}) {
   };
 }
 
-export function indexes(config: IndexesGroundingConfig = {}) {
+export function indexes() {
   return (adapter: Adapter) => {
-    return new SqliteIndexesGrounding(adapter, config);
+    return new SqliteIndexesGrounding(adapter);
   };
 }
 
-export function rowCount(config: RowCountGroundingConfig = {}) {
+export function rowCount() {
   return (adapter: Adapter) => {
-    return new SqliteRowCountGrounding(adapter, config);
+    return new SqliteRowCountGrounding(adapter);
   };
 }
 
-export function constraints(config: ConstraintGroundingConfig = {}) {
+export function constraints() {
   return (adapter: Adapter) => {
-    return new SqliteConstraintGrounding(adapter, config);
+    return new SqliteConstraintGrounding(adapter);
   };
 }
 

@@ -1,4 +1,5 @@
 import { PostgresStore } from '@zukhruf/mutex/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import { Client } from 'eve/client';
 import assert from 'node:assert/strict';
@@ -6,7 +7,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { PostgresStoreDatabase } from '@deepagents/context';
 import {
   RetentionNotDefaultError,
   SessionMirror,
@@ -25,9 +25,9 @@ import {
 /** A pool on the test's database, with the mirror's tables and the leader lock installed, ended on disposal. */
 async function mirrorPool(connectionString: string) {
   const pool = new pg.Pool({ connectionString, max: 4 });
-  const { session } = new PostgresStoreDatabase(pool);
-  await SessionMirror.declaration().apply(session, { rows: 'keep' });
-  await PostgresStore.install(session);
+  const queryable = new NodePostgresQueryable(pool);
+  await SessionMirror.declaration().apply(queryable, { rows: 'keep' });
+  await PostgresStore.install(queryable);
   return Object.assign(pool, {
     async [Symbol.asyncDispose]() {
       await pool.end();

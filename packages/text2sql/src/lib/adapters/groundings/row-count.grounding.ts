@@ -3,13 +3,6 @@ import { AbstractGrounding } from './abstract.grounding.ts';
 import type { GroundingContext } from './context.ts';
 
 /**
- * Configuration for RowCountGrounding.
- */
-export interface RowCountGroundingConfig {
-  // Future: filter which tables to count
-}
-
-/**
  * Abstract base class for row count grounding.
  *
  * Reads tables from the context and annotates them with row counts and size hints.
@@ -19,7 +12,7 @@ export interface RowCountGroundingConfig {
  * - `getRowCount()` - get row count for a table
  */
 export abstract class RowCountGrounding extends AbstractGrounding {
-  constructor(config: RowCountGroundingConfig = {}) {
+  constructor() {
     super('rowCount', 'row_counts');
   }
 

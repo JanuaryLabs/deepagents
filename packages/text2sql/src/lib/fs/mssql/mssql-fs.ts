@@ -1,5 +1,9 @@
 import type { SqlServerDeclaration } from '@zukhruf/schema-drift/sqlserver';
 import type {
+  SqlServerParameter,
+  SqlServerQueryable,
+} from '@zukhruf/sql/sqlserver';
+import type {
   BufferEncoding,
   CpOptions,
   FileContent,
@@ -8,12 +12,8 @@ import type {
   MkdirOptions,
   RmOptions,
 } from 'just-bash';
-import type { ConnectionPool, IResult, Transaction, config } from 'mssql';
-import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import z from 'zod';
-
-import { sqlServerSession } from '@deepagents/context';
 
 import { bigintColumn, entryType } from '../columns.ts';
 import { declaration } from './ddl.mssql-fs.ts';
@@ -34,8 +34,12 @@ interface DirentEntry {
 }
 
 export interface MssqlFsOptions {
-  /** SQL Server connection pool or configuration. Can be a connection string, config object, or existing ConnectionPool. */
-  pool: config | string | ConnectionPool;
+  /**
+   * Where the file system runs its SQL: a `SqlServerDataSource` of
+   * `@zukhruf/sql/sqlserver`, or another implementation of its port. The
+   * host owns it and disposes of it.
+   */
+  queryable: SqlServerQueryable;
   /** Root path prefix for all operations */
   root: string;
   /** Chunk size for large files in bytes (default: 1MB) */
@@ -47,7 +51,7 @@ export interface MssqlFsOptions {
   schema?: string;
 }
 
-// Row shapes as mssql returns them for ddl.mssql-fs.ts: INT as a number,
+// Row shapes as @zukhruf/sql (mssql over tedious) returns them for ddl.mssql-fs.ts: INT as a number,
 // BIGINT as a string (see bigintColumn), NVARCHAR as a string and VARBINARY as
 // a Buffer.
 
@@ -89,43 +93,23 @@ const dataRow = chunkRow.pick({ data: true });
 
 function rowsOf<Row extends z.ZodType>(
   row: Row,
-  result: IResult<unknown>,
+  rows: readonly unknown[],
 ): z.output<Row>[] {
-  return z.array(row).parse(result.recordset);
+  return z.array(row).parse(rows);
 }
 
 export class MssqlFs implements IFileSystem {
-  #pool: ConnectionPool;
+  #queryable: SqlServerQueryable;
   #chunkSize: number;
   #root: string;
   #schema: string;
-  #ownsPool: boolean;
 
   private constructor(options: MssqlFsOptions, schema: string) {
     this.#chunkSize = options.chunkSize ?? 1024 * 1024;
     this.#schema = schema;
     const normalizedRoot = this.#normalizeRoot(options.root);
     this.#root = normalizedRoot === '/' ? '' : normalizedRoot;
-
-    const mssql = MssqlFs.#requireMssql();
-    if (options.pool instanceof mssql.ConnectionPool) {
-      this.#pool = options.pool;
-      this.#ownsPool = false;
-    } else {
-      this.#pool = new mssql.ConnectionPool(options.pool);
-      this.#ownsPool = true;
-    }
-  }
-
-  static #requireMssql(): typeof import('mssql') {
-    try {
-      const require = createRequire(import.meta.url);
-      return require('mssql');
-    } catch {
-      throw new Error(
-        'MssqlFs requires the "mssql" package. Install it with: npm install mssql',
-      );
-    }
+    this.#queryable = options.queryable;
   }
 
   #t(name: string): string {
@@ -148,20 +132,12 @@ export class MssqlFs implements IFileSystem {
     const schema = options.schema ?? 'dbo';
     const tables = MssqlFs.declaration(schema);
     const fs = new MssqlFs(options, schema);
-    try {
-      await fs.#initialize(tables);
-    } catch (error) {
-      await fs.close();
-      throw error;
-    }
+    await fs.#initialize(tables);
     return fs;
   }
 
   async #initialize(tables: SqlServerDeclaration): Promise<void> {
-    if (this.#ownsPool) {
-      await this.#pool.connect();
-    }
-    await tables.check(sqlServerSession(this.#pool));
+    await tables.check(this.#queryable);
 
     await this.#ensureDirectory('/');
 
@@ -184,7 +160,7 @@ export class MssqlFs implements IFileSystem {
   // UPDLOCK, HOLDLOCK holds the key range until the statement ends, so
   // openers that race to write one directory insert it once.
   async #ensureDirectory(p: string): Promise<void> {
-    await this.#exec(
+    await this.#query(
       `INSERT INTO ${this.#t('fs_entries')} (path, type, mode, size, mtime)
        SELECT @p0, 'directory', 493, 0, @p1
        WHERE NOT EXISTS (SELECT 1 FROM ${this.#t('fs_entries')} WITH (UPDLOCK, HOLDLOCK) WHERE path = @p0)`,
@@ -192,37 +168,29 @@ export class MssqlFs implements IFileSystem {
     );
   }
 
-  #query(sql: string, params?: unknown[]): Promise<IResult<unknown>> {
-    const request = this.#pool.request();
-    params?.forEach((value, index) => {
-      request.input(`p${index}`, value);
-    });
-    return request.query(sql);
+  /** Converts positional params to SQL Server named params (@p0, @p1, ...). */
+  #query(
+    sql: string,
+    params: readonly SqlServerParameter[] = [],
+  ): Promise<readonly unknown[]> {
+    return this.#queryable.query(
+      sql,
+      Object.fromEntries(params.map((value, index) => [`p${index}`, value])),
+    );
   }
 
-  async #exec(sql: string, params?: unknown[]): Promise<number> {
-    const request = this.#pool.request();
-    params?.forEach((value, index) => {
-      request.input(`p${index}`, value);
-    });
-    const result = await request.query(sql);
-    return result.rowsAffected[0] ?? 0;
-  }
-
+  /**
+   * Runs `work` in a transaction and gives what it returned. The transaction
+   * commits when `work` resolves and rolls back when it throws.
+   */
   async #useTransaction<T>(
-    fn: (transaction: Transaction) => Promise<T>,
+    work: (transaction: SqlServerQueryable) => Promise<T>,
   ): Promise<T> {
-    const mssql = MssqlFs.#requireMssql();
-    const transaction = new mssql.Transaction(this.#pool);
-    try {
-      await transaction.begin();
-      const result = await fn(transaction);
-      await transaction.commit();
-      return result;
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
-    }
+    let result!: T;
+    await this.#queryable.transaction(async (transaction) => {
+      result = await work(transaction);
+    });
+    return result;
   }
 
   #normalizeRoot(root: string): string {
@@ -265,28 +233,25 @@ export class MssqlFs implements IFileSystem {
 
   async #ensureParentExists(
     filePath: string,
-    transaction: Transaction,
+    transaction: SqlServerQueryable,
   ): Promise<void> {
     const parent = this.#dirname(filePath);
     const rootPath = this.#root || '/';
     if (parent === rootPath || parent === '/') return;
 
-    const request = transaction.request();
-    request.input('p0', parent);
     const [entry] = rowsOf(
       typeRow,
-      await request.query(
+      await transaction.query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
+        { p0: parent },
       ),
     );
 
     if (!entry) {
       await this.#ensureParentExists(parent, transaction);
-      const insertReq = transaction.request();
-      insertReq.input('p0', parent);
-      insertReq.input('p1', Date.now());
-      await insertReq.query(
+      await transaction.query(
         `INSERT INTO ${this.#t('fs_entries')} (path, type, mode, size, mtime) VALUES (@p0, 'directory', 493, 0, @p1)`,
+        { p0: parent, p1: Date.now() },
       );
     } else if (entry.type !== 'directory') {
       throw new Error(`mkdir: parent is not a directory: ${parent}`);
@@ -296,12 +261,11 @@ export class MssqlFs implements IFileSystem {
   async #writeChunks(
     filePath: string,
     content: Uint8Array,
-    transaction: Transaction,
+    transaction: SqlServerQueryable,
   ): Promise<void> {
-    const deleteReq = transaction.request();
-    deleteReq.input('p0', filePath);
-    await deleteReq.query(
+    await transaction.query(
       `DELETE FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+      { p0: filePath },
     );
 
     for (let i = 0; i < content.length; i += this.#chunkSize) {
@@ -309,25 +273,26 @@ export class MssqlFs implements IFileSystem {
         i,
         Math.min(i + this.#chunkSize, content.length),
       );
-      const insertReq = transaction.request();
-      insertReq.input('p0', filePath);
-      insertReq.input('p1', Math.floor(i / this.#chunkSize));
-      insertReq.input('p2', Buffer.from(chunk));
-      await insertReq.query(
+      await transaction.query(
         `INSERT INTO ${this.#t('fs_chunks')} (path, chunkIndex, data) VALUES (@p0, @p1, @p2)`,
+        {
+          p0: filePath,
+          p1: Math.floor(i / this.#chunkSize),
+          p2: Buffer.from(chunk),
+        },
       );
     }
   }
 
   async #readChunks(
     filePath: string,
-    transaction?: Transaction,
+    transaction?: SqlServerQueryable,
   ): Promise<Uint8Array> {
     const sql = `SELECT data FROM ${this.#t('fs_chunks')} WHERE path = @p0 ORDER BY chunkIndex`;
     const rows = rowsOf(
       dataRow,
       transaction
-        ? await transaction.request().input('p0', filePath).query(sql)
+        ? await transaction.query(sql, { p0: filePath })
         : await this.#query(sql, [filePath]),
     );
 
@@ -380,12 +345,6 @@ export class MssqlFs implements IFileSystem {
       return content;
     }
     return new Uint8Array(Buffer.from(content, encoding ?? 'utf8'));
-  }
-
-  async close(): Promise<void> {
-    if (this.#ownsPool) {
-      await this.#pool.close();
-    }
   }
 
   // ============================================================================
@@ -457,12 +416,8 @@ export class MssqlFs implements IFileSystem {
     await this.#useTransaction(async (transaction) => {
       await this.#ensureParentExists(prefixed, transaction);
 
-      const request = transaction.request();
-      request.input('p0', prefixed);
-      request.input('p1', data.length);
-      request.input('p2', Date.now());
-
-      await request.query(`
+      await transaction.query(
+        `
         MERGE ${this.#t('fs_entries')} AS target
         USING (SELECT @p0 AS path) AS source
         ON target.path = source.path
@@ -471,7 +426,9 @@ export class MssqlFs implements IFileSystem {
         WHEN NOT MATCHED THEN
           INSERT (path, type, mode, size, mtime)
           VALUES (@p0, 'file', 420, @p1, @p2);
-      `);
+      `,
+        { p0: prefixed, p1: data.length, p2: Date.now() },
+      );
 
       await this.#writeChunks(prefixed, data, transaction);
     });
@@ -490,12 +447,11 @@ export class MssqlFs implements IFileSystem {
     await this.#useTransaction(async (transaction) => {
       await this.#ensureParentExists(prefixed, transaction);
 
-      const checkReq = transaction.request();
-      checkReq.input('p0', prefixed);
       const [entry] = rowsOf(
         typeRow,
-        await checkReq.query(
+        await transaction.query(
           `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
+          { p0: prefixed },
         ),
       );
 
@@ -510,12 +466,8 @@ export class MssqlFs implements IFileSystem {
       combined.set(existing, 0);
       combined.set(newData, existing.length);
 
-      const upsertReq = transaction.request();
-      upsertReq.input('p0', prefixed);
-      upsertReq.input('p1', combined.length);
-      upsertReq.input('p2', Date.now());
-
-      await upsertReq.query(`
+      await transaction.query(
+        `
         MERGE ${this.#t('fs_entries')} AS target
         USING (SELECT @p0 AS path) AS source
         ON target.path = source.path
@@ -524,7 +476,9 @@ export class MssqlFs implements IFileSystem {
         WHEN NOT MATCHED THEN
           INSERT (path, type, mode, size, mtime)
           VALUES (@p0, 'file', 420, @p1, @p2);
-      `);
+      `,
+        { p0: prefixed, p1: combined.length, p2: Date.now() },
+      );
 
       await this.#writeChunks(prefixed, combined, transaction);
     });
@@ -624,21 +578,18 @@ export class MssqlFs implements IFileSystem {
 
         for (const segment of segments) {
           currentPath = path.posix.join(currentPath, segment);
-          const checkReq = transaction.request();
-          checkReq.input('p0', currentPath);
           const [exists] = rowsOf(
             typeRow,
-            await checkReq.query(
+            await transaction.query(
               `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
+              { p0: currentPath },
             ),
           );
 
           if (!exists) {
-            const insertReq = transaction.request();
-            insertReq.input('p0', currentPath);
-            insertReq.input('p1', Date.now());
-            await insertReq.query(
+            await transaction.query(
               `INSERT INTO ${this.#t('fs_entries')} (path, type, mode, size, mtime) VALUES (@p0, 'directory', 493, 0, @p1)`,
+              { p0: currentPath, p1: Date.now() },
             );
           } else if (exists.type !== 'directory') {
             throw new Error(`mkdir: not a directory: ${currentPath}`);
@@ -646,12 +597,11 @@ export class MssqlFs implements IFileSystem {
         }
       } else {
         const parent = this.#dirname(prefixed);
-        const parentReq = transaction.request();
-        parentReq.input('p0', parent);
         const [parentEntry] = rowsOf(
           typeRow,
-          await parentReq.query(
+          await transaction.query(
             `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
+            { p0: parent },
           ),
         );
 
@@ -662,11 +612,9 @@ export class MssqlFs implements IFileSystem {
           throw new Error(`mkdir: parent is not a directory: ${parent}`);
         }
 
-        const insertReq = transaction.request();
-        insertReq.input('p0', prefixed);
-        insertReq.input('p1', Date.now());
-        await insertReq.query(
+        await transaction.query(
           `INSERT INTO ${this.#t('fs_entries')} (path, type, mode, size, mtime) VALUES (@p0, 'directory', 493, 0, @p1)`,
+          { p0: prefixed, p1: Date.now() },
         );
       }
     });
@@ -768,12 +716,11 @@ export class MssqlFs implements IFileSystem {
 
     await this.#useTransaction(async (transaction) => {
       if (entry.type === 'directory') {
-        const childrenReq = transaction.request();
-        childrenReq.input('p0', prefixed);
         const children = rowsOf(
           existsRow,
-          await childrenReq.query(
+          await transaction.query(
             `SELECT CASE WHEN EXISTS(SELECT 1 FROM ${this.#t('fs_entries')} WHERE path LIKE @p0 + '/%') THEN 1 ELSE 0 END as [exists]`,
+            { p0: prefixed },
           ),
         );
 
@@ -781,16 +728,14 @@ export class MssqlFs implements IFileSystem {
           throw new Error(`ENOTEMPTY: directory not empty: ${filePath}`);
         }
 
-        const deleteReq = transaction.request();
-        deleteReq.input('p0', prefixed);
-        await deleteReq.query(
+        await transaction.query(
           `DELETE FROM ${this.#t('fs_entries')} WHERE path = @p0 OR path LIKE @p0 + '/%'`,
+          { p0: prefixed },
         );
       } else {
-        const deleteReq = transaction.request();
-        deleteReq.input('p0', prefixed);
-        await deleteReq.query(
+        await transaction.query(
           `DELETE FROM ${this.#t('fs_entries')} WHERE path = @p0`,
+          { p0: prefixed },
         );
       }
     });
@@ -822,12 +767,11 @@ export class MssqlFs implements IFileSystem {
       await this.#ensureParentExists(destPrefixed, transaction);
 
       if (srcEntry.type === 'directory') {
-        const allEntriesReq = transaction.request();
-        allEntriesReq.input('p0', srcPrefixed);
         const allEntries = rowsOf(
           entryRow,
-          await allEntriesReq.query(
+          await transaction.query(
             `SELECT * FROM ${this.#t('fs_entries')} WHERE path = @p0 OR path LIKE @p0 + '/%'`,
+            { p0: srcPrefixed },
           ),
         );
 
@@ -835,15 +779,8 @@ export class MssqlFs implements IFileSystem {
           const relativePath = path.posix.relative(srcPrefixed, entry.path);
           const newPath = path.posix.join(destPrefixed, relativePath);
 
-          const insertReq = transaction.request();
-          insertReq.input('p0', newPath);
-          insertReq.input('p1', entry.type);
-          insertReq.input('p2', entry.mode);
-          insertReq.input('p3', entry.size);
-          insertReq.input('p4', Date.now());
-          insertReq.input('p5', entry.symlinkTarget);
-
-          await insertReq.query(`
+          await transaction.query(
+            `
             MERGE ${this.#t('fs_entries')} AS target
             USING (SELECT @p0 AS path) AS source
             ON target.path = source.path
@@ -852,45 +789,42 @@ export class MssqlFs implements IFileSystem {
             WHEN NOT MATCHED THEN
               INSERT (path, type, mode, size, mtime, symlinkTarget)
               VALUES (@p0, @p1, @p2, @p3, @p4, @p5);
-          `);
+          `,
+            {
+              p0: newPath,
+              p1: entry.type,
+              p2: entry.mode,
+              p3: entry.size,
+              p4: Date.now(),
+              p5: entry.symlinkTarget,
+            },
+          );
 
           if (entry.type === 'file') {
-            const deleteChunksReq = transaction.request();
-            deleteChunksReq.input('p0', newPath);
-            await deleteChunksReq.query(
+            await transaction.query(
               `DELETE FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+              { p0: newPath },
             );
 
-            const chunksReq = transaction.request();
-            chunksReq.input('p0', entry.path);
             const chunks = rowsOf(
               chunkRow,
-              await chunksReq.query(
+              await transaction.query(
                 `SELECT chunkIndex, data FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+                { p0: entry.path },
               ),
             );
 
             for (const chunk of chunks) {
-              const chunkInsertReq = transaction.request();
-              chunkInsertReq.input('p0', newPath);
-              chunkInsertReq.input('p1', chunk.chunkIndex);
-              chunkInsertReq.input('p2', chunk.data);
-              await chunkInsertReq.query(
+              await transaction.query(
                 `INSERT INTO ${this.#t('fs_chunks')} (path, chunkIndex, data) VALUES (@p0, @p1, @p2)`,
+                { p0: newPath, p1: chunk.chunkIndex, p2: chunk.data },
               );
             }
           }
         }
       } else {
-        const insertReq = transaction.request();
-        insertReq.input('p0', destPrefixed);
-        insertReq.input('p1', srcEntry.type);
-        insertReq.input('p2', srcEntry.mode);
-        insertReq.input('p3', srcEntry.size);
-        insertReq.input('p4', Date.now());
-        insertReq.input('p5', srcEntry.symlinkTarget);
-
-        await insertReq.query(`
+        await transaction.query(
+          `
           MERGE ${this.#t('fs_entries')} AS target
           USING (SELECT @p0 AS path) AS source
           ON target.path = source.path
@@ -899,31 +833,35 @@ export class MssqlFs implements IFileSystem {
           WHEN NOT MATCHED THEN
             INSERT (path, type, mode, size, mtime, symlinkTarget)
             VALUES (@p0, @p1, @p2, @p3, @p4, @p5);
-        `);
+        `,
+          {
+            p0: destPrefixed,
+            p1: srcEntry.type,
+            p2: srcEntry.mode,
+            p3: srcEntry.size,
+            p4: Date.now(),
+            p5: srcEntry.symlinkTarget,
+          },
+        );
 
         if (srcEntry.type === 'file') {
-          const chunksReq = transaction.request();
-          chunksReq.input('p0', srcPrefixed);
           const chunks = rowsOf(
             chunkRow,
-            await chunksReq.query(
+            await transaction.query(
               `SELECT chunkIndex, data FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+              { p0: srcPrefixed },
             ),
           );
 
-          const deleteChunksReq = transaction.request();
-          deleteChunksReq.input('p0', destPrefixed);
-          await deleteChunksReq.query(
+          await transaction.query(
             `DELETE FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+            { p0: destPrefixed },
           );
 
           for (const chunk of chunks) {
-            const chunkInsertReq = transaction.request();
-            chunkInsertReq.input('p0', destPrefixed);
-            chunkInsertReq.input('p1', chunk.chunkIndex);
-            chunkInsertReq.input('p2', chunk.data);
-            await chunkInsertReq.query(
+            await transaction.query(
               `INSERT INTO ${this.#t('fs_chunks')} (path, chunkIndex, data) VALUES (@p0, @p1, @p2)`,
+              { p0: destPrefixed, p1: chunk.chunkIndex, p2: chunk.data },
             );
           }
         }
@@ -957,34 +895,25 @@ export class MssqlFs implements IFileSystem {
       await this.#ensureParentExists(destPrefixed, transaction);
 
       if (srcEntry.type === 'directory') {
-        const allEntriesReq = transaction.request();
-        allEntriesReq.input('p0', srcPrefixed);
         const allEntries = rowsOf(
           entryRow,
-          await allEntriesReq.query(
+          await transaction.query(
             `SELECT * FROM ${this.#t('fs_entries')} WHERE path = @p0 OR path LIKE @p0 + '/%' ORDER BY path DESC`,
+            { p0: srcPrefixed },
           ),
         );
 
-        const destDeleteReq = transaction.request();
-        destDeleteReq.input('dp0', destPrefixed);
-        await destDeleteReq.query(
+        await transaction.query(
           `DELETE FROM ${this.#t('fs_entries')} WHERE path = @dp0 OR path LIKE @dp0 + '/%'`,
+          { dp0: destPrefixed },
         );
 
         for (const entry of allEntries.toReversed()) {
           const relativePath = path.posix.relative(srcPrefixed, entry.path);
           const newPath = path.posix.join(destPrefixed, relativePath);
 
-          const insertReq = transaction.request();
-          insertReq.input('p0', newPath);
-          insertReq.input('p1', entry.type);
-          insertReq.input('p2', entry.mode);
-          insertReq.input('p3', entry.size);
-          insertReq.input('p4', Date.now());
-          insertReq.input('p5', entry.symlinkTarget);
-
-          await insertReq.query(`
+          await transaction.query(
+            `
             MERGE ${this.#t('fs_entries')} AS target
             USING (SELECT @p0 AS path) AS source
             ON target.path = source.path
@@ -993,51 +922,47 @@ export class MssqlFs implements IFileSystem {
             WHEN NOT MATCHED THEN
               INSERT (path, type, mode, size, mtime, symlinkTarget)
               VALUES (@p0, @p1, @p2, @p3, @p4, @p5);
-          `);
+          `,
+            {
+              p0: newPath,
+              p1: entry.type,
+              p2: entry.mode,
+              p3: entry.size,
+              p4: Date.now(),
+              p5: entry.symlinkTarget,
+            },
+          );
 
           if (entry.type === 'file') {
-            const deleteChunksReq = transaction.request();
-            deleteChunksReq.input('p0', newPath);
-            await deleteChunksReq.query(
+            await transaction.query(
               `DELETE FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+              { p0: newPath },
             );
 
-            const chunksReq = transaction.request();
-            chunksReq.input('p0', entry.path);
             const chunks = rowsOf(
               chunkRow,
-              await chunksReq.query(
+              await transaction.query(
                 `SELECT chunkIndex, data FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+                { p0: entry.path },
               ),
             );
 
             for (const chunk of chunks) {
-              const chunkInsertReq = transaction.request();
-              chunkInsertReq.input('p0', newPath);
-              chunkInsertReq.input('p1', chunk.chunkIndex);
-              chunkInsertReq.input('p2', chunk.data);
-              await chunkInsertReq.query(
+              await transaction.query(
                 `INSERT INTO ${this.#t('fs_chunks')} (path, chunkIndex, data) VALUES (@p0, @p1, @p2)`,
+                { p0: newPath, p1: chunk.chunkIndex, p2: chunk.data },
               );
             }
           }
         }
 
-        const deleteReq = transaction.request();
-        deleteReq.input('p0', srcPrefixed);
-        await deleteReq.query(
+        await transaction.query(
           `DELETE FROM ${this.#t('fs_entries')} WHERE path = @p0 OR path LIKE @p0 + '/%'`,
+          { p0: srcPrefixed },
         );
       } else {
-        const insertReq = transaction.request();
-        insertReq.input('p0', destPrefixed);
-        insertReq.input('p1', srcEntry.type);
-        insertReq.input('p2', srcEntry.mode);
-        insertReq.input('p3', srcEntry.size);
-        insertReq.input('p4', Date.now());
-        insertReq.input('p5', srcEntry.symlinkTarget);
-
-        await insertReq.query(`
+        await transaction.query(
+          `
           MERGE ${this.#t('fs_entries')} AS target
           USING (SELECT @p0 AS path) AS source
           ON target.path = source.path
@@ -1046,39 +971,42 @@ export class MssqlFs implements IFileSystem {
           WHEN NOT MATCHED THEN
             INSERT (path, type, mode, size, mtime, symlinkTarget)
             VALUES (@p0, @p1, @p2, @p3, @p4, @p5);
-        `);
+        `,
+          {
+            p0: destPrefixed,
+            p1: srcEntry.type,
+            p2: srcEntry.mode,
+            p3: srcEntry.size,
+            p4: Date.now(),
+            p5: srcEntry.symlinkTarget,
+          },
+        );
 
         if (srcEntry.type === 'file') {
-          const deleteChunksReq = transaction.request();
-          deleteChunksReq.input('p0', destPrefixed);
-          await deleteChunksReq.query(
+          await transaction.query(
             `DELETE FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+            { p0: destPrefixed },
           );
 
-          const chunksReq = transaction.request();
-          chunksReq.input('p0', srcPrefixed);
           const chunks = rowsOf(
             chunkRow,
-            await chunksReq.query(
+            await transaction.query(
               `SELECT chunkIndex, data FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+              { p0: srcPrefixed },
             ),
           );
 
           for (const chunk of chunks) {
-            const chunkInsertReq = transaction.request();
-            chunkInsertReq.input('p0', destPrefixed);
-            chunkInsertReq.input('p1', chunk.chunkIndex);
-            chunkInsertReq.input('p2', chunk.data);
-            await chunkInsertReq.query(
+            await transaction.query(
               `INSERT INTO ${this.#t('fs_chunks')} (path, chunkIndex, data) VALUES (@p0, @p1, @p2)`,
+              { p0: destPrefixed, p1: chunk.chunkIndex, p2: chunk.data },
             );
           }
         }
 
-        const deleteReq = transaction.request();
-        deleteReq.input('p0', srcPrefixed);
-        await deleteReq.query(
+        await transaction.query(
           `DELETE FROM ${this.#t('fs_entries')} WHERE path = @p0`,
+          { p0: srcPrefixed },
         );
       }
     });
@@ -1128,12 +1056,12 @@ export class MssqlFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const result = await this.#exec(
-      `UPDATE ${this.#t('fs_entries')} SET mtime = @p0 WHERE path = @p1`,
+    const updated = await this.#query(
+      `UPDATE ${this.#t('fs_entries')} SET mtime = @p0 OUTPUT INSERTED.path WHERE path = @p1`,
       [mtime.getTime(), resolved],
     );
 
-    if (result === 0) {
+    if (updated.length === 0) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
     }
   }
@@ -1142,12 +1070,12 @@ export class MssqlFs implements IFileSystem {
     const normalized = this.#normalizePath(filePath);
     const prefixed = this.#prefixPath(normalized);
 
-    const result = await this.#exec(
-      `UPDATE ${this.#t('fs_entries')} SET mode = @p0 WHERE path = @p1`,
+    const updated = await this.#query(
+      `UPDATE ${this.#t('fs_entries')} SET mode = @p0 OUTPUT INSERTED.path WHERE path = @p1`,
       [mode, prefixed],
     );
 
-    if (result === 0) {
+    if (updated.length === 0) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
     }
   }
@@ -1170,13 +1098,10 @@ export class MssqlFs implements IFileSystem {
     await this.#useTransaction(async (transaction) => {
       await this.#ensureParentExists(prefixed, transaction);
 
-      const insertReq = transaction.request();
-      insertReq.input('p0', prefixed);
-      insertReq.input('p1', Date.now());
-      insertReq.input('p2', target);
-      await insertReq.query(
+      await transaction.query(
         `INSERT INTO ${this.#t('fs_entries')} (path, type, mode, size, mtime, symlinkTarget)
          VALUES (@p0, 'symlink', 511, 0, @p1, @p2)`,
+        { p0: prefixed, p1: Date.now(), p2: target },
       );
     });
   }
@@ -1217,32 +1142,29 @@ export class MssqlFs implements IFileSystem {
     await this.#useTransaction(async (transaction) => {
       await this.#ensureParentExists(destPrefixed, transaction);
 
-      const insertReq = transaction.request();
-      insertReq.input('p0', destPrefixed);
-      insertReq.input('p1', srcEntry.mode);
-      insertReq.input('p2', srcEntry.size);
-      insertReq.input('p3', Date.now());
-      await insertReq.query(
+      await transaction.query(
         `INSERT INTO ${this.#t('fs_entries')} (path, type, mode, size, mtime)
          VALUES (@p0, 'file', @p1, @p2, @p3)`,
+        {
+          p0: destPrefixed,
+          p1: srcEntry.mode,
+          p2: srcEntry.size,
+          p3: Date.now(),
+        },
       );
 
-      const chunksReq = transaction.request();
-      chunksReq.input('p0', srcPrefixed);
       const chunks = rowsOf(
         chunkRow,
-        await chunksReq.query(
+        await transaction.query(
           `SELECT chunkIndex, data FROM ${this.#t('fs_chunks')} WHERE path = @p0`,
+          { p0: srcPrefixed },
         ),
       );
 
       for (const chunk of chunks) {
-        const chunkInsertReq = transaction.request();
-        chunkInsertReq.input('p0', destPrefixed);
-        chunkInsertReq.input('p1', chunk.chunkIndex);
-        chunkInsertReq.input('p2', chunk.data);
-        await chunkInsertReq.query(
+        await transaction.query(
           `INSERT INTO ${this.#t('fs_chunks')} (path, chunkIndex, data) VALUES (@p0, @p1, @p2)`,
+          { p0: destPrefixed, p1: chunk.chunkIndex, p2: chunk.data },
         );
       }
     });

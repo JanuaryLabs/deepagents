@@ -17,11 +17,12 @@ app.use(
   }),
 );
 
+// `react-router build` writes the server build, so TypeScript must not resolve
+// it: a specifier that is not a literal leaves it to run time.
+const serverBuild = new URL('./dist/server/index.js', import.meta.url).href;
+
 app.use(async (c) => {
-  return createRequestHandler(
-    // @ts-ignore
-    await import('./dist/server/index.js'),
-  )(c.req.raw);
+  return createRequestHandler(await import(serverBuild))(c.req.raw);
 });
 
 serve({ fetch: app.fetch, port: 3002 }, (addressInfo) => {

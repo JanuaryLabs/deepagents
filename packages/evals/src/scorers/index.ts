@@ -92,8 +92,8 @@ export const levenshtein: Scorer = async ({ output, expected }) => {
 
 class LevenshteinSimilarity {
   static between(source: string, target: string): number {
-    const sourceCharacters = [...source];
-    const targetCharacters = [...target];
+    const sourceCharacters = Array.from(source);
+    const targetCharacters = Array.from(target);
     const maxLength = Math.max(
       sourceCharacters.length,
       targetCharacters.length,

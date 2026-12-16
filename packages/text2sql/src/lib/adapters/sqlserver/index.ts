@@ -1,10 +1,5 @@
 import { type Adapter, groundingFor } from '../adapter.ts';
-import { type ColumnStatsGroundingConfig } from '../groundings/column-stats.grounding.ts';
 import { type ColumnValuesGroundingConfig } from '../groundings/column-values.grounding.ts';
-import { type ConstraintGroundingConfig } from '../groundings/constraint.grounding.ts';
-import { type IndexesGroundingConfig } from '../groundings/indexes.grounding.ts';
-import { type InfoGroundingConfig } from '../groundings/info.grounding.ts';
-import { type RowCountGroundingConfig } from '../groundings/row-count.grounding.ts';
 import { type TableGroundingConfig } from '../groundings/table.grounding.ts';
 import type { ViewGroundingConfig } from '../groundings/view.grounding.ts';
 import { SqlServerColumnStatsGrounding } from './column-stats.sqlserver.grounding.ts';
@@ -38,8 +33,8 @@ export function tables(config: TableGroundingConfig = {}) {
   );
 }
 
-export function info(config: InfoGroundingConfig = {}) {
-  return (adapter: Adapter) => new SqlServerInfoGrounding(adapter, config);
+export function info() {
+  return (adapter: Adapter) => new SqlServerInfoGrounding(adapter);
 }
 
 export function views(config: ViewGroundingConfig = {}) {
@@ -49,9 +44,9 @@ export function views(config: ViewGroundingConfig = {}) {
   );
 }
 
-export function columnStats(config: ColumnStatsGroundingConfig = {}) {
+export function columnStats() {
   return (adapter: Adapter) => {
-    return new SqlServerColumnStatsGrounding(adapter, config);
+    return new SqlServerColumnStatsGrounding(adapter);
   };
 }
 
@@ -61,21 +56,21 @@ export function columnValues(config: ColumnValuesGroundingConfig = {}) {
   };
 }
 
-export function indexes(config: IndexesGroundingConfig = {}) {
+export function indexes() {
   return (adapter: Adapter) => {
-    return new SqlServerIndexesGrounding(adapter, config);
+    return new SqlServerIndexesGrounding(adapter);
   };
 }
 
-export function rowCount(config: RowCountGroundingConfig = {}) {
+export function rowCount() {
   return (adapter: Adapter) => {
-    return new SqlServerRowCountGrounding(adapter, config);
+    return new SqlServerRowCountGrounding(adapter);
   };
 }
 
-export function constraints(config: ConstraintGroundingConfig = {}) {
+export function constraints() {
   return (adapter: Adapter) => {
-    return new SqlServerConstraintGrounding(adapter, config);
+    return new SqlServerConstraintGrounding(adapter);
   };
 }
 

@@ -3,13 +3,6 @@ import { AbstractGrounding } from './abstract.grounding.ts';
 import type { GroundingContext } from './context.ts';
 
 /**
- * Configuration for InfoGrounding.
- */
-export interface InfoGroundingConfig {
-  // Future: options to control what info to collect
-}
-
-/**
  * Abstract base class for database info grounding.
  *
  * Collects database dialect, version, and connection info.
@@ -18,7 +11,7 @@ export interface InfoGroundingConfig {
  * - `collectInfo()` - collect database info
  */
 export abstract class InfoGrounding extends AbstractGrounding {
-  constructor(config: InfoGroundingConfig = {}) {
+  constructor() {
     super('dialectInfo', 'info');
   }
 

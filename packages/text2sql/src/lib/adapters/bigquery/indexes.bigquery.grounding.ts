@@ -2,10 +2,7 @@ import { z } from 'zod';
 
 import type { Table, TableIndex } from '../adapter.ts';
 import type { GroundingContext } from '../groundings/context.ts';
-import {
-  IndexesGrounding,
-  type IndexesGroundingConfig,
-} from '../groundings/indexes.grounding.ts';
+import { IndexesGrounding } from '../groundings/indexes.grounding.ts';
 import { int64 } from './bigquery-rows.ts';
 import type { BigQuery } from './bigquery.ts';
 
@@ -32,13 +29,11 @@ class IndexHintsWarning extends Error {
   }
 }
 
-export interface BigQueryIndexesGroundingConfig extends IndexesGroundingConfig {}
-
 export class BigQueryIndexesGrounding extends IndexesGrounding {
   #adapter: BigQuery;
 
-  constructor(adapter: BigQuery, config: BigQueryIndexesGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: BigQuery) {
+    super();
     this.#adapter = adapter;
   }
 

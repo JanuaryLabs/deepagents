@@ -39,7 +39,7 @@ export function skills(availableSkills: AvailableSkill[]): SkillsFragment {
       )
       .map(({ name, description, path }) => ({
         name,
-        description: [...truncateDescription(description)],
+        description: Array.from(truncateDescription(description)),
         path,
       })),
   );
@@ -95,7 +95,7 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 function truncateDescription(description: string): string {
-  const characters = [...description];
+  const characters = Array.from(description);
   if (characters.length <= MAX_DESCRIPTION_CHARACTERS) return description;
   return (
     characters
@@ -118,7 +118,7 @@ function renderSkillLine(
 
 /** A line costs its characters and its newline (render.rs metadata_line_cost). */
 function lineCost(line: string): number {
-  return [...line].length + 1;
+  return Array.from(line).length + 1;
 }
 
 /**

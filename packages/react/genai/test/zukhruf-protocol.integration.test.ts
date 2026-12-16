@@ -854,9 +854,8 @@ test('a turn the real http() refuses throws TurnRefusedError, its cause the APIC
 /** Reads `transport.events()` one event at a time; disposing aborts it. */
 function subscribe(transport: ZukhrufChatTransport) {
   const abort = new AbortController();
-  const iterator = transport
-    .events({ signal: abort.signal })
-    [Symbol.asyncIterator]();
+  const eventStream = transport.events({ signal: abort.signal });
+  const iterator = eventStream[Symbol.asyncIterator]();
   const next = async () => {
     const result = await iterator.next();
     assert.ok(!result.done, 'the events ended');
@@ -1193,9 +1192,8 @@ test('events ends when its signal aborts, and makes no further request', async (
     fetch: opened.fetch,
   });
   const abort = new AbortController();
-  const events = counted
-    .events({ signal: abort.signal })
-    [Symbol.asyncIterator]();
+  const eventsStream = counted.events({ signal: abort.signal });
+  const events = eventsStream[Symbol.asyncIterator]();
   assert.deepStrictEqual(await events.next(), {
     done: false,
     value: { type: 'ready' },

@@ -1,8 +1,4 @@
 import { groundingFor } from '../adapter.ts';
-import { type ConstraintGroundingConfig } from '../groundings/constraint.grounding.ts';
-import { type IndexesGroundingConfig } from '../groundings/indexes.grounding.ts';
-import { type InfoGroundingConfig } from '../groundings/info.grounding.ts';
-import { type RowCountGroundingConfig } from '../groundings/row-count.grounding.ts';
 import { type TableGroundingConfig } from '../groundings/table.grounding.ts';
 import type { ViewGroundingConfig } from '../groundings/view.grounding.ts';
 import { BigQuery } from './bigquery.ts';
@@ -23,7 +19,7 @@ export function tables(config: TableGroundingConfig = {}) {
   );
 }
 
-export function info(config: InfoGroundingConfig = {}) {
+export function info() {
   return groundingFor(
     BigQuery,
     (adapter) => new BigQueryInfoGrounding(adapter),
@@ -37,24 +33,24 @@ export function views(config: ViewGroundingConfig = {}) {
   );
 }
 
-export function indexes(config: IndexesGroundingConfig = {}) {
+export function indexes() {
   return groundingFor(
     BigQuery,
-    (adapter) => new BigQueryIndexesGrounding(adapter, config),
+    (adapter) => new BigQueryIndexesGrounding(adapter),
   );
 }
 
-export function rowCount(config: RowCountGroundingConfig = {}) {
+export function rowCount() {
   return groundingFor(
     BigQuery,
-    (adapter) => new BigQueryRowCountGrounding(adapter, config),
+    (adapter) => new BigQueryRowCountGrounding(adapter),
   );
 }
 
-export function constraints(config: ConstraintGroundingConfig = {}) {
+export function constraints() {
   return groundingFor(
     BigQuery,
-    (adapter) => new BigQueryConstraintGrounding(adapter, config),
+    (adapter) => new BigQueryConstraintGrounding(adapter),
   );
 }
 

@@ -3,13 +3,6 @@ import { AbstractGrounding } from './abstract.grounding.ts';
 import type { GroundingContext } from './context.ts';
 
 /**
- * Configuration for ConstraintGrounding.
- */
-export interface ConstraintGroundingConfig {
-  // Future: filter which tables/constraint types to collect
-}
-
-/**
  * Abstract base class for constraint grounding.
  *
  * Reads tables from the context and annotates them with constraints
@@ -20,7 +13,7 @@ export interface ConstraintGroundingConfig {
  * - `getConstraints()` - fetch constraints for a table
  */
 export abstract class ConstraintGrounding extends AbstractGrounding {
-  constructor(config: ConstraintGroundingConfig = {}) {
+  constructor() {
     super('constraint', 'constraints');
   }
 

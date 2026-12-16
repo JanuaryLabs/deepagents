@@ -46,7 +46,7 @@ export default defineConfig(() => ({
     pool: 'forks',
     execArgv: ['--no-experimental-webstorage'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
-    setupFiles: ['./src/test-setup.ts'],
+    setupFiles: ['@testing-library/jest-dom/vitest'],
     reporters: ['default', 'junit'],
     outputFile: { junit: './test-results/junit.xml' },
     coverage: { reportsDirectory: './test-results' },

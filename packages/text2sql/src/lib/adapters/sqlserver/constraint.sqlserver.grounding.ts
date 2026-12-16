@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter, TableConstraint } from '../adapter.ts';
-import {
-  ConstraintGrounding,
-  type ConstraintGroundingConfig,
-} from '../groundings/constraint.grounding.ts';
+import { ConstraintGrounding } from '../groundings/constraint.grounding.ts';
 
 // Names are sysname (strings); COL_NAME() resolves the column of an object the
 // same catalog query already made visible.
@@ -46,8 +43,8 @@ const columnDefaultRow = z.object({
 export class SqlServerConstraintGrounding extends ConstraintGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: ConstraintGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

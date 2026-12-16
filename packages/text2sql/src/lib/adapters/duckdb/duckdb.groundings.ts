@@ -8,31 +8,16 @@ import type {
   TableConstraint,
   TableIndex,
 } from '../adapter.ts';
-import {
-  ColumnStatsGrounding,
-  type ColumnStatsGroundingConfig,
-} from '../groundings/column-stats.grounding.ts';
+import { ColumnStatsGrounding } from '../groundings/column-stats.grounding.ts';
 import {
   type Column,
   ColumnValuesGrounding,
   type ColumnValuesGroundingConfig,
 } from '../groundings/column-values.grounding.ts';
-import {
-  ConstraintGrounding,
-  type ConstraintGroundingConfig,
-} from '../groundings/constraint.grounding.ts';
-import {
-  IndexesGrounding,
-  type IndexesGroundingConfig,
-} from '../groundings/indexes.grounding.ts';
-import {
-  InfoGrounding,
-  type InfoGroundingConfig,
-} from '../groundings/info.grounding.ts';
-import {
-  RowCountGrounding,
-  type RowCountGroundingConfig,
-} from '../groundings/row-count.grounding.ts';
+import { ConstraintGrounding } from '../groundings/constraint.grounding.ts';
+import { IndexesGrounding } from '../groundings/indexes.grounding.ts';
+import { InfoGrounding } from '../groundings/info.grounding.ts';
+import { RowCountGrounding } from '../groundings/row-count.grounding.ts';
 import { numericValue, textValueRow } from '../groundings/rows.ts';
 import {
   TableGrounding,
@@ -236,8 +221,8 @@ export class DuckDBTableGrounding extends TableGrounding {
 export class DuckDBInfoGrounding extends InfoGrounding {
   readonly #adapter: DuckDB;
 
-  constructor(adapter: DuckDB, config: InfoGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: DuckDB) {
+    super();
     this.#adapter = adapter;
   }
 
@@ -361,8 +346,8 @@ export class DuckDBViewGrounding extends ViewGrounding {
 export class DuckDBConstraintGrounding extends ConstraintGrounding {
   readonly #adapter: DuckDB;
 
-  constructor(adapter: DuckDB, config: ConstraintGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: DuckDB) {
+    super();
     this.#adapter = adapter;
   }
 
@@ -416,8 +401,8 @@ export class DuckDBConstraintGrounding extends ConstraintGrounding {
 export class DuckDBIndexesGrounding extends IndexesGrounding {
   readonly #adapter: DuckDB;
 
-  constructor(adapter: DuckDB, config: IndexesGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: DuckDB) {
+    super();
     this.#adapter = adapter;
   }
 
@@ -480,8 +465,8 @@ export class DuckDBIndexesGrounding extends IndexesGrounding {
 export class DuckDBRowCountGrounding extends RowCountGrounding {
   readonly #adapter: DuckDB;
 
-  constructor(adapter: DuckDB, config: RowCountGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: DuckDB) {
+    super();
     this.#adapter = adapter;
   }
 
@@ -504,8 +489,8 @@ export class DuckDBRowCountGrounding extends RowCountGrounding {
 export class DuckDBColumnStatsGrounding extends ColumnStatsGrounding {
   readonly #adapter: DuckDB;
 
-  constructor(adapter: DuckDB, config: ColumnStatsGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: DuckDB) {
+    super();
     this.#adapter = adapter;
   }
 

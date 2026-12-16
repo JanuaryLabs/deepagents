@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter, TableIndex } from '../adapter.ts';
-import {
-  IndexesGrounding,
-  type IndexesGroundingConfig,
-} from '../groundings/indexes.grounding.ts';
+import { IndexesGrounding } from '../groundings/indexes.grounding.ts';
 import { nameRow } from '../groundings/rows.ts';
 
 /** `system.data_skipping_indices`: every selected column is a String. */
@@ -17,8 +14,8 @@ const dataSkippingIndexRow = z.object({
 export class ClickHouseIndexesGrounding extends IndexesGrounding {
   readonly #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: IndexesGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

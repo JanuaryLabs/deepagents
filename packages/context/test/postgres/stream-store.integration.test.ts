@@ -1,4 +1,5 @@
 import { Backoff, untilAborted } from '@zukhruf/async';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { retryUntilReady, waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { StreamHarness } from '@zukhruf/testing/streams';
@@ -23,7 +24,7 @@ async function withPostgresStreamTables(
 ): Promise<PostgresStreamStoreOptions> {
   const database = new PostgresStoreDatabase(options.pool, options.schema);
   await PostgresStreamStore.declaration(database.schema).apply(
-    database.session,
+    new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );
   return options;

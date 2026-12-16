@@ -474,7 +474,7 @@ export class SqliteContextStore extends ContextStore {
                   .get`DELETE FROM messages_fts_rowids WHERE messageId = ${id} RETURNING ftsRowid`,
               );
             if (indexed) {
-              this.#sql
+              void this.#sql
                 .run`DELETE FROM messages_fts WHERE rowid = ${indexed.ftsRowid}`;
             }
           }
@@ -496,7 +496,7 @@ export class SqliteContextStore extends ContextStore {
       throw new Error(`Message ${message.id} cannot be its own parent`);
     }
 
-    this.#sql
+    void this.#sql
       .run`INSERT INTO messages (id, chatId, parentId, name, type, data, createdAt)
        VALUES (${message.id}, ${message.chatId}, ${message.parentId}, ${message.name}, ${message.type ?? null}, ${JSON.stringify(message.data)}, ${message.createdAt})
        ON CONFLICT(id) DO UPDATE SET
@@ -516,7 +516,7 @@ export class SqliteContextStore extends ContextStore {
           .get`SELECT ftsRowid FROM messages_fts_rowids WHERE messageId = ${message.id}`,
       );
     if (indexed) {
-      this.#sql.run`UPDATE messages_fts
+      void this.#sql.run`UPDATE messages_fts
        SET chatId = ${message.chatId}, name = ${message.name}, content = ${content}
        WHERE rowid = ${indexed.ftsRowid}`;
       return;
@@ -525,7 +525,7 @@ export class SqliteContextStore extends ContextStore {
     const { lastInsertRowid } = this.#sql
       .run`INSERT INTO messages_fts(messageId, chatId, name, content)
        VALUES (${message.id}, ${message.chatId}, ${message.name}, ${content})`;
-    this.#sql.run`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
+    void this.#sql.run`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
        VALUES (${message.id}, ${lastInsertRowid})`;
   }
 

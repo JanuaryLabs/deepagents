@@ -1,4 +1,4 @@
-import sql from 'mssql';
+import type { SqlServerQueryable } from '@zukhruf/sql/sqlserver';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 /**
@@ -8,27 +8,24 @@ import { setTimeout as sleep } from 'node:timers/promises';
  * catalogs are still populating after maxWaitMs.
  */
 export async function waitForFtsReady(
-  connectionString: string,
+  queryable: Pick<SqlServerQueryable, 'query'>,
   maxWaitMs = 10_000,
   pollIntervalMs = 100,
 ): Promise<void> {
-  const pool = await sql.connect(connectionString);
-  try {
-    const start = performance.now();
-    while (performance.now() - start < maxWaitMs) {
-      const result = await pool.request().query(`
+  const start = performance.now();
+  while (performance.now() - start < maxWaitMs) {
+    const catalogs = await queryable.query(
+      `
         SELECT FULLTEXTCATALOGPROPERTY(name, 'PopulateStatus') AS status
         FROM sys.fulltext_catalogs
         WHERE name LIKE '%context_store_catalog'
-      `);
-      if (result.recordset.every((c) => c.status === 0 || c.status == null))
-        return;
-      await sleep(pollIntervalMs);
-    }
-    throw new Error(
-      `Full-text catalogs matching '%context_store_catalog' were still populating after ${maxWaitMs}ms`,
+      `,
+      {},
     );
-  } finally {
-    await pool.close();
+    if (catalogs.every((c) => c.status === 0 || c.status == null)) return;
+    await sleep(pollIntervalMs);
   }
+  throw new Error(
+    `Full-text catalogs matching '%context_store_catalog' were still populating after ${maxWaitMs}ms`,
+  );
 }

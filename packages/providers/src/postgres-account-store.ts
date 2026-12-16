@@ -1,6 +1,7 @@
 import { Mutex } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
@@ -114,12 +115,10 @@ export class PostgresAccountStore {
    * in the schema.
    */
   static async install(options: PostgresAccountStoreOptions): Promise<void> {
-    const { session, schema } = new PostgresStoreDatabase(
-      options.pool,
-      options.schema,
-    );
-    await declaration(schema).apply(session, { rows: 'keep' });
-    await PostgresStore.install(session, { schema });
+    const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
+    const queryable = new NodePostgresQueryable(options.pool);
+    await declaration(schema).apply(queryable, { rows: 'keep' });
+    await PostgresStore.install(queryable, { schema });
   }
 
   /**
@@ -131,7 +130,7 @@ export class PostgresAccountStore {
   ): Promise<PostgresAccountStore> {
     const { pool } = options;
     const database = new PostgresStoreDatabase(pool, options.schema);
-    await declaration(database.schema).check(database.session);
+    await declaration(database.schema).check(new NodePostgresQueryable(pool));
     const locks = await PostgresStore.open({
       connect: () => pool.connect(),
       schema: database.schema,

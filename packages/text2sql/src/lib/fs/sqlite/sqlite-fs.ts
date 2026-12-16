@@ -132,7 +132,7 @@ export class SqliteFs implements IFileSystem {
     const rootSlashExists = this.#sql
       .get`SELECT 1 FROM fs_entries WHERE path = '/'`;
     if (!rootSlashExists) {
-      this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
+      void this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
          VALUES ('/', 'directory', 493, 0, ${Date.now()})`;
     }
 
@@ -142,7 +142,8 @@ export class SqliteFs implements IFileSystem {
       const rootExists = this.#sql
         .get`SELECT 1 FROM fs_entries WHERE path = ${this.#root}`;
       if (!rootExists) {
-        this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
+        void this.#sql
+          .run`INSERT INTO fs_entries (path, type, mode, size, mtime)
            VALUES (${this.#root}, 'directory', 493, 0, ${Date.now()})`;
       }
     }
@@ -162,7 +163,8 @@ export class SqliteFs implements IFileSystem {
         .get`SELECT 1 FROM fs_entries WHERE path = ${currentPath}`;
 
       if (!exists) {
-        this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
+        void this.#sql
+          .run`INSERT INTO fs_entries (path, type, mode, size, mtime)
            VALUES (${currentPath}, 'directory', 493, 0, ${Date.now()})`;
       }
     }
@@ -218,7 +220,7 @@ export class SqliteFs implements IFileSystem {
 
     if (!entry) {
       this.#ensureParentExists(parent);
-      this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
+      void this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
          VALUES (${parent}, 'directory', 493, 0, ${Date.now()})`;
     } else if (entry.type !== 'directory') {
       throw new Error(`mkdir: parent is not a directory: ${parent}`);
@@ -226,14 +228,14 @@ export class SqliteFs implements IFileSystem {
   }
 
   #writeChunks(filePath: string, content: Uint8Array): void {
-    this.#sql.run`DELETE FROM fs_chunks WHERE path = ${filePath}`;
+    void this.#sql.run`DELETE FROM fs_chunks WHERE path = ${filePath}`;
 
     for (let i = 0; i < content.length; i += this.#chunkSize) {
       const chunk = content.slice(
         i,
         Math.min(i + this.#chunkSize, content.length),
       );
-      this.#sql
+      void this.#sql
         .run`INSERT INTO fs_chunks (path, chunkIndex, data) VALUES (${filePath}, ${Math.floor(i / this.#chunkSize)}, ${chunk})`;
     }
   }
@@ -372,7 +374,8 @@ export class SqliteFs implements IFileSystem {
       () => {
         this.#ensureParentExists(prefixed);
 
-        this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
+        void this.#sql
+          .run`INSERT INTO fs_entries (path, type, mode, size, mtime)
          VALUES (${prefixed}, 'file', 420, ${data.length}, ${Date.now()})
          ON CONFLICT(path) DO UPDATE SET
            type = 'file',
@@ -415,7 +418,8 @@ export class SqliteFs implements IFileSystem {
         combined.set(existing, 0);
         combined.set(newData, existing.length);
 
-        this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
+        void this.#sql
+          .run`INSERT INTO fs_entries (path, type, mode, size, mtime)
          VALUES (${prefixed}, 'file', 420, ${combined.length}, ${Date.now()})
          ON CONFLICT(path) DO UPDATE SET
            size = excluded.size,
@@ -516,7 +520,7 @@ export class SqliteFs implements IFileSystem {
               );
 
             if (!exists) {
-              this.#sql
+              void this.#sql
                 .run`INSERT INTO fs_entries (path, type, mode, size, mtime)
                VALUES (${currentPath}, 'directory', 493, 0, ${Date.now()})`;
             } else if (exists.type !== 'directory') {
@@ -539,7 +543,8 @@ export class SqliteFs implements IFileSystem {
             throw new Error(`mkdir: parent is not a directory: ${parent}`);
           }
 
-          this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
+          void this.#sql
+            .run`INSERT INTO fs_entries (path, type, mode, size, mtime)
            VALUES (${prefixed}, 'directory', 493, 0, ${Date.now()})`;
         }
       },
@@ -640,10 +645,10 @@ export class SqliteFs implements IFileSystem {
           }
 
           // Chunks cascade via FK
-          this.#sql
+          void this.#sql
             .run`DELETE FROM fs_entries WHERE path = ${prefixed} OR path LIKE ${prefixed} || '/%'`;
         } else {
-          this.#sql.run`DELETE FROM fs_entries WHERE path = ${prefixed}`;
+          void this.#sql.run`DELETE FROM fs_entries WHERE path = ${prefixed}`;
         }
       },
       { mode: 'deferred' },
@@ -687,7 +692,7 @@ export class SqliteFs implements IFileSystem {
             const relativePath = path.posix.relative(srcPrefixed, entry.path);
             const newPath = path.posix.join(destPrefixed, relativePath);
 
-            this.#sql
+            void this.#sql
               .run`INSERT OR REPLACE INTO fs_entries (path, type, mode, size, mtime, symlinkTarget)
              VALUES (${newPath}, ${entry.type}, ${entry.mode}, ${entry.size}, ${Date.now()}, ${entry.symlinkTarget})`;
 
@@ -695,23 +700,24 @@ export class SqliteFs implements IFileSystem {
               const chunks = this.#chunks(entry.path);
 
               for (const chunk of chunks) {
-                this.#sql
+                void this.#sql
                   .run`INSERT INTO fs_chunks (path, chunkIndex, data) VALUES (${newPath}, ${chunk.chunkIndex}, ${chunk.data})`;
               }
             }
           }
         } else {
-          this.#sql
+          void this.#sql
             .run`INSERT OR REPLACE INTO fs_entries (path, type, mode, size, mtime, symlinkTarget)
            VALUES (${destPrefixed}, ${srcEntry.type}, ${srcEntry.mode}, ${srcEntry.size}, ${Date.now()}, ${srcEntry.symlinkTarget})`;
 
           if (srcEntry.type === 'file') {
             const chunks = this.#chunks(srcPrefixed);
 
-            this.#sql.run`DELETE FROM fs_chunks WHERE path = ${destPrefixed}`;
+            void this.#sql
+              .run`DELETE FROM fs_chunks WHERE path = ${destPrefixed}`;
 
             for (const chunk of chunks) {
-              this.#sql
+              void this.#sql
                 .run`INSERT INTO fs_chunks (path, chunkIndex, data) VALUES (${destPrefixed}, ${chunk.chunkIndex}, ${chunk.data})`;
             }
           }
@@ -755,51 +761,53 @@ export class SqliteFs implements IFileSystem {
             );
 
           // Chunks cascade via FK
-          this.#sql
+          void this.#sql
             .run`DELETE FROM fs_entries WHERE path = ${destPrefixed} OR path LIKE ${destPrefixed} || '/%'`;
 
           for (const entry of allEntries.toReversed()) {
             const relativePath = path.posix.relative(srcPrefixed, entry.path);
             const newPath = path.posix.join(destPrefixed, relativePath);
 
-            this.#sql
+            void this.#sql
               .run`INSERT INTO fs_entries (path, type, mode, size, mtime, symlinkTarget)
              VALUES (${newPath}, ${entry.type}, ${entry.mode}, ${entry.size}, ${Date.now()}, ${entry.symlinkTarget})
              ON CONFLICT (path) DO UPDATE SET type = excluded.type, mode = excluded.mode, size = excluded.size, mtime = excluded.mtime, symlinkTarget = excluded.symlinkTarget`;
 
             if (entry.type === 'file') {
-              this.#sql.run`DELETE FROM fs_chunks WHERE path = ${newPath}`;
+              void this.#sql.run`DELETE FROM fs_chunks WHERE path = ${newPath}`;
 
               const chunks = this.#chunks(entry.path);
 
               for (const chunk of chunks) {
-                this.#sql
+                void this.#sql
                   .run`INSERT INTO fs_chunks (path, chunkIndex, data) VALUES (${newPath}, ${chunk.chunkIndex}, ${chunk.data})`;
               }
             }
           }
 
           // Chunks cascade via FK
-          this.#sql
+          void this.#sql
             .run`DELETE FROM fs_entries WHERE path = ${srcPrefixed} OR path LIKE ${srcPrefixed} || '/%'`;
         } else {
-          this.#sql
+          void this.#sql
             .run`INSERT INTO fs_entries (path, type, mode, size, mtime, symlinkTarget)
            VALUES (${destPrefixed}, ${srcEntry.type}, ${srcEntry.mode}, ${srcEntry.size}, ${Date.now()}, ${srcEntry.symlinkTarget})
            ON CONFLICT (path) DO UPDATE SET type = excluded.type, mode = excluded.mode, size = excluded.size, mtime = excluded.mtime, symlinkTarget = excluded.symlinkTarget`;
 
           if (srcEntry.type === 'file') {
-            this.#sql.run`DELETE FROM fs_chunks WHERE path = ${destPrefixed}`;
+            void this.#sql
+              .run`DELETE FROM fs_chunks WHERE path = ${destPrefixed}`;
 
             const chunks = this.#chunks(srcPrefixed);
 
             for (const chunk of chunks) {
-              this.#sql
+              void this.#sql
                 .run`INSERT INTO fs_chunks (path, chunkIndex, data) VALUES (${destPrefixed}, ${chunk.chunkIndex}, ${chunk.data})`;
             }
           }
 
-          this.#sql.run`DELETE FROM fs_entries WHERE path = ${srcPrefixed}`;
+          void this.#sql
+            .run`DELETE FROM fs_entries WHERE path = ${srcPrefixed}`;
         }
       },
       { mode: 'deferred' },
@@ -871,7 +879,7 @@ export class SqliteFs implements IFileSystem {
       () => {
         this.#ensureParentExists(prefixed);
 
-        this.#sql
+        void this.#sql
           .run`INSERT INTO fs_entries (path, type, mode, size, mtime, symlinkTarget)
          VALUES (${prefixed}, 'symlink', 511, 0, ${Date.now()}, ${target})`;
       },
@@ -911,13 +919,14 @@ export class SqliteFs implements IFileSystem {
       () => {
         this.#ensureParentExists(destPrefixed);
 
-        this.#sql.run`INSERT INTO fs_entries (path, type, mode, size, mtime)
+        void this.#sql
+          .run`INSERT INTO fs_entries (path, type, mode, size, mtime)
          VALUES (${destPrefixed}, 'file', ${srcEntry.mode}, ${srcEntry.size}, ${Date.now()})`;
 
         const chunks = this.#chunks(srcPrefixed);
 
         for (const chunk of chunks) {
-          this.#sql
+          void this.#sql
             .run`INSERT INTO fs_chunks (path, chunkIndex, data) VALUES (${destPrefixed}, ${chunk.chunkIndex}, ${chunk.data})`;
         }
       },

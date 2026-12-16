@@ -2,10 +2,7 @@ import { z } from 'zod';
 
 import type { Table } from '../adapter.ts';
 import type { GroundingContext } from '../groundings/context.ts';
-import {
-  RowCountGrounding,
-  type RowCountGroundingConfig,
-} from '../groundings/row-count.grounding.ts';
+import { RowCountGrounding } from '../groundings/row-count.grounding.ts';
 import { numericValue } from '../groundings/rows.ts';
 import type { BigQuery } from './bigquery.ts';
 
@@ -41,13 +38,11 @@ const legacyRowCountRow = z.object({
   row_count: numericValue.nullable(),
 });
 
-export interface BigQueryRowCountGroundingConfig extends RowCountGroundingConfig {}
-
 export class BigQueryRowCountGrounding extends RowCountGrounding {
   #adapter: BigQuery;
 
-  constructor(adapter: BigQuery, config: BigQueryRowCountGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: BigQuery) {
+    super();
     this.#adapter = adapter;
   }
 

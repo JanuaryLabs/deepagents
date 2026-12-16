@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter, TableConstraint } from '../adapter.ts';
-import {
-  ConstraintGrounding,
-  type ConstraintGroundingConfig,
-} from '../groundings/constraint.grounding.ts';
+import { ConstraintGrounding } from '../groundings/constraint.grounding.ts';
 import { currentDatabaseRow } from './mysql-rows.ts';
 
 /** Reading the CHECK constraints of a table failed; its other constraints are kept. */
@@ -60,8 +57,8 @@ const checkTableRow = z.object({
 export class MysqlConstraintGrounding extends ConstraintGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: ConstraintGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

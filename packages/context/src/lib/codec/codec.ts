@@ -9,7 +9,7 @@
  * }
  * ```
  */
-export interface FragmentCodec<TData = unknown> {
+export interface FragmentCodec {
   decode(): unknown;
   /** Convert fragment to storage format (for DB) */
   encode(): unknown;

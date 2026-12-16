@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter, TableConstraint } from '../adapter.ts';
-import {
-  ConstraintGrounding,
-  type ConstraintGroundingConfig,
-} from '../groundings/constraint.grounding.ts';
+import { ConstraintGrounding } from '../groundings/constraint.grounding.ts';
 
 /**
  * One key column of a pg_constraint row. contype is a "char", which pg reads
@@ -34,8 +31,8 @@ const columnDefaultRow = z.object({
 export class PostgresConstraintGrounding extends ConstraintGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: ConstraintGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

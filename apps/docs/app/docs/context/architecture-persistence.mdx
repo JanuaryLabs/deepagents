@@ -232,6 +232,7 @@ returning and runs no DDL.
 
 ```typescript
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 
 class PostgresContextStore extends ContextStore {
   readonly #database: PostgresStoreDatabase;
@@ -249,7 +250,9 @@ class PostgresContextStore extends ContextStore {
     options: PostgresStoreOptions,
   ): Promise<PostgresContextStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(database.session);
+    await declaration(database.schema).check(
+      new NodePostgresQueryable(options.pool),
+    );
     return new PostgresContextStore(database);
   }
 }
@@ -260,12 +263,12 @@ It defaults to `'public'`.
 
 `PostgresContextStore.declaration(schema)` holds the schema, its tables and
 indexes, and the ledger of `@zukhruf/schema-drift` in the same schema. The host
-applies it, at deploy or at start, through the `session` of a
-`PostgresStoreDatabase` on its pool:
+applies it, at deploy or at start, through a `NodePostgresQueryable` of
+`@zukhruf/sql/postgres` on its pool:
 
 ```typescript
 await PostgresContextStore.declaration(schema).apply(
-  new PostgresStoreDatabase(pool, schema).session,
+  new NodePostgresQueryable(pool),
   { rows: 'keep' },
 );
 ```

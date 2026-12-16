@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter, TableConstraint } from '../adapter.ts';
-import {
-  ConstraintGrounding,
-  type ConstraintGroundingConfig,
-} from '../groundings/constraint.grounding.ts';
+import { ConstraintGrounding } from '../groundings/constraint.grounding.ts';
 
 /**
  * `system.columns`. default_kind and default_expression are '' for a column
@@ -21,8 +18,8 @@ const columnMetadataRow = z.object({
 export class ClickHouseConstraintGrounding extends ConstraintGrounding {
   readonly #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: ConstraintGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

@@ -1,8 +1,5 @@
 import type { Adapter, AdapterInfo } from '../adapter.ts';
-import {
-  InfoGrounding,
-  type InfoGroundingConfig,
-} from '../groundings/info.grounding.ts';
+import { InfoGrounding } from '../groundings/info.grounding.ts';
 import { databaseRow, versionRow } from '../groundings/rows.ts';
 
 /**
@@ -11,8 +8,8 @@ import { databaseRow, versionRow } from '../groundings/rows.ts';
 export class PostgresInfoGrounding extends InfoGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: InfoGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

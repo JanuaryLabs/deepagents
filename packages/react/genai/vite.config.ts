@@ -50,7 +50,7 @@ export default defineConfig(() => ({
     pool: 'forks',
     maxWorkers: 2,
     execArgv: ['--no-experimental-webstorage'],
-    setupFiles: ['./src/test-setup.ts'],
+    setupFiles: ['@testing-library/jest-dom/vitest'],
     include: ['src/**/*.{test,spec}.{ts,tsx}', 'test/**/*.test.ts'],
     exclude: [
       ...configDefaults.exclude,

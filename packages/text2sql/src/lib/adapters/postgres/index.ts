@@ -1,10 +1,5 @@
 import { type Adapter, groundingFor } from '../adapter.ts';
-import { type ColumnStatsGroundingConfig } from '../groundings/column-stats.grounding.ts';
 import { type ColumnValuesGroundingConfig } from '../groundings/column-values.grounding.ts';
-import { type ConstraintGroundingConfig } from '../groundings/constraint.grounding.ts';
-import { type IndexesGroundingConfig } from '../groundings/indexes.grounding.ts';
-import { type InfoGroundingConfig } from '../groundings/info.grounding.ts';
-import { type RowCountGroundingConfig } from '../groundings/row-count.grounding.ts';
 import { type TableGroundingConfig } from '../groundings/table.grounding.ts';
 import type { ViewGroundingConfig } from '../groundings/view.grounding.ts';
 import { PostgresColumnStatsGrounding } from './column-stats.postgres.grounding.ts';
@@ -27,8 +22,8 @@ export function tables(config: TableGroundingConfig = {}) {
   );
 }
 
-export function info(config: InfoGroundingConfig = {}) {
-  return (adapter: Adapter) => new PostgresInfoGrounding(adapter, config);
+export function info() {
+  return (adapter: Adapter) => new PostgresInfoGrounding(adapter);
 }
 
 export function views(config: ViewGroundingConfig = {}) {
@@ -38,9 +33,9 @@ export function views(config: ViewGroundingConfig = {}) {
   );
 }
 
-export function columnStats(config: ColumnStatsGroundingConfig = {}) {
+export function columnStats() {
   return (adapter: Adapter) => {
-    return new PostgresColumnStatsGrounding(adapter, config);
+    return new PostgresColumnStatsGrounding(adapter);
   };
 }
 
@@ -50,21 +45,21 @@ export function columnValues(config: ColumnValuesGroundingConfig = {}) {
   };
 }
 
-export function indexes(config: IndexesGroundingConfig = {}) {
+export function indexes() {
   return (adapter: Adapter) => {
-    return new PostgresIndexesGrounding(adapter, config);
+    return new PostgresIndexesGrounding(adapter);
   };
 }
 
-export function rowCount(config: RowCountGroundingConfig = {}) {
+export function rowCount() {
   return (adapter: Adapter) => {
-    return new PostgresRowCountGrounding(adapter, config);
+    return new PostgresRowCountGrounding(adapter);
   };
 }
 
-export function constraints(config: ConstraintGroundingConfig = {}) {
+export function constraints() {
   return (adapter: Adapter) => {
-    return new PostgresConstraintGrounding(adapter, config);
+    return new PostgresConstraintGrounding(adapter);
   };
 }
 

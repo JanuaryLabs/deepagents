@@ -1,4 +1,5 @@
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
@@ -41,7 +42,9 @@ export class PostgresDeletedConversationStore extends DeletedConversationStore {
     options: PostgresDeletedConversationStoreOptions,
   ): Promise<PostgresDeletedConversationStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(database.session);
+    await declaration(database.schema).check(
+      new NodePostgresQueryable(options.pool),
+    );
     return new PostgresDeletedConversationStore(database);
   }
 

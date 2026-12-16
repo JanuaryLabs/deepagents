@@ -51,7 +51,7 @@ export interface ChatStreamResult {
   readonly reminders?: ReminderSession;
 }
 
-export interface ChatAgentLike<TOOLS extends ToolSet = {}> {
+export interface ChatAgentLike<TOOLS extends ToolSet = Record<never, never>> {
   context?: ContextEngine;
   sandbox: AgentSandbox;
   tools?: TOOLS;

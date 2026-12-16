@@ -10,7 +10,6 @@
       "!{projectRoot}/eslint.config.mjs",
       "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
       "!{projectRoot}/tsconfig.spec.json",
-      "!{projectRoot}/src/test-setup.[jt]s",
       "!{projectRoot}/test/**",
       "!{projectRoot}/tests/**",
       "!{projectRoot}/**/*.eval.[jt]s?(x)",
@@ -79,7 +78,8 @@
         "flags": ["--experimental-test-module-mocks"]
       }
     },
-    "@zukhruf/nx/format"
+    "@zukhruf/nx/format",
+    "@zukhruf/nx/api-report"
   ],
   "workspaceLayout": {
     "appsDir": "apps",

@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter, TableIndex } from '../adapter.ts';
-import {
-  IndexesGrounding,
-  type IndexesGroundingConfig,
-} from '../groundings/indexes.grounding.ts';
+import { IndexesGrounding } from '../groundings/indexes.grounding.ts';
 import { numericValue } from '../groundings/rows.ts';
 import { currentDatabaseRow } from './mysql-rows.ts';
 
@@ -30,8 +27,8 @@ const indexRow = z.object({
 export class MysqlIndexesGrounding extends IndexesGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: IndexesGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

@@ -58,7 +58,7 @@ export function parseSkillFrontmatter(
   if (name === '') {
     throw new SkillParseError('missing field `name`');
   }
-  if ([...name].length > MAX_SKILL_NAME_LENGTH) {
+  if (Array.from(name).length > MAX_SKILL_NAME_LENGTH) {
     throw new SkillParseError(
       `invalid name: exceeds maximum length of ${MAX_SKILL_NAME_LENGTH} characters`,
     );

@@ -1,8 +1,7 @@
 import nx from '@nx/eslint-plugin';
-import zukhruf, { noUnassignedImport } from '@zukhruf/eslint';
+import zukhruf from '@zukhruf/eslint';
 import modernNode from '@zukhruf/eslint/modern-node';
 import island, { manifest, moduleBoundaries } from '@zukhruf/eslint/nx';
-import prettier from 'eslint-config-prettier';
 import { defineConfig } from 'eslint/config';
 
 const typescript = ['**/*.ts', '**/*.tsx', '**/*.cts', '**/*.mts'];
@@ -13,7 +12,8 @@ const tests = ['**/*.{test,spec}.{ts,tsx,cts,mts,js,jsx,cjs,mjs}'];
 
 export default defineConfig(
   nx.configs['flat/base'],
-  { ignores: ['**/.venv'] },
+  // .codex holds Codex skills and their asset templates, not this repo's code.
+  { ignores: ['**/.venv', '.codex/**'] },
   {
     plugins: { zukhruf, manifest },
     extends: [
@@ -61,23 +61,6 @@ export default defineConfig(
     ],
     plugins: { 'modern-node': modernNode },
     extends: ['modern-node/recommended'],
-  },
-  {
-    files: ['**/package.json'],
-    rules: {
-      'manifest/dependency-checks': [
-        'error',
-        {
-          projects: {
-            // xlsx installs from the SheetJS CDN tarball, since npm stops at
-            // 0.18.5. The check compares only semver, file:, workspace: and *
-            // specifiers, so it flags the URL, and its fix would write
-            // "0.20.3", which npm cannot install.
-            'packages/text2sql': { ignoredDependencies: ['xlsx'] },
-          },
-        },
-      ],
-    },
   },
   {
     files: ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx'],
@@ -130,80 +113,11 @@ export default defineConfig(
         'warn',
         { ignoreUsingDeclarations: true },
       ],
-      // node:sqlite's tag store runs a statement as a tagged template, and a
-      // write such as sql.run`DELETE ...` often has no result to use.
-      '@typescript-eslint/no-unused-expressions': [
-        'error',
-        { allowTaggedTemplates: true },
-      ],
-      '@typescript-eslint/ban-ts-comment': 'off',
-      '@typescript-eslint/no-empty-object-type': 'off',
       // @zukhruf/eslint's base turns these off; they were warnings here
       // before the move, and stay warnings.
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-non-null-assertion': 'warn',
-      // Base allows *.css, env.ts and startup.ts. Loading these too is the
-      // point of importing them: Sass stylesheets, and jest-dom's vitest
-      // entry, which registers its matchers.
-      'import-x/no-unassigned-import': [
-        'error',
-        noUnassignedImport({
-          allow: ['**/*.{scss,sass}', '@testing-library/jest-dom/vitest'],
-        }),
-      ],
     },
-  },
-  // The @zukhruf/nx/test plugin gives every inferred test target a 300 s
-  // per-test limit (its ADR 0004 default; nx.json sets no timeout). A shorter
-  // limit on one test also counts its setup on a loaded concurrent runner and
-  // fails there, not on the code (#6951, #7315).
-  {
-    files: tests,
-    rules: {
-      'zukhruf/no-short-test-timeout': ['error', { minimum: 300_000 }],
-    },
-  },
-  // @opentelemetry/semantic-conventions 1.44 deprecates the gen_ai attribute
-  // names: they moved to the GenAI semantic-conventions repository, which
-  // publishes no npm package yet (backlog #3610). By name: the constants are
-  // string literals, whose type no package declares.
-  {
-    files: ['**/src/traces/file-trace-adapter.ts'],
-    rules: {
-      '@typescript-eslint/no-deprecated': [
-        'error',
-        {
-          allow: [
-            'ATTR_GEN_AI_INPUT_MESSAGES',
-            'ATTR_GEN_AI_OUTPUT_MESSAGES',
-            'ATTR_GEN_AI_REQUEST_MODEL',
-            'ATTR_GEN_AI_TOOL_CALL_ARGUMENTS',
-            'ATTR_GEN_AI_TOOL_CALL_RESULT',
-            'ATTR_GEN_AI_TOOL_NAME',
-          ],
-        },
-      ],
-    },
-  },
-  // @typescript-eslint/eslint-plugin 8.72.1 no-deprecated reads the JSDoc tags
-  // of a union's combined property (dist/rules/no-deprecated.js:184-187 and
-  // :354-358), so any `type` of the AI SDK tool-result content parts takes
-  // the @deprecated of its 'file-data' and 'image-data' members, also in the
-  // { type: 'file', … } shape that replaces them. A read is allowed by name;
-  // a literal's contextual type is an anonymous union that `allow` cannot
-  // name, so the rule is off in the files that build those parts.
-  {
-    files: ['**/compaction/src/messages.ts'],
-    rules: {
-      '@typescript-eslint/no-deprecated': ['error', { allow: ['type'] }],
-    },
-  },
-  {
-    // @ai-sdk/sandbox-just-bash pins just-bash ^2 and the sandbox runs ^3, so the
-    // adapter's parameter is the other copy's class and only a cast reaches it.
-    // Remove with the cast when the adapter moves to just-bash ^3 (#4043).
-    files: ['**/sandbox/src/virtual/virtual-sandbox.ts'],
-    rules: { '@typescript-eslint/consistent-type-assertions': 'off' },
   },
   {
     // A code block's line is its position in the code: lines only append while
@@ -211,21 +125,13 @@ export default defineConfig(
     files: ['**/react/genai/src/lib/elements/code-block.tsx'],
     rules: { '@eslint-react/no-array-index-key': 'off' },
   },
-  {
-    files: [
-      '**/sandbox/src/read-file-tool/format.ts',
-      '**/sandbox/test/bash-tool.integration.test.ts',
-      '**/context/src/lib/fragments/reminders/tool-output-reminders.integration.test.ts',
-    ],
-    rules: { '@typescript-eslint/no-deprecated': 'off' },
-  },
   // A React component or hook gets the clock from useClock of @zukhruf/ui
   // (zukhruf ui ADR 0001); other library code takes the time from its caller
   // (zukhruf root ADR 0004).
   {
     basePath: import.meta.dirname,
     files: [reactClock],
-    ignores: [...tests, '**/src/test-setup.ts'],
+    ignores: tests,
     plugins: { island },
     settings: { island: { libraries: [reactClock] } },
     rules: { 'island/no-ambient-time': 'error' },
@@ -330,5 +236,4 @@ export default defineConfig(
     ignores: tests,
     rules: { '@nx/workspace-zukhruf-define-default-export': 'error' },
   },
-  prettier,
 );

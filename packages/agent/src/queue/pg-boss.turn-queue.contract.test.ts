@@ -792,7 +792,9 @@ void suite.each(turnQueueContracts, (contract) =>
           typeof warning.detail === 'string' &&
           warning.detail.endsWith('chat: settle-rejects')
         ) {
-          warnings.push({ ...warning, message: warning.message });
+          warnings.push(
+            Object.assign({}, warning, { message: warning.message }),
+          );
         }
       };
       process.on('warning', record);
@@ -848,7 +850,9 @@ void suite.each(turnQueueContracts, (contract) =>
           typeof warning.detail === 'string' &&
           warning.detail.endsWith('chat: orphan-settles')
         ) {
-          warnings.push({ ...warning, message: warning.message });
+          warnings.push(
+            Object.assign({}, warning, { message: warning.message }),
+          );
         }
       };
       process.on('warning', record);

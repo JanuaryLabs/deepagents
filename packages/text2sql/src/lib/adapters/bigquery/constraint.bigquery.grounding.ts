@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Table, TableConstraint } from '../adapter.ts';
-import {
-  ConstraintGrounding,
-  type ConstraintGroundingConfig,
-} from '../groundings/constraint.grounding.ts';
+import { ConstraintGrounding } from '../groundings/constraint.grounding.ts';
 import type { GroundingContext } from '../groundings/context.ts';
 import { type FKChildColumn, resolveForeignKey } from './bigquery-fk.ts';
 import { keyColumnUsageRow } from './bigquery-rows.ts';
@@ -24,16 +21,11 @@ const tableKeyColumnRow = keyColumnUsageRow.extend({
   constraint_type: z.string().nullable(),
 });
 
-export interface BigQueryConstraintGroundingConfig extends ConstraintGroundingConfig {}
-
 export class BigQueryConstraintGrounding extends ConstraintGrounding {
   #adapter: BigQuery;
 
-  constructor(
-    adapter: BigQuery,
-    config: BigQueryConstraintGroundingConfig = {},
-  ) {
-    super(config);
+  constructor(adapter: BigQuery) {
+    super();
     this.#adapter = adapter;
   }
 

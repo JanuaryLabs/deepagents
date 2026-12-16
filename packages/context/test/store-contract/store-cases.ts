@@ -1,7 +1,8 @@
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { SqlServerDataSource } from '@zukhruf/sql/sqlserver';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
-import sql from 'mssql';
 import type { DatabaseSync } from 'node:sqlite';
 
 import {
@@ -12,7 +13,6 @@ import {
   SqlServerContextStore,
   type SqlServerStoreOptions,
   SqliteContextStore,
-  sqlServerSession,
 } from '@deepagents/context';
 
 import { waitForFtsReady } from '../sqlserver/wait-for-fts-ready.ts';
@@ -23,7 +23,7 @@ async function withPostgresContextTables(
 ): Promise<PostgresStoreOptions> {
   const database = new PostgresStoreDatabase(options.pool, options.schema);
   await PostgresContextStore.declaration(database.schema).apply(
-    database.session,
+    new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );
   return options;
@@ -33,18 +33,10 @@ async function withPostgresContextTables(
 async function withSqlServerContextTables(
   options: SqlServerStoreOptions,
 ): Promise<SqlServerStoreOptions> {
-  const pool =
-    options.pool instanceof sql.ConnectionPool
-      ? options.pool
-      : await new sql.ConnectionPool(options.pool).connect();
-  try {
-    await SqlServerContextStore.declaration(options.schema).apply(
-      sqlServerSession(pool),
-      { rows: 'keep' },
-    );
-  } finally {
-    if (pool !== options.pool) await pool.close();
-  }
+  await SqlServerContextStore.declaration(options.schema).apply(
+    options.queryable,
+    { rows: 'keep' },
+  );
   return options;
 }
 
@@ -123,16 +115,16 @@ export const storeCases: readonly StoreCase[] = [
     async open() {
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await sqlServer.database());
+      const dataSource = stack.use(new SqlServerDataSource(database.config));
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
-          pool: database.connectionString,
+          queryable: dataSource,
         }),
       );
-      stack.defer(() => store.close());
       const owned = stack.move();
       return {
         store,
-        searchable: () => waitForFtsReady(database.connectionString),
+        searchable: () => waitForFtsReady(dataSource),
         [Symbol.asyncDispose]: () => owned.disposeAsync(),
       };
     },

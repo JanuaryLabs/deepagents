@@ -1,6 +1,7 @@
 /** The plan policy of SQL Server on a real server, as a restricted principal. */
 import { describe, it } from '@zukhruf/parameterized-test';
 import { SqlServer as TestSqlServer } from '@zukhruf/testing/sqlserver';
+import sql from 'mssql';
 import assert from 'node:assert';
 
 import type {
@@ -57,14 +58,20 @@ const setup = [
 async function warehouse() {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testSqlServer.database());
-  const owner = await database.pool();
+  // The principals need sessions of their own, which EXECUTE AS changes for
+  // the rest of each session, so the test reaches mssql itself.
+  const owner = await new sql.ConnectionPool(database.config).connect();
+  resources.defer(() => owner.close());
   for (const statement of setup) await owner.request().batch(statement);
 
   /** A user of the database, each session on a connection of its own. */
   const principal = (name: string): SqlServerPrincipal => ({
     name,
     session: async () => {
-      const pool = await database.pool({ pool: { max: 1, min: 1 } });
+      const pool = await new sql.ConnectionPool({
+        ...database.config,
+        pool: { max: 1, min: 1 },
+      }).connect();
       return {
         batch: async (sql) =>
           (

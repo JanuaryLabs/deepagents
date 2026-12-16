@@ -1,13 +1,7 @@
 import {
   ATTR_GEN_AI_AGENT_NAME,
-  ATTR_GEN_AI_INPUT_MESSAGES,
   ATTR_GEN_AI_OPERATION_NAME,
-  ATTR_GEN_AI_OUTPUT_MESSAGES,
-  ATTR_GEN_AI_REQUEST_MODEL,
   ATTR_GEN_AI_RESPONSE_FINISH_REASONS,
-  ATTR_GEN_AI_TOOL_CALL_ARGUMENTS,
-  ATTR_GEN_AI_TOOL_CALL_RESULT,
-  ATTR_GEN_AI_TOOL_NAME,
   ATTR_GEN_AI_USAGE_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
   ATTR_SESSION_ID,
@@ -18,6 +12,16 @@ import { fileURLToPath } from 'node:url';
 
 import type { StreamStatus } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
+
+// @opentelemetry/semantic-conventions deprecates these names: they moved to
+// the OpenTelemetry GenAI semantic conventions, which publish no npm package
+// yet (#3610).
+const ATTR_GEN_AI_INPUT_MESSAGES = 'gen_ai.input.messages';
+const ATTR_GEN_AI_OUTPUT_MESSAGES = 'gen_ai.output.messages';
+const ATTR_GEN_AI_REQUEST_MODEL = 'gen_ai.request.model';
+const ATTR_GEN_AI_TOOL_CALL_ARGUMENTS = 'gen_ai.tool.call.arguments';
+const ATTR_GEN_AI_TOOL_CALL_RESULT = 'gen_ai.tool.call.result';
+const ATTR_GEN_AI_TOOL_NAME = 'gen_ai.tool.name';
 
 const AGENT_PATH = 'deepagents.agent.path';
 const RECORD_INPUTS = 'deepagents.record.inputs';

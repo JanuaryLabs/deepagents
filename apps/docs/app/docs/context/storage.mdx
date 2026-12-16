@@ -75,19 +75,16 @@ search row an older release wrote its `messages_fts_rowids` entry.
 Production-ready persistence with PostgreSQL.
 
 ```typescript
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import pg from 'pg';
 
-import {
-  ContextEngine,
-  PostgresContextStore,
-  PostgresStoreDatabase,
-} from '@deepagents/context';
+import { ContextEngine, PostgresContextStore } from '@deepagents/context';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 // At deploy or at start: make the schema store the declared tables.
 await PostgresContextStore.declaration().apply(
-  new PostgresStoreDatabase(pool).session,
+  new NodePostgresQueryable(pool),
   { rows: 'keep' },
 );
 
@@ -122,7 +119,7 @@ Scope all tables under a specific PostgreSQL schema for multi-tenant isolation:
 
 ```typescript
 await PostgresContextStore.declaration('tenant_one').apply(
-  new PostgresStoreDatabase(pool, 'tenant_one').session,
+  new NodePostgresQueryable(pool),
   { rows: 'keep' },
 );
 const store = await PostgresContextStore.open({ pool, schema: 'tenant_one' });
@@ -156,15 +153,11 @@ creates a pool of its own, which also means a pool from another copy of `pg`
 Enterprise persistence with Microsoft SQL Server.
 
 ```typescript
-import mssql from 'mssql';
+import { SqlServerDataSource } from '@zukhruf/sql/sqlserver';
 
-import {
-  ContextEngine,
-  SqlServerContextStore,
-  sqlServerSession,
-} from '@deepagents/context';
+import { ContextEngine, SqlServerContextStore } from '@deepagents/context';
 
-const pool = await new mssql.ConnectionPool({
+await using dataSource = new SqlServerDataSource({
   server: 'localhost',
   database: 'mydb',
   user: 'sa',
@@ -172,30 +165,26 @@ const pool = await new mssql.ConnectionPool({
   options: {
     trustServerCertificate: true,
   },
-}).connect();
+});
 
 // At deploy or at start: make the schema store the declared tables.
-await SqlServerContextStore.declaration().apply(sqlServerSession(pool), {
+await SqlServerContextStore.declaration().apply(dataSource, {
   rows: 'keep',
 });
 
-const store = await SqlServerContextStore.open({ pool });
+const store = await SqlServerContextStore.open({ queryable: dataSource });
 
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',
   userId: 'user-001',
 });
-
-// The pool is yours: close it when done.
-await pool.close();
 ```
 
 **Requirements:**
 
-- `npm install mssql`
+- `npm install @zukhruf/sql mssql`
 - SQL Server 2016+
-- A connection pool with at least two connections available during `open()`
 
 **Features:**
 
@@ -206,10 +195,10 @@ await pool.close();
 
 `SqlServerContextStore.declaration(schema)` (default `'dbo'`) is a
 `SqlServerDeclaration` of `@zukhruf/schema-drift`: the schema, its tables and
-indexes, and the ledger. Your code applies it through `sqlServerSession(pool)`
-with a connected `ConnectionPool`. `open()` also accepts a connection string or
-a config object for `pool`; the store then owns that pool and `store.close()`
-closes it.
+indexes, and the ledger. Your code applies it through a `SqlServerDataSource` of
+`@zukhruf/sql/sqlserver` (or another `SqlServerQueryable`), the same one it
+passes to `open({ queryable })`. The host owns that data source and disposes of
+it; the store has no `close()`.
 
 `SqlServerContextStore.open()` checks the declared objects and rejects with
 `SchemaDriftError` when one is missing or stale. A declaration cannot hold the
@@ -771,7 +760,7 @@ One database, multiple users. You can isolate tenants with the `schema` option:
 ```typescript
 const schema = `tenant_${tenantId}`;
 await PostgresContextStore.declaration(schema).apply(
-  new PostgresStoreDatabase(pool, schema).session, // the host's pg.Pool
+  new NodePostgresQueryable(pool), // the host's pg.Pool
   { rows: 'keep' },
 );
 const store = await PostgresContextStore.open({ pool, schema });

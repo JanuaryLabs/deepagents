@@ -6,6 +6,7 @@ import { createClock } from '@sinonjs/fake-timers';
 import { Latch } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
@@ -42,7 +43,6 @@ import {
   type ContextStore,
   InMemoryContextStore,
   PostgresContextStore,
-  PostgresStoreDatabase,
   SqliteContextStore,
   SqliteStreamStore,
   type StoredChatData,
@@ -412,10 +412,7 @@ function functionToolNames(tools: unknown): string[] {
     .toSorted();
 }
 
-function disposableHarness(
-  scheduler: RecordingWakeScheduler,
-  store: ContextStore = new InMemoryContextStore(),
-) {
+function disposableHarness(store: ContextStore = new InMemoryContextStore()) {
   const streamStoreDatabase = installed(SqliteStreamStore.declaration);
   const streamStore = new SqliteStreamStore(streamStoreDatabase);
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
@@ -536,7 +533,7 @@ async function runTurn(
 
 test('configured runtime injects top-level Claude-compatible scheduling tools', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   let modelTools: LanguageModelV4FunctionTool[] = [];
   const model = new MockLanguageModelV4({
     doStream: async ({ tools }) => {
@@ -596,7 +593,7 @@ test('configured runtime injects top-level Claude-compatible scheduling tools', 
 
 test('CronCreate, CronList, and CronDelete run through the model loop in one conversation', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create cron',
@@ -676,7 +673,7 @@ test('CronCreate reports the exact next run and timezone for a one-shot cron', a
   const clock = createClock(new Date('2026-08-13T12:09:00Z').getTime());
 
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create passed one shot',
@@ -733,7 +730,7 @@ test('CronCreate with a day of month and an nth weekday runs on whichever comes 
   const clock = createClock(new Date('2026-01-01T00:00:00Z').getTime());
 
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const fifteenthOrFirstMonday = {
     name: 'CronCreate',
     input: { cron: '0 9 15 * 1#1', prompt: 'monthly report', recurring: true },
@@ -806,7 +803,7 @@ test('CronCreate with a day of month and an nth weekday runs on whichever comes 
 
 test('parallel model tool calls preserve concurrent cron creates and deletes', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const calls = new Map<string, number>();
   let definitionIds: string[] = [];
   const model = new MockLanguageModelV4({
@@ -903,7 +900,7 @@ test('parallel model tool calls preserve concurrent cron creates and deletes', a
 
 test('ScheduleWakeup fires an ask and persists scheduled provenance', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'schedule dynamic',
@@ -987,7 +984,7 @@ test('ScheduleWakeup fires an ask and persists scheduled provenance', async () =
 
 test('ScheduleWakeup rejects delays outside its supported window', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'schedule immediately',
@@ -1037,7 +1034,7 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
   const clock = createClock(new Date('2026-08-12T10:00:00Z').getTime());
 
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const firstStarted = Promise.withResolvers<void>();
   const finishFirst = Promise.withResolvers<void>();
   const seenUserText: string[] = [];
@@ -1165,7 +1162,7 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
 
 test('unconfigured runtime exposes no scheduling tools', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   let toolNames: string[] = [];
   const runtimeSetup = new AgentRuntime(
     defineAgent({
@@ -1203,7 +1200,7 @@ test('unconfigured runtime exposes no scheduling tools', async () => {
 
 test('runtime rejects an invalid scheduling timezone during initialization', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const runtime = new AgentRuntime(
     defineAgent({
       name: 'root',
@@ -1230,7 +1227,7 @@ test('runtime rejects an invalid scheduling timezone during initialization', asy
 
 test('one conversation-scheduling definition creates a fresh instance per runtime', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const plugin = conversationScheduling();
   const declaration = defineAgent({
     name: 'root',
@@ -1258,8 +1255,7 @@ test('one conversation-scheduling definition creates a fresh instance per runtim
 });
 
 test("one plugin's failing availability neither stops another plugin's nor fails the turn, and is retried", async () => {
-  const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const calls: string[] = [];
   const runtimeSetup = new AgentRuntime(
     defineAgent({
@@ -1316,7 +1312,7 @@ test("one plugin's failing availability neither stops another plugin's nor fails
 
 test('failed wake insertion does not commit a cron definition', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create during outage',
@@ -1360,7 +1356,7 @@ test('failed wake insertion does not commit a cron definition', async () => {
 
 test('retrying a completed CronCreate tool call reuses its definition and wake', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'retry create response',
@@ -1415,7 +1411,7 @@ test('retrying a completed CronCreate tool call reuses its definition and wake',
 test('retry after enqueue-before-dispatch-clear executes one scheduled turn', async () => {
   const scheduler = new RecordingWakeScheduler();
   const store = new FailOnceDispatchClearStore();
-  using h = disposableHarness(scheduler, store);
+  using h = disposableHarness(store);
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'schedule crash window',
@@ -1582,7 +1578,7 @@ test('retry after claim-before-enqueue executes one scheduled turn', async (t) =
 
 test('deleting a claimed cron before materialization prevents its scheduled ask', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create deletion race',
@@ -1639,7 +1635,7 @@ test('deleting a claimed cron before materialization prevents its scheduled ask'
 
 test('deleting a claimed cron during successor insertion prevents its scheduled ask', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create successor race',
@@ -1700,7 +1696,7 @@ test('deleting a claimed cron during successor insertion prevents its scheduled 
 
 test('failed successor insertion leaves the current cron retryable', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create recurring crash window',
@@ -1766,7 +1762,7 @@ test('failed successor insertion leaves the current cron retryable', async () =>
 
 test('pg-boss can retry successor insertion through a prolonged outage', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create prolonged outage cron',
@@ -1823,7 +1819,7 @@ test('pg-boss can retry successor insertion through a prolonged outage', async (
 
 test('ScheduleWakeup replacement and stop leave cron definitions active', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create fixed',
@@ -1907,7 +1903,7 @@ test('ScheduleWakeup replacement and stop leave cron definitions active', async 
 
 test('a queued scheduled turn can be cancelled through AgentObservation', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'schedule cancellable',
@@ -1958,7 +1954,7 @@ test('cancelling the last queued user turn materializes one overdue occurrence',
   const clock = createClock(new Date('2026-08-12T10:00:00Z').getTime());
 
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create catch-up cron',
@@ -2016,7 +2012,7 @@ test('an overdue occurrence waits for approval before materializing', async () =
   const clock = createClock(new Date('2026-08-12T10:00:00Z').getTime());
 
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create approval cron',
@@ -2077,7 +2073,7 @@ test('an overdue occurrence waits for approval before materializing', async () =
 
 test('a non-recurring cron fires once and removes its definition', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create one shot',
@@ -2130,7 +2126,7 @@ test('a non-recurring cron fires once and removes its definition', async () => {
 
 test('recurrence keeps the timezone persisted at creation across runtime restart', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create zoned cron',
@@ -2181,7 +2177,7 @@ test('recurrence keeps the timezone persisted at creation across runtime restart
 
 test('cron definitions are isolated by conversation and user across runtimes', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create private cron',
@@ -2234,7 +2230,7 @@ test('cron definitions are isolated by conversation and user across runtimes', a
 
 test('scheduling tools bind to the current root, child, and sibling conversations', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'spawn owner',
@@ -2346,7 +2342,7 @@ test('scheduling tools bind to the current root, child, and sibling conversation
 
 test('resume ignores scheduling metadata while scheduling tools fail closed', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const runtimeSetup = new AgentRuntime(
     defineAgent({
       name: 'root',
@@ -2416,7 +2412,7 @@ test('resume ignores scheduling metadata while scheduling tools fail closed', as
 
 test('CronCreate rejects six-field and unreachable expressions', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'six fields',
@@ -2474,7 +2470,7 @@ test('CronCreate rejects six-field and unreachable expressions', async () => {
 
 test('CronCreate enforces the 50-definition conversation cap', async () => {
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create fifty first',
@@ -2558,7 +2554,7 @@ test('a dynamic wake remains usable across a context-store restart', async () =>
   });
   const firstStore = new SqliteContextStore(firstDatabase);
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler, firstStore);
+  using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'schedule persistent dynamic',
@@ -2629,7 +2625,7 @@ test('a cron wake remains usable across a context-store restart', async () => {
   });
   const firstStore = new SqliteContextStore(firstDatabase);
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler, firstStore);
+  using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create restart cron',
@@ -2691,7 +2687,7 @@ test('a cron wake remains usable across a context-store restart', async () => {
 test('a recurring cron does not fire when its first occurrence is beyond its seven-day expiry', async () => {
   const clock = createClock(new Date('2026-08-13T00:00:00Z').getTime());
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler);
+  using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create sparse cron',
@@ -2743,7 +2739,7 @@ test('duplicate wake delivery across runtimes advances PostgreSQL state once', a
   await using container = await testPostgres.database();
 
   await PostgresContextStore.declaration().apply(
-    new PostgresStoreDatabase(container.pool()).session,
+    new NodePostgresQueryable(container.pool()),
     { rows: 'keep' },
   );
   const firstStore = await PostgresContextStore.open({
@@ -2753,7 +2749,7 @@ test('duplicate wake delivery across runtimes advances PostgreSQL state once', a
     pool: container.pool(),
   });
   const scheduler = new RecordingWakeScheduler();
-  using h = disposableHarness(scheduler, firstStore);
+  using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'schedule postgres duplicate',

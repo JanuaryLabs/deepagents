@@ -1,9 +1,10 @@
-import type {
-  SqlServerDeclaration,
-  SqlServerSession,
-} from '@zukhruf/schema-drift/sqlserver';
-import type { ConnectionPool, Request, Transaction, config } from 'mssql';
-import { createRequire } from 'node:module';
+import type { SqlServerDeclaration } from '@zukhruf/schema-drift/sqlserver';
+import {
+  SqlServerForeignKeyConstraintViolationError,
+  type SqlServerParameter,
+  type SqlServerParameters,
+  type SqlServerQueryable,
+} from '@zukhruf/sql/sqlserver';
 import { z } from 'zod';
 
 import { assertSqlIdentifier } from '../sql-identifier.ts';
@@ -31,9 +32,7 @@ import type {
 } from './store.ts';
 import { ChatNotFoundError, ContextStore } from './store.ts';
 
-const FOREIGN_KEY_VIOLATION = 547;
-
-// Row shapes as mssql (tedious) returns them for ddl.sqlserver.ts: BIGINT
+// Row shapes as @zukhruf/sql (mssql over tedious) returns them for ddl.sqlserver.ts: BIGINT
 // arrives as a string (see bigintColumn), INT and COUNT() as numbers, BIT as a
 // boolean, and JSON is stored as NVARCHAR.
 
@@ -146,6 +145,12 @@ function toStoredChat(row: z.output<typeof chatColumns>): StoredChatData {
   };
 }
 
+function positional(
+  params: readonly SqlServerParameter[],
+): SqlServerParameters {
+  return Object.fromEntries(params.map((value, index) => [`p${index}`, value]));
+}
+
 function toMessage(row: z.output<typeof messageColumns>): MessageData {
   return {
     id: row.id,
@@ -158,58 +163,13 @@ function toMessage(row: z.output<typeof messageColumns>): MessageData {
   };
 }
 
-function bind(
-  request: Request,
-  parameters: Readonly<Record<string, unknown>>,
-): Request {
-  for (const [name, value] of Object.entries(parameters)) {
-    request.input(name, value);
-  }
-  return request;
-}
-
-/**
- * The @zukhruf/schema-drift session over an mssql pool: queries on the pool,
- * and a transaction of the pool. A host applies a declaration with
- * `declaration.apply(sqlServerSession(pool), ...)`. apply runs with
- * XACT_ABORT on, so an error rolls the transaction back in the server, and
- * mssql then refuses a second rollback: the session rolls back only when the
- * server did not.
- */
-export function sqlServerSession(pool: ConnectionPool): SqlServerSession {
-  return {
-    query: async (sql, parameters) =>
-      (await bind(pool.request(), parameters).query(sql)).recordset ?? [],
-    transaction: async (work) => {
-      const transaction = pool.transaction();
-      let aborted = false;
-      transaction.on('rollback', (byServer: boolean) => {
-        aborted = byServer;
-      });
-      await transaction.begin();
-      try {
-        const inner: SqlServerSession = {
-          query: async (sql, parameters) =>
-            (await bind(transaction.request(), parameters).query(sql))
-              .recordset ?? [],
-          transaction: async (nested) => nested(inner),
-        };
-        await work(inner);
-        await transaction.commit();
-      } catch (error) {
-        if (!aborted) await transaction.rollback();
-        throw error;
-      }
-    },
-  };
-}
-
 export interface SqlServerStoreOptions {
   /**
-   * SQL Server connection pool or configuration.
-   * Can be a connection string, config object, or existing ConnectionPool.
+   * Where the store runs its SQL: a `SqlServerDataSource` of
+   * `@zukhruf/sql/sqlserver`, or another implementation of its port. The
+   * host owns it and disposes of it.
    */
-  pool: config | string | ConnectionPool;
+  queryable: SqlServerQueryable;
   /**
    * SQL Server schema to scope all tables under.
    * Defaults to 'dbo'.
@@ -220,43 +180,19 @@ export interface SqlServerStoreOptions {
 /**
  * SQL Server-based context store using graph model.
  *
- * Uses mssql ConnectionPool for connection management.
+ * Runs its SQL on the host's `SqlServerQueryable`.
  * Messages are stored as nodes in a DAG with parentId links.
- *
- * Requires `mssql` package to be installed:
- * ```
- * npm install mssql
- * ```
  */
 export class SqlServerContextStore extends ContextStore {
-  #pool: ConnectionPool;
+  #queryable: SqlServerQueryable;
   #schema: string;
-  #ownsPool: boolean;
 
   private constructor(options: SqlServerStoreOptions) {
     super();
     const schema = options.schema ?? 'dbo';
     assertSqlIdentifier(schema, 'schema');
     this.#schema = schema;
-    const mssql = SqlServerContextStore.#requireMssql();
-    if (options.pool instanceof mssql.ConnectionPool) {
-      this.#pool = options.pool;
-      this.#ownsPool = false;
-    } else {
-      this.#pool = new mssql.ConnectionPool(options.pool);
-      this.#ownsPool = true;
-    }
-  }
-
-  static #requireMssql(): typeof import('mssql') {
-    try {
-      const require = createRequire(import.meta.url);
-      return require('mssql');
-    } catch {
-      throw new Error(
-        'SqlServerContextStore requires the "mssql" package. Install it with: npm install mssql',
-      );
-    }
+    this.#queryable = options.queryable;
   }
 
   #t(name: string): string {
@@ -273,93 +209,55 @@ export class SqlServerContextStore extends ContextStore {
   }
 
   /**
-   * Connects a pool it owns, checks the objects of the schema and gives the
-   * store. Throws SchemaDriftError when one is missing or stale. The one DDL
-   * it runs is the full-text catalog and index, which no declaration holds.
+   * Checks the objects of the schema and gives the store. Throws
+   * SchemaDriftError when one is missing or stale. The one DDL it runs is the
+   * full-text catalog and index, which no declaration holds.
    */
   static async open(
     options: SqlServerStoreOptions,
   ): Promise<SqlServerContextStore> {
     const store = new SqlServerContextStore(options);
-    try {
-      await store.#open();
-    } catch (error) {
-      await store.close();
-      throw error;
-    }
+    await declaration(store.#schema).check(store.#queryable);
+    await withSqlServerSchemaLock(store.#queryable, store.#schema, () =>
+      store.#queryable.query(fullTextDDL(store.#schema), {}),
+    );
     return store;
   }
 
-  async #open(): Promise<void> {
-    if (this.#ownsPool) {
-      await this.#pool.connect();
-    }
-    await declaration(this.#schema).check(sqlServerSession(this.#pool));
-    await withSqlServerSchemaLock(
-      SqlServerContextStore.#requireMssql(),
-      this.#pool,
-      this.#schema,
-      async () => {
-        await this.#pool.request().batch(fullTextDDL(this.#schema));
-      },
-    );
-  }
-
   /**
-   * Execute a function within a transaction.
-   * Automatically commits on success or rolls back on error.
+   * Runs `work` in a transaction and gives what it returned. The transaction
+   * commits when `work` resolves and rolls back when it throws.
    */
   async #useTransaction<T>(
-    fn: (transaction: Transaction) => Promise<T>,
+    work: (transaction: SqlServerQueryable) => Promise<T>,
   ): Promise<T> {
-    const mssql = SqlServerContextStore.#requireMssql();
-    const transaction = new mssql.Transaction(this.#pool);
-    try {
-      await transaction.begin();
-      const result = await fn(transaction);
-      await transaction.commit();
-      return result;
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
-    }
+    let result!: T;
+    await this.#queryable.transaction(async (transaction) => {
+      result = await work(transaction);
+    });
+    return result;
   }
 
   /**
-   * Execute a query using the pool (no transaction).
+   * Execute a query outside a transaction.
    * Converts positional params to SQL Server named params (@p0, @p1, ...).
    */
-  async #query(sql: string, params?: unknown[]): Promise<unknown[]> {
-    const request = this.#pool.request();
-
-    // Add parameters: @p0, @p1, @p2...
-    params?.forEach((value, index) => {
-      request.input(`p${index}`, value);
-    });
-
-    const result = await request.query(sql);
-    return result.recordset;
+  async #query(
+    sql: string,
+    params: readonly SqlServerParameter[] = [],
+  ): Promise<readonly unknown[]> {
+    return this.#queryable.query(sql, positional(params));
   }
 
   /**
-   * Execute a query using the pool and parse every returned row.
+   * Execute a query outside a transaction and parse every returned row.
    */
   async #rows<Row extends z.ZodType>(
     row: Row,
     sql: string,
-    params?: unknown[],
+    params?: readonly SqlServerParameter[],
   ): Promise<z.output<Row>[]> {
     return z.array(row).parse(await this.#query(sql, params));
-  }
-
-  /**
-   * Close the pool connection.
-   * Call this when done with the store.
-   */
-  async close(): Promise<void> {
-    if (this.#ownsPool) {
-      await this.#pool.close();
-    }
   }
 
   // ==========================================================================
@@ -368,37 +266,31 @@ export class SqlServerContextStore extends ContextStore {
 
   async createChat(chat: ChatData): Promise<StoredChatData> {
     return this.#useTransaction(async (transaction) => {
-      const mssql = SqlServerContextStore.#requireMssql();
-
       // Create chat (createdAt and updatedAt are auto-set by SQL Server DEFAULT)
-      const request = transaction.request();
-      request.input('p0', mssql.NVarChar, chat.id);
-      request.input('p1', mssql.NVarChar, chat.userId);
-      request.input('p2', mssql.NVarChar, chat.title ?? null);
-      request.input(
-        'p3',
-        mssql.NVarChar,
-        chat.metadata ? JSON.stringify(chat.metadata) : null,
-      );
-
-      const result = await request.query(`
+      const [row] = await transaction.query(
+        `
         INSERT INTO ${this.#t('chats')} (id, userId, title, metadata)
         OUTPUT INSERTED.*
         VALUES (@p0, @p1, @p2, @p3)
-      `);
+      `,
+        {
+          p0: chat.id,
+          p1: chat.userId,
+          p2: chat.title ?? null,
+          p3: chat.metadata ? JSON.stringify(chat.metadata) : null,
+        },
+      );
 
-      const created = storedChat.parse(result.recordset[0]);
+      const created = storedChat.parse(row);
 
       // Create "main" branch
-      const branchRequest = transaction.request();
-      branchRequest.input('p0', mssql.NVarChar, crypto.randomUUID());
-      branchRequest.input('p1', mssql.NVarChar, chat.id);
-      branchRequest.input('p2', mssql.BigInt, Date.now());
-
-      await branchRequest.query(`
+      await transaction.query(
+        `
         INSERT INTO ${this.#t('branches')} (id, chatId, name, headMessageId, isActive, createdAt)
         VALUES (@p0, @p1, 'main', NULL, 1, @p2)
-      `);
+      `,
+        { p0: crypto.randomUUID(), p1: chat.id, p2: Date.now() },
+      );
 
       return created;
     });
@@ -406,23 +298,10 @@ export class SqlServerContextStore extends ContextStore {
 
   async upsertChat(chat: ChatData): Promise<StoredChatData> {
     return this.#useTransaction(async (transaction) => {
-      const mssql = SqlServerContextStore.#requireMssql();
-
-      // Use MERGE for upsert
-      const request = transaction.request();
-      request.input('p0', mssql.NVarChar, chat.id);
-      request.input('p1', mssql.NVarChar, chat.userId);
-      request.input('p2', mssql.NVarChar, chat.title ?? null);
-      request.input(
-        'p3',
-        mssql.NVarChar,
-        chat.metadata ? JSON.stringify(chat.metadata) : null,
-      );
-      request.input('p4', mssql.BigInt, BigInt(Date.now()));
-
       // MERGE with both MATCHED (no-op update) and NOT MATCHED cases
       // The no-op update triggers OUTPUT for existing rows (same pattern as PostgreSQL's ON CONFLICT)
-      const result = await request.query(`
+      const [row] = await transaction.query(
+        `
         MERGE ${this.#t('chats')} AS target
         USING (SELECT @p0 AS id, @p1 AS userId, @p2 AS title, @p3 AS metadata) AS source
         ON target.id = source.id
@@ -432,24 +311,29 @@ export class SqlServerContextStore extends ContextStore {
           INSERT (id, userId, title, metadata, createdAt, updatedAt)
           VALUES (source.id, source.userId, source.title, source.metadata, @p4, @p4)
         OUTPUT INSERTED.*;
-      `);
+      `,
+        {
+          p0: chat.id,
+          p1: chat.userId,
+          p2: chat.title ?? null,
+          p3: chat.metadata ? JSON.stringify(chat.metadata) : null,
+          p4: Date.now(),
+        },
+      );
 
-      const upserted = storedChat.parse(result.recordset[0]);
-
-      // Ensure "main" branch exists
-      const branchRequest = transaction.request();
-      branchRequest.input('p0', mssql.NVarChar, crypto.randomUUID());
-      branchRequest.input('p1', mssql.NVarChar, chat.id);
-      branchRequest.input('p2', mssql.BigInt, Date.now());
+      const upserted = storedChat.parse(row);
 
       // Check if branch exists, insert if not
-      await branchRequest.query(`
+      await transaction.query(
+        `
         IF NOT EXISTS (SELECT 1 FROM ${this.#t('branches')} WHERE chatId = @p1 AND name = 'main')
         BEGIN
           INSERT INTO ${this.#t('branches')} (id, chatId, name, headMessageId, isActive, createdAt)
           VALUES (@p0, @p1, 'main', NULL, 1, @p2)
         END
-      `);
+      `,
+        { p0: crypto.randomUUID(), p1: chat.id, p2: Date.now() },
+      );
 
       return upserted;
     });
@@ -466,9 +350,7 @@ export class SqlServerContextStore extends ContextStore {
 
   async #rethrowMissingChat(error: unknown, chatId: string): Promise<never> {
     if (
-      Error.isError(error) &&
-      'number' in error &&
-      error.number === FOREIGN_KEY_VIOLATION &&
+      error instanceof SqlServerForeignKeyConstraintViolationError &&
       !(await this.getChat(chatId))
     ) {
       throw new ChatNotFoundError(chatId, { cause: error });
@@ -481,15 +363,15 @@ export class SqlServerContextStore extends ContextStore {
     update: ChatUpdater,
   ): Promise<StoredChatData> {
     return this.#useTransaction(async (transaction) => {
-      const mssql = SqlServerContextStore.#requireMssql();
-      const read = transaction.request();
-      read.input('chatId', mssql.NVarChar, chatId);
-      const result = await read.query(`
+      const [row] = await transaction.query(
+        `
         SELECT *
         FROM ${this.#t('chats')} WITH (UPDLOCK, HOLDLOCK)
         WHERE id = @chatId;
-      `);
-      const current = storedChat.optional().parse(result.recordset[0]);
+      `,
+        { chatId },
+      );
+      const current = storedChat.optional().parse(row);
       if (!current) {
         throw new ChatNotFoundError(chatId);
       }
@@ -500,32 +382,31 @@ export class SqlServerContextStore extends ContextStore {
       const setClauses = [
         "updatedAt = DATEDIFF_BIG(ms, '1970-01-01', GETUTCDATE())",
       ];
-      let paramIndex = 0;
-      const write = transaction.request();
+      const parameters: Record<string, SqlServerParameter> = { chatId };
       if (updates.title !== undefined) {
-        const name = `p${paramIndex++}`;
-        setClauses.push(`title = @${name}`);
-        write.input(name, mssql.NVarChar, updates.title);
+        setClauses.push('title = @title');
+        parameters.title = updates.title;
       }
       if (updates.metadata !== undefined) {
-        const name = `p${paramIndex}`;
-        setClauses.push(`metadata = @${name}`);
-        write.input(name, mssql.NVarChar, JSON.stringify(updates.metadata));
+        setClauses.push('metadata = @metadata');
+        parameters.metadata = JSON.stringify(updates.metadata);
       }
-      write.input('chatId', mssql.NVarChar, chatId);
 
-      const updated = await write.query(`
+      const [updated] = await transaction.query(
+        `
         UPDATE ${this.#t('chats')}
         SET ${setClauses.join(', ')}
         OUTPUT INSERTED.*
         WHERE id = @chatId;
-      `);
-      return storedChat.parse(updated.recordset[0]);
+      `,
+        parameters,
+      );
+      return storedChat.parse(updated);
     });
   }
 
   async listChats(options?: ListChatsOptions): Promise<ChatInfo[]> {
-    const params: unknown[] = [];
+    const params: SqlServerParameter[] = [];
     const whereClauses: string[] = [];
     let paramIndex = 0;
 
@@ -582,23 +463,18 @@ export class SqlServerContextStore extends ContextStore {
     chatId: string,
     options?: DeleteChatOptions,
   ): Promise<boolean> {
-    return this.#useTransaction(async (transaction) => {
-      const mssql = SqlServerContextStore.#requireMssql();
-
-      // Build the delete query with optional userId check
-      const request = transaction.request();
-      request.input('p0', mssql.NVarChar, chatId);
-
-      let sql = `DELETE FROM ${this.#t('chats')} WHERE id = @p0`;
-      if (options?.userId !== undefined) {
-        request.input('p1', mssql.NVarChar, options.userId);
-        sql += ' AND userId = @p1';
-      }
-
-      // CASCADE handles messages, branches, checkpoints, and messages_fts
-      const result = await request.query(sql);
-      return (result.rowsAffected[0] ?? 0) > 0;
-    });
+    // CASCADE handles messages, branches, checkpoints, and messages_fts
+    const deleted =
+      options?.userId === undefined
+        ? await this.#query(
+            `DELETE FROM ${this.#t('chats')} OUTPUT DELETED.id WHERE id = @p0`,
+            [chatId],
+          )
+        : await this.#query(
+            `DELETE FROM ${this.#t('chats')} OUTPUT DELETED.id WHERE id = @p0 AND userId = @p1`,
+            [chatId, options.userId],
+          );
+    return deleted.length > 0;
   }
 
   // ==========================================================================
@@ -612,19 +488,9 @@ export class SqlServerContextStore extends ContextStore {
     }
 
     await this.#useTransaction(async (transaction) => {
-      const mssql = SqlServerContextStore.#requireMssql();
-
       // Upsert message using MERGE
-      const request = transaction.request();
-      request.input('p0', mssql.NVarChar, message.id);
-      request.input('p1', mssql.NVarChar, message.chatId);
-      request.input('p2', mssql.NVarChar, message.parentId);
-      request.input('p3', mssql.NVarChar, message.name);
-      request.input('p4', mssql.NVarChar, message.type ?? null);
-      request.input('p5', mssql.NVarChar, JSON.stringify(message.data));
-      request.input('p6', mssql.BigInt, message.createdAt);
-
-      await request.query(`
+      await transaction.query(
+        `
         MERGE ${this.#t('messages')} AS target
         USING (SELECT @p0 AS id) AS source
         ON target.id = source.id
@@ -633,7 +499,17 @@ export class SqlServerContextStore extends ContextStore {
         WHEN NOT MATCHED THEN
           INSERT (id, chatId, parentId, name, type, data, createdAt)
           VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6);
-      `);
+      `,
+        {
+          p0: message.id,
+          p1: message.chatId,
+          p2: message.parentId,
+          p3: message.name,
+          p4: message.type ?? null,
+          p5: JSON.stringify(message.data),
+          p6: message.createdAt,
+        },
+      );
 
       // Index in FTS for search
       const content =
@@ -642,13 +518,8 @@ export class SqlServerContextStore extends ContextStore {
           : JSON.stringify(message.data);
 
       // Upsert FTS entry
-      const ftsRequest = transaction.request();
-      ftsRequest.input('p0', mssql.NVarChar, message.id);
-      ftsRequest.input('p1', mssql.NVarChar, message.chatId);
-      ftsRequest.input('p2', mssql.NVarChar, message.name);
-      ftsRequest.input('p3', mssql.NVarChar, content);
-
-      await ftsRequest.query(`
+      await transaction.query(
+        `
         MERGE ${this.#t('messages_fts')} AS target
         USING (SELECT @p0 AS messageId) AS source
         ON target.messageId = source.messageId
@@ -657,7 +528,14 @@ export class SqlServerContextStore extends ContextStore {
         WHEN NOT MATCHED THEN
           INSERT (messageId, chatId, name, content)
           VALUES (@p0, @p1, @p2, @p3);
-      `);
+      `,
+        {
+          p0: message.id,
+          p1: message.chatId,
+          p2: message.name,
+          p3: content,
+        },
+      );
     }).catch((error) => this.#rethrowMissingChat(error, message.chatId));
   }
 
@@ -772,21 +650,17 @@ export class SqlServerContextStore extends ContextStore {
   }
 
   async setActiveBranch(chatId: string, branchId: string): Promise<void> {
-    await this.#useTransaction(async (transaction) => {
-      const mssql = SqlServerContextStore.#requireMssql();
-
+    await this.#queryable.transaction(async (transaction) => {
       // Deactivate all branches for this chat
-      const deactivateRequest = transaction.request();
-      deactivateRequest.input('p0', mssql.NVarChar, chatId);
-      await deactivateRequest.query(
+      await transaction.query(
         `UPDATE ${this.#t('branches')} SET isActive = 0 WHERE chatId = @p0`,
+        { p0: chatId },
       );
 
       // Activate the specified branch
-      const activateRequest = transaction.request();
-      activateRequest.input('p0', mssql.NVarChar, branchId);
-      await activateRequest.query(
+      await transaction.query(
         `UPDATE ${this.#t('branches')} SET isActive = 1 WHERE id = @p0`,
+        { p0: branchId },
       );
     });
   }
@@ -861,18 +735,9 @@ export class SqlServerContextStore extends ContextStore {
   // ==========================================================================
 
   async createCheckpoint(checkpoint: CheckpointData): Promise<void> {
-    await this.#useTransaction(async (transaction) => {
-      const mssql = SqlServerContextStore.#requireMssql();
-
-      const request = transaction.request();
-      request.input('p0', mssql.NVarChar, checkpoint.id);
-      request.input('p1', mssql.NVarChar, checkpoint.chatId);
-      request.input('p2', mssql.NVarChar, checkpoint.name);
-      request.input('p3', mssql.NVarChar, checkpoint.messageId);
-      request.input('p4', mssql.BigInt, checkpoint.createdAt);
-
+    await this.#query(
       // Upsert using MERGE
-      await request.query(`
+      `
         MERGE ${this.#t('checkpoints')} AS target
         USING (SELECT @p1 AS chatId, @p2 AS name) AS source
         ON target.chatId = source.chatId AND target.name = source.name
@@ -881,8 +746,15 @@ export class SqlServerContextStore extends ContextStore {
         WHEN NOT MATCHED THEN
           INSERT (id, chatId, name, messageId, createdAt)
           VALUES (@p0, @p1, @p2, @p3, @p4);
-      `);
-    }).catch((error) => this.#rethrowMissingChat(error, checkpoint.chatId));
+      `,
+      [
+        checkpoint.id,
+        checkpoint.chatId,
+        checkpoint.name,
+        checkpoint.messageId,
+        checkpoint.createdAt,
+      ],
+    ).catch((error) => this.#rethrowMissingChat(error, checkpoint.chatId));
   }
 
   async getCheckpoint(
@@ -955,7 +827,7 @@ export class SqlServerContextStore extends ContextStore {
         WHERE fts.chatId = @p1
       `;
 
-      const params: unknown[] = [query, chatId];
+      const params: SqlServerParameter[] = [query, chatId];
       let paramIndex = 2;
 
       if (roles && roles.length > 0) {
@@ -986,7 +858,7 @@ export class SqlServerContextStore extends ContextStore {
         WHERE fts.chatId = @p0 AND fts.content LIKE '%' + @p1 + '%'
       `;
 
-      const params: unknown[] = [chatId, query];
+      const params: SqlServerParameter[] = [chatId, query];
       let paramIndex = 2;
 
       if (roles && roles.length > 0) {

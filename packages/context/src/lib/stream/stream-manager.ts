@@ -452,9 +452,8 @@ export class StreamManager {
     return new ReadableStream<StreamPart>(
       {
         start: () => {
-          iterator = changeSource
-            .subscribe(streamId, ac.signal)
-            [Symbol.asyncIterator]();
+          const subscription = changeSource.subscribe(streamId, ac.signal);
+          iterator = subscription[Symbol.asyncIterator]();
         },
         pull: async (controller) => {
           if (!iterator) return;

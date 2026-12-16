@@ -203,7 +203,7 @@ it('rejects a response for a different session ID', async () => {
 
 it('serializes element descriptors into the request body without client fields', async () => {
   const bodies: unknown[] = [];
-  const request: typeof fetch = async (input, init) => {
+  const request: typeof fetch = async (_input, init) => {
     if (init?.method === 'POST') {
       bodies.push(JSON.parse(String(init.body)));
       return Response.json(
@@ -266,7 +266,7 @@ it('serializes element descriptors into the request body without client fields',
 
 it('resolves the default fetch implementation at request time', async () => {
   const transport = new ZukhrufChatTransport({ capabilities });
-  const request = vi.fn<typeof fetch>(async (input, init) => {
+  const request = vi.fn<typeof fetch>(async (_input, init) => {
     if (init?.method === 'POST') {
       return Response.json(
         { ok: true, sessionId, turnId: crypto.randomUUID() },

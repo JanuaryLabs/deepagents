@@ -167,11 +167,11 @@ Use `PollingChangeSource` for SQLite/local polling. For Postgres deployments
 that use LISTEN/NOTIFY, swap in `PostgresNotifyChangeSource`:
 
 ```typescript
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import pg from 'pg';
 
 import {
   PostgresNotifyChangeSource,
-  PostgresStoreDatabase,
   PostgresStreamStore,
   StreamManager,
 } from '@deepagents/context';
@@ -179,7 +179,7 @@ import {
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 // At deploy or at start: the stream tables with the notify triggers on them.
 await PostgresNotifyChangeSource.declaration().apply(
-  new PostgresStoreDatabase(pool).session,
+  new NodePostgresQueryable(pool),
   { rows: 'keep' },
 );
 const store = await PostgresStreamStore.open({ pool });

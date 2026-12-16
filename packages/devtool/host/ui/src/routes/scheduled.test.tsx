@@ -157,7 +157,7 @@ const failedCreates = {
 
 it.each(Object.entries(failedCreates))(
   'retries a create with the same idempotency key after the create %s',
-  async (failure, firstAnswer) => {
+  async (_failure, firstAnswer) => {
     const posts = keyedPosts([firstAnswer, () => Response.json(createdTask)]);
     const api = schedulesApi({
       [`GET ${SCHEDULES}/tasks`]: () => Response.json([task]),
@@ -327,7 +327,7 @@ const unreadableRuns = {
 
 it.each(Object.entries(unreadableRuns))(
   "says a task's runs are unavailable when the runs request %s",
-  async (failure, answer) => {
+  async (_failure, answer) => {
     const api = schedulesApi({
       [`GET ${SCHEDULES}/tasks`]: () => Response.json([task]),
       [`GET ${SCHEDULES}/runs/inbox`]: () => Response.json([]),

@@ -1,5 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { open } from '@zukhruf/sqlite-open';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
@@ -22,13 +23,11 @@ const testPostgres = new Postgres({ environment: process.env });
 async function openPostgresMailbox(
   options: Parameters<typeof PostgresMailboxStore.open>[0],
 ) {
-  const { session, schema } = new PostgresStoreDatabase(
-    options.pool,
-    options.schema,
+  const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
+  await PostgresMailboxStore.declaration(schema).apply(
+    new NodePostgresQueryable(options.pool),
+    { rows: 'keep' },
   );
-  await PostgresMailboxStore.declaration(schema).apply(session, {
-    rows: 'keep',
-  });
   return PostgresMailboxStore.open(options);
 }
 

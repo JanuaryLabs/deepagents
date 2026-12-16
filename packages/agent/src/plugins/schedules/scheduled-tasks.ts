@@ -1,7 +1,5 @@
-import {
-  PostgresDeclaration,
-  type PostgresSession,
-} from '@zukhruf/schema-drift/postgres';
+import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { type PostgresQueryable, mapDriverError } from '@zukhruf/sql/postgres';
 import { CronExpressionParser } from 'cron-parser';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -121,16 +119,27 @@ const declaration = new PostgresDeclaration(
   { name: '@deepagents/agent/scheduled-tasks', ledgerSchema: 'public' },
 );
 
-/** A schema-drift session over pg-boss's `Db`; its transaction is the host's. */
-function session(
+/**
+ * The @zukhruf/sql port over pg-boss's `Db`, whose transaction is the host's.
+ * NodePostgresQueryable takes a pg Pool only, and a `Db` is not one, so the
+ * host writes this adapter (checkpoint ADR 0011). A driver error becomes its
+ * class, which schema-drift's check reads.
+ */
+function queryable(
   database: Db,
   transaction: ScheduledTaskTransaction,
-): PostgresSession {
+): PostgresQueryable {
   return {
-    query: async (sql, parameters) =>
-      (await database.executeSql(sql, [...parameters])).rows,
+    async query(sql, parameters, options) {
+      options?.signal?.throwIfAborted();
+      try {
+        return (await database.executeSql(sql, [...parameters])).rows;
+      } catch (error) {
+        throw mapDriverError(error);
+      }
+    },
     transaction: (work) =>
-      transaction((tx) => work(session(tx, (nested) => nested(tx)))),
+      transaction((tx) => work(queryable(tx, (nested) => nested(tx)))),
   };
 }
 
@@ -448,7 +457,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     options: Pick<ScheduledTasksOptions<object>, 'boss' | 'transaction'>,
   ): Promise<void> {
     await declaration.apply(
-      session(options.boss.getDb(), options.transaction),
+      queryable(options.boss.getDb(), options.transaction),
       { rows: 'keep' },
     );
   }
@@ -459,7 +468,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
    * queue.
    */
   async initialize(): Promise<void> {
-    await declaration.check(session(this.#database, this.#transaction));
+    await declaration.check(queryable(this.#database, this.#transaction));
     if (this.#queueOptions) {
       await this.#boss.createQueue(this.#queue, this.#queueOptions);
     } else {

@@ -211,7 +211,7 @@ async function recordingWarnings<T>(
       typeof warning.detail === 'string' &&
       warning.detail.startsWith(`chat: ${chatId},`)
     ) {
-      warnings.push({ ...warning, message: warning.message });
+      warnings.push(Object.assign({}, warning, { message: warning.message }));
     }
   };
   process.on('warning', record);

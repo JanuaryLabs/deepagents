@@ -14,7 +14,12 @@ function hasOpaqueContent(message: ModelMessage): boolean {
       case 'tool-result':
         return (
           part.output.type === 'content' &&
-          part.output.value.some((value) => value.type !== 'text')
+          // As a string: typescript-eslint's no-deprecated reports `type` on
+          // the content union, whose file-data and image-data members are
+          // deprecated.
+          part.output.value.some(
+            ({ type }: { readonly type: string }) => type !== 'text',
+          )
         );
       default:
         return true;

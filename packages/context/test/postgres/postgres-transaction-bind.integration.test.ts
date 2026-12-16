@@ -1,3 +1,4 @@
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -17,7 +18,7 @@ async function withPostgresContextTables(
 ): Promise<PostgresStoreOptions> {
   const database = new PostgresStoreDatabase(options.pool, options.schema);
   await PostgresContextStore.declaration(database.schema).apply(
-    database.session,
+    new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );
   return options;
@@ -29,7 +30,7 @@ async function withPostgresStreamTables(
 ): Promise<PostgresStreamStoreOptions> {
   const database = new PostgresStoreDatabase(options.pool, options.schema);
   await PostgresStreamStore.declaration(database.schema).apply(
-    database.session,
+    new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );
   return options;

@@ -1,18 +1,17 @@
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { Postgres } from '@zukhruf/testing/postgres';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
 import type { Pool } from 'pg';
 
-import { PostgresStoreDatabase } from '@deepagents/context';
 import { PostgresFs } from '@deepagents/text2sql';
 
 const testPostgres = new Postgres({ environment: process.env });
 
 async function install(pool: Pool, schema = 'public'): Promise<void> {
-  await PostgresFs.declaration(schema).apply(
-    new PostgresStoreDatabase(pool, schema).session,
-    { rows: 'keep' },
-  );
+  await PostgresFs.declaration(schema).apply(new NodePostgresQueryable(pool), {
+    rows: 'keep',
+  });
 }
 
 describe('PostgresFs', () => {

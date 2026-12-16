@@ -3,6 +3,7 @@ import { LeaderSelector, type Term } from '@zukhruf/election';
 import { Mutex, MutexElection } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import type { Client, SessionStreamEvent } from 'eve/client';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -111,7 +112,9 @@ export class SessionMirror implements AsyncDisposable {
   /** Opens the mirror. Throws `SchemaDriftError` when the schema does not hold its tables or the lock's sequence; runs no DDL. */
   static async open(options: SessionMirrorOptions): Promise<SessionMirror> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(database.session);
+    await declaration(database.schema).check(
+      new NodePostgresQueryable(options.pool),
+    );
     const store = await PostgresStore.open({
       connect: () => options.pool.connect(),
       schema: database.schema,

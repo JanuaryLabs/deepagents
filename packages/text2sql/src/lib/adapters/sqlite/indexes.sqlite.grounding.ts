@@ -1,8 +1,5 @@
 import type { Adapter, TableIndex } from '../adapter.ts';
-import {
-  IndexesGrounding,
-  type IndexesGroundingConfig,
-} from '../groundings/indexes.grounding.ts';
+import { IndexesGrounding } from '../groundings/indexes.grounding.ts';
 import { indexInfoRow, indexListRow } from './sqlite-rows.ts';
 
 /**
@@ -11,8 +8,8 @@ import { indexInfoRow, indexListRow } from './sqlite-rows.ts';
 export class SqliteIndexesGrounding extends IndexesGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: IndexesGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

@@ -3,13 +3,6 @@ import { AbstractGrounding } from './abstract.grounding.ts';
 import type { Column, ColumnContainer, GroundingContext } from './context.ts';
 
 /**
- * Configuration for ColumnStatsGrounding.
- */
-export interface ColumnStatsGroundingConfig {
-  // Future: filter which tables/columns to collect stats for
-}
-
-/**
  * Abstract base class for column statistics grounding.
  *
  * Reads tables and views from the context and annotates their columns
@@ -19,7 +12,7 @@ export interface ColumnStatsGroundingConfig {
  * - `collectStats()` - collect min/max/nullFraction for a column
  */
 export abstract class ColumnStatsGrounding extends AbstractGrounding {
-  constructor(config: ColumnStatsGroundingConfig = {}) {
+  constructor() {
     super('columnStats', 'column_stats');
   }
 

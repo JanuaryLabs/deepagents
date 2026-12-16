@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter } from '../adapter.ts';
-import {
-  RowCountGrounding,
-  type RowCountGroundingConfig,
-} from '../groundings/row-count.grounding.ts';
+import { RowCountGrounding } from '../groundings/row-count.grounding.ts';
 import { numericValue } from '../groundings/rows.ts';
 
 /** COUNT(*) is an int, which tedious returns as a number. */
@@ -16,8 +13,8 @@ const countRow = z.object({ count: numericValue });
 export class SqlServerRowCountGrounding extends RowCountGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: RowCountGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

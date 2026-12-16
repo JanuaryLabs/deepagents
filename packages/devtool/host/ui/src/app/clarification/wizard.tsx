@@ -166,7 +166,6 @@ function WizardHeader() {
 
 function WizardField() {
   const {
-    currentQuestion,
     currentAnswer,
     options,
     updateAnswer,
@@ -180,7 +179,6 @@ function WizardField() {
 
   return (
     <QuestionField
-      question={currentQuestion}
       answer={currentAnswer}
       options={options}
       onChange={updateAnswer}

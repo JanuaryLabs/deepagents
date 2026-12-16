@@ -45,7 +45,7 @@
     "@types/lodash-es": "^4.17.12",
     "@types/micromatch": "^4.0.10",
     "@types/node": "^26.1.1",
-    "@types/pg": "^8.20.0",
+    "@types/pg": "^8.23.1",
     "@types/pluralize": "^0.0.33",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
@@ -53,14 +53,14 @@
     "@typescript/native": "npm:typescript@7.1.0-beta",
     "@vitejs/plugin-react": "6.0.3",
     "@vitest/ui": "4.1.10",
-    "@zukhruf/async": "^0.8.413",
-    "@zukhruf/eslint": "^0.8.413",
-    "@zukhruf/fs": "^0.8.413",
-    "@zukhruf/git-hooks": "0.8.413",
-    "@zukhruf/net": "^0.8.413",
-    "@zukhruf/nx": "^0.8.413",
-    "@zukhruf/sqlite-open": "^0.8.413",
-    "@zukhruf/testing": "^0.8.413",
+    "@zukhruf/async": "^0.8.594",
+    "@zukhruf/eslint": "^0.8.594",
+    "@zukhruf/fs": "^0.8.594",
+    "@zukhruf/git-hooks": "0.8.594",
+    "@zukhruf/net": "^0.8.594",
+    "@zukhruf/nx": "^0.8.594",
+    "@zukhruf/sqlite-open": "^0.8.594",
+    "@zukhruf/testing": "^0.8.594",
     "autoprefixer": "10.5.4",
     "chalk": "^5.6.2",
     "css-tree": "^3.2.1",
@@ -79,7 +79,7 @@
     "jsdom": "~29.1.1",
     "json-rpc-2.0": "^1.7.1",
     "jsonc-eslint-parser": "^3.3.2",
-    "mssql": "^12.7.0",
+    "mssql": "^12.8.5",
     "msw": "^3.0.8",
     "mysql2": "^3.24.6",
     "nx": "24.0.6",
@@ -171,7 +171,10 @@
   },
   "overrides": {
     "@nx/devkit": "$nx",
-    "tar": "7.5.20"
+    "tar": "7.5.20",
+    "@ai-sdk/sandbox-just-bash": {
+      "just-bash": "^3.6.4"
+    }
   },
   "allowScripts": {
     "cpu-features": true,

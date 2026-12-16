@@ -408,14 +408,12 @@ export function QuestionHeader({ question }: { question: Question }) {
 }
 
 export function QuestionField({
-  question,
   answer,
   options,
   onChange,
   disabled,
   fieldId,
 }: {
-  question: Question;
   answer: ChoiceAnswer;
   options: ChoiceOption[];
   onChange: (answer: ChoiceAnswer) => void;

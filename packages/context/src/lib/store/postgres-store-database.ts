@@ -1,4 +1,3 @@
-import type { PostgresSession } from '@zukhruf/schema-drift/postgres';
 import type { Pool, QueryResult, QueryResultRow } from 'pg';
 import { z } from 'zod';
 
@@ -17,23 +16,10 @@ export class PostgresStoreDatabase {
   readonly schema: string;
   readonly #db: Pool | PostgresTransaction;
 
-  /**
-   * The @zukhruf/schema-drift session over the same pool or transaction: its
-   * queries run here, and its transaction runs in `transaction`, so a host
-   * applies a declaration with `declaration.apply(database.session, ...)`.
-   */
-  readonly session: PostgresSession;
-
   constructor(db: Pool | PostgresTransaction, schema = 'public') {
     assertSqlIdentifier(schema, 'schema');
     this.schema = schema;
     this.#db = db;
-    this.session = {
-      query: async (sql, parameters) =>
-        (await this.query(sql, [...parameters])).rows,
-      transaction: (work) =>
-        this.transaction((tx) => work(this.bind(tx).session)),
-    };
   }
 
   /** The same schema, read and written inside `tx`. */

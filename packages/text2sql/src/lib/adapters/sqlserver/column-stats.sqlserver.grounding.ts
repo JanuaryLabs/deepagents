@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter, ColumnStats } from '../adapter.ts';
-import {
-  ColumnStatsGrounding,
-  type ColumnStatsGroundingConfig,
-} from '../groundings/column-stats.grounding.ts';
+import { ColumnStatsGrounding } from '../groundings/column-stats.grounding.ts';
 import type { Column, GroundingContext } from '../groundings/context.ts';
 import { numericValue } from '../groundings/rows.ts';
 
@@ -48,8 +45,8 @@ export class SqlServerColumnStatsGrounding extends ColumnStatsGrounding {
   #adapter: Adapter;
   #nDistinctCache = new Map<string, Map<string, number>>();
 
-  constructor(adapter: Adapter, config: ColumnStatsGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

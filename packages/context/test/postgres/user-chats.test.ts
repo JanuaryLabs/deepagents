@@ -1,4 +1,5 @@
 import { describe, it } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
 
@@ -20,7 +21,7 @@ async function withPostgresContextTables(
 ): Promise<PostgresStoreOptions> {
   const database = new PostgresStoreDatabase(options.pool, options.schema);
   await PostgresContextStore.declaration(database.schema).apply(
-    database.session,
+    new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );
   return options;

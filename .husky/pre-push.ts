@@ -2,6 +2,7 @@
 import {
   Build,
   MergeUpstream,
+  NewestRelease,
   type Push,
   Step,
   prePush,
@@ -19,6 +20,7 @@ class DocsReminder extends Step<Push> {
 
 await prePush([
   new MergeUpstream(),
-  new Build({ targets: ['lint', 'build', 'typecheck'] }),
+  new NewestRelease({ scope: '@zukhruf' }),
+  new Build({ targets: ['lint', 'build', 'typecheck', 'api-report'] }),
   new DocsReminder(),
 ]);

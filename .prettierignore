@@ -14,3 +14,4 @@ registry/verdaccio/storage
 
 # A broken HTML render of report.md (its code fences became <code>`</code>), which Prettier cannot parse
 research/posthog-integration-research-20260731/report.html
+**/etc/*.api.md

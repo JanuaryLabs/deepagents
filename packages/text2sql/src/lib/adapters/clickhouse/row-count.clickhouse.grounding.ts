@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter } from '../adapter.ts';
-import {
-  RowCountGrounding,
-  type RowCountGroundingConfig,
-} from '../groundings/row-count.grounding.ts';
+import { RowCountGrounding } from '../groundings/row-count.grounding.ts';
 import { numericValue } from '../groundings/rows.ts';
 
 /**
@@ -17,8 +14,8 @@ const countRow = z.object({ count: numericValue.nullable() });
 export class ClickHouseRowCountGrounding extends RowCountGrounding {
   readonly #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: RowCountGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

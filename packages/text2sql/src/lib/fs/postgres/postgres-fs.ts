@@ -1,4 +1,5 @@
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import type {
   BufferEncoding,
   CpOptions,
@@ -11,8 +12,6 @@ import type {
 import * as path from 'node:path';
 import type { Pool, PoolClient, QueryResult } from 'pg';
 import z from 'zod';
-
-import { PostgresStoreDatabase } from '@deepagents/context';
 
 import { bigintColumn, entryType } from '../columns.ts';
 import { declaration } from './ddl.postgres-fs.ts';
@@ -119,7 +118,7 @@ export class PostgresFs implements IFileSystem {
   static async open(options: PostgresFsOptions): Promise<PostgresFs> {
     const schema = options.schema ?? 'public';
     await PostgresFs.declaration(schema).check(
-      new PostgresStoreDatabase(options.pool, schema).session,
+      new NodePostgresQueryable(options.pool),
     );
     const fs = new PostgresFs(options, schema);
     await fs.#initialize();

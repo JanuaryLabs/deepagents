@@ -3,13 +3,6 @@ import { AbstractGrounding } from './abstract.grounding.ts';
 import type { GroundingContext } from './context.ts';
 
 /**
- * Configuration for IndexesGrounding.
- */
-export interface IndexesGroundingConfig {
-  // Future: filter which tables to collect indexes for
-}
-
-/**
  * Abstract base class for indexes grounding.
  *
  * Reads tables from the context and annotates them with index metadata.
@@ -19,7 +12,7 @@ export interface IndexesGroundingConfig {
  * - `getIndexes()` - fetch indexes for a table
  */
 export abstract class IndexesGrounding extends AbstractGrounding {
-  constructor(config: IndexesGroundingConfig = {}) {
+  constructor() {
     super('index', 'indexes');
   }
 

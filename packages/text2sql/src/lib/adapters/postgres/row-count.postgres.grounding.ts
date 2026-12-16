@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter } from '../adapter.ts';
-import {
-  RowCountGrounding,
-  type RowCountGroundingConfig,
-} from '../groundings/row-count.grounding.ts';
+import { RowCountGrounding } from '../groundings/row-count.grounding.ts';
 import { numericValue } from '../groundings/rows.ts';
 
 // Both counts are bigint (int8), which pg returns as a decimal string unless
@@ -17,8 +14,8 @@ const countRow = z.object({ count: numericValue.nullable() });
 export class PostgresRowCountGrounding extends RowCountGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: RowCountGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

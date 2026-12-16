@@ -4145,7 +4145,9 @@ describe('zukhruf runtime — skill limits', () => {
     assert.deepEqual(
       warnings.list
         .filter(({ name }) => name === 'SkillLoadWarning')
-        .map((warning) => ({ ...warning, message: warning.message }))
+        .map((warning) =>
+          Object.assign({}, warning, { message: warning.message }),
+        )
         .toSorted((left, right) => (left.message < right.message ? -1 : 1)),
       [
         {
@@ -4267,7 +4269,9 @@ describe('zukhruf runtime — skill limits', () => {
     assert.deepEqual(
       warnings.list
         .filter(({ name }) => name === 'SkillLoadWarning')
-        .map((warning) => ({ ...warning, message: warning.message })),
+        .map((warning) =>
+          Object.assign({}, warning, { message: warning.message }),
+        ),
       [
         {
           message: `Loading skill ${brokenPath} failed, and the skills list leaves it out: missing YAML frontmatter delimited by ---`,

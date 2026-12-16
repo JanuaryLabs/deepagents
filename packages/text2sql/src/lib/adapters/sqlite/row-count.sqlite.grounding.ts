@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter } from '../adapter.ts';
-import {
-  RowCountGrounding,
-  type RowCountGroundingConfig,
-} from '../groundings/row-count.grounding.ts';
+import { RowCountGrounding } from '../groundings/row-count.grounding.ts';
 import { sqliteInteger } from './sqlite-rows.ts';
 
 const countRow = z.object({ count: sqliteInteger });
@@ -15,8 +12,8 @@ const countRow = z.object({ count: sqliteInteger });
 export class SqliteRowCountGrounding extends RowCountGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: RowCountGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

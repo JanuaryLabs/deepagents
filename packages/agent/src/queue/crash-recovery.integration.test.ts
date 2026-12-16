@@ -1,3 +1,4 @@
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -16,7 +17,6 @@ import {
 } from '@deepagents/agent';
 import {
   PollingChangeSource,
-  PostgresStoreDatabase,
   PostgresStreamStore,
   type StreamPart,
 } from '@deepagents/context';
@@ -162,7 +162,7 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
 
     const pool = container.pool();
     await PostgresStreamStore.declaration().apply(
-      new PostgresStoreDatabase(pool).session,
+      new NodePostgresQueryable(pool),
       { rows: 'keep' },
     );
     const streamStore = await PostgresStreamStore.open({ pool });

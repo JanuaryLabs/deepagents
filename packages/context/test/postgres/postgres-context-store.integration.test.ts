@@ -1,4 +1,5 @@
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
@@ -18,7 +19,7 @@ async function withPostgresContextTables(
 ): Promise<PostgresStoreOptions> {
   const database = new PostgresStoreDatabase(options.pool, options.schema);
   await PostgresContextStore.declaration(database.schema).apply(
-    database.session,
+    new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );
   return options;
@@ -126,7 +127,9 @@ describe('PostgreSQL ContextStore Integration', () => {
         ),
         { name: '@deepagents/context/store', ledgerSchema: database.schema },
       );
-      await jsonbDeclaration.apply(database.session, { rows: 'keep' });
+      await jsonbDeclaration.apply(new NodePostgresQueryable(pool), {
+        rows: 'keep',
+      });
       await pool.query(
         `INSERT INTO "${database.schema}"."chats" (id, userId) VALUES ($1, $2)`,
         ['chat-jsonb', 'user-1'],
@@ -144,7 +147,7 @@ describe('PostgreSQL ContextStore Integration', () => {
         ],
       );
 
-      await current.apply(database.session, { rows: 'keep' });
+      await current.apply(new NodePostgresQueryable(pool), { rows: 'keep' });
       const after = await PostgresContextStore.open({ pool });
 
       assert.deepStrictEqual((await after.getMessage('msg-jsonb'))?.data, {

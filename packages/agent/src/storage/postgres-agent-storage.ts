@@ -1,3 +1,4 @@
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import type { Db, PgBoss } from 'pg-boss';
 import { z } from 'zod';
@@ -146,10 +147,8 @@ export class PostgresAgentStorage
   static async install(
     options: Pick<PostgresAgentStorageOptions, 'pool' | 'schema'>,
   ): Promise<void> {
-    const { session, schema } = new PostgresStoreDatabase(
-      options.pool,
-      options.schema,
-    );
+    const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
+    const queryable = new NodePostgresQueryable(options.pool);
     for (const declaration of [
       PostgresContextStore.declaration(schema),
       PostgresNotifyChangeSource.declaration(schema),
@@ -157,7 +156,7 @@ export class PostgresAgentStorage
       PostgresDeletedConversationStore.declaration(schema),
       PostgresAdmittedMessageStore.declaration(schema),
     ]) {
-      await declaration.apply(session, { rows: 'keep' });
+      await declaration.apply(queryable, { rows: 'keep' });
     }
   }
 

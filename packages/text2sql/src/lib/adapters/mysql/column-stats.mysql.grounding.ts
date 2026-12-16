@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import type { Adapter, ColumnStats } from '../adapter.ts';
-import {
-  ColumnStatsGrounding,
-  type ColumnStatsGroundingConfig,
-} from '../groundings/column-stats.grounding.ts';
+import { ColumnStatsGrounding } from '../groundings/column-stats.grounding.ts';
 import type { Column } from '../groundings/column-values.grounding.ts';
 import { numericValue } from '../groundings/rows.ts';
 import { currentDatabaseRow } from './mysql-rows.ts';
@@ -28,8 +25,8 @@ const statsRow = z.object({
 export class MysqlColumnStatsGrounding extends ColumnStatsGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: ColumnStatsGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

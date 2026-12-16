@@ -23,6 +23,14 @@ import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
 import { usage } from './helpers/usage.ts';
 
+// typescript-eslint's no-deprecated reports `type` in a literal whose
+// contextual type is the whole content union, whose file-data and image-data
+// members are deprecated, so each file part names its own member.
+type FileContent = Extract<
+  Extract<ToolResultOutput, { type: 'content' }>['value'][number],
+  { type: 'file' }
+>;
+
 const temporaryFiles = new TemporaryFiles();
 
 function executionOptions(toolCallId: string) {
@@ -756,7 +764,7 @@ describe('readFile tool', () => {
           data: { type: 'data', data: base64 },
           mediaType: 'image/png',
           filename: 'pixel.png',
-        },
+        } satisfies FileContent,
       ],
     } satisfies ToolResultOutput;
     assert.deepStrictEqual(output, expected);
@@ -848,7 +856,7 @@ describe('readFile tool', () => {
           data: { type: 'data', data: pdf.toString('base64') },
           mediaType: 'application/pdf',
           filename: 'report.pdf',
-        },
+        } satisfies FileContent,
       ],
     } satisfies ToolResultOutput;
     assert.deepStrictEqual(output, expected);
@@ -951,7 +959,7 @@ describe('readFile tool', () => {
             data: { type: 'data', data: bytes.toString('base64') },
             mediaType,
             filename: path,
-          },
+          } satisfies FileContent,
         ],
       } satisfies ToolResultOutput;
       assert.deepStrictEqual(output, expected);

@@ -1,5 +1,6 @@
 import { Lock } from '@zukhruf/async';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { EventEmitter, on } from 'node:events';
 import pMemoize from 'p-memoize';
 import type { Notification, Pool, PoolClient } from 'pg';
@@ -7,7 +8,6 @@ import { z } from 'zod';
 
 import { assertSqlIdentifier } from '../sql-identifier.ts';
 import { parseJson } from '../store/columns.ts';
-import { PostgresStoreDatabase } from '../store/postgres-store-database.ts';
 import type { StreamChange, StreamChangeSource } from './change-source.ts';
 import {
   DEFAULT_POSTGRES_STREAM_CHANGES_CHANNEL,
@@ -141,8 +141,9 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
     options: PostgresNotifyChangeSourceOptions,
   ): Promise<PostgresNotifyChangeSource> {
     const source = new PostgresNotifyChangeSource(options);
-    const database = new PostgresStoreDatabase(source.#pool, source.#schema);
-    await declaration(source.#schema, source.#channel).check(database.session);
+    await declaration(source.#schema, source.#channel).check(
+      new NodePostgresQueryable(source.#pool),
+    );
     return source;
   }
 

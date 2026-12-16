@@ -1,18 +1,15 @@
 import { z } from 'zod';
 
 import type { Adapter, AdapterInfo } from '../adapter.ts';
-import {
-  InfoGrounding,
-  type InfoGroundingConfig,
-} from '../groundings/info.grounding.ts';
+import { InfoGrounding } from '../groundings/info.grounding.ts';
 
 const infoRow = z.object({ version: z.string(), database: z.string() });
 
 export class ClickHouseInfoGrounding extends InfoGrounding {
   readonly #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: InfoGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

@@ -480,7 +480,7 @@ test("a turn whose push fails because the queue's database is gone is reported a
 
   assert.deepStrictEqual(
     {
-      reported: { ...reported, message: reported.message },
+      reported: Object.assign({}, reported, { message: reported.message }),
       // A turn the reopened storage never pushes would wait for the whole test timeout.
       deliveries: await deliveries(reopened, turn, t.signal),
     },
@@ -511,7 +511,7 @@ test("a failure of the queue's pg-boss with no caller to take it is reported as 
   await assert.rejects(storage[Symbol.asyncDispose](), /PGlite is closed/);
 
   assert.deepStrictEqual(
-    { ...reported, message: reported.message },
+    Object.assign({}, reported, { message: reported.message }),
     storageWarning(directory.path, 'PGlite is closed'),
   );
 });

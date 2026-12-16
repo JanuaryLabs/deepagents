@@ -211,7 +211,6 @@ async function schedulingQueue(boss: PgBoss) {
 /** A host of `root` on `storage` whose scheduling plugin schedules through `scheduler` and reads `clock`. */
 async function schedulingHost(
   root: AgentDeclaration,
-  plugin: AgentPluginDefinition,
   storage: AgentStorage,
   scheduler: WakeScheduler<SchedulingWake>,
   clock: { Date: { now(): number } },
@@ -359,7 +358,6 @@ void suite.each(storages, ({ name, open }) =>
         // This worker can finish no follow-up of the turn, as one dying would not.
         const dying = await schedulingHost(
           root,
-          plugin,
           storage,
           new FailingScheduler(
             await schedulingQueue(boss),
@@ -376,7 +374,6 @@ void suite.each(storages, ({ name, open }) =>
 
         await using next = await schedulingHost(
           root,
-          plugin,
           storage,
           await schedulingQueue(boss),
           clock,
@@ -399,7 +396,6 @@ void suite.each(storages, ({ name, open }) =>
         const scheduler = new FailingScheduler(await schedulingQueue(boss), 1);
         await using host = await schedulingHost(
           plainAgent([plugin], cronModel(seen, clock)),
-          plugin,
           storage,
           scheduler,
           clock,
@@ -768,7 +764,6 @@ void suite.each(storages, ({ name, open }) =>
         // with the chat idle.
         const creating = await schedulingHost(
           root,
-          plugin,
           storage,
           new ScheduleOnlyScheduler(await schedulingQueue(boss)),
           clock,
@@ -784,7 +779,6 @@ void suite.each(storages, ({ name, open }) =>
         const scheduler = new FailingScheduler(await schedulingQueue(boss), 1);
         await using next = await schedulingHost(
           root,
-          plugin,
           storage,
           scheduler,
           clock,

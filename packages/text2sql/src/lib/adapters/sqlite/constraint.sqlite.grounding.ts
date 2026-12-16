@@ -1,8 +1,5 @@
 import type { Adapter, TableConstraint } from '../adapter.ts';
-import {
-  ConstraintGrounding,
-  type ConstraintGroundingConfig,
-} from '../groundings/constraint.grounding.ts';
+import { ConstraintGrounding } from '../groundings/constraint.grounding.ts';
 import {
   foreignKeyListRow,
   sqliteMasterSqlRow,
@@ -19,8 +16,8 @@ import {
 export class SqliteConstraintGrounding extends ConstraintGrounding {
   #adapter: Adapter;
 
-  constructor(adapter: Adapter, config: ConstraintGroundingConfig = {}) {
-    super(config);
+  constructor(adapter: Adapter) {
+    super();
     this.#adapter = adapter;
   }
 

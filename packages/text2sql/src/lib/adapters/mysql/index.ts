@@ -1,10 +1,5 @@
 import { type Adapter, groundingFor } from '../adapter.ts';
-import { type ColumnStatsGroundingConfig } from '../groundings/column-stats.grounding.ts';
 import { type ColumnValuesGroundingConfig } from '../groundings/column-values.grounding.ts';
-import { type ConstraintGroundingConfig } from '../groundings/constraint.grounding.ts';
-import { type IndexesGroundingConfig } from '../groundings/indexes.grounding.ts';
-import { type InfoGroundingConfig } from '../groundings/info.grounding.ts';
-import { type RowCountGroundingConfig } from '../groundings/row-count.grounding.ts';
 import { type TableGroundingConfig } from '../groundings/table.grounding.ts';
 import type { ViewGroundingConfig } from '../groundings/view.grounding.ts';
 import { MysqlColumnStatsGrounding } from './column-stats.mysql.grounding.ts';
@@ -27,8 +22,8 @@ export function tables(config: TableGroundingConfig = {}) {
   );
 }
 
-export function info(config: InfoGroundingConfig = {}) {
-  return (adapter: Adapter) => new MysqlInfoGrounding(adapter, config);
+export function info() {
+  return (adapter: Adapter) => new MysqlInfoGrounding(adapter);
 }
 
 export function views(config: ViewGroundingConfig = {}) {
@@ -38,9 +33,9 @@ export function views(config: ViewGroundingConfig = {}) {
   );
 }
 
-export function columnStats(config: ColumnStatsGroundingConfig = {}) {
+export function columnStats() {
   return (adapter: Adapter) => {
-    return new MysqlColumnStatsGrounding(adapter, config);
+    return new MysqlColumnStatsGrounding(adapter);
   };
 }
 
@@ -50,21 +45,21 @@ export function columnValues(config: ColumnValuesGroundingConfig = {}) {
   };
 }
 
-export function indexes(config: IndexesGroundingConfig = {}) {
+export function indexes() {
   return (adapter: Adapter) => {
-    return new MysqlIndexesGrounding(adapter, config);
+    return new MysqlIndexesGrounding(adapter);
   };
 }
 
-export function rowCount(config: RowCountGroundingConfig = {}) {
+export function rowCount() {
   return (adapter: Adapter) => {
-    return new MysqlRowCountGrounding(adapter, config);
+    return new MysqlRowCountGrounding(adapter);
   };
 }
 
-export function constraints(config: ConstraintGroundingConfig = {}) {
+export function constraints() {
   return (adapter: Adapter) => {
-    return new MysqlConstraintGrounding(adapter, config);
+    return new MysqlConstraintGrounding(adapter);
   };
 }
 

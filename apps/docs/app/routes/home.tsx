@@ -1,11 +1,10 @@
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { BookIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { Outlet } from 'react-router';
 
 import { baseOptions } from '../layout.shared.tsx';
 
-export default function Layout({ children }: { children: ReactNode }) {
+export default function Layout() {
   return (
     <HomeLayout
       {...baseOptions()}

@@ -1550,9 +1550,8 @@ describe('Stream Chunks', () => {
       });
       const ac = new AbortController();
       try {
-        const iterator = source
-          .subscribe('s1', ac.signal)
-          [Symbol.asyncIterator]();
+        const subscription = source.subscribe('s1', ac.signal);
+        const iterator = subscription[Symbol.asyncIterator]();
         const first = await iterator.next();
         assert.deepStrictEqual(first.value, { kind: 'tick' });
         await assert.rejects(() => iterator.next(), /reads exploded/);
