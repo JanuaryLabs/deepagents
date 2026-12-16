@@ -1,5 +1,5 @@
+import { SqlServerDataSource } from '@zukhruf/sql/sqlserver';
 import { SqlServer as TestSqlServer } from '@zukhruf/testing/sqlserver';
-import sql from 'mssql';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
@@ -31,24 +31,18 @@ async function introspected(
 ): Promise<string[]> {
   await using database = await testSqlServer.database();
 
-  const pool = new sql.ConnectionPool(database.connectionString);
-  await pool.connect();
-  try {
-    for (const statement of twoSchemas) {
-      await pool.request().batch(statement);
-    }
-    const adapter = new SqlServer({
-      execute: async (text: string) =>
-        (await pool.request().query(text)).recordset ?? [],
-      ...options,
-    });
-    return (await adapter.introspect())
-      .filter((fragment) => fragment.name === kind)
-      .map((fragment) => named.parse(fragment.data).name)
-      .sort();
-  } finally {
-    await pool.close();
+  await using dataSource = new SqlServerDataSource(database.config);
+  for (const statement of twoSchemas) {
+    await dataSource.query(statement, {});
   }
+  const adapter = new SqlServer({
+    execute: (text: string) => dataSource.query(text, {}),
+    ...options,
+  });
+  return (await adapter.introspect())
+    .filter((fragment) => fragment.name === kind)
+    .map((fragment) => named.parse(fragment.data).name)
+    .sort();
 }
 
 describe('SQL Server schemas option', () => {

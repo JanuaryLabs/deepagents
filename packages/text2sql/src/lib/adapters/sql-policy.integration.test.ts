@@ -2,12 +2,12 @@
 import type { Dataset } from '@google-cloud/bigquery';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
+import { SqlServerDataSource } from '@zukhruf/sql/sqlserver';
 import { BigQuery as TestBigQuery } from '@zukhruf/testing/bigquery';
 import { type MysqlDatabase, Mysql as TestMysql } from '@zukhruf/testing/mysql';
 import { Postgres as TestPostgres } from '@zukhruf/testing/postgres';
 import { Sqlite as TestSqlite } from '@zukhruf/testing/sqlite';
 import { SqlServer as TestSqlServer } from '@zukhruf/testing/sqlserver';
-import sql from 'mssql';
 import assert from 'node:assert';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -418,7 +418,7 @@ function createMysqlScope(
 
 function createSqlServerScope(
   mock: MockTracker,
-  pool: sql.ConnectionPool,
+  dataSource: SqlServerDataSource,
   options: PolicyTestOptions = {},
 ) {
   const executeProbe = mock.fn();
@@ -441,11 +441,11 @@ function createSqlServerScope(
         } else {
           executeProbe(sql);
         }
-        return (await pool.request().query(sql)).recordset ?? [];
+        return dataSource.query(sql, {});
       },
       validate: async (sql) => {
         validateProbe(sql);
-        await pool.request().query(sql);
+        await dataSource.query(sql, {});
         return undefined;
       },
     }),
@@ -631,18 +631,18 @@ const adapterCases: AdapterCase[] = [
     setup: async () => {
       await using resources = new AsyncDisposableStack();
       const database = resources.use(await testSqlServer.database());
-      const pool = new sql.ConnectionPool(database.connectionString);
-      resources.defer(() => pool.close());
-      await pool.connect();
+      const dataSource = resources.use(
+        new SqlServerDataSource(database.config),
+      );
       for (const statement of policySqlServerDdl) {
-        await pool.request().batch(statement);
+        await dataSource.query(statement, {});
       }
       const owned = resources.move();
 
       return {
-        create: (mock) => createSqlServerScope(mock, pool),
+        create: (mock) => createSqlServerScope(mock, dataSource),
         createEmptyScope: (mock) =>
-          createSqlServerScope(mock, pool, { grounding: [] }),
+          createSqlServerScope(mock, dataSource, { grounding: [] }),
         queries: {
           ...defaultPolicyQueries,
           inScopeSql: 'SELECT TOP 1 * FROM users',

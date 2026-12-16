@@ -84,13 +84,9 @@
     "msw": "^3.0.8"
   },
   "peerDependencies": {
-    "mssql": "^12.8.5",
     "pg": "^8.22.0"
   },
   "peerDependenciesMeta": {
-    "mssql": {
-      "optional": true
-    },
     "pg": {
       "optional": true
     }

@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 /**
- * A BIGINT column. pg and mssql return BIGINT as a decimal string, because it
- * can exceed Number.MAX_SAFE_INTEGER; a pool whose pg type parser turns int8
- * into a number returns a number instead.
+ * A BIGINT column. pg and @zukhruf/sql's SQL Server data source return
+ * BIGINT as a decimal string, because it can exceed Number.MAX_SAFE_INTEGER;
+ * a pool whose pg type parser turns int8 into a number returns a number
+ * instead.
  */
 export const bigintColumn = z
   .union([z.number(), z.string().regex(/^-?\d+$/)])

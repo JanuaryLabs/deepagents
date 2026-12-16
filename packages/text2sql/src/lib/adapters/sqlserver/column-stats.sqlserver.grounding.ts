@@ -103,7 +103,6 @@ export class SqlServerColumnStatsGrounding extends ColumnStatsGrounding {
         map.set(row.column_name, nDistinct);
       }
     } catch (error) {
-      // sys.dm_db_stats_histogram requires SQL Server 2016 SP1+
       process.emitWarning(new DistinctEstimatesWarning(error));
     }
   }
