@@ -4,7 +4,7 @@ export {
   type RegenerateMarks,
   type RegenerateMarksOptions,
   type SupersededTurn,
-  openRegenerateMarks,
+  regenerateMarks,
 } from './regenerate-marks.ts';
 export {
   type RegenerateRefusal,

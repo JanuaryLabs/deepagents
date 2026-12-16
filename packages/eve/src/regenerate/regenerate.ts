@@ -22,7 +22,9 @@ export interface RegenerateOptions {
  * and sends the turn's message again, so the next model call reads the
  * history without the old exchange (`regenerateCompaction`). Throws
  * `RegenerateRefusedError`, having changed nothing, when there is no settled
- * turn with a person's message; the mirror's errors as its calls throw them.
+ * turn with a person's message, or the latest turn is the one the last
+ * regenerate superseded; the mirror's errors as its calls throw them. A
+ * caller serializes the regenerates and sends of one session.
  */
 export async function regenerate(
   options: RegenerateOptions,
@@ -38,6 +40,14 @@ export async function regenerate(
   if (latest.status === 'inProgress') {
     throw new RegenerateRefusedError(conversation.chatId, {
       reason: 'in-progress',
+      turnId,
+    });
+  }
+  // The mirror can lag eve: until it records the re-sent turn, the latest
+  // turn it knows is the one the last regenerate superseded.
+  if ((await marks.superseded(sessionId))?.turnId === turnId) {
+    throw new RegenerateRefusedError(conversation.chatId, {
+      reason: 'superseded',
       turnId,
     });
   }

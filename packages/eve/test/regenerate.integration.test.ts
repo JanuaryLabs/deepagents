@@ -1,92 +1,32 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { PostgresStore } from '@zukhruf/mutex/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import { type UIMessage, isTextUIPart } from 'ai';
-import { Client, type ClientSession } from 'eve/client';
+import type { ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import pg from 'pg';
 
-import { PostgresContextStore } from '@deepagents/context';
-import { SessionMirror } from '@deepagents/eve/mirror';
 import {
   RegenerateRefusedError,
-  openRegenerateMarks,
   regenerate,
-  regenerateMarksDeclaration,
+  regenerateMarks,
 } from '@deepagents/eve/regenerate';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 
 import {
   builtApp,
-  credentials,
   facts,
   settled,
   startedEve,
   worldDatabase,
   worldEnv,
 } from './eve-app.ts';
+import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
-
-/**
- * A pool on the test's database with the mirror's, the chat store's, the
- * tombstones' and the marks' tables and the leader lock, ended on disposal.
- *
- * Ledger (#8799, strike 2): mirrorPool, openMirror, running and the eve
- * client below are copies of the helpers of the same names in
- * test/mirror.integration.test.ts; this mirrorPool also applies the marks'
- * declaration. Mirror every fix in both files until a third test needs them.
- */
-async function mirrorPool(connectionString: string) {
-  const pool = new pg.Pool({ connectionString, max: 4 });
-  const queryable = new NodePostgresQueryable(pool);
-  for (const declaration of [
-    SessionMirror.declaration(),
-    PostgresContextStore.declaration(),
-    PostgresDeletedConversationStore.declaration(),
-    regenerateMarksDeclaration(),
-  ]) {
-    await declaration.apply(queryable, { rows: 'keep' });
-  }
-  await PostgresStore.install(queryable);
-  return Object.assign(pool, {
-    async [Symbol.asyncDispose]() {
-      await pool.end();
-    },
-  });
-}
-
-async function openMirror(pool: pg.Pool, client: Client) {
-  return SessionMirror.open({
-    pool,
-    client,
-    store: await PostgresContextStore.open({ pool }),
-    tombstones: await PostgresDeletedConversationStore.open({ pool }),
-  });
-}
-
-function eveClient(origin: string) {
-  return new Client({ baseUrl: origin, auth: { basic: credentials } });
-}
-
-/** `mirror.run` in this process until disposal. */
-function running(mirror: SessionMirror) {
-  const stop = new AbortController();
-  const run = mirror.run(stop.signal);
-  return {
-    async [Symbol.asyncDispose]() {
-      stop.abort();
-      await run.catch(() => undefined);
-    },
-  };
-}
 
 /** The Docker sandbox the fixture's sandbox file builds from `env`, in a namespace of the test's own. */
 async function sandboxEnv() {
@@ -215,7 +155,7 @@ test("a regenerate answers again in the same session: the model reads the histor
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using _running = running(mirror);
-  const marks = await openRegenerateMarks({ pool });
+  const marks = regenerateMarks({ pool });
   const chat = { chatId: 'regenerate-chat', userId: 'grace' };
   const { session } = await client.sessions.create();
   await mirror.register({
@@ -340,7 +280,7 @@ test('a regenerate is refused, marking nothing, before the first turn and while 
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using _running = running(mirror);
-  const marks = await openRegenerateMarks({ pool });
+  const marks = regenerateMarks({ pool });
   const chat = { chatId: 'refused-chat', userId: 'heidi' };
   const { session } = await client.sessions.create();
   await mirror.register({

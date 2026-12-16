@@ -1,0 +1,207 @@
+import { Mutex } from '@zukhruf/mutex';
+import { PostgresStore } from '@zukhruf/mutex/postgres';
+import {
+  type Channel,
+  DELETE,
+  GET,
+  HEAD,
+  PATCH,
+  POST,
+  PUT,
+  type RouteHandlerArgs,
+  defineChannel,
+} from 'eve/channels';
+import { type AuthFn, routeAuth } from 'eve/channels/auth';
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import pMemoize from 'p-memoize';
+import type pg from 'pg';
+
+import { sessionErrorResponse } from '@deepagents/sessions';
+
+import type { SessionMirror } from '../mirror/index.ts';
+import {
+  type RegenerateMarks,
+  RegenerateRefusedError,
+} from '../regenerate/index.ts';
+import {
+  type ChannelEnv,
+  type ChannelHost,
+  NO_STORE,
+  methodNotAllowed,
+} from './channel-host.ts';
+import { DeliveryStartedNoTurnError } from './delivery-started-no-turn-error.ts';
+import { turnRoutes } from './turn-routes.ts';
+
+export interface DeepagentsChannelOptions {
+  /**
+   * A host pool on the mirror's database, where `PostgresStore.install` of
+   * `@zukhruf/mutex/postgres` ran: the channel serializes each session's
+   * sends and regenerates there. Never ended here.
+   */
+  readonly pool: pg.Pool;
+  /** Default: `public`. */
+  readonly schema?: string;
+  /** Opens the mirror the channel reads and writes; called once, on the first request, so `eve build` loads the channel without a database, and again after it rejects. */
+  readonly mirror: () => Promise<SessionMirror>;
+  readonly marks: RegenerateMarks;
+  readonly auth: AuthFn | readonly AuthFn[];
+}
+
+const HEALTH_ROUTE_PATH = '/health';
+const INFO_ROUTE_PATH = '/info';
+const SESSION_ROUTE_PATH = '/session/:sessionId';
+
+/** Every path the channel answers; each method of each one reaches the same router. */
+const PATHS = [
+  HEALTH_ROUTE_PATH,
+  INFO_ROUTE_PATH,
+  SESSION_ROUTE_PATH,
+  '/session/:sessionId/stream',
+  '/session/:sessionId/cancel',
+  '/session/:sessionId/turn/:turnId',
+  '/session/:sessionId/turn/:turnId/cancel',
+] as const;
+
+/**
+ * The eve channel that serves today's `@deepagents/agent/http` turn contract
+ * over eve (ADR 0008): `POST /session/:sessionId`, its stream, read, turn
+ * status and cancel routes, `/info` and `/health`. The session's address is
+ * the conversation, and every call that reaches eve comes after the mirror's
+ * owner check.
+ */
+export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
+  const app = new Hono<ChannelEnv>();
+  app.onError((error, context) => {
+    if (error instanceof HTTPException) {
+      return context.json(
+        { cause: error.cause, error: error.message },
+        error.status,
+        NO_STORE,
+      );
+    }
+    const sessionError = sessionErrorResponse(
+      error,
+      context.req.param('sessionId'),
+    );
+    if (sessionError) {
+      return context.json(sessionError.body, sessionError.status, NO_STORE);
+    }
+    if (error instanceof RegenerateRefusedError) {
+      return context.json(
+        {
+          cause: {
+            code: 'zukhruf/session-regenerate-refused',
+            detail: error.message,
+          },
+          error: 'Nothing to regenerate',
+        },
+        409,
+        NO_STORE,
+      );
+    }
+    if (error instanceof DeliveryStartedNoTurnError) {
+      return context.json(
+        {
+          cause: {
+            code: 'zukhruf/session-delivery-started-no-turn',
+            detail: error.message,
+          },
+          error: 'The message started no turn',
+        },
+        409,
+        NO_STORE,
+      );
+    }
+    throw error;
+  });
+
+  app.on(['GET', 'HEAD'], HEALTH_ROUTE_PATH, (context) =>
+    context.req.method === 'HEAD'
+      ? context.body(null, 200, NO_STORE)
+      : context.json({ ok: true }, 200, NO_STORE),
+  );
+  app.all(HEALTH_ROUTE_PATH, (context) =>
+    methodNotAllowed(context, 'GET, HEAD'),
+  );
+
+  app.use('*', async (context, next) => {
+    const authenticated = await routeAuth(context.req.raw, options.auth);
+    if (authenticated instanceof Response) {
+      if (authenticated.status !== 401) return authenticated;
+      const challenge = authenticated.headers.get('www-authenticate');
+      if (challenge !== null) context.header('www-authenticate', challenge);
+      throw new HTTPException(401, {
+        message: 'Authentication required',
+        cause: {
+          code: 'api/unauthenticated',
+          detail: 'Authentication required to access Zukhruf',
+        },
+      });
+    }
+    context.set('auth', authenticated);
+    return next();
+  });
+
+  app.get(INFO_ROUTE_PATH, async (context) => {
+    const agent = await context.env.args.describe();
+    return context.json(
+      {
+        root: agent.name,
+        agents: [
+          {
+            name: agent.name,
+            ...(agent.description === undefined
+              ? {}
+              : { description: agent.description }),
+            tools: agent.tools.map((tool) => tool.name),
+          },
+        ],
+        capabilities: { chat: { href: '/session' } },
+      },
+      200,
+      NO_STORE,
+    );
+  });
+  app.all(INFO_ROUTE_PATH, (context) => methodNotAllowed(context, 'GET'));
+
+  app.route('/', turnRoutes(host(options)));
+  app.all(SESSION_ROUTE_PATH, (context) =>
+    methodNotAllowed(context, 'GET, POST'),
+  );
+
+  const handler = (request: Request, args: RouteHandlerArgs) =>
+    Promise.resolve(app.fetch(request, { args }));
+  return defineChannel({
+    routes: PATHS.flatMap((path) =>
+      [GET, HEAD, POST, PUT, PATCH, DELETE].map((method) =>
+        method(path, handler),
+      ),
+    ),
+  });
+}
+
+function host(options: DeepagentsChannelOptions): ChannelHost {
+  // Once, on the first request; a rejection is not kept, so the next request opens again.
+  const opened = pMemoize(async () => {
+    const [mirror, store] = await Promise.all([
+      options.mirror(),
+      PostgresStore.open({
+        connect: () => options.pool.connect(),
+        schema: options.schema ?? 'public',
+        heartbeatInterval: 5_000,
+        clock: globalThis,
+      }),
+    ]);
+    return { mirror, mutex: new Mutex(store) };
+  });
+  return {
+    async mirror() {
+      return (await opened()).mirror;
+    },
+    marks: options.marks,
+    async serialized(sessionId, task) {
+      return (await opened()).mutex.acquire(`eve-channel:${sessionId}`, task);
+    },
+  };
+}

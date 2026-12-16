@@ -34,6 +34,11 @@
       "types": "./dist/regenerate/index.d.ts",
       "import": "./dist/regenerate/index.js",
       "default": "./dist/regenerate/index.js"
+    },
+    "./channel": {
+      "types": "./dist/channel/index.d.ts",
+      "import": "./dist/channel/index.js",
+      "default": "./dist/channel/index.js"
     }
   },
   "files": [
@@ -46,6 +51,7 @@
     "@deepagents/context": "7.16.0",
     "@deepagents/sandbox": "7.16.0",
     "@deepagents/sessions": "7.16.0",
+    "@sdk-it/hono": "^0.52.2",
     "@workflow/world-postgres": "5.6.3",
     "@zukhruf/async": "^0.8.603",
     "@zukhruf/election": "^0.8.603",
@@ -53,6 +59,8 @@
     "@zukhruf/schema-drift": "^0.8.603",
     "@zukhruf/sql": "^0.8.603",
     "eve": "1.16.0",
+    "hono": "^4.12.33",
+    "p-memoize": "^8.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

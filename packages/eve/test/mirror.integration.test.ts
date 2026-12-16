@@ -1,12 +1,9 @@
-import { PostgresStore } from '@zukhruf/mutex/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import { type UIMessage, isTextUIPart } from 'ai';
 import { Client, type ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import pg from 'pg';
 
 import { PostgresContextStore } from '@deepagents/context';
 import {
@@ -33,6 +30,7 @@ import {
   worldDatabase,
   worldEnv,
 } from './eve-app.ts';
+import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
 
 const conversation = { chatId: 'parity-chat', userId: 'parity-user' };
 /** The root agent's name, which the channel gives `register` from eve's `describe()`. */
@@ -74,38 +72,6 @@ const statusParity: ConversationStatusEvent[] = [
   { type: 'change', conversation, status: idle },
 ];
 
-/** A pool on the test's database, with the mirror's, the chat store's and the tombstones' tables and the leader lock installed, ended on disposal. */
-async function mirrorPool(connectionString: string) {
-  const pool = new pg.Pool({ connectionString, max: 4 });
-  const queryable = new NodePostgresQueryable(pool);
-  for (const declaration of [
-    SessionMirror.declaration(),
-    PostgresContextStore.declaration(),
-    PostgresDeletedConversationStore.declaration(),
-  ]) {
-    await declaration.apply(queryable, { rows: 'keep' });
-  }
-  await PostgresStore.install(queryable);
-  return Object.assign(pool, {
-    async [Symbol.asyncDispose]() {
-      await pool.end();
-    },
-  });
-}
-
-async function openMirror(pool: pg.Pool, client: Client) {
-  return SessionMirror.open({
-    pool,
-    client,
-    store: await PostgresContextStore.open({ pool }),
-    tombstones: await PostgresDeletedConversationStore.open({ pool }),
-  });
-}
-
-function eveClient(origin: string) {
-  return new Client({ baseUrl: origin, auth: { basic: credentials } });
-}
-
 /** The mirror's feed from now on, read until disposal. */
 function recordedFeed(mirror: SessionMirror) {
   const stop = new AbortController();
@@ -120,19 +86,6 @@ function recordedFeed(mirror: SessionMirror) {
       await reading.catch((error: unknown) => {
         if (!stop.signal.aborted) throw error;
       });
-    },
-  };
-}
-
-/** `mirror.run` in this process until disposal. */
-function running(mirror: SessionMirror) {
-  const stop = new AbortController();
-  const run = mirror.run(stop.signal);
-  return {
-    run,
-    async [Symbol.asyncDispose]() {
-      stop.abort();
-      await run.catch(() => undefined);
     },
   };
 }

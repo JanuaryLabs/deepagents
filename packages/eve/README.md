@@ -1,6 +1,6 @@
 # @deepagents/eve
 
-> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Step 3 built `/mirror`: the registry, the lines, the leader, the chat-store projection, the session read and the status feed, and step 4b-a its session operations (history, rename, archive, unarchive, delete, supersede); how it differs from the paper is in ADR 0006's updates, and the API below is the built one. Step 4b-b built `/regenerate`; how it differs from the paper is in ADR 0007's updates. Every other subpath below is still the API on paper.
+> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Step 3 built `/mirror`: the registry, the lines, the leader, the chat-store projection, the session read and the status feed, and step 4b-a its session operations (history, rename, archive, unarchive, delete, supersede); how it differs from the paper is in ADR 0006's updates, and the API below is the built one. Step 4b-b built `/regenerate`, and step 4b-c the turn side of `/channel`; how they differ from the paper is in ADR 0007's and ADR 0008's updates. The channel's session routes and every other subpath below are still the API on paper.
 
 The engine host on self-hosted eve. Each subpath is one adapter that plugs a gap package (`@deepagents/sessions`, `@deepagents/team`) or `@deepagents/sandbox` into one eve seam. `@deepagents/providers` needs none. The old engine, `@deepagents/agent`, runs beside it until the last consumer moves (strangler fig); then this package takes the name `@deepagents/agent` (ADR 0002).
 
@@ -77,7 +77,7 @@ export const environment = DeepagentsSandbox.environment({
 // agent/channels/deepagents.ts
 import { deepagentsChannel } from '@deepagents/eve/channel';
 
-export default deepagentsChannel({ mirror, marks, auth: [verifyJwtHmac(jwt)] });
+export default deepagentsChannel({ pool, mirror, marks, auth: [jwtHmac(jwt)] });
 ```
 
 A client that speaks `@deepagents/agent/http` today (react-genai's transport, devtool, Meddit) speaks to this channel unchanged.
@@ -308,10 +308,10 @@ export interface RegenerateMarksOptions {
   readonly schema?: string;
 }
 
-/** Checks the schema (no DDL) and opens the marks. */
-export function openRegenerateMarks(
+/** The marks over `options.pool`; the schema is checked (no DDL) before their first query, so building them needs no database. */
+export function regenerateMarks(
   options: RegenerateMarksOptions,
-): Promise<RegenerateMarks>;
+): RegenerateMarks;
 
 export interface SupersededTurn {
   /** eve's, as `turn.started` names it. */
@@ -346,13 +346,14 @@ export class RegenerateRefusedError extends Error {
   readonly detail:
     | { readonly reason: 'no-turn' }
     | { readonly reason: 'in-progress'; readonly turnId: string }
+    | { readonly reason: 'superseded'; readonly turnId: string }
     | { readonly reason: 'no-message'; readonly turnId: string };
 }
 ```
 
 ```ts
 // agent/agent.ts
-const marks = await openRegenerateMarks({ pool });
+const marks = regenerateMarks({ pool });
 
 export default defineAgent({
   model,
@@ -365,44 +366,77 @@ export default defineAgent({
 
 `inner` absent means eve's own compaction (`below()`): a real state, not filler.
 
-| Call                          | What happens underneath                                                                                                                                                                                                                                                                       |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openRegenerateMarks(o)`      | checks `eve_regenerate_marks` against the declaration and throws `SchemaDriftError` when it drifts                                                                                                                                                                                            |
-| `marks.mark(sessionId, turn)` | upserts the session's one row with the turn's id; a later mark replaces it                                                                                                                                                                                                                    |
-| the strategy, per model call  | reads the session's mark; with one, drops from the marked turn's first person message (`kind: 'user'`, untyped `metadata['eve.turn']`) to the next person message of another turn, and returns the rest; when that turn is gone or nothing follows it, runs `inner(ctx, below)`, or `below()` |
-| `regenerate(o)`               | `mirror.session` for the latest turn; refuses no turn or an `inProgress` one; `mirror.read` for the turn's person message (its text, and each file by the public URL eve recorded), refusing a turn without one; `marks.mark`; `mirror.supersede`; `send(message)` to the same session        |
+| Call                          | What happens underneath                                                                                                                                                                                                                                                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `regenerateMarks(o)`          | no I/O; each call first checks `eve_regenerate_marks` against the declaration (once, again after a failure) and throws `SchemaDriftError` when it drifts                                                                                                                                                                          |
+| `marks.mark(sessionId, turn)` | upserts the session's one row with the turn's id; a later mark replaces it                                                                                                                                                                                                                                                        |
+| the strategy, per model call  | reads the session's mark; with one, drops from the marked turn's first person message (`kind: 'user'`, untyped `metadata['eve.turn']`) to the next person message of another turn, and returns the rest; when that turn is gone or nothing follows it, runs `inner(ctx, below)`, or `below()`                                     |
+| `regenerate(o)`               | `mirror.session` for the latest turn; refuses no turn, an `inProgress` one, or the one the session's mark already names; `mirror.read` for the turn's person message (its text, and each file by the public URL eve recorded), refusing a turn without one; `marks.mark`; `mirror.supersede`; `send(message)` to the same session |
 
 The mark is never taken or deleted: a retried model call drops the exchange again while it is in the history, and every call after it falls through, so a second regenerate of the same turn changes nothing. ADR 0007 and its updates.
 
 ### `@deepagents/eve/channel`
 
 ```ts
-import type { AuthFn, Channel } from 'eve/channels';
+import type { UIMessageChunk } from 'ai';
+import type { Channel } from 'eve/channels';
+import type { AuthFn } from 'eve/channels/auth';
+import type { SessionEvent } from 'eve/client';
+import type pg from 'pg';
 
 import type { SessionMirror } from '@deepagents/eve/mirror';
 import type { RegenerateMarks } from '@deepagents/eve/regenerate';
 
-export function deepagentsChannel(options: {
-  readonly mirror: SessionMirror;
+export interface DeepagentsChannelOptions {
+  /** On the mirror's database, where `PostgresStore.install` of `@zukhruf/mutex/postgres` ran: the per-session lock. Never ended here. */
+  readonly pool: pg.Pool;
+  /** Default: `public`. */
+  readonly schema?: string;
+  /** Called once, on the first request (again after it rejects), so `eve build` needs no database. */
+  readonly mirror: () => Promise<SessionMirror>;
   readonly marks: RegenerateMarks;
   readonly auth: AuthFn | readonly AuthFn[];
-}): Channel;
+}
+
+export function deepagentsChannel(options: DeepagentsChannelOptions): Channel;
+
+/** One window of a session's events as the AI SDK UI message stream; it ends at the turn's pause or settle. */
+export function toUIMessageStream(
+  events: AsyncIterable<SessionEvent>,
+  options: { readonly messageId: string },
+): ReadableStream<UIMessageChunk<ChannelMessageMetadata>>;
+
+/** eve settled a sent message without a turn, as for a remembered idempotency key. */
+export class DeliveryStartedNoTurnError extends Error {}
 ```
 
-| Route (today's paths)                                               | What happens underneath                                                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /session/:sessionId`, `submit-message`, new conversation      | owner check; `from(address).create({ auth })` (it writes the run row, so `mirror.register` comes next); `from(address).send(message, { auth, idempotencyKey })`; `202` with the turn id once the delivery's `delivery.consumed` names it, which waits out a running turn (ADR 0006, update 4b-a) |
-| `POST /session/:sessionId`, `submit-message`, existing conversation | owner check; `from(address).send(...)`                                                                                                                                                                                                                                                           |
-| `POST /session/:sessionId`, `regenerate-message`                    | owner check; `regenerate({ marks, mirror, conversation, send: (message) => from(address).send(message, { auth }) })`: `mirror.session` for the latest turn, `marks.mark(sessionId, { turnId })`, `mirror.supersede(conversation, turnId)`, the turn's message sent again                         |
-| `POST /session/:sessionId`, an approval or a client tool answer     | owner check; `from(address).respond(answers, { auth })`                                                                                                                                                                                                                                          |
-| `GET /session/:sessionId/stream`                                    | owner check; eve's stream translated to `UIMessageChunk` SSE by our translator (eve's own is internal; R1 ruled: provider `source-*` parts, UI `providerMetadata` and the output token split are dropped)                                                                                        |
-| `POST /session/:sessionId/cancel`, `…/turn/:turnId/cancel`          | owner check; `mirror.turn` maps our turn id to eve's; `from(address).cancel({ turnId })`                                                                                                                                                                                                         |
-| `GET /session/:sessionId`, `…/turn/:turnId`                         | `mirror.read(conversation)`: sessions' `projectSession` over the mirrored chat, with the decided status                                                                                                                                                                                          |
-| `GET /history`, `POST …/archive`, `…/unarchive`, `…/title`          | `mirror.history`, `mirror.archive` (after `cancel`), `mirror.unarchive`, `mirror.rename`: the chat store's `AgentThread`, announced on the mirror's feed                                                                                                                                         |
-| `DELETE /session/:sessionId`                                        | `mirror.delete` (tombstones, our copy purged, `deleted` feed rows), then `from(address).end()`; eve keeps its run data (no delete API)                                                                                                                                                           |
-| `GET /events`                                                       | `mirror.subscribe`, filtered to the caller                                                                                                                                                                                                                                                       |
+```ts
+// agent/channels/deepagents.ts
+export default deepagentsChannel({
+  pool,
+  mirror: async () => SessionMirror.open({ pool, client, store, tombstones }),
+  marks: regenerateMarks({ pool }),
+  auth: [jwtHmac(jwt)],
+});
+```
 
-`address` is the conversation, `{ userId: auth.principalId, chatId: sessionId }`. Every `eve/server` call comes after our owner check, because those APIs skip membership (probe-owner). ADR 0008.
+The sessions belong to their people, so the host's eve channel admits the mirror's client with `sessionAccess`.
+
+| Route (today's paths)                                         | What happens underneath                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| every route but `/health`                                     | eve's `routeAuth(request, auth)`; the caller's `principalId` is the conversation's `userId`; a refused caller gets `401 api/unauthenticated`                                                                                                                                      |
+| `POST /session/:sessionId`, new conversation                  | owner check (`mirror.session`); `from(address).create({ auth })`; `mirror.register` with `describe().name`; a chat id the registry holds for another user is a 404, and the new session is ended                                                                                  |
+| `POST /session/:sessionId`, `submit-message`                  | under the session's lock, `attachSession(sessionId).send(parts, { auth, idempotencyKey: message.id })`; `202` with our turn id once `delivery.consumed` names eve's (191-272 ms idle, after the running turn behind one); a remembered key is `409`, `DeliveryStartedNoTurnError` |
+| `POST /session/:sessionId`, `regenerate-message`              | under the session's lock, `regenerate({ marks, mirror, conversation, send })`; `RegenerateRefusedError` is `409 zukhruf/session-regenerate-refused`                                                                                                                               |
+| `POST /session/:sessionId`, an assistant message of approvals | under the session's lock, `respond` with `approve` or `deny` for each `approval-responded` part                                                                                                                                                                                   |
+| `GET /session/:sessionId`                                     | `mirror.read(conversation)`                                                                                                                                                                                                                                                       |
+| `GET /session/:sessionId/stream`                              | from the last delivery eve admitted at or after the mirror's latest turn, else that turn's start, through `toUIMessageStream`; `404 zukhruf/session-stream-not-found` before any turn                                                                                             |
+| `GET /session/:sessionId/turn/:turnId`                        | `mirror.turn`: `{ sessionId, turnId, status, error? }`                                                                                                                                                                                                                            |
+| `POST …/cancel`, `…/turn/:turnId/cancel`                      | `cancel({ turnId?, auth })` on the registered session; `204` once eve settles it, `202` with `location` after 10 s                                                                                                                                                                |
+| `GET /info`, `GET` and `HEAD /health`                         | `describe()` as `{ root, agents: [{ name, tools }], capabilities: { chat } }`; `{ ok: true }` without auth                                                                                                                                                                        |
+| history, archive, unarchive, title, delete, `/events`         | step 4b-d, on paper: `mirror.history`, `archive`, `unarchive`, `rename`, `delete` then `end()`, `subscribe`                                                                                                                                                                       |
+
+`address` is the conversation, `JSON.stringify([userId, chatId])`. Every eve call comes after the mirror's owner check, because eve's route APIs skip membership (probe-owner). ADR 0008 and its updates.
 
 ### `@deepagents/eve/team`
 

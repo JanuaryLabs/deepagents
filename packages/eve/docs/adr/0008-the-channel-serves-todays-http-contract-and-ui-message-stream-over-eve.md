@@ -6,6 +6,17 @@ Update 2026-12-16 (#8799): R1 is probed and ruled ([probe](../../../../docs/rese
 
 Update 2026-12-17 (#8799 step 4b-a): the delete saga's strike-2 item is #8856, waiting for step 10 (the old engine's deletion), not for a third consumer.
 
+Update 2026-12-17 (#8799 step 4b-c part 2): the turn side of `@deepagents/eve/channel` is built: `POST /session/:sessionId`, `GET /session/:sessionId`, `…/stream`, `…/cancel`, `…/turn/:turnId`, `…/turn/:turnId/cancel`, `/info` and `/health` (`test/channel.integration.test.ts`). Where it differs from the decision below:
+
+- Regenerate is the built `regenerate()` of `/regenerate` (ADR 0007, update 4b-b): it marks the latest turn, supersedes it in the mirror and re-sends that turn's message, its text and its files, not "the last user text". It refuses, as `409 zukhruf/session-regenerate-refused`, a conversation with no turn, a running latest turn, and a latest turn the last regenerate already superseded (the mirror can lag the re-sent turn). Every send and regenerate of one session runs under a `@zukhruf/mutex` Postgres lock, so two regenerates at once give one answer and one 409.
+- The options are `deepagentsChannel({ pool, schema?, mirror, marks, auth })`: `pool` holds the lock, and `mirror` is a function the channel calls once on the first request, so `eve build` loads the channel without a database.
+- A new conversation is `from(address).create({ auth })`, then `mirror.register` with `describe().name`, the agent's own name, then the send. Every later call reaches the session through `attachSession(mirror.session(...).sessionId)`, the registered session, not `from(address)`. A chat id the registry holds for another user is a 404, and the session eve made for it is ended.
+- The 202 names the turn once `delivery.consumed` does: 191-272 ms on an idle session, and after the running turn (4.3 s behind a 4 s turn). eve ignores a send whose idempotency key (the message id) it remembers and names no turn for it, so a retried submit answers `409 zukhruf/session-delivery-started-no-turn`, where the old engine answered its turn id again.
+- The stream reads eve, not the mirror alone: from the last delivery eve admitted at or after the mirror's latest turn (an approval's answer or the next message), else that turn's start. A turn the 202 named is streamed even before the mirror records it. The message id is our turn id, the id of the read's assistant message.
+- The turn status is `{ sessionId, turnId, status, error? }` with sessions' `SessionTurnStatus`; the old engine's `startedAt` and `finishedAt` have no mirror column. `/info` answers `{ root, agents: [{ name, tools }], capabilities: { chat } }` from `describe()`; it has no model or subagents, and the other capabilities come with the session routes (step 4b-d).
+- The mirror's own eve client must read every session: the sessions belong to their people, so a host admits the mirror's principal with the eve channel's `sessionAccess` (the test fixture does).
+- An approval answer is `respond()` with eve's `approve`/`deny` per `approval-responded` part. Client tools and elements in the body are accepted and not passed to eve.
+
 ## Context
 
 Every client of ours speaks `@deepagents/agent/http`: the paths of `plugins/http/session-routes.ts` and `turn-routes.ts` (`/session/:sessionId`, `…/stream`, `…/cancel`, `…/turn/:turnId`, `…/turn/:turnId/cancel`, `…/archive`, `…/unarchive`, `…/title`, `/history`, `/events`), JSON bodies, and AI SDK `UIMessageChunk` SSE. react-genai's transport, devtool and Meddit depend on it.

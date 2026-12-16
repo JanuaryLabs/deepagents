@@ -10,15 +10,24 @@ import { appendFile } from 'node:fs/promises';
 import pg from 'pg';
 
 import {
-  openRegenerateMarks,
   regenerateCompaction,
+  regenerateMarks,
 } from '@deepagents/eve/regenerate';
 
 const env = process.env;
 
-const marks = await openRegenerateMarks({
+const marks = regenerateMarks({
   pool: new pg.Pool({ connectionString: env.TEST_WORLD_URL, max: 2 }),
 });
+
+/** The deltas of the "markdown" answer: bold and a link, as a model writes them. */
+const markdownDeltas = [
+  'Here is ',
+  '**bold**',
+  ' and a ',
+  '[link](https://example.com/docs)',
+  '.',
+];
 
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
@@ -52,8 +61,9 @@ function call(
 /**
  * Appends every prompt it reads to `TEST_PROMPTS_FILE`, one JSON line each.
  * By the last user message: "write:<text>" calls `write_note`, "inspect"
- * calls `inspect`, "slow" streams 40 deltas 100 ms apart; a tool result and
- * anything else get `answer <id>`, an id of its own for every answer.
+ * calls `inspect`, "slow" streams 40 deltas 100 ms apart, "markdown"
+ * streams `markdownAnswer` in five deltas and "fail" throws; a tool result
+ * and anything else get `answer <id>`, an id of its own for every answer.
  */
 const model = new MockLanguageModelV4({
   provider: 'test',
@@ -65,6 +75,7 @@ const model = new MockLanguageModelV4({
       `${JSON.stringify(prompt)}\n`,
     );
     const text = lastText(prompt);
+    if (text === 'fail') throw new Error('model crashed');
     const id = `call-${prompt.length}`;
     const write = /^write:(.+)$/.exec(text);
     const slow = text === 'slow';
@@ -75,14 +86,14 @@ const model = new MockLanguageModelV4({
           ? call(id, 'inspect', {})
           : [
               { type: 'text-start', id: 'text-1' },
-              ...Array.from(
-                { length: slow ? 40 : 1 },
-                (): LanguageModelV4StreamPart => ({
-                  type: 'text-delta',
-                  id: 'text-1',
-                  delta: answer,
-                }),
-              ),
+              ...(text === 'markdown'
+                ? markdownDeltas
+                : Array.from({ length: slow ? 40 : 1 }, () => answer)
+              ).map((delta): LanguageModelV4StreamPart => ({
+                type: 'text-delta',
+                id: 'text-1',
+                delta,
+              })),
               { type: 'text-end', id: 'text-1' },
               {
                 type: 'finish',

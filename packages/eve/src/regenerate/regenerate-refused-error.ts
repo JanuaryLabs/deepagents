@@ -1,6 +1,7 @@
 export type RegenerateRefusal =
   | { readonly reason: 'no-turn' }
   | { readonly reason: 'in-progress'; readonly turnId: string }
+  | { readonly reason: 'superseded'; readonly turnId: string }
   | { readonly reason: 'no-message'; readonly turnId: string };
 
 /** The conversation has no settled answer to regenerate; nothing was marked or superseded. */
@@ -23,6 +24,9 @@ function describe(chatId: string, detail: RegenerateRefusal): string {
     }
     case 'in-progress': {
       return `Turn ${detail.turnId} of chat ${chatId} is still running; regenerate it once it settles.`;
+    }
+    case 'superseded': {
+      return `Turn ${detail.turnId} of chat ${chatId} is already regenerated; its new answer is on its way.`;
     }
     case 'no-message': {
       return `Turn ${detail.turnId} of chat ${chatId} holds no message of a person to send again.`;

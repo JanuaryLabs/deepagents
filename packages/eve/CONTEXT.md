@@ -1,6 +1,6 @@
 # eve host: glossary
 
-> Ruled (#8794, step 0, 2026-12-16): the owner accepted all ten ADRs. Steps 1 and 2 built `/world` and `/sandbox`, and step 3 built `/mirror`, step 4b-a its session operations and step 4b-b `/regenerate` (#8799); the other adapters are still on paper.
+> Ruled (#8794, step 0, 2026-12-16): the owner accepted all ten ADRs. Steps 1 and 2 built `/world` and `/sandbox`, and step 3 built `/mirror`, step 4b-a its session operations, step 4b-b `/regenerate` and step 4b-c the turn side of `/channel` (#8799); the channel's session routes and the other adapters are still on paper.
 
 - **eve**: Vercel's agent framework (`eve` on npm, 1.16.0). It runs sessions as durable Workflow runs, on a world we host. The owner ruled on 2026-12-06 that eve is the backbone and we fill its gaps (#7360).
 - **Old engine**: `@deepagents/agent` today: the pg-boss turn queue, the executor, approvals, streams, idle stop, storage bundles, the HTTP plugin and the plugins. Step 10 of the plan deletes it.

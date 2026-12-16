@@ -1,4 +1,5 @@
 import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import pMemoize from 'p-memoize';
 import type pg from 'pg';
 import { z } from 'zod';
 
@@ -23,16 +24,27 @@ const markRow = z.object({ turn_id: z.string() });
 /**
  * One row per session naming the turn its last regenerate superseded. A
  * later mark replaces it; nothing deletes it, since the strategy drops the
- * turn's exchange only while it is still in the history (ADR 0007).
+ * turn's exchange only while it is still in the history (ADR 0007). The
+ * schema is checked before the first query, not when the marks are made, so
+ * an agent module builds them without a database.
  */
 export class RegenerateMarks {
   readonly #database: PostgresStoreDatabase;
+  /** Throws `SchemaDriftError` when the schema does not hold the marks' table; runs no DDL. Runs once; a rejection is not kept, so a failed check runs again. */
+  readonly #check: () => Promise<void>;
 
-  constructor(database: PostgresStoreDatabase) {
+  constructor(options: RegenerateMarksOptions) {
+    const database = new PostgresStoreDatabase(options.pool, options.schema);
     this.#database = database;
+    this.#check = pMemoize(() =>
+      regenerateMarksDeclaration(database.schema).check(
+        new NodePostgresQueryable(options.pool),
+      ),
+    );
   }
 
   async mark(sessionId: string, superseded: SupersededTurn): Promise<void> {
+    await this.#check();
     await this.#database.query(
       `INSERT INTO ${this.#database.table('eve_regenerate_marks')} (session_id, turn_id)
          VALUES ($1, $2)
@@ -42,6 +54,7 @@ export class RegenerateMarks {
   }
 
   async superseded(sessionId: string): Promise<SupersededTurn | undefined> {
+    await this.#check();
     const [row] = await this.#database.rows(
       markRow,
       `SELECT turn_id FROM ${this.#database.table('eve_regenerate_marks')}
@@ -52,13 +65,9 @@ export class RegenerateMarks {
   }
 }
 
-/** Opens the marks. Throws `SchemaDriftError` when the schema does not hold their table; runs no DDL. */
-export async function openRegenerateMarks(
+/** The marks over `options.pool`; nothing reaches the database until the first call. */
+export function regenerateMarks(
   options: RegenerateMarksOptions,
-): Promise<RegenerateMarks> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await regenerateMarksDeclaration(database.schema).check(
-    new NodePostgresQueryable(options.pool),
-  );
-  return new RegenerateMarks(database);
+): RegenerateMarks {
+  return new RegenerateMarks(options);
 }
