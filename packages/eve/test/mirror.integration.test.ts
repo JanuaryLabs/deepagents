@@ -1,17 +1,24 @@
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
-import { Client } from 'eve/client';
+import { type UIMessage, isTextUIPart } from 'ai';
+import { Client, type ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import pg from 'pg';
 
+import { PostgresContextStore } from '@deepagents/context';
 import {
   RetentionNotDefaultError,
   SessionMirror,
 } from '@deepagents/eve/mirror';
-import type { ConversationStatusEvent } from '@deepagents/sessions';
+import {
+  AgentThread,
+  ConversationNotFoundError,
+  type ConversationStatusEvent,
+  PostgresDeletedConversationStore,
+} from '@deepagents/sessions';
 
 import {
   builtApp,
@@ -22,11 +29,55 @@ import {
   worldEnv,
 } from './eve-app.ts';
 
-/** A pool on the test's database, with the mirror's tables and the leader lock installed, ended on disposal. */
+const conversation = { chatId: 'parity-chat', userId: 'parity-user' };
+const active = { type: 'active', activeFlags: [] } as const;
+const idle = { type: 'idle' } as const;
+
+/**
+ * Ledger (#8799, strike 2 of one piece of knowledge): this literal and the one
+ * in packages/agent/src/runtime/conversation-status/status-parity.integration.test.ts
+ * are the same status sequence for the same scripted turns (a plain turn, a
+ * tool call, an approval that pauses then resumes, a user-input pause, a
+ * cancel), one per engine, because ADR 0001 forbids either engine importing
+ * the other. Mirror every change in both copies and name both files in the
+ * commit; plan step 10 deletes the agent copy with the old engine.
+ */
+const statusParity: ConversationStatusEvent[] = [
+  { type: 'change', conversation, status: active },
+  { type: 'change', conversation, status: idle },
+  { type: 'change', conversation, status: active },
+  { type: 'change', conversation, status: idle },
+  { type: 'change', conversation, status: active },
+  {
+    type: 'change',
+    conversation,
+    status: { type: 'active', activeFlags: ['waitingOnApproval'] },
+  },
+  { type: 'change', conversation, status: active },
+  { type: 'change', conversation, status: idle },
+  { type: 'change', conversation, status: active },
+  {
+    type: 'change',
+    conversation,
+    status: { type: 'active', activeFlags: ['waitingOnUserInput'] },
+  },
+  { type: 'change', conversation, status: active },
+  { type: 'change', conversation, status: idle },
+  { type: 'change', conversation, status: active },
+  { type: 'change', conversation, status: idle },
+];
+
+/** A pool on the test's database, with the mirror's, the chat store's and the tombstones' tables and the leader lock installed, ended on disposal. */
 async function mirrorPool(connectionString: string) {
   const pool = new pg.Pool({ connectionString, max: 4 });
   const queryable = new NodePostgresQueryable(pool);
-  await SessionMirror.declaration().apply(queryable, { rows: 'keep' });
+  for (const declaration of [
+    SessionMirror.declaration(),
+    PostgresContextStore.declaration(),
+    PostgresDeletedConversationStore.declaration(),
+  ]) {
+    await declaration.apply(queryable, { rows: 'keep' });
+  }
   await PostgresStore.install(queryable);
   return Object.assign(pool, {
     async [Symbol.asyncDispose]() {
@@ -35,8 +86,48 @@ async function mirrorPool(connectionString: string) {
   });
 }
 
+async function openMirror(pool: pg.Pool, client: Client) {
+  return SessionMirror.open({
+    pool,
+    client,
+    store: await PostgresContextStore.open({ pool }),
+    tombstones: await PostgresDeletedConversationStore.open({ pool }),
+  });
+}
+
 function eveClient(origin: string) {
   return new Client({ baseUrl: origin, auth: { basic: credentials } });
+}
+
+/** The mirror's feed from now on, read until disposal. */
+function recordedFeed(mirror: SessionMirror) {
+  const stop = new AbortController();
+  const events: ConversationStatusEvent[] = [];
+  const reading = (async () => {
+    for await (const event of mirror.subscribe(stop.signal)) events.push(event);
+  })();
+  return {
+    events,
+    async [Symbol.asyncDispose]() {
+      stop.abort();
+      await reading.catch((error: unknown) => {
+        if (!stop.signal.aborted) throw error;
+      });
+    },
+  };
+}
+
+/** `mirror.run` in this process until disposal. */
+function running(mirror: SessionMirror) {
+  const stop = new AbortController();
+  const run = mirror.run(stop.signal);
+  return {
+    run,
+    async [Symbol.asyncDispose]() {
+      stop.abort();
+      await run.catch(() => undefined);
+    },
+  };
 }
 
 /** A mirror host process on its own pool, ready once it runs. */
@@ -53,21 +144,26 @@ function mirrorProcess(
   }).start({ ready: { line: /mirror running/ }, signal });
 }
 
-/** The positions of a session's stream, as a fresh full read gives them. */
-async function streamPositions(client: Client, sessionId: string) {
-  return Array.fromAsync(
-    client.sessions.attach(sessionId).stream({ startIndex: 0, follow: false }),
-    (event) => `${event.meta.position.line}:${event.meta.position.index}`,
+/** The data of the session's latest event of `type`, from a fresh full read. */
+async function latest<Type extends string>(
+  session: ClientSession,
+  type: Type,
+): Promise<Record<string, unknown>> {
+  const events = await Array.fromAsync(
+    session.stream({ startIndex: 0, follow: false }),
   );
+  const found = events.findLast((event) => event.type === type);
+  assert.ok(found, `the session has a ${type}`);
+  const data: unknown = found.data;
+  assert.ok(typeof data === 'object' && data !== null);
+  return { ...data };
 }
 
-async function mirroredPositions(pool: pg.Pool, sessionId: string) {
-  const { rows } = await pool.query<{ position: string }>(
-    `SELECT line || ':' || idx AS position FROM eve_mirror_lines
-      WHERE session_id = $1 ORDER BY line, idx`,
-    [sessionId],
-  );
-  return rows.map((row) => row.position);
+function messageText(message: UIMessage): string {
+  return message.parts
+    .filter(isTextUIPart)
+    .map((part) => part.text)
+    .join('');
 }
 
 test('the mirror loses and repeats no event when its leader is killed mid-turn and another process takes over', async (t) => {
@@ -80,65 +176,214 @@ test('the mirror loses and repeats no event when its leader is killed mid-turn a
   await using eve = await startedEve(app.path, env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
   const client = eveClient(eve.origin);
-  await using mirror = await SessionMirror.open({ pool, client });
-  const feed = new AbortController();
-  const events: ConversationStatusEvent[] = [];
-  const reading = (async () => {
-    for await (const event of mirror.subscribe(feed.signal)) events.push(event);
-  })();
-  try {
-    const conversation = { chatId: 'chat-1', userId: 'alice' };
-    const { session } = await client.sessions.create();
-    await mirror.register({ sessionId: session.id, conversation });
+  await using mirror = await openMirror(pool, client);
+  await using feed = recordedFeed(mirror);
+  const { events } = feed;
+  const chat = { chatId: 'chat-1', userId: 'alice' };
+  const { session } = await client.sessions.create();
+  await mirror.register({ sessionId: session.id, conversation: chat });
 
-    await using first = await mirrorProcess(
-      database.connectionString,
-      eve.origin,
-      t.signal,
-    );
-    await session.send('slow one');
-    await waitFor(async () => assert.equal(events.length, 1), {
+  await using first = await mirrorProcess(
+    database.connectionString,
+    eve.origin,
+    t.signal,
+  );
+  await session.send('slow one');
+  await waitFor(async () => assert.equal(events.length, 1), {
+    signal: t.signal,
+  });
+  first.signal('SIGKILL');
+  await first.ended;
+
+  await using _second = await mirrorProcess(
+    database.connectionString,
+    eve.origin,
+    t.signal,
+  );
+  await waitFor(async () => assert.equal(events.length, 2), {
+    signal: t.signal,
+  });
+  await session.send('slow two');
+  await waitFor(async () => assert.equal(events.length, 4), {
+    signal: t.signal,
+  });
+
+  const slow = Array.from({ length: 40 }, (_, index) => `word ${index} `);
+  const read = await mirror.read(chat);
+  assert.deepEqual(
+    read.messages.map((message) => [message.role, messageText(message)]),
+    [
+      ['user', 'slow one'],
+      ['assistant', slow.join('')],
+      ['user', 'slow two'],
+      ['assistant', slow.join('')],
+    ],
+  );
+  assert.deepEqual(
+    read.turns.map((turn) => turn.status),
+    ['completed', 'completed'],
+  );
+  assert.deepEqual(read.status, idle);
+  assert.deepEqual(
+    events,
+    [active, idle, active, idle].map((status) => ({
+      type: 'change',
+      conversation: chat,
+      status,
+    })),
+  );
+});
+
+test('the mirror feeds the status sequence the old engine gives for the same scripted turns, and reads them back as a session', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['parity-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  await using feed = recordedFeed(mirror);
+  const { events } = feed;
+  await using _running = running(mirror);
+  const { session } = await client.sessions.create();
+  await mirror.register({ sessionId: session.id, conversation });
+  const fed = (length: number) =>
+    waitFor(async () => assert.equal(events.length, length), {
       signal: t.signal,
     });
-    first.signal('SIGKILL');
-    await first.ended;
 
-    await using second = await mirrorProcess(
-      database.connectionString,
-      eve.origin,
-      t.signal,
-    );
-    await waitFor(async () => assert.equal(events.length, 2), {
-      signal: t.signal,
-    });
-    await session.send('slow two');
-    await waitFor(async () => assert.equal(events.length, 4), {
-      signal: t.signal,
-    });
-    const truth = await streamPositions(client, session.id);
-    await waitFor(
-      async () =>
-        assert.deepEqual(await mirroredPositions(pool, session.id), truth),
-      { signal: t.signal },
-    );
-    t.diagnostic(`lines mirrored: ${truth.length}`);
+  await session.send('plain');
+  await fed(2);
+  await session.send('tool');
+  await fed(4);
+  await session.send('approve');
+  await fed(6);
+  const approval = await latest(session, 'interaction.opened');
+  assert.equal(typeof approval.interactionId, 'string');
+  await session.respond([
+    { interactionId: String(approval.interactionId), optionId: 'approve' },
+  ]);
+  await fed(8);
+  await session.send('ask');
+  await fed(10);
+  const question = await latest(session, 'interaction.opened');
+  await session.respond([
+    { interactionId: String(question.interactionId), text: 'the first' },
+  ]);
+  await fed(12);
+  await session.send('slow');
+  await fed(13);
+  await session.cancel();
+  await fed(14);
 
-    const active = { type: 'active', activeFlags: [] } as const;
-    const idle = { type: 'idle' } as const;
-    assert.deepEqual(
-      events,
-      [active, idle, active, idle].map((status) => ({
+  assert.deepEqual(events, statusParity);
+  const read = await mirror.read(conversation);
+  assert.deepEqual(
+    read.turns.map((turn) => turn.status),
+    ['completed', 'completed', 'completed', 'completed', 'interrupted'],
+  );
+  assert.deepEqual(
+    read.messages
+      .filter((message) => message.role === 'user')
+      .map((message) => messageText(message)),
+    ['plain', 'tool', 'approve', 'ask', 'slow'],
+  );
+  assert.deepEqual(
+    read.messages.flatMap((message) =>
+      message.parts.flatMap((part) =>
+        'toolCallId' in part ? [[part.type, part.state]] : [],
+      ),
+    ),
+    [
+      ['tool-lookup', 'output-available'],
+      ['tool-send', 'output-available'],
+      ['tool-ask_question', 'output-available'],
+    ],
+  );
+  assert.deepEqual(read.status, idle);
+  const chat = await (
+    await PostgresContextStore.open({ pool })
+  ).getChat(conversation.chatId);
+  assert.equal(
+    AgentThread.fromMetadata(conversation, chat?.metadata)?.preview,
+    'plain',
+  );
+});
+
+test('a subagent session reports its progress as a child of the root that opened it', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['parity-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  await using feed = recordedFeed(mirror);
+  const { events } = feed;
+  await using _running = running(mirror);
+  const root = { chatId: 'tree-chat', userId: 'carol' };
+  const { session } = await client.sessions.create();
+  await mirror.register({ sessionId: session.id, conversation: root });
+
+  await session.send('delegate');
+  await waitFor(async () => assert.equal(events.length, 4), {
+    signal: t.signal,
+  });
+
+  const opened = await latest(session, 'child.opened');
+  const childId = String(opened.sessionId);
+  const child = { chatId: childId, userId: root.userId };
+  const progress = {
+    chatId: childId,
+    treeId: root.chatId,
+    path: `/root/${childId}`,
+    parentChatId: root.chatId,
+    declarationName: 'helper',
+    activities: {},
+  };
+  assert.deepEqual(
+    events.filter(
+      (event) =>
+        event.type === 'change' && event.conversation.chatId !== root.chatId,
+    ),
+    [
+      {
         type: 'change',
-        conversation,
-        status,
-      })),
-    );
-  } finally {
-    feed.abort();
-    await reading.catch((error: unknown) => {
-      if (!feed.signal.aborted) throw error;
-    });
-  }
+        conversation: child,
+        status: active,
+        child: { ...progress, state: 'running' },
+      },
+      {
+        type: 'change',
+        conversation: child,
+        status: idle,
+        child: { ...progress, state: 'completed' },
+      },
+    ],
+  );
+  assert.deepEqual(
+    events.filter(
+      (event) =>
+        event.type === 'change' && event.conversation.chatId === root.chatId,
+    ),
+    [
+      { type: 'change', conversation: root, status: active },
+      { type: 'change', conversation: root, status: idle },
+    ],
+  );
+  const read = await mirror.read(child);
+  assert.deepEqual(
+    read.messages
+      .filter((message) => message.role === 'assistant')
+      .map((message) => messageText(message)),
+    ['helped'],
+  );
 });
 
 test('the mirror refuses a session whose agent keeps its run data for no time', async (t) => {
@@ -151,7 +396,7 @@ test('the mirror refuses a session whose agent keeps its run data for no time', 
   await using eve = await startedEve(app.path, env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
   const client = eveClient(eve.origin);
-  await using mirror = await SessionMirror.open({ pool, client });
+  await using mirror = await openMirror(pool, client);
 
   const { session } = await client.sessions.create();
 
@@ -165,4 +410,58 @@ test('the mirror refuses a session whose agent keeps its run data for no time', 
       error.sessionId === session.id &&
       error.retention === '0',
   );
+});
+
+test('the mirror stops when a subagent keeps its run data for no time', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    {
+      overlays: ['parity-fixture', 'child-retention-fixture'],
+      prewarm: false,
+      env,
+    },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  const { session } = await client.sessions.create();
+  await mirror.register({
+    sessionId: session.id,
+    conversation: { chatId: 'chat-3', userId: 'dan' },
+  });
+  await using runner = running(mirror);
+
+  await session.send('delegate');
+
+  const refusal = await runner.run.then(
+    () => assert.fail('the mirror ran on'),
+    (error: unknown) => error,
+  );
+  const opened = await latest(session, 'child.opened');
+  assert.ok(refusal instanceof RetentionNotDefaultError, String(refusal));
+  assert.deepEqual(
+    { sessionId: refusal.sessionId, retention: refusal.retention },
+    { sessionId: String(opened.sessionId), retention: '0' },
+  );
+});
+
+test('the mirror neither registers nor reads a deleted chat', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  await using mirror = await openMirror(
+    pool,
+    new Client({ baseUrl: 'http://127.0.0.1:9' }),
+  );
+  const tombstones = await PostgresDeletedConversationStore.open({ pool });
+  const deleted = { chatId: 'gone-chat', userId: 'erin' };
+  await tombstones.add(deleted.chatId, Date.now());
+
+  await assert.rejects(
+    mirror.register({ sessionId: 'wrun_gone', conversation: deleted }),
+    ConversationNotFoundError,
+  );
+  await assert.rejects(mirror.read(deleted), ConversationNotFoundError);
 });

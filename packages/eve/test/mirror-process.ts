@@ -2,7 +2,9 @@
 import { Client } from 'eve/client';
 import pg from 'pg';
 
+import { PostgresContextStore } from '@deepagents/context';
 import { SessionMirror } from '@deepagents/eve/mirror';
+import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 
 const env = process.env;
 const pool = new pg.Pool({ connectionString: env.TEST_MIRROR_URL, max: 4 });
@@ -12,7 +14,12 @@ const client = new Client({
     basic: { username: 'test', password: env.TEST_EVE_PASSWORD ?? '' },
   },
 });
-await using mirror = await SessionMirror.open({ pool, client });
+await using mirror = await SessionMirror.open({
+  pool,
+  client,
+  store: await PostgresContextStore.open({ pool }),
+  tombstones: await PostgresDeletedConversationStore.open({ pool }),
+});
 const stopping = new AbortController();
 process.once('SIGTERM', () => stopping.abort());
 console.log('mirror running');

@@ -1,6 +1,6 @@
 # @deepagents/eve
 
-> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Step 3 built `/mirror` in part: the registry, the lines, the leader and the status feed; how it differs from the API below is in ADR 0006's update. Every other subpath below is still the API on paper.
+> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Step 3 built `/mirror`: the registry, the lines, the leader, the chat-store projection, the session read and the status feed; how it differs from the paper is in ADR 0006's updates, and the API below is the built one. Every other subpath below is still the API on paper.
 
 The engine host on self-hosted eve. Each subpath is one adapter that plugs a gap package (`@deepagents/sessions`, `@deepagents/team`) or `@deepagents/sandbox` into one eve seam. `@deepagents/providers` needs none. The old engine, `@deepagents/agent`, runs beside it until the last consumer moves (strangler fig); then this package takes the name `@deepagents/agent` (ADR 0002).
 
@@ -173,29 +173,41 @@ ADR 0005.
 ### `@deepagents/eve/mirror`
 
 ```ts
+import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { Client } from 'eve/client';
 import type pg from 'pg';
 
-import type { ContextStore } from '@deepagents/context';
+import type { PostgresContextStore } from '@deepagents/context';
 import type {
   ConversationId,
   ConversationStatusEvent,
-  DeletedConversationStore,
+  PostgresDeletedConversationStore,
+  SessionRead,
 } from '@deepagents/sessions';
 
+export interface SessionMirrorOptions {
+  /** A host pool on the world's database: the registry, lines, turns, feed, the leader lock and the runs' retention. Never ended here. */
+  readonly pool: pg.Pool;
+  readonly client: Client;
+  /** On the pool's database: each line's projection commits in the line's transaction. */
+  readonly store: PostgresContextStore;
+  readonly tombstones: PostgresDeletedConversationStore;
+  /** Default: `public`. */
+  readonly schema?: string;
+}
+
 export class SessionMirror implements AsyncDisposable {
-  constructor(options: {
-    /** A host pool for the registry, the lines, the cursors and the feed. Never ended here. */
-    readonly pool: pg.Pool;
-    readonly store: ContextStore;
-    readonly tombstones: DeletedConversationStore;
-    readonly client: Client;
-  });
-  /** Before the first send: the session's lines are followed from line 0. */
+  /** The mirror's tables; the host applies it with `rows: 'keep'`, with `PostgresStore.install` of `@zukhruf/mutex/postgres`. */
+  static declaration(schema?: string): PostgresDeclaration;
+  /** Checks the schema (no DDL) and opens the mirror. */
+  static open(options: SessionMirrorOptions): Promise<SessionMirror>;
+  /** Before the first send: the session's lines are followed from line 0. Throws `ConversationNotFoundError` for a deleted chat id. */
   register(root: {
     readonly sessionId: string;
     readonly conversation: ConversationId;
   }): Promise<void>;
+  /** Sessions' `projectSession` over the mirrored chat, with the decided status. */
+  read(conversation: ConversationId): Promise<SessionRead>;
   /** Campaigns for the mirror's leadership and, while it leads, follows every open session. */
   run(signal: AbortSignal): Promise<void>;
   /** The status feed, from the shared feed table, on any process. */
@@ -209,13 +221,16 @@ export class RetentionNotDefaultError extends Error {
 }
 ```
 
-| Call                | What happens underneath                                                                                                                                                                                                                                                                                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register(root)`    | reads the run's `$retention` and throws `RetentionNotDefaultError` unless it is `"default"`; inserts the registry row with cursor 0                                                                                                                                                                                                                                 |
-| `run(signal)`       | wins leadership through `@zukhruf/mutex`'s `MutexElection` on its Postgres store; follows each open session with `client.sessions.attach(id).stream({ startIndex: cursor })`; per whole line, in one transaction: the line's rows keyed `(sessionId, line, index)`, the chat-store projection, the feed rows and the cursor, written under the term's fencing token |
-| on `child.opened`   | registers the child under its parent, with the same retention check                                                                                                                                                                                                                                                                                                 |
-| on a turn's facts   | builds `ConversationStatusFacts` and calls sessions' `decideConversationStatus`; a change is a feed row                                                                                                                                                                                                                                                             |
-| `subscribe(signal)` | reads the feed table from a gap-safe cursor, woken by `LISTEN`                                                                                                                                                                                                                                                                                                      |
+| Call                 | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register(root)`     | refuses a tombstoned chat id; reads the run's `$retention` and throws `RetentionNotDefaultError` unless it is `"default"`; opens the chat and inserts the registry row with cursor 0                                                                                                                                                                                                                                               |
+| `run(signal)`        | wins leadership through `@zukhruf/mutex`'s `MutexElection` on its Postgres store; follows each open session with `client.sessions.attach(id).stream({ startIndex: cursor })`; per whole line, in one transaction under the term's fencing token: the line's rows keyed `(sessionId, line, index)`, the chat projection (user messages, one assistant message per turn, tool parts), the turn statuses, the feed row and the cursor |
+| on `session.started` | a root's chat gets sessions' `AgentThread` (named for eve's agent); its first user message becomes the thread's preview                                                                                                                                                                                                                                                                                                            |
+| on `child.opened`    | registers the child under its parent, with the same retention check, and opens its chat as a member of the parent's tree                                                                                                                                                                                                                                                                                                           |
+| on a line's facts    | builds `ConversationStatusFacts` from the line's last deciding event and the chain's head, and calls sessions' `decideConversationStatus`; a change is a feed row, with `child` progress for a subagent                                                                                                                                                                                                                            |
+| on a tombstoned tree | ends the session's follow and writes nothing more                                                                                                                                                                                                                                                                                                                                                                                  |
+| `read(conversation)` | `projectSession` over the chat's chain and the mirrored turn statuses; `ConversationNotFoundError` for another owner or a deleted chat                                                                                                                                                                                                                                                                                             |
+| `subscribe(signal)`  | reads the feed table from a gap-safe cursor, woken by `LISTEN`                                                                                                                                                                                                                                                                                                                                                                     |
 
 ADR 0006.
 

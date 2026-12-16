@@ -1,14 +1,15 @@
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 
-/** The mirror's registry, lines and feed in `schema`, with the ledger of schema-drift in the same schema. */
+/** The mirror's registry, lines, turns and feed in `schema`, with the ledger of schema-drift in the same schema. */
 export function declaration(schema: string): PostgresDeclaration {
   return new PostgresDeclaration(
     [
       `CREATE SCHEMA "${schema}"`,
       `CREATE TABLE "${schema}".eve_mirror_sessions (
   session_id TEXT PRIMARY KEY,
-  chat_id TEXT NOT NULL,
+  chat_id TEXT NOT NULL UNIQUE,
   user_id TEXT NOT NULL,
+  tree_id TEXT NOT NULL,
   parent_session_id TEXT,
   next_line INTEGER NOT NULL,
   status JSONB,
@@ -21,6 +22,14 @@ export function declaration(schema: string): PostgresDeclaration {
   idx INTEGER NOT NULL,
   event JSONB NOT NULL,
   PRIMARY KEY (session_id, line, idx)
+)`,
+      `CREATE TABLE "${schema}".eve_mirror_turns (
+  session_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  agent_turn_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error TEXT,
+  PRIMARY KEY (session_id, turn_id)
 )`,
       `CREATE TABLE "${schema}".eve_mirror_feed (
   id BIGSERIAL PRIMARY KEY,
