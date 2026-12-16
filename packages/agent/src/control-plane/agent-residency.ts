@@ -12,13 +12,13 @@ import {
 } from '@deepagents/sessions';
 
 import type { AdmittedMessageStore } from '../admitted-messages/store.ts';
-import type { TransactionalMailboxStore } from '../mailbox/store.ts';
 import type { TransactionalTurnQueue, TurnRef } from '../queue/turn-queue.ts';
 import type {
   AdmissionScope,
   AgentStorage,
   AgentTree,
 } from '../storage/agent-storage.ts';
+import type { TransactionalMailboxStore } from '../team/mailbox/store.ts';
 
 /**
  * One admission to an agent tree: the storage parts bound to its unit, and

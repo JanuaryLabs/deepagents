@@ -32,18 +32,18 @@ import {
 
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 import type { Clock } from '../clock.ts';
-import { Team } from '../collaboration/team.ts';
 import { AgentControlPlane } from '../control-plane/agent-control-plane.ts';
 import type { AgentDeclarationRegistry } from '../control-plane/agent-declaration-registry.ts';
 import { AgentResidency } from '../control-plane/agent-residency.ts';
 import { AgentStatusProjector } from '../control-plane/agent-status-projector.ts';
 import { MailboxCoordinator } from '../mailbox/coordinator.ts';
+import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
+import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
 import type {
   InterAgentCommunication,
   MessageDeliveryMode,
-} from '../mailbox/types.ts';
-import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
-import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
+} from '../team/mailbox/types.ts';
+import { Team } from '../team/team.ts';
 import type { ZukhrufToolSet } from '../tool.ts';
 import type { TurnContext } from '../turn-context.ts';
 import { AgentTurnExecutor } from './agent-turn-executor.ts';

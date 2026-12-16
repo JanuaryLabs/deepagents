@@ -16,26 +16,29 @@ import {
 
 import type { AgentDeclaration } from '../agent.ts';
 import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
+import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
+import type { TurnInterruption } from '../runtime/turn-interruption.ts';
+import { AgentHistoryForker } from '../team/agent-history-forker.ts';
+import { AgentThreadLimitError } from '../team/agent-thread-limit-error.ts';
+import type { ListedAgent, ListedAgentStatus } from '../team/listed-agent.ts';
 import type {
   InterAgentCommunicationType,
   MessageDeliveryMode,
-} from '../mailbox/types.ts';
+} from '../team/mailbox/types.ts';
 import {
   InterAgentCommunicationTypes,
   MessageDeliveryModes,
   createInterAgentCommunication,
-} from '../mailbox/types.ts';
-import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
-import type { TurnInterruption } from '../runtime/turn-interruption.ts';
+} from '../team/mailbox/types.ts';
+import type {
+  AgentActor,
+  SpawnAgentInput,
+  SpawnAgentOutput,
+  TeamControl,
+} from '../team/team-control.ts';
 import { AgentDeclarationRegistry } from './agent-declaration-registry.ts';
-import { AgentHistoryForker } from './agent-history-forker.ts';
 import type { AgentResidency } from './agent-residency.ts';
-import {
-  type AgentStatusProjector,
-  type ListedAgent,
-} from './agent-status-projector.ts';
-import { AgentThreadLimitError } from './agent-thread-limit-error.ts';
-import type { ForkTurns } from './fork-turns.ts';
+import type { AgentStatusProjector } from './agent-status-projector.ts';
 import { MessageIdReusedError } from './message-id-reused-error.ts';
 import { StaleTurnError } from './stale-turn-error.ts';
 
@@ -54,30 +57,8 @@ export interface AgentControlPlaneOptions {
   interruption: Pick<TurnInterruption, 'interruptHead'>;
 }
 
-export interface AgentActor {
-  turn: TurnRef;
-  thread: AgentThread;
-  declaration: AgentDeclaration;
-}
-
-export interface SpawnAgentInput {
-  agentType: string;
-  taskName: string;
-  message: string;
-  forkTurns: ForkTurns;
-}
-
-export interface SpawnAgentOutput {
-  task_name: string;
-}
-
-export type {
-  ListedAgent,
-  ListedAgentStatus,
-} from './agent-status-projector.ts';
-
 /** Application-level coordination for one declared agent tree. */
-export class AgentControlPlane {
+export class AgentControlPlane implements TeamControl {
   readonly #root: AgentDeclaration;
   readonly #queue: TurnQueue;
   readonly #mailbox: MailboxCoordinator;
@@ -377,7 +358,12 @@ export class AgentControlPlane {
     const agents = await Promise.all(
       threads.flatMap((thread) => {
         if (prefix && !prefix.contains(thread.path)) return [];
-        return [this.#statusProjector.projectListedAgent(actor.turn, thread)];
+        return [
+          this.#statusProjector.projectListedAgent(
+            actor.thread.conversation,
+            thread,
+          ),
+        ];
       }),
     );
     agents.sort((left, right) =>
@@ -389,7 +375,7 @@ export class AgentControlPlane {
   async interruptAgent(
     actor: AgentActor,
     input: { target: string },
-  ): Promise<{ previous_status: ListedAgent['agent_status'] }> {
+  ): Promise<{ previous_status: ListedAgentStatus }> {
     const target = await this.#directory.find(actor.thread, input.target);
     if (!target) return { previous_status: 'not_found' };
     if (target.path.isRoot) {
@@ -402,7 +388,7 @@ export class AgentControlPlane {
     }
 
     const previous = await this.#statusProjector.projectListedAgent(
-      actor.turn,
+      actor.thread.conversation,
       target,
     );
     const currentTurn = await this.#queue.getCurrentTurn(target.conversation);

@@ -1,11 +1,11 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 
+import type { AgentToolContext } from './agent-tool-context.ts';
 import {
   type ListedAgentStatus,
   listedAgentStatusSchema,
-} from '../control-plane/agent-status-projector.ts';
-import type { AgentToolContext } from './agent-tool-context.ts';
+} from './listed-agent.ts';
 
 const interruptAgentInputSchema = z.object({
   target: z

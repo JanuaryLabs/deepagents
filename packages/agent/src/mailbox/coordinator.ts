@@ -7,16 +7,16 @@ import type {
   Admission,
   AgentResidency,
 } from '../control-plane/agent-residency.ts';
-import { AgentThreadLimitError } from '../control-plane/agent-thread-limit-error.ts';
 import type { TurnRef } from '../queue/turn-queue.ts';
-import type { MailboxStore } from './store.ts';
+import { AgentThreadLimitError } from '../team/agent-thread-limit-error.ts';
+import type { MailboxStore } from '../team/mailbox/store.ts';
 import {
   type InterAgentCommunication,
   InterAgentCommunicationTypes,
   type MessageDeliveryMode,
   MessageDeliveryModes,
   assertCommunication,
-} from './types.ts';
+} from '../team/mailbox/types.ts';
 
 export interface MailboxCoordinatorOptions {
   store: MailboxStore;

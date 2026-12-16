@@ -25,7 +25,6 @@ import {
   agentTurnIdSchema,
 } from '@deepagents/sessions';
 
-import type { AgentThreadLimitError } from '../../control-plane/agent-thread-limit-error.ts';
 import type { MessageIdReusedError } from '../../control-plane/message-id-reused-error.ts';
 import type { StaleTurnError } from '../../control-plane/stale-turn-error.ts';
 import { isNamedError } from '../../is-named-error.ts';
@@ -36,6 +35,7 @@ import type {
   AgentPluginInitialization,
   TurnCancellation,
 } from '../../runtime/agent-runtime.ts';
+import type { AgentThreadLimitError } from '../../team/agent-thread-limit-error.ts';
 
 export type HttpEnv = { Variables: { userId: string } };
 

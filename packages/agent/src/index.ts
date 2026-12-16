@@ -1,28 +1,24 @@
 export * from './agent.ts';
-export type { Role } from './collaboration/capability.ts';
-export { CodeModeTools } from './collaboration/code-mode-tools.ts';
-export { DirectMessaging } from './collaboration/direct-messaging.ts';
-export { DirectTools } from './collaboration/direct-tools.ts';
-export { Spawning } from './collaboration/spawning.ts';
-export { Supervision } from './collaboration/supervision.ts';
-export {
-  type MultiAgentMode,
-  Team,
-  type TeamOptions,
-} from './collaboration/team.ts';
-export type { ToolExposure } from './collaboration/tool-exposure.ts';
-export { ToolNamespace } from './collaboration/tool-namespace.ts';
-export { WaitBounds } from './collaboration/wait-bounds.ts';
-export { Waiting } from './collaboration/waiting.ts';
-export { AgentThreadLimitError } from './control-plane/agent-thread-limit-error.ts';
+export type { Role } from './team/capability.ts';
+export { CodeModeTools } from './team/code-mode-tools.ts';
+export { DirectMessaging } from './team/direct-messaging.ts';
+export { DirectTools } from './team/direct-tools.ts';
+export { Spawning } from './team/spawning.ts';
+export { Supervision } from './team/supervision.ts';
+export { type MultiAgentMode, Team, type TeamOptions } from './team/team.ts';
+export type { ToolExposure } from './team/tool-exposure.ts';
+export { ToolNamespace } from './team/tool-namespace.ts';
+export { WaitBounds } from './team/wait-bounds.ts';
+export { Waiting } from './team/waiting.ts';
+export { AgentThreadLimitError } from './team/agent-thread-limit-error.ts';
 export { MessageIdReusedError } from './control-plane/message-id-reused-error.ts';
 export { StaleTurnError } from './control-plane/stale-turn-error.ts';
 export * from './admitted-messages/store.ts';
 export * from './instructions.ts';
-export * from './mailbox/postgres.store.ts';
-export * from './mailbox/sqlite.store.ts';
-export * from './mailbox/store.ts';
-export * from './mailbox/types.ts';
+export * from './team/mailbox/postgres.store.ts';
+export * from './team/mailbox/sqlite.store.ts';
+export * from './team/mailbox/store.ts';
+export * from './team/mailbox/types.ts';
 export { NonRetryableError } from './non-retryable-error.ts';
 export * from './queue/pg-boss.turn-queue.ts';
 export * from './queue/pg-boss.wake-scheduler.ts';

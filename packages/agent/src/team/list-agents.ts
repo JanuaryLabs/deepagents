@@ -1,11 +1,8 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 
-import {
-  type ListedAgent,
-  listedAgentSchema,
-} from '../control-plane/agent-status-projector.ts';
 import type { AgentToolContext } from './agent-tool-context.ts';
+import { type ListedAgent, listedAgentSchema } from './listed-agent.ts';
 
 const listAgentsInputSchema = z.object({
   path_prefix: z

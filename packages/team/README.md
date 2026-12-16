@@ -1,6 +1,6 @@
 # @deepagents/team
 
-> **Design ruled on 2026-12-16 (#8732).** The code still lives in `@deepagents/agent` (`packages/agent/src/collaboration`, `mailbox`, `control-plane`) until the move lands (step 5 of #8732).
+> **Design ruled on 2026-12-16 (#8732).** The code still lives in `@deepagents/agent` (`packages/agent/src/team`, gathered in step 4) until the move lands (step 5 of #8732).
 
 The Codex multi-agent tools an agent gets (`spawn_agent`, `send_message`, `followup_task`, `list_agents`, `interrupt_agent`, `wait_agent`), the mailbox that carries messages between agents, and the one seam an engine implements to run them: `TeamControl`. The owner ruled on 2026-12-16 (#8732 DECIDED) that the team must be able to sit on our engine, on eve's native tasks, or on a Codex emulation, decided at migration time.
 
@@ -52,7 +52,7 @@ const context: AgentToolContext = {
 
 ## The seam, on paper
 
-Today's six method signatures on `AgentControlPlane` (`agent-control-plane.ts:246-434`), unchanged; only the actor type is open (below):
+Today's six method signatures on `AgentControlPlane` (`control-plane/agent-control-plane.ts:231-424`), unchanged; the actor type settled in step 4 (Open, below):
 
 ```ts
 export interface TeamControl {
@@ -85,12 +85,12 @@ export type AgentToolContext = {
 };
 ```
 
-What reads which field of the actor (grep `actor\.` over `collaboration/*.ts` and `agent-control-plane.ts`, 2026-12-16):
+What reads which field of the actor (grep `actor\.` over `team/*.ts` and `agent-control-plane.ts`, step 4, 2026-12-16):
 
-| Reader                              | Reads                                                                                                                                                     |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the team tools (`collaboration/**`) | `actor.declaration.subagents[].name` and `.description`, for `spawn_agent`'s description (`spawn-agent.ts:42`); every other tool passes the actor through |
-| the engine (`AgentControlPlane`)    | `actor.thread`, `actor.turn`, and the full `AgentDeclaration` of a subagent (`agent-control-plane.ts:250`)                                                |
+| Reader                           | Reads                                                                                                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the team tools (`team/**`)       | `actor.declaration.subagents[].name` and `.description`, for `spawn_agent`'s description (`spawn-agent.ts:42`); every other tool passes the actor through |
+| the engine (`AgentControlPlane`) | `actor.thread`, `actor.turn.streamId`, `actor.declaration.name` and a subagent's `name` (`agent-control-plane.ts:231-245`)                                |
 
 ## Imports
 
@@ -110,17 +110,17 @@ One import, `@deepagents/team`. No subpath: `pg` is a type-only import of the Po
 
 ## Where each export comes from
 
-| Export                                                                                    | Today's file under `packages/agent/src`                                               |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `Team` and its capabilities, exposure, namespace, wait bounds, `Role`, `AgentToolContext` | `collaboration/**`                                                                    |
-| `AgentActor`, `SpawnAgentInput`, `SpawnAgentOutput`                                       | `control-plane/agent-control-plane.ts:54-69`; `AgentControlPlane` stays in the engine |
-| `ListedAgent`, `ListedAgentStatus`, the two schemas                                       | `control-plane/agent-status-projector.ts:22-37`; `AgentStatusProjector` stays         |
-| the mailbox stores and their DDL (internal), `communicationSchema` (internal)             | `mailbox/{store,postgres.store,sqlite.store,ddl.*,communication-schema}.ts`           |
-| the communication types                                                                   | `mailbox/types.ts:9-70`; `ConversationId` goes to sessions                            |
-| `AgentHistoryForker`, `ForkTurns`                                                         | `control-plane/agent-history-forker.ts`, `control-plane/fork-turns.ts`                |
-| `AgentThreadLimitError`                                                                   | `control-plane/agent-thread-limit-error.ts`                                           |
+| Export                                                                                    | Today's file under `packages/agent/src`                                          |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `Team` and its capabilities, exposure, namespace, wait bounds, `Role`, `AgentToolContext` | `team/*.ts`                                                                      |
+| `TeamControl`, `AgentActor`, `SpawnAgentInput`, `SpawnAgentOutput`                        | `team/team-control.ts`; `AgentControlPlane` stays in the engine                  |
+| `ListedAgent`, `ListedAgentStatus`, the two schemas                                       | `team/listed-agent.ts`; `AgentStatusProjector` stays                             |
+| the mailbox stores and their DDL (internal), `communicationSchema` (internal)             | `team/mailbox/{store,postgres.store,sqlite.store,ddl.*,communication-schema}.ts` |
+| the communication types                                                                   | `team/mailbox/types.ts`; `ConversationId` is in sessions                         |
+| `AgentHistoryForker`, `ForkTurns`                                                         | `team/agent-history-forker.ts`, `team/fork-turns.ts`                             |
+| `AgentThreadLimitError`                                                                   | `team/agent-thread-limit-error.ts`                                               |
 
-What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `MessageIdReusedError` and `StaleTurnError` (only the engine's enqueue throws them, `agent-control-plane.ts:156`, `:223`, and only the HTTP turn routes map them), `MailboxCoordinator`, `AgentResidency`, `AgentStatusProjector`, `AgentDeclarationRegistry`, and every test that drives `AgentRuntime` (`multi-agent`, `spawn-agent`, `fork-turns`, `mailbox.defects`, `mailbox.postgres-stack`, `mailbox.runtime`). The tests that move: `mailbox.integration`, `mailbox.existing-file.integration` and `mailbox.postgres-transaction.integration`; they import only mailbox names and `@deepagents/context`.
+What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `MessageIdReusedError` and `StaleTurnError` (only the engine's enqueue throws them, `agent-control-plane.ts:141`, `:208`, and only the HTTP turn routes map them), `MailboxCoordinator`, `AgentResidency`, `AgentStatusProjector`, `AgentDeclarationRegistry`, and every test that drives `AgentRuntime` (`multi-agent`, `spawn-agent`, `fork-turns`, `mailbox.defects`, `mailbox.postgres-stack`, `mailbox.runtime`). The tests that move: `mailbox.integration`, `mailbox.existing-file.integration` and `mailbox.postgres-transaction.integration`; they import only mailbox names and `@deepagents/context`.
 
 ## Errors
 
@@ -128,7 +128,7 @@ What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `Messa
 | ----------------------- | ------------------------------------ | -------------------- |
 | `AgentThreadLimitError` | the team's concurrency limit is full | wait or retry later  |
 
-The engine throws it (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:161`, `approval-controller.ts:235`) and imports the class from here.
+The engine throws it (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:146`, `approval-controller.ts:204`) and imports the class from here.
 
 ## Dependencies
 
@@ -145,9 +145,9 @@ The engine throws it (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:161`,
 
 ## Open
 
-| Question                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The probe that settles it                                                                                                                                                                                                                                                                                                                                            | What each result decides                                                                                                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The exact `TeamControl` signature: how `AgentActor` narrows. The team reads only `declaration.subagents[].name/description`; the engine needs the full `AgentDeclaration`, `thread` and `turn`. Candidates: (A) a non-generic `AgentActor` with `declaration: { name; description?; subagents?: readonly … }`, which `AgentControlPlane` accepts through method-parameter bivariance and resolves the child declaration through `AgentDeclarationRegistry` by name; (B) `TeamControl<Actor extends TeamActor>` and `AgentToolContext<Actor>`, generic over the engine's actor. | Write each candidate in a patch file under the scratch folder, apply one at a time, and run `npx nx run @deepagents/agent:typecheck` and the `spawn-agent`, `multi-agent` and `fork-turns` integration tests. For (A), also check that a subagent's name is unique in a declaration graph, as `agent.ts:91-95` says, so a lookup by name finds the same declaration. | Both pass: take (A), the smaller surface (no generic). Only (B) typechecks without a cast: take (B). Neither: the actor stays opaque to the team, and the team's tools take the subagent list as a separate field of `AgentToolContext`. |
+| Question                                                                                                                                                                           | The probe that settles it                                                                                                                                                                                                                                                          | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The exact `TeamControl` signature: how `AgentActor` narrows. Candidates: (A) a non-generic `AgentActor`; (B) `TeamControl<Actor extends TeamActor>` and `AgentToolContext<Actor>`. | Step 4 (2026-12-16) wrote (A) in `packages/agent/src/team/team-control.ts`, made `AgentControlPlane implements TeamControl` and ran `npx nx run @deepagents/agent:typecheck`, `tsc -p tsconfig.spec.json` and the `spawn-agent`, `multi-agent` and `fork-turns` integration tests. | SETTLED: (A), no generic, no cast, no `any`: `AgentActor = { turn: { streamId }; thread: AgentThread; declaration: { name; subagents?: readonly { name; description? }[] } }`. The engine never needed the full child `AgentDeclaration`: `spawn` reads only the child's `name` (it records `declarationName`), and `resolve` already finds the declaration by name in `AgentDeclarationRegistry` on the child's first turn. The engine's other read, `turn.chatId` for `list_agents`' "the caller is running", now reads `actor.thread.conversation` (`AgentStatusProjector.projectListedAgent(caller: ConversationId, …)`), the same chat by construction (`resolve` builds the thread from the turn's conversation). (B) was not needed. |
 
 ## The same concepts in other systems
 

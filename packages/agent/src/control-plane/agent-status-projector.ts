@@ -1,5 +1,4 @@
 import { type UIMessage, isTextUIPart } from 'ai';
-import { z } from 'zod';
 
 import {
   ContextEngine,
@@ -7,33 +6,21 @@ import {
   type StreamManager,
   type StreamStatus,
 } from '@deepagents/context';
-import type { AgentDirectory, AgentThread } from '@deepagents/sessions';
+import type {
+  AgentDirectory,
+  AgentThread,
+  ConversationId,
+} from '@deepagents/sessions';
 
 import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
+import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
+import type { ApprovalController } from '../runtime/approval-controller.ts';
+import type { ListedAgent, ListedAgentStatus } from '../team/listed-agent.ts';
 import {
   InterAgentCommunicationTypes,
   MessageDeliveryModes,
   createInterAgentCommunication,
-} from '../mailbox/types.ts';
-import type { TurnQueue, TurnRef } from '../queue/turn-queue.ts';
-import type { ApprovalController } from '../runtime/approval-controller.ts';
-
-export const listedAgentStatusSchema = z.union([
-  z.enum(['pending_init', 'running', 'interrupted', 'shutdown', 'not_found']),
-  z.object({ completed: z.string().nullable() }).strict(),
-  z.object({ errored: z.string() }).strict(),
-]);
-
-export type ListedAgentStatus = z.infer<typeof listedAgentStatusSchema>;
-
-export const listedAgentSchema = z
-  .object({
-    agent_name: z.string(),
-    agent_status: listedAgentStatusSchema,
-  })
-  .strict();
-
-export type ListedAgent = z.infer<typeof listedAgentSchema>;
+} from '../team/mailbox/types.ts';
 
 export interface AgentStatusProjectorOptions {
   store: ContextStore;
@@ -63,7 +50,7 @@ export class AgentStatusProjector {
   }
 
   async projectListedAgent(
-    currentTurn: TurnRef,
+    caller: ConversationId,
     thread: AgentThread,
   ): Promise<ListedAgent> {
     const messages = await this.#messages(thread);
@@ -86,7 +73,7 @@ export class AgentStatusProjector {
       status = 'running';
     }
     if (
-      thread.conversation.chatId === currentTurn.chatId ||
+      thread.conversation.chatId === caller.chatId ||
       (thread.lastTurnId !== undefined &&
         scheduledTurn?.streamId !== thread.lastTurnId &&
         (scheduledStream?.status === 'queued' ||

@@ -40,12 +40,12 @@ import {
 
 import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 import type { Clock } from '../clock.ts';
-import type { AgentToolContext } from '../collaboration/agent-tool-context.ts';
-import type { Team } from '../collaboration/team.ts';
 import type { AgentControlPlane } from '../control-plane/agent-control-plane.ts';
 import type { MailboxCoordinator } from '../mailbox/coordinator.ts';
-import type { InterAgentCommunication } from '../mailbox/types.ts';
 import type { ConsumeContext, TurnRef } from '../queue/turn-queue.ts';
+import type { AgentToolContext } from '../team/agent-tool-context.ts';
+import type { InterAgentCommunication } from '../team/mailbox/types.ts';
+import type { Team } from '../team/team.ts';
 import type { TurnContext } from '../turn-context.ts';
 import type { ApprovalController } from './approval-controller.ts';
 import { createCompaction } from './compaction.ts';

@@ -1,6 +1,6 @@
 # TeamControl, the six Codex verbs, is the team's only seam
 
-Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). The exact signature stays open (README, Open): a typecheck probe in step 4 settles it.
+Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). The exact signature was settled by the step 4 typecheck probe (2026-12-16): a plain, non-generic `AgentActor` (README, Open).
 
 ## Context
 
