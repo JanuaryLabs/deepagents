@@ -2,6 +2,8 @@
 
 Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved).
 
+Update 2026-12-16 (#8799): R2 is ruled — no old Meddit chat is imported into eve. Route A, the fork, kept below only for that import, now has no use; route B stands as decided.
+
 ## Context
 
 eve 1.16.0 has no regenerate, edit or rewind of history; its own AI SDK bridge answers `regenerate-message` with `400 Message regeneration is not supported on durable eve sessions` (probe-regen, route C). Our UI regenerates today (`engine.rewind`), and the AI SDK's `useChat().regenerate()` sends `trigger: 'regenerate-message'`.

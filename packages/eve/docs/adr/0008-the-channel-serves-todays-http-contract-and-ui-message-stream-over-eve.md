@@ -2,6 +2,8 @@
 
 Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved).
 
+Update 2026-12-16 (#8799): R1 is probed and ruled ([probe](../../../../docs/research/eve-migration-2026-12/probe-r1-ui-stream.md)). The translator carries text, reasoning, tool parts, approvals and `data-*` parts; the stream drops provider `source-*` parts, UI `providerMetadata` and the output token split, for which eve has no event. The decision below stands.
+
 ## Context
 
 Every client of ours speaks `@deepagents/agent/http`: the paths of `plugins/http/session-routes.ts` and `turn-routes.ts` (`/session/:sessionId`, `…/stream`, `…/cancel`, `…/turn/:turnId`, `…/turn/:turnId/cancel`, `…/archive`, `…/unarchive`, `…/title`, `/history`, `/events`), JSON bodies, and AI SDK `UIMessageChunk` SSE. react-genai's transport, devtool and Meddit depend on it.
