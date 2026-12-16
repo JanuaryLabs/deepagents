@@ -41,8 +41,11 @@ node --test --no-warnings --test-timeout=60000 path/to/package/test/file.test.ts
 - **Tests use devbox's local Docker engine.** `DOCKER_HOST` points at devbox's own socket, and `@zukhruf/docker` ignores `DOCKER_CONTEXT` while `DOCKER_HOST` is set (zukhruf `packages/docker/src/context-store.ts`), so no command needs a context pin, and a context set elsewhere, such as `limerence-dokploy` (Meddit's production host), cannot move the tests there.
 - `nx run <project>:typecheck` runs only `tsc --build`: no ESLint and no Prettier. Before committing, run
   `npx eslint <files>` and `npx prettier --check <files>` on what you changed, test files included. The
-  commit hook checks formatting and the pre-push gate runs each affected project's `lint`, `build` and
-  `typecheck` targets on the pushed commit. Lint refused a type assertion in a test that typecheck had
+  commit hook checks formatting and the pre-push gate runs each affected project's `lint`, `build`,
+  `typecheck` and `api-report` targets on the pushed commit (after `NewestRelease`, which moves every
+  `@zukhruf` package to its newest release and asks you to push again). A change to a published package's
+  public API shows as a diff of its committed `etc/*.api.md`; regenerate them with
+  `npx nx run-many -t api-report:update`. Lint refused a type assertion in a test that typecheck had
   passed, and only typecheck sees a test file's type errors. The `lint` target is `eslint . --fix`, so it
   rewrites files.
 - Run Nx build, test, and typecheck invocations sequentially in a shared checkout.

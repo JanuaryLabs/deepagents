@@ -47,10 +47,10 @@ probe on p-retry's options; the `zukhruf/no-assert-in-retry-until-ready` lint
 rule refuses a probe that polls an assertion, which belongs in `waitFor`:
 
 ```ts
-const { session } = new PostgresStoreDatabase(pool, schema);
+const queryable = new NodePostgresQueryable(pool);
 await retryUntilReady(
   () =>
-    PostgresStreamStore.declaration(schema).apply(session, { rows: 'keep' }),
+    PostgresStreamStore.declaration(schema).apply(queryable, { rows: 'keep' }),
   {
     retries: 9,
     minTimeout: 100,

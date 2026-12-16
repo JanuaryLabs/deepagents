@@ -350,7 +350,8 @@ async #useTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
 
 ## SQL Server adapter
 
-The `SqlServerContextStore` uses the `mssql` package. Its search queries use
+The `SqlServerContextStore` runs its SQL on the host's `SqlServerQueryable`
+(a `SqlServerDataSource` of `@zukhruf/sql/sqlserver`). Its search queries use
 full-text search when installed and `LIKE` otherwise.
 
 ### Graceful FTS degradation
