@@ -201,7 +201,7 @@ Contract: dynamic schedules fire from any replica, at least once. Duplicates col
 
 - **Count:** `AgentRuntime` (1) plus the eve channel's session routes (2) is strike 2, and only for the length of the migration. Step 10 deletes `AgentRuntime`, which leaves one implementer.
 - **Zero-consumer test:** the operations are a host's verbs over its registry. `@deepagents/sessions` would not need them with no host. Sessions ADR 0005 and the owner's ruling against a permanent engine interface both still apply.
-- **What moves instead:** the session wire contract (route request and response schemas, and the map from error to HTTP status) moves to `@deepagents/sessions` in step 4a. That is a cohesion move of imported knowledge, not a copy: otherwise the eve host would import the engine it replaces. The delete saga is written a second time for eve and recorded as strike 2 in a ledger (source, copy, why), with a backlog item `--until "a third consumer"`. It never reaches strike 3, because the first copy is deleted with the engine.
+- **What moves instead:** the session wire contract (route request and response schemas, and the map from error to HTTP status) moves to `@deepagents/sessions` in step 4a. That is a cohesion move of imported knowledge, not a copy: otherwise the eve host would import the engine it replaces. The delete saga is written a second time for eve and recorded as strike 2 in a ledger (source, copy, why), with a backlog item `--event "a third consumer"`. It never reaches strike 3, because the first copy is deleted with the engine.
 
 ## 2. Move order (strangler fig: both engines work until the last consumer moves)
 
