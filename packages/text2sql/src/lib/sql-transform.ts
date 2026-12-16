@@ -1,4 +1,5 @@
 import { BashTransformPipeline } from 'just-bash';
+import { quote } from 'shlex';
 
 import {
   SqlCommandRewritePlugin,
@@ -22,9 +23,5 @@ export function transformSqlCommand(command: string): string {
 }
 
 function blockedSqlProxyCommand(message: string): string {
-  return `{ printf '%s\\n' ${shellQuote(message)} >&2; exit 1; }`;
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
+  return `{ printf '%s\\n' ${quote(message)} >&2; exit 1; }`;
 }

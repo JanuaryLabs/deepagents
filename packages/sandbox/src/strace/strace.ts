@@ -2,8 +2,8 @@ import spawn, { SubprocessError } from 'nano-spawn';
 import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { posix } from 'node:path';
+import { quote } from 'shlex';
 
-import { shellQuote } from '../shell-quote.ts';
 import type { FileChange } from './file-change.ts';
 
 export type { FileChange, FileChangeOp } from './file-change.ts';
@@ -44,8 +44,8 @@ const STRACE_FLAGS = '-f -y -qq -e trace=%file,write,pwrite64,writev';
 
 /**
  * Wraps `command` so its filesystem syscalls are traced to `traceFile`. Both
- * the inner command and this wrapper are parsed by Bash, so the single-quoting
- * via {@link shellQuote} composes with the backend's own `bash -lc`. strace
+ * the inner command and this wrapper are parsed by Bash, so the quoting
+ * via shlex's {@link quote} composes with the backend's own `bash -lc`. strace
  * propagates the traced command's exit code. The `mkdir -p`
  * runs before strace (so it isn't traced) and self-heals the trace dir per
  * command — if it ever disappears mid-session, the next command recreates it
@@ -57,8 +57,8 @@ export function buildStraceCommand(
   traceDir: string,
 ): string {
   return (
-    `mkdir -p ${shellQuote(traceDir)} 2>/dev/null; ` +
-    `strace ${STRACE_FLAGS} -o ${shellQuote(traceFile)} -- bash -lc ${shellQuote(command)}`
+    `mkdir -p ${quote(traceDir)} 2>/dev/null; ` +
+    `strace ${STRACE_FLAGS} -o ${quote(traceFile)} -- bash -lc ${quote(command)}`
   );
 }
 
@@ -79,12 +79,12 @@ export function buildTracedCommand(
   sentinel: string,
 ): string {
   return (
-    `mkdir -p ${shellQuote(traceDir)} 2>/dev/null; ` +
-    `strace ${STRACE_FLAGS} -o ${shellQuote(traceFile)} -- bash -lc ${shellQuote(command)}; ` +
+    `mkdir -p ${quote(traceDir)} 2>/dev/null; ` +
+    `strace ${STRACE_FLAGS} -o ${quote(traceFile)} -- bash -lc ${quote(command)}; ` +
     `__dat_rc=$?; ` +
-    `printf '\\n%s\\n' ${shellQuote(sentinel)}; ` +
-    `base64 ${shellQuote(traceFile)} 2>/dev/null; ` +
-    `rm -f ${shellQuote(traceFile)} 2>/dev/null; ` +
+    `printf '\\n%s\\n' ${quote(sentinel)}; ` +
+    `base64 ${quote(traceFile)} 2>/dev/null; ` +
+    `rm -f ${quote(traceFile)} 2>/dev/null; ` +
     `exit $__dat_rc`
   );
 }
@@ -405,7 +405,7 @@ async function runOnHost(
 export async function selfTestStrace(): Promise<void> {
   const probeDir = `/tmp/dat-strace-${randomUUID()}`;
   const traceFile = `/tmp/dat-strace-${randomUUID()}.trace`;
-  const q = shellQuote;
+  const q = quote;
   const sequence =
     `mkdir -p ${q(probeDir)} && ` +
     `echo hi > ${q(`${probeDir}/a.txt`)} && ` +

@@ -163,7 +163,7 @@ describe('repairQuotedArg', () => {
   });
 
   it('escapes inner single quotes using the POSIX idiom', () => {
-    assert.strictEqual(repairQuotedArg(`don't`), `'don'\\''t'`);
+    assert.strictEqual(repairQuotedArg(`don't`), `'don'"'"'t'`);
   });
 
   it('returns null for empty or whitespace-only input', () => {

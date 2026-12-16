@@ -8,9 +8,9 @@ import {
 } from '@ai-sdk/provider-utils';
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
+import { quote } from 'shlex';
 
 import { BashException } from '../bash-exception.ts';
-import { shellQuote } from '../shell-quote.ts';
 import type { CommandResult, DisposableSandbox } from '../types.ts';
 import type { FileChange } from './file-change.ts';
 import {
@@ -167,7 +167,7 @@ export async function withStraceFileChanges(
   // can't cancel the cleanup and leave the file behind.
   const removeTrace = (traceFile: string) =>
     void Promise.resolve(
-      sandbox.run({ command: `rm -f ${shellQuote(traceFile)}` }),
+      sandbox.run({ command: `rm -f ${quote(traceFile)}` }),
     ).catch((error: unknown) => {
       process.emitWarning(new TraceRemoveWarning(error, traceFile));
     });
@@ -264,7 +264,7 @@ export async function withStraceFileChanges(
   const dispose = async (): Promise<void> => {
     await using disposal = new AsyncDisposableStack();
     disposal.defer(() => sandbox.dispose());
-    await sandbox.run({ command: `rm -rf ${shellQuote(traceDir)}` });
+    await sandbox.run({ command: `rm -rf ${quote(traceDir)}` });
   };
 
   return {

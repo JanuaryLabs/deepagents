@@ -1,4 +1,5 @@
-import { shellQuote } from '../shell-quote.ts';
+import { quote } from 'shlex';
+
 import { InstallError } from './errors.ts';
 import { Installer, type InstallerContext } from './installer.ts';
 
@@ -122,9 +123,9 @@ function buildTarGzInstallCmd(
 ): string {
   return `
     set -e
-    NAME=${shellQuote(name)}
-    URL=${shellQuote(url)}
-    BIN_IN_ARCHIVE=${shellQuote(binaryPathInArchive)}
+    NAME=${quote(name)}
+    URL=${quote(url)}
+    BIN_IN_ARCHIVE=${quote(binaryPathInArchive)}
     TMPDIR=$(mktemp -d)
     cd "$TMPDIR"
     curl -fsSL "$URL" -o archive.tar.gz
@@ -144,8 +145,8 @@ function buildTarGzInstallCmd(
 
 function buildRawInstallCmd(name: string, url: string): string {
   return `
-    NAME=${shellQuote(name)}
-    URL=${shellQuote(url)}
+    NAME=${quote(name)}
+    URL=${quote(url)}
     curl -fsSL "$URL" -o "/usr/local/bin/$NAME"
     chmod +x "/usr/local/bin/$NAME"
   `;

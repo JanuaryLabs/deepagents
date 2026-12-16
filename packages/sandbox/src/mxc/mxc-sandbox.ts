@@ -1,5 +1,6 @@
 import type { ContainerRequest, MxcProcess } from '@microsoft/mxc-sdk/v1';
 import { resolve } from 'node:path';
+import { quote } from 'shlex';
 
 import { realTarget, within } from '../host/host-paths.ts';
 import { HostSandboxNotAvailableError } from '../host/host-sandbox-errors.ts';
@@ -8,7 +9,6 @@ import type {
   HostProcess,
   HostSandboxer,
 } from '../host/host-sandbox.ts';
-import { shellQuote } from '../shell-quote.ts';
 import type { SandboxContext } from '../types.ts';
 
 type MxcSdk = typeof import('@microsoft/mxc-sdk/v1');
@@ -100,7 +100,7 @@ function request(
 ): ContainerRequest {
   return {
     ...policy,
-    command: `bash -c ${shellQuote(command)}`,
+    command: `bash -c ${quote(command)}`,
     workingDirectory: cwd,
     timeoutMs,
     filesystem: {

@@ -1,10 +1,10 @@
 import { tool } from 'ai';
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
+import { quote } from 'shlex';
 import z from 'zod';
 
 import { reminder } from '@deepagents/context';
-import { shellQuote } from '@deepagents/sandbox';
 
 import type { ZukhrufSandbox } from '../../agent.ts';
 import type {
@@ -262,7 +262,7 @@ class RunningUploads implements Uploads {
     const target = this.#pathFor(scope, fileId);
     if (target !== path) {
       const moved = await sandbox.sandbox.run({
-        command: `mv -- ${shellQuote(path)} ${shellQuote(target)}`,
+        command: `mv -- ${quote(path)} ${quote(target)}`,
       });
       if (moved.exitCode !== 0) {
         throw new Error(

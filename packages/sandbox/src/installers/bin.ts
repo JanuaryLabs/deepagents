@@ -1,6 +1,6 @@
 import { basename, posix } from 'node:path';
+import { quote } from 'shlex';
 
-import { shellQuote } from '../shell-quote.ts';
 import { InstallError } from './errors.ts';
 import { Installer, type InstallerContext } from './installer.ts';
 
@@ -54,9 +54,9 @@ export class BinInstaller extends Installer {
   }
 
   async install(ctx: InstallerContext): Promise<void> {
-    const b = shellQuote(this.binary);
-    const t = shellQuote(this.#target);
-    const dir = shellQuote(posix.dirname(this.#target));
+    const b = quote(this.binary);
+    const t = quote(this.#target);
+    const dir = quote(posix.dirname(this.#target));
 
     const result = await ctx.exec(
       `test -f ${b} || { echo "binary not found at ${this.binary}" >&2; exit ${NOT_FOUND_EXIT}; }; ` +

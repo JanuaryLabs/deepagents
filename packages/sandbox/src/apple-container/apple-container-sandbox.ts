@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
+import { quote } from 'shlex';
 import z from 'zod';
 
 import type {
@@ -45,7 +46,6 @@ import {
   chatSandboxName,
   createByteReadable,
 } from '../session.ts';
-import { shellQuote } from '../shell-quote.ts';
 import {
   type ChatSandbox,
   type CommandResult,
@@ -684,7 +684,7 @@ export const appleEngine: ChatContainerEngine<AppleContainerCommonOptions> & {
       container.name,
       'bash',
       '-lc',
-      `mkdir -p ${shellQuote(workdir)}`,
+      `mkdir -p ${quote(workdir)}`,
     ]);
   },
 

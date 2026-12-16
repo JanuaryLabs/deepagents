@@ -5,6 +5,7 @@ import {
   defineCommand,
   parse,
 } from 'just-bash';
+import { quote } from 'shlex';
 
 /**
  * Describes one subcommand inside a subcommand group (e.g. `sql run`,
@@ -83,17 +84,15 @@ export function stripQuoteArtifacts(raw: string): string {
 
 /**
  * Pre-parse repair for a subcommand's raw arg string. Strips any
- * leading/trailing quote, escapes inner single quotes with the POSIX
- * `'\''` idiom, and wraps the result in single quotes so the shell parser
- * will treat the payload as an opaque literal on the next pass.
+ * leading/trailing quote and quotes the rest with shlex's {@link quote}, so
+ * the shell parser treats the payload as one literal word on the next pass.
  *
  * Returns `null` when the repaired arg string would be empty.
  */
 export function repairQuotedArg(rawArgs: string): string | null {
   const inner = stripQuoteArtifacts(rawArgs);
   if (!inner) return null;
-  const escaped = inner.replace(/'/g, "'\\''");
-  return `'${escaped}'`;
+  return quote(inner);
 }
 
 /** just-bash exports neither `LexerError` nor `ParseException`, so each is told by its name. */

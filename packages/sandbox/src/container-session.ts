@@ -11,6 +11,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { text } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
+import { quote } from 'shlex';
 
 import type {
   ChatEngineContainer,
@@ -27,7 +28,6 @@ import {
   streamCalls,
   textCalls,
 } from './session.ts';
-import { shellQuote } from './shell-quote.ts';
 import type { ChatSandbox, CommandResult, DisposableSandbox } from './types.ts';
 
 // The scripts are copied from `vercel-sandbox-session.ts` of
@@ -274,12 +274,12 @@ function managedCommand(
     'set -m',
     'control=',
     `for dir in ${CONTROL_DIRECTORIES.join(' ')}; do`,
-    `  if { : > "$dir/"${shellQuote(controlFile)}; } 2>/dev/null; then control="$dir/"${shellQuote(controlFile)}; break; fi`,
+    `  if { : > "$dir/"${quote(controlFile)}; } 2>/dev/null; then control="$dir/"${quote(controlFile)}; break; fi`,
     'done',
-    `[ -n "$control" ] || { echo ${shellQuote(`Cannot start the command: neither ${CONTROL_DIRECTORIES.join(' nor ')} is writable for the file that lets the sandbox stop it`)} >&2; exit 1; }`,
+    `[ -n "$control" ] || { echo ${quote(`Cannot start the command: neither ${CONTROL_DIRECTORIES.join(' nor ')} is writable for the file that lets the sandbox stop it`)} >&2; exit 1; }`,
     'timer=',
     'trap \'if [ -n "$timer" ]; then kill -TERM "$timer" 2>/dev/null || :; wait "$timer" 2>/dev/null || :; fi; rm -f "$control" "$control.timeout"\' EXIT',
-    `bash -lc ${shellQuote(command)} &`,
+    `bash -lc ${quote(command)} &`,
     'pid=$!',
     'printf \'%s\\n\' "$pid" > "$control"',
     ...(commandTimeout
@@ -320,7 +320,7 @@ async function terminate(
   );
   const killGroup = [
     `for dir in ${CONTROL_DIRECTORIES.join(' ')}; do`,
-    `  { IFS= read -r pid < "$dir/"${shellQuote(controlFile)}; } 2>/dev/null && break`,
+    `  { IFS= read -r pid < "$dir/"${quote(controlFile)}; } 2>/dev/null && break`,
     '  pid=',
     'done',
     '[ -n "$pid" ] || exit 0',

@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { constants, homedir } from 'node:os';
 import { dirname, join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { quote } from 'shlex';
 
 import { errorCode, realTarget, within } from '../host/host-paths.ts';
 import {
@@ -19,7 +20,6 @@ import type {
   HostProcess,
   HostSandboxer,
 } from '../host/host-sandbox.ts';
-import { shellQuote } from '../shell-quote.ts';
 import type { SandboxContext } from '../types.ts';
 
 type SandboxManager =
@@ -212,7 +212,7 @@ async function spawnConfined(
   const commandId = randomBytes(16).toString('base64url');
   const { argv } = await manager.wrapWithSandboxArgv(
     // SRT sets TMPDIR to one folder for the whole process (CLAUDE_CODE_TMPDIR, else /tmp/claude) after the variables a command is spawned with, so the sandbox's own is set inside.
-    `export TMPDIR=${shellQuote(variables.TMPDIR)}; ${command}`,
+    `export TMPDIR=${quote(variables.TMPDIR)}; ${command}`,
     '/bin/bash',
     customConfig,
     undefined,

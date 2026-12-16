@@ -1,4 +1,5 @@
-import { shellQuote } from '../shell-quote.ts';
+import { quote } from 'shlex';
+
 import type { CommandResult } from '../types.ts';
 import { PackageInstallError } from './errors.ts';
 
@@ -91,7 +92,7 @@ export function createInstallerContext(
 
   const installPackages = async (packages: string[]): Promise<void> => {
     if (packages.length === 0) return;
-    const quoted = packages.map(shellQuote).join(' ');
+    const quoted = packages.map(quote).join(' ');
 
     let cmd: string;
     if (packageManager === 'apt-get') {
@@ -122,7 +123,7 @@ export function createInstallerContext(
     const cacheKey = installName ?? checkName;
     if (ensuredTools.has(cacheKey)) return;
 
-    const check = await exec(`which ${shellQuote(checkName)}`);
+    const check = await exec(`which ${quote(checkName)}`);
     if (check.exitCode === 0) {
       ensuredTools.add(cacheKey);
       return;

@@ -4,11 +4,11 @@ import fg from 'fast-glob';
 import { BashTransformPipeline, TeePlugin } from 'just-bash';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { quote } from 'shlex';
 import z from 'zod';
 
 import { BashException } from './bash-exception.ts';
 import { createReadFileTool } from './read-file-tool/index.ts';
-import { shellQuote } from './shell-quote.ts';
 import { withHostOnlyToolMetadata } from './tool-output.ts';
 import {
   type BashToolResult,
@@ -142,7 +142,7 @@ export async function createBashTool<SANDBOX extends SandboxSession>(
   const aiSdkBash = createAiSdkBashTool({ workingDirectory, maxOutputLength });
   if (workingDirectory !== undefined) {
     const created = await sandbox.run({
-      command: `mkdir -p -- ${shellQuote(workingDirectory)}`,
+      command: `mkdir -p -- ${quote(workingDirectory)}`,
       maxOutputLength,
     });
     if (created.exitCode !== 0) {
@@ -194,7 +194,7 @@ export async function createBashTool<SANDBOX extends SandboxSession>(
             new TeePlugin({ outputDir: TEE_OUTPUT_DIR }),
           );
           const transformed = pipeline.transform(command);
-          script = `mkdir -p ${shellQuote(TEE_OUTPUT_DIR)} && ${makeTeeScriptPortable(transformed.script)}`;
+          script = `mkdir -p ${quote(TEE_OUTPUT_DIR)} && ${makeTeeScriptPortable(transformed.script)}`;
           teeFiles = transformed.metadata.teeFiles.map(
             (file: { command: string; stdoutFile: string }) => ({
               command: file.command,
