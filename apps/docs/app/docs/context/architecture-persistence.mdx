@@ -553,7 +553,7 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 | Schema support | N/A                                                      | `schema` option (default `public`)         | `schema` option (default `dbo`)            |
 | Schema         | `declaration` + `searchDeclaration`, applied by the host | `declaration(schema)`, applied by the host | `declaration(schema)`, applied by the host |
 | Opening        | Constructor (checks)                                     | `await open()` (checks)                    | `await open()` (checks)                    |
-| Dependency     | `node:sqlite`                                            | `pg`                                       | `mssql`                                    |
+| Dependency     | `node:sqlite`                                            | `pg`                                       | `@zukhruf/sql/sqlserver`                   |
 
 ## Next steps
 

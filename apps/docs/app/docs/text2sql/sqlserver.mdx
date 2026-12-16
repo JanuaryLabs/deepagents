@@ -7,7 +7,7 @@ The SQL Server adapter supports Microsoft SQL Server databases with automatic sc
 
 ## Installation
 
-The `mssql` driver is a peer dependency. Install it alongside `@deepagents/text2sql`:
+The adapter runs SQL through the `execute` function you give it, so install the driver that function uses, such as `mssql`, alongside `@deepagents/text2sql`:
 
 ```bash
 npm install @deepagents/text2sql mssql
