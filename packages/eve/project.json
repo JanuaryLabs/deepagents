@@ -12,7 +12,8 @@
         "main": "packages/eve/src/world/index.ts",
         "additionalEntryPoints": [
           "packages/eve/src/sandbox/index.ts",
-          "packages/eve/src/mirror/index.ts"
+          "packages/eve/src/mirror/index.ts",
+          "packages/eve/src/regenerate/index.ts"
         ],
         "assets": []
       }

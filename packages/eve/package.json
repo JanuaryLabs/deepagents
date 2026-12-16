@@ -29,6 +29,11 @@
       "types": "./dist/mirror/index.d.ts",
       "import": "./dist/mirror/index.js",
       "default": "./dist/mirror/index.js"
+    },
+    "./regenerate": {
+      "types": "./dist/regenerate/index.d.ts",
+      "import": "./dist/regenerate/index.js",
+      "default": "./dist/regenerate/index.js"
     }
   },
   "files": [

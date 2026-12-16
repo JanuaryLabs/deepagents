@@ -1,6 +1,6 @@
 # @deepagents/eve
 
-> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Step 3 built `/mirror`: the registry, the lines, the leader, the chat-store projection, the session read and the status feed, and step 4b-a its session operations (history, rename, archive, unarchive, delete, supersede); how it differs from the paper is in ADR 0006's updates, and the API below is the built one. Every other subpath below is still the API on paper.
+> **Ruled (#8794 step 0, 2026-12-16).** The owner accepted all ten ADRs. Steps 1 and 2 of [the plan](../../docs/research/eve-migration-2026-12/migration-plan.md) are built: `/world`, the `ai` bump and `/sandbox` (#8799). Step 3 built `/mirror`: the registry, the lines, the leader, the chat-store projection, the session read and the status feed, and step 4b-a its session operations (history, rename, archive, unarchive, delete, supersede); how it differs from the paper is in ADR 0006's updates, and the API below is the built one. Step 4b-b built `/regenerate`; how it differs from the paper is in ADR 0007's updates. Every other subpath below is still the API on paper.
 
 The engine host on self-hosted eve. Each subpath is one adapter that plugs a gap package (`@deepagents/sessions`, `@deepagents/team`) or `@deepagents/sandbox` into one eve seam. `@deepagents/providers` needs none. The old engine, `@deepagents/agent`, runs beside it until the last consumer moves (strangler fig); then this package takes the name `@deepagents/agent` (ADR 0002).
 
@@ -179,9 +179,8 @@ import type pg from 'pg';
 
 import type { PostgresContextStore } from '@deepagents/context';
 import type {
-  ChildProgress,
+  AgentHistoryItem,
   ConversationId,
-  ConversationStatus,
   ConversationStatusEvent,
   PostgresDeletedConversationStore,
   SessionRead,
@@ -210,20 +209,6 @@ export interface MirroredSession {
   readonly latest?: MirroredTurn;
 }
 
-/** `AgentHistoryItem`'s fields (strike 2, ledger in the source). */
-export interface SessionHistoryItem {
-  readonly chatId: string;
-  readonly userId: string;
-  readonly title?: string;
-  readonly preview?: string;
-  readonly archivedAt?: number;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-  readonly messageCount: number;
-  readonly status: ConversationStatus;
-  readonly children?: readonly ChildProgress[];
-}
-
 export interface SessionMirrorOptions {
   /** A host pool on the world's database: the registry, lines, turns, feed, the leader lock and the runs' retention. Never ended here. */
   readonly pool: pg.Pool;
@@ -240,10 +225,12 @@ export class SessionMirror implements AsyncDisposable {
   static declaration(schema?: string): PostgresDeclaration;
   /** Checks the schema (no DDL) and opens the mirror. */
   static open(options: SessionMirrorOptions): Promise<SessionMirror>;
-  /** Before the first send: the session's lines are followed from line 0. Throws `ConversationNotFoundError` for a deleted chat id. */
+  /** Before the first send: writes the root's `AgentThread` and follows the session's lines from line 0. Throws `ConversationNotFoundError` for a deleted chat id. */
   register(root: {
     readonly sessionId: string;
     readonly conversation: ConversationId;
+    /** The session's agent, as eve's `describe()` names it. */
+    readonly agentName: string;
   }): Promise<void>;
   /** Sessions' `projectSession` over the mirrored chat, with the decided status. */
   read(conversation: ConversationId): Promise<SessionRead>;
@@ -256,9 +243,9 @@ export class SessionMirror implements AsyncDisposable {
   history(
     userId: string,
     options: { readonly archived: boolean },
-  ): Promise<SessionHistoryItem[]>;
+  ): Promise<AgentHistoryItem[]>;
   archive(conversation: ConversationId): Promise<void>;
-  unarchive(conversation: ConversationId): Promise<SessionHistoryItem>;
+  unarchive(conversation: ConversationId): Promise<AgentHistoryItem>;
   rename(conversation: ConversationId, title: string): Promise<void>;
   delete(conversation: ConversationId): Promise<void>;
   /** `turnId` is eve's: the turn a regenerate supersedes. */
@@ -278,16 +265,16 @@ export class RetentionNotDefaultError extends Error {
 
 | Call                                 | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register(root)`                     | refuses a tombstoned chat id; reads the run's `$retention` and throws `RetentionNotDefaultError` unless it is `"default"`; opens the chat and inserts the registry row with cursor 0                                                                                                                                                                                                                                               |
+| `register(root)`                     | refuses a tombstoned chat id; reads the run's `$retention` and throws `RetentionNotDefaultError` unless it is `"default"`; in one transaction: opens the chat, gives a root's chat sessions' `AgentThread` named `agentName` (a thread already there stays), and inserts the registry row with cursor 0                                                                                                                            |
 | `run(signal)`                        | wins leadership through `@zukhruf/mutex`'s `MutexElection` on its Postgres store; follows each open session with `client.sessions.attach(id).stream({ startIndex: cursor })`; per whole line, in one transaction under the term's fencing token: the line's rows keyed `(sessionId, line, index)`, the chat projection (user messages, one assistant message per turn, tool parts), the turn statuses, the feed row and the cursor |
-| on `session.started`                 | a root's chat gets sessions' `AgentThread` (named for eve's agent); its first user message becomes the thread's preview                                                                                                                                                                                                                                                                                                            |
+| on a root's first user message       | the message becomes the thread's preview                                                                                                                                                                                                                                                                                                                                                                                           |
 | on `child.opened`                    | registers the child under its parent, with the same retention check, and opens its chat as a member of the parent's tree                                                                                                                                                                                                                                                                                                           |
 | on a line's facts                    | builds `ConversationStatusFacts` from the line's last deciding event and the chain's head, and calls sessions' `decideConversationStatus`; a change is a feed row, with `child` progress for a subagent                                                                                                                                                                                                                            |
 | on a tombstoned tree                 | ends the session's follow and writes nothing more                                                                                                                                                                                                                                                                                                                                                                                  |
 | `read(conversation)`                 | `projectSession` over the chat's chain and the mirrored turn statuses; `ConversationNotFoundError` for another owner or a deleted chat                                                                                                                                                                                                                                                                                             |
 | `session(conversation)`              | the registry's eve session id and its latest turn row (eve's id, ours, the `turn.started` line, the status)                                                                                                                                                                                                                                                                                                                        |
 | `turn(conversation, agentTurnId)`    | the turn row behind our id; `TurnNotFoundError` when the session has none                                                                                                                                                                                                                                                                                                                                                          |
-| `history(userId, { archived })`      | the user's registered roots whose chat is there, newest activity first, filtered by the thread's `archivedAt`; each with the chat's title, times and message count, the thread's preview, the decided status and each subagent's progress                                                                                                                                                                                          |
+| `history(userId, { archived })`      | the user's registered roots whose chat is there, newest activity first, filtered by the thread's `archivedAt`; each with the chat's title, times and message count, the thread's preview, the decided status and each subagent's progress, as sessions' `AgentHistoryItem` (the `GET /history` wire contract)                                                                                                                      |
 | `archive`, `unarchive`               | in one transaction: marks every tree member's `AgentThread` and writes an `archived` or `unarchived` feed row for each, the root first; `ConversationArchivedError` or `ConversationNotArchivedError` for the root's wrong state. Stopping running turns is the caller's (`cancel`)                                                                                                                                                |
 | `rename(conversation, title)`        | in one transaction: the trimmed title on the chat, the thread's `titledAt` and a `titled` feed row; `EmptySessionTitleError` for an empty title                                                                                                                                                                                                                                                                                    |
 | `delete(conversation)`               | in one transaction: every tree member's chat, lines and turns purged, its tombstone added and a `deleted` feed row, subagents first; the registry rows stay, ended. Ending the eve session is the caller's (`end()`)                                                                                                                                                                                                               |
@@ -300,26 +287,92 @@ ADR 0006.
 ### `@deepagents/eve/regenerate`
 
 ```ts
+import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import type { MessageContent } from 'eve/client';
 import type { CompactionStrategy } from 'eve/experimental/compaction';
+import type { Delivery } from 'eve/sessions';
 import type pg from 'pg';
 
-export class RegenerateMarks {
-  constructor(pool: pg.Pool);
-  /** Marks the session's last exchange as superseded. */
-  mark(
-    sessionId: string,
-    superseded: { readonly turnId: string },
-  ): Promise<void>;
+import type { SessionMirror } from '@deepagents/eve/mirror';
+import type { ConversationId } from '@deepagents/sessions';
+
+/** The marks' table; the host applies it with `rows: 'keep'`. */
+export function regenerateMarksDeclaration(
+  schema?: string,
+): PostgresDeclaration;
+
+export interface RegenerateMarksOptions {
+  /** A host pool on the database the declaration was applied to. Never ended here. */
+  readonly pool: pg.Pool;
+  /** Default: `public`. */
+  readonly schema?: string;
 }
 
-/** Drops the marked exchange before the next model call; otherwise runs `inner`, or eve's own compaction. */
+/** Checks the schema (no DDL) and opens the marks. */
+export function openRegenerateMarks(
+  options: RegenerateMarksOptions,
+): Promise<RegenerateMarks>;
+
+export interface SupersededTurn {
+  /** eve's, as `turn.started` names it. */
+  readonly turnId: string;
+}
+
+/** One row per session, upserted; nothing deletes it. */
+export interface RegenerateMarks {
+  mark(sessionId: string, superseded: SupersededTurn): Promise<void>;
+  superseded(sessionId: string): Promise<SupersededTurn | undefined>;
+}
+
+/** Drops the marked exchange before a model call while it is in the history; otherwise runs `inner`, or eve's own compaction. */
 export function regenerateCompaction(
   marks: RegenerateMarks,
   inner?: CompactionStrategy,
 ): CompactionStrategy;
+
+export interface RegenerateOptions {
+  readonly marks: RegenerateMarks;
+  readonly mirror: Pick<SessionMirror, 'session' | 'read' | 'supersede'>;
+  readonly conversation: ConversationId;
+  /** Sends to the conversation's eve session as the caller: the channel's `from(address).send(message, { auth })`. */
+  readonly send: (message: MessageContent) => Promise<Delivery>;
+}
+
+/** Marks the latest turn, supersedes it in the mirror and sends its message again; returns `send`'s delivery. */
+export function regenerate(options: RegenerateOptions): Promise<Delivery>;
+
+export class RegenerateRefusedError extends Error {
+  readonly chatId: string;
+  readonly detail:
+    | { readonly reason: 'no-turn' }
+    | { readonly reason: 'in-progress'; readonly turnId: string }
+    | { readonly reason: 'no-message'; readonly turnId: string };
+}
 ```
 
-`inner` absent means eve's own compaction (`below()`): a real state, not filler. ADR 0007.
+```ts
+// agent/agent.ts
+const marks = await openRegenerateMarks({ pool });
+
+export default defineAgent({
+  model,
+  experimental: {
+    workflow: { world: 'world', retention: 'default' },
+    compaction: regenerateCompaction(marks),
+  },
+});
+```
+
+`inner` absent means eve's own compaction (`below()`): a real state, not filler.
+
+| Call                          | What happens underneath                                                                                                                                                                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openRegenerateMarks(o)`      | checks `eve_regenerate_marks` against the declaration and throws `SchemaDriftError` when it drifts                                                                                                                                                                                            |
+| `marks.mark(sessionId, turn)` | upserts the session's one row with the turn's id; a later mark replaces it                                                                                                                                                                                                                    |
+| the strategy, per model call  | reads the session's mark; with one, drops from the marked turn's first person message (`kind: 'user'`, untyped `metadata['eve.turn']`) to the next person message of another turn, and returns the rest; when that turn is gone or nothing follows it, runs `inner(ctx, below)`, or `below()` |
+| `regenerate(o)`               | `mirror.session` for the latest turn; refuses no turn or an `inProgress` one; `mirror.read` for the turn's person message (its text, and each file by the public URL eve recorded), refusing a turn without one; `marks.mark`; `mirror.supersede`; `send(message)` to the same session        |
+
+The mark is never taken or deleted: a retried model call drops the exchange again while it is in the history, and every call after it falls through, so a second regenerate of the same turn changes nothing. ADR 0007 and its updates.
 
 ### `@deepagents/eve/channel`
 
@@ -340,7 +393,7 @@ export function deepagentsChannel(options: {
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /session/:sessionId`, `submit-message`, new conversation      | owner check; `from(address).create({ auth })` (it writes the run row, so `mirror.register` comes next); `from(address).send(message, { auth, idempotencyKey })`; `202` with the turn id once the delivery's `delivery.consumed` names it, which waits out a running turn (ADR 0006, update 4b-a) |
 | `POST /session/:sessionId`, `submit-message`, existing conversation | owner check; `from(address).send(...)`                                                                                                                                                                                                                                                           |
-| `POST /session/:sessionId`, `regenerate-message`                    | owner check; `mirror.session` for the latest turn; `marks.mark(sessionId, { turnId })`; `mirror.supersede(conversation, turnId)`; re-send the last user text                                                                                                                                     |
+| `POST /session/:sessionId`, `regenerate-message`                    | owner check; `regenerate({ marks, mirror, conversation, send: (message) => from(address).send(message, { auth }) })`: `mirror.session` for the latest turn, `marks.mark(sessionId, { turnId })`, `mirror.supersede(conversation, turnId)`, the turn's message sent again                         |
 | `POST /session/:sessionId`, an approval or a client tool answer     | owner check; `from(address).respond(answers, { auth })`                                                                                                                                                                                                                                          |
 | `GET /session/:sessionId/stream`                                    | owner check; eve's stream translated to `UIMessageChunk` SSE by our translator (eve's own is internal; R1 ruled: provider `source-*` parts, UI `providerMetadata` and the output token split are dropped)                                                                                        |
 | `POST /session/:sessionId/cancel`, `…/turn/:turnId/cancel`          | owner check; `mirror.turn` maps our turn id to eve's; `from(address).cancel({ turnId })`                                                                                                                                                                                                         |
@@ -411,12 +464,13 @@ A subscription model plugs in through `model: defineDynamic((ctx) => …)` from 
 
 ## Errors
 
-| Error                      | Thrown by                                | When                                                                                      | What the caller does                                                        |
-| -------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `WorldBootError`           | `createHostWorld`, `world.start`         | a bad deployment id, an undersized pool, too few free connections, a banned world setting | fix the deployment's configuration; `detail` says which                     |
-| `RetentionNotDefaultError` | `SessionMirror`                          | a session or child whose run retention is not `"default"`                                 | set `experimental.workflow.retention: 'default'` on that agent              |
-| `SandboxSessionGoneError`  | `DeepagentsSandbox.resume` (eve's class) | the chat's sandbox no longer exists                                                       | none: eve starts a fresh sandbox                                            |
-| the sessions errors        | the channel                              | as in `@deepagents/sessions` (`ConversationNotFoundError`, …)                             | as today: the session wire contract maps them to HTTP status (plan step 4a) |
+| Error                      | Thrown by                                | When                                                                                                                                     | What the caller does                                                             |
+| -------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `WorldBootError`           | `createHostWorld`, `world.start`         | a bad deployment id, an undersized pool, too few free connections, a banned world setting                                                | fix the deployment's configuration; `detail` says which                          |
+| `RetentionNotDefaultError` | `SessionMirror`                          | a session or child whose run retention is not `"default"`                                                                                | set `experimental.workflow.retention: 'default'` on that agent                   |
+| `RegenerateRefusedError`   | `regenerate`                             | the conversation has no turn, its latest turn is still running, or that turn holds no person's message; nothing was marked or superseded | the channel answers that there is nothing to regenerate yet; `detail` says which |
+| `SandboxSessionGoneError`  | `DeepagentsSandbox.resume` (eve's class) | the chat's sandbox no longer exists                                                                                                      | none: eve starts a fresh sandbox                                                 |
+| the sessions errors        | the channel                              | as in `@deepagents/sessions` (`ConversationNotFoundError`, …)                                                                            | as today: the session wire contract maps them to HTTP status (plan step 4a)      |
 
 One class per next step: every world refusal is fixed the same way, in the deployment's configuration, so it is one class with a discriminated `detail` rather than the plan's `DeploymentIdError` and `ConnectionBudgetError`.
 
