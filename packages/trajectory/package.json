@@ -33,12 +33,12 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/sqlite-open": "^0.8.602",
+    "@zukhruf/sqlite-open": "^0.8.603",
     "diff": "^9.0.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@zukhruf/fs": "^0.8.602",
-    "@zukhruf/parameterized-test": "^0.8.602"
+    "@zukhruf/fs": "^0.8.603",
+    "@zukhruf/parameterized-test": "^0.8.603"
   }
 }
