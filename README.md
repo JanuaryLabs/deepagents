@@ -34,9 +34,9 @@ chat flows, and Text2SQL assistants.
 19.2.8 or later within React 19. `@deepagents/react-genai` also requires
 `react-dom` in the same range, and `@zukhruf/ui` as a peer dependency.
 
-`@deepagents/react-genai` declares `ai@^7.0.153` and
-`@ai-sdk/react@^4.0.157` as dependencies. `@deepagents/agent` declares
-`@ai-sdk/otel@^1.0.181` for its `opentelemetry` plugin. These ranges allow dependency updates within each
+`@deepagents/react-genai` declares `ai@^7.1.8` and
+`@ai-sdk/react@^4.0.204` as dependencies. `@deepagents/agent` declares
+`@ai-sdk/otel@^1.0.199` for its `opentelemetry` plugin. These ranges allow dependency updates within each
 package's major version.
 
 The message contexts are exported from `@deepagents/react-genai` as
