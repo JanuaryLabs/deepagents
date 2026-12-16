@@ -110,7 +110,9 @@ Re-read these before changing their contracts:
 - `packages/agent/src/runtime/agent-runtime.ts` — plugin host,
   lifecycle, and typed installed-plugin lookup.
 - `packages/agent/src/plugins/http/index.ts` — the mount-neutral
-  authenticated protocol, Hono-derived discovery, and HTTP projection mounting.
+  authenticated protocol, Hono-derived discovery, and HTTP projection mounting;
+  the session-directory routes live in `session-routes.ts` and the turn routes
+  in `turn-routes.ts` beside it (since 9a2df341).
 - `packages/agent/src/runtime/agent-turn-executor.ts` — the point
   where one declaration becomes one conversation-scoped durable turn.
 - `packages/context/src/lib/telemetry/*` — the built-in AI SDK lifecycle
