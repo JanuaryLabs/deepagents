@@ -6,12 +6,12 @@ The Codex multi-agent tools an agent gets (`spawn_agent`, `send_message`, `follo
 
 ## Scope
 
-| Now (first release)                                                                          | Later                                                                            | Never                                                                                                            |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `Team` and its capabilities, tool exposure and namespace, wait bounds                        | A `TeamControl` over eve's native tasks, or the ~90-line Codex emulation (#7360) | Pushing turns, admission, the concurrency gate: the engine owns them (`MailboxCoordinator`, `AgentControlPlane`) |
-| `TeamControl` (the six verbs), the narrowed `AgentActor`, `AgentToolContext`                 |                                                                                  | Any import of `@deepagents/agent` or of context's stream symbols (sessions ADRs 0001, 0003)                      |
-| The mailbox stores (Postgres, SQLite) and the communication types                            |                                                                                  |                                                                                                                  |
-| The history forker and `ForkTurns`; the `listedAgent*` wire schemas; `AgentThreadLimitError` |                                                                                  |                                                                                                                  |
+| Now (first release)                                                                          | Later                                                                                                                | Never                                                                                                            |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `Team` and its capabilities, tool exposure and namespace, wait bounds                        | A `TeamControl` over eve's native tasks (the Codex emulation shipped as `@deepagents/eve`'s `eveTeamControl`, #8799) | Pushing turns, admission, the concurrency gate: the engine owns them (`MailboxCoordinator`, `AgentControlPlane`) |
+| `TeamControl` (the six verbs), the narrowed `AgentActor`, `AgentToolContext`                 |                                                                                                                      | Any import of `@deepagents/agent` or of context's stream symbols (sessions ADRs 0001, 0003)                      |
+| The mailbox stores (Postgres, SQLite) and the communication types                            |                                                                                                                      |                                                                                                                  |
+| The history forker and `ForkTurns`; the `listedAgent*` wire schemas; `AgentThreadLimitError` |                                                                                                                      |                                                                                                                  |
 
 ## Give an agent a team
 
@@ -162,12 +162,13 @@ Codex names come from our port's tool names and comments; the Codex source was n
 
 ## Who uses what
 
-| User                                                                             | Uses                                                                                                              |
-| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `@deepagents/agent` (engine)                                                     | every export; 31 import edges after the move (plan, `packages3.mjs`, with the two turn errors left in the engine) |
-| Meddit (`apps/backend/src/agent/stack.ts`, evals `answer-compare/src/answer.ts`) | `Team`, `Spawning`                                                                                                |
-| dynamic-subagents (`packages/runtime/src/stack.ts`)                              | team names, at the final bump                                                                                     |
-| demos, `apps/docs`, `packages/devtool`                                           | the moved names, from this package since the move commit                                                          |
+| User                                                                             | Uses                                                                                                                                                                           |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@deepagents/agent` (engine)                                                     | every export; 31 import edges after the move (plan, `packages3.mjs`, with the two turn errors left in the engine)                                                              |
+| Meddit (`apps/backend/src/agent/stack.ts`, evals `answer-compare/src/answer.ts`) | `Team`, `Spawning`                                                                                                                                                             |
+| dynamic-subagents (`packages/runtime/src/stack.ts`)                              | team names, at the final bump                                                                                                                                                  |
+| `@deepagents/eve` (`packages/eve/src/team`)                                      | `Team`, `Spawning`, `TeamControl`, `PostgresMailboxStore`, `AgentActor`, `AgentToolContext`, `AgentThreadLimitError`, `InterAgentCommunicationTypes`, the spawn and list types |
+| demos, `apps/docs`, `packages/devtool`                                           | the moved names, from this package since the move commit                                                                                                                       |
 
 ## What changes for a caller
 
