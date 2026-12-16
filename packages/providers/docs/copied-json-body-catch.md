@@ -10,9 +10,9 @@ react-genai's copy (`describeUploadFailure` in `zukhruf-chat-transport.ts`) is
 gone: a refused upload now throws the AI SDK's `APICallError` with the
 response's text as `responseBody`, and parses no JSON (#6223).
 
-| Code                                               | Copies                                                                                                                 |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| A `response.json()` that tolerates a non-JSON body | `src/providers/claude/accounts.ts` (the sign-in and the refresh), `packages/devtool/host/ui/src/app/schedules-data.ts` |
+| Code                                               | Copies                                                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A `response.json()` that tolerates a non-JSON body | `src/claude/accounts.ts` (the sign-in and the refresh), `packages/devtool/host/ui/src/app/schedules-data.ts` |
 
 ## A `response.json()` that tolerates a non-JSON body
 
