@@ -35,6 +35,7 @@
   "dependencies": {
     "@ai-sdk/provider-utils": "^5.0.94",
     "@deepagents/context": "7.16.0",
+    "@deepagents/elements": "7.16.0",
     "@zukhruf/async": "^0.8.413",
     "@zukhruf/schema-drift": "^0.8.413",
     "ai": "^7.1.8",

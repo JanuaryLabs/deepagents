@@ -24,12 +24,13 @@ import {
   defineStack,
   defineTool,
 } from '@deepagents/agent';
-import { type HttpEnv, type OwnerEvent, http } from '@deepagents/agent/http';
+import { type HttpEnv, http } from '@deepagents/agent/http';
 import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import type {
   ChildProgress,
   ConversationStatusChange,
+  OwnerEvent,
 } from '@deepagents/sessions';
 import { SqliteMailboxStore } from '@deepagents/team';
 

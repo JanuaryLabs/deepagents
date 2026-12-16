@@ -17,11 +17,11 @@ import {
 } from 'react';
 
 import type { AgentHistoryItem } from '@deepagents/agent';
-import type { ConversationOwnerEvent } from '@deepagents/agent/http';
 import type { ScheduledChange } from '@deepagents/agent/schedules';
 import type {
   ChildActivity,
   ChildProgress,
+  ConversationOwnerEvent,
   ConversationStatus,
 } from '@deepagents/sessions';
 

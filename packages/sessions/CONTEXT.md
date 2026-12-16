@@ -16,5 +16,7 @@
 - **Model-only message**: a user message written for the model only (a reminder, an interruption notice). A session read leaves it out (`isModelOnlyMessage`).
 - **Conversation status** (`ConversationStatus`): Codex's `ThreadStatus`: `idle`, `active` with its flags (`waitingOnApproval`, `waitingOnUserInput`), or `systemError`.
 - **Status event** (`ConversationStatusEvent`): what the `/events` feed carries: a status change, a delete, an archive, an unarchive, a rename, or a reset. This package owns the contract; each engine owns the producer.
+- **Owner event** (`OwnerEvent`, `ConversationOwnerEvent`): one frame of `GET /events` on the wire: `ready`, then a `change` of a resource the user owns. A conversation's change carries its status, its title or its lifecycle (`archived`, `unarchived`, `deleted`). A status event becomes an owner event at the route.
+- **Wire contract**: what a client of the session routes sees, whatever engine answers: the request schemas (`sessionIdSchema`, `turnBodySchema`, `titleBodySchema`, `historyArchivedSchema`), the error responses (`sessionErrorResponse`), the owner events and the 202 headers (`ZUKHRUF_SESSION_ID_HEADER`, `ZUKHRUF_TURN_ID_HEADER`). This package owns it; each engine mounts the routes.
 - **Child activity** (`ChildActivity`, `ChildProgress`): the latest receipt of a spawned agent's work, kept on the child chat's metadata so a parent's list can show it.
 - **Paused head**: a conversation whose last assistant message waits on an approval or a client tool answer (`isPausedHead`).

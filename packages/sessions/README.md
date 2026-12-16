@@ -2,7 +2,7 @@
 
 > **Design ruled on 2026-12-16 (#8732).** The code lives in this package (moved 2026-12-16, step 3 of #8732).
 
-What a session is, on any engine: the conversation tree and its paths, turn ids, the session errors, the tombstones of deleted chats, the session read, preview and title, and the status events a session list watches. The engine (`@deepagents/agent` today, eve later) runs the turns and produces the events; this package says what they are.
+What a session is, on any engine: the conversation tree and its paths, turn ids, the session errors, the tombstones of deleted chats, the session read, preview and title, the status events a session list watches, and the wire contract of the session routes. The engine (`@deepagents/agent` today, eve later) runs the turns and produces the events; this package says what they are.
 
 ## Scope
 
@@ -14,6 +14,7 @@ What a session is, on any engine: the conversation tree and its paths, turn ids,
 | Tombstones: `DeletedConversationStore` and its Postgres and SQLite stores                       |                                                                               | Any import of `@deepagents/agent` or of context's stream symbols (ADRs 0001, 0003)       |
 | The session read (`projectSession`), preview, title, model-only content kinds, attached uploads |                                                                               |                                                                                          |
 | The status event contract, the status decision, child activity, the approval predicates         |                                                                               |                                                                                          |
+| The session wire contract: request schemas, the error responses, the `/events` and 202 shapes   |                                                                               | The route handlers: each engine mounts its own (Hono in `@deepagents/agent/http`)        |
 
 ## Read a session
 
@@ -50,25 +51,46 @@ for await (const event of events) {
 
 A `ConversationStatusEvent` is a `change`, `deleted`, `archived`, `unarchived`, `titled` or `reset`. The event types live here; the producer is the engine's (`AgentRuntime.subscribeConversationStatus` over `ConversationStatusProjector` in `@deepagents/agent` today, the cursor mirror on eve).
 
+## Answer a session route
+
+```ts
+import {
+  sessionErrorResponse,
+  sessionIdSchema,
+  turnBodySchema,
+} from '@deepagents/sessions';
+
+const body = turnBodySchema.parse(await request.json());
+// …run the turn; on a throw:
+const answer = sessionErrorResponse(error, sessionId);
+if (answer) return Response.json(answer.body, { status: answer.status });
+throw error;
+```
+
+The schemas validate what a client sends (`sessionIdSchema`, `turnBodySchema`, `titleBodySchema`, `historyArchivedSchema`); `sessionErrorResponse` turns a session error into its status and body and returns `undefined` for any other error, so the engine maps its own errors after it. `OwnerEvent` and `ConversationOwnerEvent` are what `GET /events` sends, and `ZUKHRUF_SESSION_ID_HEADER` and `ZUKHRUF_TURN_ID_HEADER` name the headers of the 202 that accepts a turn. The functions are framework-free: `@deepagents/agent/http` mounts them on Hono, and an eve channel can mount the same contract.
+
 ## Imports
 
 One import, `@deepagents/sessions`. No subpath: `pg` is a type-only import of the Postgres tombstone store, and `node:sqlite` is built in.
 
-| Group               | Exports                                                                                                                                                                                              | Public in `@deepagents/agent` before the move      |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Conversation tree   | `ConversationId`, `AgentThread`, `AgentThreadOptions`, `AgentPath`, `AgentDirectory`                                                                                                                 | all but `AgentDirectory`                           |
-| Turn ids            | `AgentTurnId`, `agentTurnIdSchema`, `conversationNamespace`                                                                                                                                          | none                                               |
-| Errors              | `ConversationNotFoundError`, `assertConversationOwner`, `ConversationArchivedError`, `ConversationNotArchivedError`, `EmptySessionTitleError`, `TurnNotFoundError`                                   | all but `assertConversationOwner`                  |
-| Tombstones          | `DeletedConversationStore`, `DeletedConversations`, `PostgresDeletedConversationStore`, `PostgresDeletedConversationStoreOptions`, `SqliteDeletedConversationStore`                                  | `DeletedConversationStore`, `DeletedConversations` |
-| Session read        | `SessionRead`, `SessionTurn`, `SessionTurnStatus`, `SessionSource`, `projectSession`                                                                                                                 | the first three, as types                          |
-| Preview and title   | `sessionPreview`, `sessionText`, `SessionTitles`, `SessionTitleRequest`                                                                                                                              | none                                               |
-| Message kinds       | `ModelOnlyContentKind`, `contentKindMetadata`, `isModelOnlyMessage`, `AttachedUpload`, `attachedUploads`                                                                                             | none                                               |
-| Status contract     | `ConversationActiveFlag`, `ConversationStatus`, `ConversationStatusChange`, `ConversationDeleted`, `ConversationArchived`, `ConversationUnarchived`, `ConversationTitled`, `ConversationStatusEvent` | all, as types                                      |
-| Status decision     | `ConversationStatusFacts`, `decideConversationStatus`                                                                                                                                                | none                                               |
-| Child activity      | `ChildActivity`, `ChildProgress`, `childActivitySchema`, `childActivitiesSchema`, `childActivityMetadataSchema`, `withChildActivity`                                                                 | `ChildActivity`, `ChildProgress`, as types         |
-| Approval predicates | `hasUnansweredApprovals`, `hasPendingClientInput`, `isPausedHead`                                                                                                                                    | none                                               |
+| Group               | Exports                                                                                                                                                                                                                        | Public in `@deepagents/agent` before the move      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| Conversation tree   | `ConversationId`, `AgentThread`, `AgentThreadOptions`, `AgentPath`, `AgentDirectory`                                                                                                                                           | all but `AgentDirectory`                           |
+| Turn ids            | `AgentTurnId`, `agentTurnIdSchema`, `conversationNamespace`                                                                                                                                                                    | none                                               |
+| Errors              | `ConversationNotFoundError`, `assertConversationOwner`, `ConversationArchivedError`, `ConversationNotArchivedError`, `EmptySessionTitleError`, `TurnNotFoundError`                                                             | all but `assertConversationOwner`                  |
+| Tombstones          | `DeletedConversationStore`, `DeletedConversations`, `PostgresDeletedConversationStore`, `PostgresDeletedConversationStoreOptions`, `SqliteDeletedConversationStore`                                                            | `DeletedConversationStore`, `DeletedConversations` |
+| Session read        | `SessionRead`, `SessionTurn`, `SessionTurnStatus`, `SessionSource`, `projectSession`                                                                                                                                           | the first three, as types                          |
+| Preview and title   | `sessionPreview`, `sessionText`, `SessionTitles`, `SessionTitleRequest`                                                                                                                                                        | none                                               |
+| Message kinds       | `ModelOnlyContentKind`, `contentKindMetadata`, `isModelOnlyMessage`, `AttachedUpload`, `attachedUploads`                                                                                                                       | none                                               |
+| Status contract     | `ConversationActiveFlag`, `ConversationStatus`, `ConversationStatusChange`, `ConversationDeleted`, `ConversationArchived`, `ConversationUnarchived`, `ConversationTitled`, `ConversationStatusEvent`                           | all, as types                                      |
+| Status decision     | `ConversationStatusFacts`, `decideConversationStatus`                                                                                                                                                                          | none                                               |
+| Child activity      | `ChildActivity`, `ChildProgress`, `childActivitySchema`, `childActivitiesSchema`, `childActivityMetadataSchema`, `withChildActivity`                                                                                           | `ChildActivity`, `ChildProgress`, as types         |
+| Approval predicates | `hasUnansweredApprovals`, `hasPendingClientInput`, `isPausedHead`                                                                                                                                                              | none                                               |
+| Wire contract       | `sessionIdSchema`, `titleBodySchema`, `historyArchivedSchema`, `turnBodySchema`, `sessionErrorResponse`, `SessionErrorResponse`, `OwnerEvent`, `ConversationOwnerEvent`, `ZUKHRUF_SESSION_ID_HEADER`, `ZUKHRUF_TURN_ID_HEADER` | the last four, from `@deepagents/agent/http`       |
 
 52 exports. Every name is today's name (ADR 0002) but the two of the status decision, which the prepare step took out of `conversationStatusOf` (see Open). 24 were public in `@deepagents/agent` before the move; the other 28 are modules the engine imported by relative path and now imports across a package boundary (ADR 0006).
+
+The wire contract added 10 exports (step 4a of #8799), out of `packages/agent/src/plugins/http`. Four were public in `@deepagents/agent/http`, which keeps no re-export (ADR 0002). Of the other six, `sessionIdSchema` and the three body schemas were private to the plugin, `historyArchivedSchema` is the inline `archived` query of `GET /history` given a name, and `sessionErrorResponse` with its `SessionErrorResponse` is the part of `http()`'s error handler that maps this package's errors.
 
 `SessionSource` was a private interface of `session-read.ts` until the move exported it. It took its shape in the prepare step (cut 7 of ADR 0001): `streams` maps a turn id to `{ status: SessionTurnStatus; error?: string }` instead of context's `StreamData`, and `current` is `{ streamId; question? }` instead of the engine's `TurnRef`. The engine's `turnStatusOf` map is in `runtime/turn-status.ts`. No public name changes.
 
@@ -76,27 +98,29 @@ One import, `@deepagents/sessions`. No subpath: `pg` is a type-only import of th
 
 The prepare step (step 2 of #8732) gathered every module in one folder, `packages/agent/src/sessions`, that imported nothing outside it but the packages under Dependencies; the move (step 3) took that folder whole to `packages/sessions/src`.
 
-| Export                                                              | File under `packages/sessions/src`                                                                                 |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `AgentThread`, `AgentThreadOptions`                                 | `agent-thread.ts`                                                                                                  |
-| `AgentPath`                                                         | `agent-path.ts`                                                                                                    |
-| `AgentDirectory`                                                    | `agent-directory.ts`                                                                                               |
-| `AgentTurnId`, `agentTurnIdSchema`, `conversationNamespace`         | `agent-turn-id.ts`                                                                                                 |
-| `ConversationNotFoundError`, `assertConversationOwner`              | `conversation-not-found-error.ts`                                                                                  |
-| `ConversationArchivedError`, `ConversationNotArchivedError`         | `conversation-archived-error.ts`                                                                                   |
-| `EmptySessionTitleError`                                            | `empty-session-title-error.ts`                                                                                     |
-| `TurnNotFoundError`                                                 | `turn-not-found-error.ts`                                                                                          |
-| the tombstone stores (and their DDL, which stays internal)          | `deleted-conversations/**`                                                                                         |
-| `SessionRead`, `SessionTurn`, `SessionTurnStatus`, `projectSession` | `session-read.ts`                                                                                                  |
-| `sessionPreview`, `sessionText`                                     | `session-preview.ts`                                                                                               |
-| `SessionTitles`, `SessionTitleRequest`                              | `session-title.ts`                                                                                                 |
-| `ModelOnlyContentKind`, `contentKindMetadata`, `isModelOnlyMessage` | `content-kind.ts`                                                                                                  |
-| `AttachedUpload`, `attachedUploads`                                 | `attached-uploads.ts`                                                                                              |
-| `ChildActivity`, `ChildProgress` and the three schemas              | `conversation-status/child-progress.ts`                                                                            |
-| the status types and `withChildActivity`                            | `conversation-status/status.ts`, cut out of the engine's `runtime/conversation-status/projector.ts`                |
-| `ConversationStatusFacts`, `decideConversationStatus`               | `conversation-status/status-decision.ts`, the decision taken out of the engine's `conversationStatusOf` (see Open) |
-| the approval predicates                                             | `approval-predicates.ts`, cut out of `runtime/approval-controller.ts`; `ApprovalController` stays                  |
-| `ConversationId`                                                    | `conversation-id.ts`, cut out of `mailbox/types.ts`; the communication types go to `@deepagents/team`              |
+| Export                                                                       | File under `packages/sessions/src`                                                                                 |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `AgentThread`, `AgentThreadOptions`                                          | `agent-thread.ts`                                                                                                  |
+| `AgentPath`                                                                  | `agent-path.ts`                                                                                                    |
+| `AgentDirectory`                                                             | `agent-directory.ts`                                                                                               |
+| `AgentTurnId`, `agentTurnIdSchema`, `conversationNamespace`                  | `agent-turn-id.ts`                                                                                                 |
+| `ConversationNotFoundError`, `assertConversationOwner`                       | `conversation-not-found-error.ts`                                                                                  |
+| `ConversationArchivedError`, `ConversationNotArchivedError`                  | `conversation-archived-error.ts`                                                                                   |
+| `EmptySessionTitleError`                                                     | `empty-session-title-error.ts`                                                                                     |
+| `TurnNotFoundError`                                                          | `turn-not-found-error.ts`                                                                                          |
+| the tombstone stores (and their DDL, which stays internal)                   | `deleted-conversations/**`                                                                                         |
+| `SessionRead`, `SessionTurn`, `SessionTurnStatus`, `projectSession`          | `session-read.ts`                                                                                                  |
+| `sessionPreview`, `sessionText`                                              | `session-preview.ts`                                                                                               |
+| `SessionTitles`, `SessionTitleRequest`                                       | `session-title.ts`                                                                                                 |
+| `ModelOnlyContentKind`, `contentKindMetadata`, `isModelOnlyMessage`          | `content-kind.ts`                                                                                                  |
+| `AttachedUpload`, `attachedUploads`                                          | `attached-uploads.ts`                                                                                              |
+| `ChildActivity`, `ChildProgress` and the three schemas                       | `conversation-status/child-progress.ts`                                                                            |
+| the status types and `withChildActivity`                                     | `conversation-status/status.ts`, cut out of the engine's `runtime/conversation-status/projector.ts`                |
+| `ConversationStatusFacts`, `decideConversationStatus`                        | `conversation-status/status-decision.ts`, the decision taken out of the engine's `conversationStatusOf` (see Open) |
+| the approval predicates                                                      | `approval-predicates.ts`, cut out of `runtime/approval-controller.ts`; `ApprovalController` stays                  |
+| `ConversationId`                                                             | `conversation-id.ts`, cut out of `mailbox/types.ts`; the communication types go to `@deepagents/team`              |
+| the request schemas, `OwnerEvent`, `ConversationOwnerEvent`, the 202 headers | `session-route-schemas.ts`, out of the engine's `plugins/http/{shared,session-routes,turn-routes}.ts`              |
+| `sessionErrorResponse`, `SessionErrorResponse`                               | `session-error-response.ts`, out of `http()`'s error handler in `plugins/http/index.ts`                            |
 
 What stays in the engine: `ConversationStatusProjector` and its options, `conversationStatusOf`, `ConversationStatusChangeSource`, `ConversationStatusChangeHint`, `PgBossConversationStatusChangeSource`, `ApprovalController`, `isUserQuestion`, and every integration test that drives `AgentRuntime`. The tests that moved with the code are `test/agent-path.integration.test.ts` and `test/agent-thread.integration.test.ts`; they import only `AgentPath` and `AgentThread`.
 
@@ -110,7 +134,7 @@ What stays in the engine: `ConversationStatusProjector` and its options, `conver
 | `EmptySessionTitleError`       | a rename to a blank title                                | ask for a title                        |
 | `TurnNotFoundError`            | a turn id of another conversation, or no such turn       | show not found                         |
 
-The engine throws these today (`agent-runtime.ts`, `agent-control-plane.ts`, `agent-residency.ts`) and keeps throwing them; it imports the classes from here. The HTTP plugin's session routes map them to status codes.
+The engine throws these today (`agent-runtime.ts`, `agent-control-plane.ts`, `agent-residency.ts`) and keeps throwing them; it imports the classes from here. `sessionErrorResponse` maps them to status codes: 404 for `ConversationNotFoundError` and `TurnNotFoundError`, 409 for the two archive errors, 400 for `EmptySessionTitleError`. `http()` calls it first and maps the engine's own errors (`MessageIdReusedError`, `StaleTurnError`, `AgentThreadLimitError`) after it.
 
 ## Dependencies
 
@@ -119,7 +143,7 @@ The engine throws these today (`agent-runtime.ts`, `agent-control-plane.ts`, `ag
           └───────────────────────────────────────────────┘
 ```
 
-- Runtime: `@deepagents/context`, `ai`, `zod`, `uuid`, `@zukhruf/async` (`WaitGroup` in `SessionTitles`), `@zukhruf/schema-drift`, `@ai-sdk/provider-utils` (a type), `pg` as an optional peer (a type).
+- Runtime: `@deepagents/context`, `@deepagents/elements` (the `elements` of `turnBodySchema`), `ai`, `zod`, `uuid`, `@zukhruf/async` (`WaitGroup` in `SessionTitles`), `@zukhruf/schema-drift`, `@ai-sdk/provider-utils` (a type), `pg` as an optional peer (a type).
 - The direction rule: the engine imports this package; this package never imports `@deepagents/agent`, `@deepagents/team`, `@deepagents/providers`, or context's stream symbols (ADRs 0001, 0003).
 
 ## Decisions

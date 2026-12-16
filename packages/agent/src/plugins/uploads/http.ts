@@ -5,6 +5,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import z from 'zod';
 
+import { sessionIdSchema } from '@deepagents/sessions';
+
 import type { AgentPluginDefinition } from '../../runtime/agent-runtime.ts';
 import {
   type HttpEnv,
@@ -26,7 +28,6 @@ const NO_STORE = { 'cache-control': 'no-store' } as const;
 const IMMUTABLE = {
   'cache-control': 'private, max-age=31536000, immutable',
 } as const;
-const sessionIdSchema = z.uuid();
 const uploadFilenameSchema = z
   .string()
   .min(1)

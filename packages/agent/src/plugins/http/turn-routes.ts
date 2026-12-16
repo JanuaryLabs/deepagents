@@ -1,16 +1,21 @@
 import { validate } from '@sdk-it/hono/runtime';
 import {
-  type JSONSchema7,
   type UIMessage,
   createUIMessageStreamResponse,
   safeValidateUIMessages,
 } from 'ai';
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import z from 'zod';
+import type z from 'zod';
 
-import { elementsSchema } from '@deepagents/elements';
-import { agentTurnIdSchema } from '@deepagents/sessions';
+import {
+  TurnNotFoundError,
+  ZUKHRUF_SESSION_ID_HEADER,
+  ZUKHRUF_TURN_ID_HEADER,
+  agentTurnIdSchema,
+  sessionIdSchema,
+  turnBodySchema,
+} from '@deepagents/sessions';
 
 import type { TurnCancellation } from '../../runtime/agent-runtime.ts';
 import {
@@ -21,7 +26,6 @@ import {
   methodNotAllowed,
   mountPath,
   requireSession,
-  sessionIdSchema,
 } from './shared.ts';
 
 const SESSION_CANCEL_ROUTE_PATH = '/session/:sessionId/cancel';
@@ -29,29 +33,6 @@ const SESSION_STREAM_ROUTE_PATH = '/session/:sessionId/stream';
 const SESSION_TURN_ROUTE_PATH = '/session/:sessionId/turn/:turnId';
 const SESSION_TURN_CANCEL_ROUTE_PATH =
   '/session/:sessionId/turn/:turnId/cancel';
-export const ZUKHRUF_SESSION_ID_HEADER = 'x-zukhruf-session-id';
-export const ZUKHRUF_TURN_ID_HEADER = 'x-zukhruf-turn-id';
-
-const jsonSchema = z.custom<JSONSchema7>(
-  (value) =>
-    typeof value === 'object' && value !== null && !Array.isArray(value),
-);
-const clientToolsSchema = z
-  .record(
-    z.string().min(1),
-    z.strictObject({
-      inputSchema: jsonSchema,
-      description: z.string().min(1),
-    }),
-  )
-  .optional();
-const turnBodySchema = z.strictObject({
-  sessionId: sessionIdSchema,
-  message: z.unknown(),
-  trigger: z.enum(['submit-message', 'regenerate-message']),
-  tools: clientToolsSchema,
-  elements: elementsSchema,
-});
 
 /** `GET` and `POST /session/:sessionId` share their path with the session routes, so `http()` answers that path's other methods. */
 export function turnRoutes(runtime: HttpRuntime) {
@@ -154,15 +135,7 @@ export function turnRoutes(runtime: HttpRuntime) {
       };
       await requireSession(runtime, conversation);
       const status = await runtime.observe(conversation).status(turnId);
-      if (!status) {
-        throw new HTTPException(404, {
-          message: 'Session turn not found',
-          cause: {
-            code: 'zukhruf/session-turn-not-found',
-            detail: `Turn ${turnId} does not exist in session ${sessionId}`,
-          },
-        });
-      }
+      if (!status) throw new TurnNotFoundError(turnId);
       return context.json({ sessionId, turnId, ...status }, 200, NO_STORE);
     },
   );

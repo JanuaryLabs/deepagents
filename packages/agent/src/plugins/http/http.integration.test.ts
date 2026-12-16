@@ -11,11 +11,11 @@ import type {
 import {
   type HttpEnv,
   type HttpProjection,
-  ZUKHRUF_SESSION_ID_HEADER,
   http,
   projectHttp,
 } from '@deepagents/agent/http';
 import type { StreamPart } from '@deepagents/context';
+import { ZUKHRUF_SESSION_ID_HEADER } from '@deepagents/sessions';
 
 import { TestLocal } from '../../testing/test-local.fixture.ts';
 

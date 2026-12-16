@@ -27,7 +27,6 @@ import {
   defineTool,
 } from '@deepagents/agent';
 import {
-  type ConversationOwnerEvent,
   type HttpEnv,
   type HttpProjection,
   http,
@@ -45,7 +44,11 @@ import {
   useAgentStatus,
 } from '@deepagents/react-genai';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
-import type { ChildProgress, SessionRead } from '@deepagents/sessions';
+import type {
+  ChildProgress,
+  ConversationOwnerEvent,
+  SessionRead,
+} from '@deepagents/sessions';
 
 // Each test starts a runtime on SQLite and runs real turns.
 vi.setConfig({ testTimeout: 30_000 });

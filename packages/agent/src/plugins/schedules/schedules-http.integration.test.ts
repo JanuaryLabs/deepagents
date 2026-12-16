@@ -21,7 +21,7 @@ import {
   defineAgent,
   defineStack,
 } from '@deepagents/agent';
-import { type HttpEnv, type OwnerEvent, http } from '@deepagents/agent/http';
+import { type HttpEnv, http } from '@deepagents/agent/http';
 import {
   type ScheduleTarget,
   type ScheduledTaskTransaction,
@@ -35,6 +35,7 @@ import {
   schedulesHttp,
 } from '@deepagents/agent/schedules/http';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import type { OwnerEvent } from '@deepagents/sessions';
 import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';

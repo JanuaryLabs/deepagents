@@ -1,11 +1,13 @@
 import { validate } from '@sdk-it/hono/runtime';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import z from 'zod';
 
 import {
-  type ChildProgress,
-  type ConversationStatus,
+  type ConversationOwnerEvent,
+  type OwnerEvent,
+  historyArchivedSchema,
+  sessionIdSchema,
+  titleBodySchema,
 } from '@deepagents/sessions';
 
 import {
@@ -15,40 +17,7 @@ import {
   SESSION_ROUTE_PATH,
   methodNotAllowed,
   requireSession,
-  sessionIdSchema,
 } from './shared.ts';
-
-export type OwnerEvent =
-  | { readonly type: 'ready' }
-  | {
-      readonly type: 'change';
-      readonly resource: string;
-      readonly id: string;
-      readonly [key: string]: unknown;
-    };
-
-/** The `resource: 'conversation'` events `GET /events` sends: a status change, a rename, or an archive, unarchive or delete. */
-export type ConversationOwnerEvent =
-  | {
-      readonly type: 'change';
-      readonly resource: 'conversation';
-      readonly id: string;
-      readonly status: ConversationStatus;
-      /** Set when the change is a subagent's; `child.chatId === id`. */
-      readonly child?: ChildProgress;
-    }
-  | {
-      readonly type: 'change';
-      readonly resource: 'conversation';
-      readonly id: string;
-      readonly title: string;
-    }
-  | {
-      readonly type: 'change';
-      readonly resource: 'conversation';
-      readonly id: string;
-      readonly lifecycle: 'archived' | 'unarchived' | 'deleted';
-    };
 
 type OwnerEventNotification =
   Exclude<OwnerEvent, { type: 'ready' }> | { readonly type: 'reset' };
@@ -64,8 +33,6 @@ const SESSION_TITLE_ROUTE_PATH = '/session/:sessionId/title';
 export const EVENTS_ROUTE_PATH = '/events';
 export const HISTORY_ROUTE_PATH = '/history';
 
-const titleBodySchema = z.strictObject({ title: z.string() });
-
 /** `DELETE /session/:sessionId` shares its path with the turn routes, so `http()` answers that path's other methods. */
 export function sessionRoutes(
   runtime: HttpRuntime,
@@ -78,7 +45,7 @@ export function sessionRoutes(
     validate((payload) => ({
       archived: {
         select: payload.query.archived,
-        against: z.enum(['true', 'false']).optional(),
+        against: historyArchivedSchema,
       },
     })),
     async (context) =>

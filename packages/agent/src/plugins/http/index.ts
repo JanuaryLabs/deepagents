@@ -1,13 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
-import {
-  type ConversationArchivedError,
-  type ConversationNotArchivedError,
-  type ConversationNotFoundError,
-  type EmptySessionTitleError,
-  type TurnNotFoundError,
-} from '@deepagents/sessions';
+import { sessionErrorResponse } from '@deepagents/sessions';
 import type { AgentThreadLimitError } from '@deepagents/team';
 
 import type { MessageIdReusedError } from '../../control-plane/message-id-reused-error.ts';
@@ -33,16 +27,8 @@ import {
 } from './shared.ts';
 import { turnRoutes } from './turn-routes.ts';
 
-export type {
-  ConversationOwnerEvent,
-  OwnerEvent,
-  OwnerEventSource,
-} from './session-routes.ts';
+export type { OwnerEventSource } from './session-routes.ts';
 export { type HttpEnv, type HttpRuntime, mountPath } from './shared.ts';
-export {
-  ZUKHRUF_SESSION_ID_HEADER,
-  ZUKHRUF_TURN_ID_HEADER,
-} from './turn-routes.ts';
 
 /** A discoverable feature: its route under the mount plus any detail the client needs to use it. */
 export interface HttpCapability {
@@ -120,36 +106,12 @@ export function http(
         NO_STORE,
       );
     }
-    if (
-      isNamedError<ConversationNotFoundError>(
-        error,
-        'ConversationNotFoundError',
-      )
-    ) {
-      return context.json(
-        {
-          cause: {
-            code: 'zukhruf/session-not-found',
-            detail: `Session ${error.chatId} does not exist`,
-          },
-          error: 'Session not found',
-        },
-        404,
-        NO_STORE,
-      );
-    }
-    if (isNamedError<TurnNotFoundError>(error, 'TurnNotFoundError')) {
-      return context.json(
-        {
-          cause: {
-            code: 'zukhruf/session-turn-not-found',
-            detail: `Turn ${error.turnId} does not exist in session ${context.req.param('sessionId')}`,
-          },
-          error: 'Session turn not found',
-        },
-        404,
-        NO_STORE,
-      );
+    const sessionError = sessionErrorResponse(
+      error,
+      context.req.param('sessionId'),
+    );
+    if (sessionError) {
+      return context.json(sessionError.body, sessionError.status, NO_STORE);
     }
     if (isNamedError<MessageIdReusedError>(error, 'MessageIdReusedError')) {
       return context.json(
@@ -174,55 +136,6 @@ export function http(
           error: 'Session turn is stale',
         },
         409,
-        NO_STORE,
-      );
-    }
-    if (
-      isNamedError<ConversationArchivedError>(
-        error,
-        'ConversationArchivedError',
-      )
-    ) {
-      return context.json(
-        {
-          cause: {
-            code: 'zukhruf/session-archived',
-            detail: `Session ${error.chatId} is archived; unarchive it first`,
-          },
-          error: 'Session is archived',
-        },
-        409,
-        NO_STORE,
-      );
-    }
-    if (
-      isNamedError<ConversationNotArchivedError>(
-        error,
-        'ConversationNotArchivedError',
-      )
-    ) {
-      return context.json(
-        {
-          cause: {
-            code: 'zukhruf/session-not-archived',
-            detail: `Session ${error.chatId} is not archived`,
-          },
-          error: 'Session is not archived',
-        },
-        409,
-        NO_STORE,
-      );
-    }
-    if (isNamedError<EmptySessionTitleError>(error, 'EmptySessionTitleError')) {
-      return context.json(
-        {
-          cause: {
-            code: 'zukhruf/session-title-empty',
-            detail: `Session ${error.chatId} cannot take an empty title`,
-          },
-          error: 'Session title is empty',
-        },
-        400,
         NO_STORE,
       );
     }
