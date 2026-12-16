@@ -1,31 +1,35 @@
 import type { SqlServerQueryable } from '@zukhruf/sql/sqlserver';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { waitFor } from '@zukhruf/testing/async';
+import assert from 'node:assert';
 
 /**
- * Waits until the context store's full-text catalogs stop populating, so a
- * CONTAINSTABLE query sees every row. A server without catalogs (Azure SQL
- * Edge) returns at once: the store then searches with LIKE. Throws when the
- * catalogs are still populating after maxWaitMs.
+ * Waits until the full-text index of the store's `messages_fts` (schema dbo)
+ * has indexed every committed change, so a CONTAINSTABLE query sees every row:
+ * no population runs on the table and no tracked change is pending, SQL
+ * Server's own "all changes indexed" state. The first wait after the store
+ * opens also covers the full population that CREATE FULLTEXT INDEX starts,
+ * which takes over 10 s on a loaded server (#8734), so the wait ends at the
+ * test's signal, not at a bound of its own.
  */
 export async function waitForFtsReady(
   queryable: Pick<SqlServerQueryable, 'query'>,
-  maxWaitMs = 10_000,
-  pollIntervalMs = 100,
+  signal: AbortSignal,
 ): Promise<void> {
-  const start = performance.now();
-  while (performance.now() - start < maxWaitMs) {
-    const catalogs = await queryable.query(
-      `
-        SELECT FULLTEXTCATALOGPROPERTY(name, 'PopulateStatus') AS status
-        FROM sys.fulltext_catalogs
-        WHERE name LIKE '%context_store_catalog'
-      `,
-      {},
-    );
-    if (catalogs.every((c) => c.status === 0 || c.status == null)) return;
-    await sleep(pollIntervalMs);
-  }
-  throw new Error(
-    `Full-text catalogs matching '%context_store_catalog' were still populating after ${maxWaitMs}ms`,
+  await waitFor(
+    async () => {
+      const [index] = await queryable.query(
+        `
+          SELECT
+            OBJECTPROPERTYEX(OBJECT_ID('[dbo].[messages_fts]'), 'TableFulltextPopulateStatus') AS populateStatus,
+            OBJECTPROPERTYEX(OBJECT_ID('[dbo].[messages_fts]'), 'TableFulltextPendingChanges') AS pendingChanges
+        `,
+        {},
+      );
+      assert.deepStrictEqual(
+        { ...index },
+        { populateStatus: 0, pendingChanges: 0 },
+      );
+    },
+    { signal, interval: 100 },
   );
 }

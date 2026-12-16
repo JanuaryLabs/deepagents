@@ -71,7 +71,7 @@ describe('SQL Server ContextStore Integration', () => {
   // ==========================================================================
 
   describe('Search Operations', () => {
-    it('should return ranked results', async () => {
+    it('should return ranked results', async (t) => {
       await using container = await testSqlServer.database();
       await using dataSource = new SqlServerDataSource(container.config);
 
@@ -100,8 +100,7 @@ describe('SQL Server ContextStore Integration', () => {
         createdAt: Date.now(),
       });
 
-      // Wait for full-text index to populate (SQL Server FTS is async)
-      await waitForFtsReady(dataSource);
+      await waitForFtsReady(dataSource, t.signal);
 
       const results = await store.searchMessages('chat-rank', 'settings');
 
@@ -111,7 +110,7 @@ describe('SQL Server ContextStore Integration', () => {
       assert.ok(results.every((r) => typeof r.rank === 'number'));
     });
 
-    it('should return snippets', async () => {
+    it('should return snippets', async (t) => {
       await using container = await testSqlServer.database();
       await using dataSource = new SqlServerDataSource(container.config);
 
@@ -131,8 +130,7 @@ describe('SQL Server ContextStore Integration', () => {
         createdAt: Date.now(),
       });
 
-      // Wait for full-text index to populate (SQL Server FTS is async)
-      await waitForFtsReady(dataSource);
+      await waitForFtsReady(dataSource, t.signal);
 
       const results = await store.searchMessages('chat-snippet', 'configure');
 

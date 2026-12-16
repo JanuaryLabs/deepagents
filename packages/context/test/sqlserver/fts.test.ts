@@ -31,11 +31,11 @@ const testSqlServer = new SqlServer({
  * SQL Server Full-Text Search tests.
  *
  * Note: SQL Server FTS uses CONTAINSTABLE which requires the FTS index
- * to be populated asynchronously. Tests include appropriate delays.
+ * to be populated asynchronously. Each search waits with waitForFtsReady until the index holds every written row.
  */
 describe('Full-Text Search', () => {
   describe('FTS Cleanup', () => {
-    it('should not affect FTS entries of other chats', async () => {
+    it('should not affect FTS entries of other chats', async (t) => {
       await using container = await testSqlServer.database();
       await using dataSource = new SqlServerDataSource(container.config);
 
@@ -60,8 +60,7 @@ describe('Full-Text Search', () => {
       engine2.set(user('Apple dragonfruit elderberry'));
       await engine2.save();
 
-      // Wait for full-text index to populate (SQL Server FTS is async)
-      await waitForFtsReady(dataSource);
+      await waitForFtsReady(dataSource, t.signal);
 
       await store.deleteChat('fts-chat-1');
 

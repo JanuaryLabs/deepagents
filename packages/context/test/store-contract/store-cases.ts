@@ -51,7 +51,7 @@ function withContextTables(db: DatabaseSync): DatabaseSync {
 export interface OpenStore extends AsyncDisposable {
   readonly store: ContextStore;
   /** Resolves once a search sees every message saved so far. */
-  searchable(): Promise<void>;
+  searchable(signal: AbortSignal): Promise<void>;
 }
 
 export interface StoreCase {
@@ -124,7 +124,7 @@ export const storeCases: readonly StoreCase[] = [
       const owned = stack.move();
       return {
         store,
-        searchable: () => waitForFtsReady(dataSource),
+        searchable: (signal) => waitForFtsReady(dataSource, signal),
         [Symbol.asyncDispose]: () => owned.disposeAsync(),
       };
     },

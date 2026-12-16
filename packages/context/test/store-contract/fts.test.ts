@@ -9,7 +9,7 @@ void describe.each(storeCases, (storeCase) =>
   describe(storeCase.name, () => {
     describe('Full-Text Search', () => {
       describe('Search Operations', () => {
-        it('should search messages by keyword', async () => {
+        it('should search messages by keyword', async (t) => {
           await using opened = await storeCase.open();
           const { store } = opened;
           await store.createChat({ id: 'chat-search', userId: 'user-1' });
@@ -58,7 +58,7 @@ void describe.each(storeCases, (storeCase) =>
             lastMsgId,
             branch!.headMessageId,
           );
-          await opened.searchable();
+          await opened.searchable(t.signal);
 
           const results = await store.searchMessages(
             'chat-search',
@@ -73,7 +73,7 @@ void describe.each(storeCases, (storeCase) =>
           );
         });
 
-        it(`should return ranked results with ${storeCase.searchRankOrder === 'descending' ? 'higher' : 'lower'} rank being more relevant`, async () => {
+        it(`should return ranked results with ${storeCase.searchRankOrder === 'descending' ? 'higher' : 'lower'} rank being more relevant`, async (t) => {
           await using opened = await storeCase.open();
           const { store } = opened;
           await store.createChat({ id: 'chat-rank', userId: 'user-1' });
@@ -95,7 +95,7 @@ void describe.each(storeCases, (storeCase) =>
             data: 'Settings settings settings are important',
             createdAt: Date.now(),
           });
-          await opened.searchable();
+          await opened.searchable(t.signal);
 
           const results = await store.searchMessages('chat-rank', 'settings');
 
@@ -110,7 +110,7 @@ void describe.each(storeCases, (storeCase) =>
           }
         });
 
-        it('should return highlighted snippets', async () => {
+        it('should return highlighted snippets', async (t) => {
           await using opened = await storeCase.open();
           const { store } = opened;
           await store.createChat({ id: 'chat-snippet', userId: 'user-1' });
@@ -123,7 +123,7 @@ void describe.each(storeCases, (storeCase) =>
             data: 'How do I configure my settings?',
             createdAt: Date.now(),
           });
-          await opened.searchable();
+          await opened.searchable(t.signal);
 
           const results = await store.searchMessages(
             'chat-snippet',
@@ -138,7 +138,7 @@ void describe.each(storeCases, (storeCase) =>
           );
         });
 
-        it('should filter by roles', async () => {
+        it('should filter by roles', async (t) => {
           await using opened = await storeCase.open();
           const { store } = opened;
           await store.createChat({ id: 'chat-roles', userId: 'user-1' });
@@ -160,7 +160,7 @@ void describe.each(storeCases, (storeCase) =>
             data: 'Welcome back!',
             createdAt: Date.now(),
           });
-          await opened.searchable();
+          await opened.searchable(t.signal);
 
           const userResults = await store.searchMessages(
             'chat-roles',
@@ -182,7 +182,7 @@ void describe.each(storeCases, (storeCase) =>
           );
         });
 
-        it('should respect limit option', async () => {
+        it('should respect limit option', async (t) => {
           await using opened = await storeCase.open();
           const { store } = opened;
           await store.createChat({ id: 'chat-limit', userId: 'user-1' });
@@ -197,7 +197,7 @@ void describe.each(storeCases, (storeCase) =>
               createdAt: Date.now() + i,
             });
           }
-          await opened.searchable();
+          await opened.searchable(t.signal);
 
           const results = await store.searchMessages('chat-limit', 'quick', {
             limit: 2,
@@ -230,7 +230,7 @@ void describe.each(storeCases, (storeCase) =>
       });
 
       describe('Search Scoping', () => {
-        it('should scope searchMessages to correct chat', async () => {
+        it('should scope searchMessages to correct chat', async (t) => {
           await using opened = await storeCase.open();
           const { store } = opened;
           const aliceEngine = new ContextEngine({
@@ -248,7 +248,7 @@ void describe.each(storeCases, (storeCase) =>
           });
           bobEngine.set(user('I prefer sushi and ramen'));
           await bobEngine.save();
-          await opened.searchable();
+          await opened.searchable(t.signal);
 
           const aliceResults = await store.searchMessages(
             'alice-search-chat',
@@ -265,7 +265,7 @@ void describe.each(storeCases, (storeCase) =>
       });
 
       describe('FTS Cleanup', () => {
-        it('should remove FTS entries when chat is deleted', async () => {
+        it('should remove FTS entries when chat is deleted', async (t) => {
           await using opened = await storeCase.open();
           const { store } = opened;
           const engine = new ContextEngine({
@@ -276,7 +276,7 @@ void describe.each(storeCases, (storeCase) =>
           engine.set(user('The quick brown fox jumps'));
           engine.set(assistantText('Over the lazy dog'));
           await engine.save();
-          await opened.searchable();
+          await opened.searchable(t.signal);
 
           const resultsBefore = await store.searchMessages('fts-chat', 'fox');
           assert.strictEqual(resultsBefore.length, 1);
@@ -287,7 +287,7 @@ void describe.each(storeCases, (storeCase) =>
           assert.strictEqual(resultsAfter.length, 0);
         });
 
-        it('should handle search after deletion (no stale results)', async () => {
+        it('should handle search after deletion (no stale results)', async (t) => {
           await using opened = await storeCase.open();
           const { store } = opened;
           const engine = new ContextEngine({
@@ -297,7 +297,7 @@ void describe.each(storeCases, (storeCase) =>
           });
           engine.set(user('Unique searchable content xyz123'));
           await engine.save();
-          await opened.searchable();
+          await opened.searchable(t.signal);
 
           const before = await store.searchMessages('stale-fts-chat', 'xyz123');
           assert.strictEqual(before.length, 1);

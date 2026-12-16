@@ -340,8 +340,7 @@ describe('Message Upsert', () => {
       createdAt: 1000,
     });
 
-    // Wait for full-text index to populate (SQL Server FTS is async)
-    await waitForFtsReady(dataSource);
+    await waitForFtsReady(dataSource, t.signal);
 
     let results = await store.searchMessages('upsert-fts-chat', 'original');
     assert.strictEqual(results.length, 1);
