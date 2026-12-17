@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@workflow/world-postgres": "5.6.3",
-    "@zukhruf/fs": "^0.8.630",
-    "@zukhruf/process": "^0.8.630",
-    "@zukhruf/testing": "^0.8.630"
+    "@zukhruf/fs": "^0.8.631",
+    "@zukhruf/process": "^0.8.631",
+    "@zukhruf/testing": "^0.8.631"
   }
 }

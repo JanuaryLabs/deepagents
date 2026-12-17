@@ -37,7 +37,7 @@
     "@ai-sdk/provider": "^4.0.42",
     "@deepagents/eve-testing": "*",
     "@types/pg": "^8.23.1",
-    "@zukhruf/fs": "^0.8.630",
+    "@zukhruf/fs": "^0.8.631",
     "ai": "^7.1.8"
   }
 }
