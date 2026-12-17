@@ -1,6 +1,4 @@
-import { openai } from '@ai-sdk/openai';
-
-import participants from './participants.ts';
+import { participants } from './agent/lib/participants.ts';
 import { WhatsAppGroup } from './whatsapp.ts';
 
 const message =
@@ -9,8 +7,12 @@ const message =
 console.log('Zukhruf WhatsApp group\n');
 
 await using group = await WhatsAppGroup.create({
-  userId: process.env.USER ?? 'local',
-  participants: participants(openai),
+  baseUrl: 'http://127.0.0.1:3000',
+  credentials: {
+    username: 'whatsapp',
+    password: process.env.WHATSAPP_PASSWORD ?? '',
+  },
+  participants: [...participants.keys()],
   onMessage: ({ author, content }) => {
     console.log(`${author}: ${content}\n`);
   },

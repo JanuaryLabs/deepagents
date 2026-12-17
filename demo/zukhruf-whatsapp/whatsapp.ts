@@ -1,17 +1,9 @@
-import { TemporaryFiles } from '@zukhruf/fs';
+import { Client, type ClientSession } from 'eve/client';
+import { calls, emptySessionView, foldEvents } from 'eve/events';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { z } from 'zod';
 
-import {
-  type AgentHost,
-  AgentRuntime,
-  EmbeddedAgentStorage,
-} from '@deepagents/agent';
-
-import createParticipantAgent, { type WhatsAppParticipant } from './agent.ts';
-import participantStack from './stack.ts';
-
-export type { WhatsAppParticipant } from './agent.ts';
+import { replyToGroupInput } from './agent/lib/reply-to-group.ts';
 
 export interface WhatsAppMessage {
   id: string;
@@ -20,97 +12,46 @@ export interface WhatsAppMessage {
 }
 
 export interface WhatsAppGroupOptions {
-  userId: string;
-  participants: WhatsAppParticipant[];
+  /** The eve server that runs the app in `agent/`. */
+  baseUrl: string;
+  /** The operator credentials the app's channels admit. */
+  credentials: { username: string; password: string };
+  /** The members' names, each one of the app's participants. */
+  participants: readonly string[];
   onMessage?: (message: WhatsAppMessage) => void | Promise<void>;
-}
-
-interface RunningParticipant {
-  name: string;
-  conversation: { chatId: string; userId: string };
-  runtime: AgentHost;
 }
 
 const HUMAN_AUTHOR = 'user';
 
-class ReplyInbox {
-  #replies: WhatsAppMessage[] = [];
-
-  post(author: string, content: string): void {
-    this.#replies.push({ id: randomUUID(), author, content });
-  }
-
-  drain(): WhatsAppMessage[] {
-    return this.#replies.splice(0);
-  }
-}
+const receipt = z.object({ sessionId: z.string(), deliveryId: z.string() });
 
 /**
  * A WhatsApp-style group host: each new public message wakes every other
- * participant concurrently. A participant is publicly silent unless it calls
- * `reply_to_group`; ordinary assistant text remains private to that agent.
+ * member concurrently. Each member of the group is the eve session at its own
+ * whatsapp address. A member is publicly silent unless it calls
+ * `reply_to_group`, which the host reads from the member's session stream;
+ * ordinary assistant text remains private to that member.
  */
 export class WhatsAppGroup implements AsyncDisposable {
-  readonly #resources: AsyncDisposableStack;
-  readonly #participants: RunningParticipant[];
-  readonly #replies: ReplyInbox;
-  readonly #onMessage?: WhatsAppGroupOptions['onMessage'];
+  readonly #options: WhatsAppGroupOptions;
+  readonly #client: Client;
+  readonly #group = randomUUID();
+  /** Ends each member's session once the group closes. */
+  readonly #resources = new AsyncDisposableStack();
+  readonly #members = new Set<string>();
   readonly #messages: WhatsAppMessage[] = [];
 
-  private constructor(
-    options: WhatsAppGroupOptions,
-    resources: {
-      resources: AsyncDisposableStack;
-      participants: RunningParticipant[];
-      replies: ReplyInbox;
-    },
-  ) {
-    this.#resources = resources.resources;
-    this.#participants = resources.participants;
-    this.#replies = resources.replies;
-    this.#onMessage = options.onMessage;
+  private constructor(options: WhatsAppGroupOptions) {
+    this.#options = options;
+    this.#client = new Client({
+      baseUrl: options.baseUrl,
+      auth: { basic: options.credentials },
+    });
   }
 
   static async create(options: WhatsAppGroupOptions): Promise<WhatsAppGroup> {
-    WhatsAppGroup.#validate(options);
-
-    await using resources = new AsyncDisposableStack();
-    const directory = resources.use(
-      await new TemporaryFiles().directory('zukhruf-whatsapp-'),
-    );
-    const replies = new ReplyInbox();
-    const participants: RunningParticipant[] = [];
-
-    for (const [index, participant] of options.participants.entries()) {
-      const storageDirectory = join(directory.path, `participant-${index}`);
-      await EmbeddedAgentStorage.install({ directory: storageDirectory });
-      const storage = resources.use(
-        await EmbeddedAgentStorage.open({ directory: storageDirectory }),
-      );
-      const runtime = new AgentRuntime(
-        createParticipantAgent(participant, (message) =>
-          replies.post(participant.name, message),
-        ),
-      );
-      const stack = participantStack(storage);
-      const host = resources.use(await runtime.initialize(stack));
-
-      participants.push({
-        name: participant.name,
-        conversation: {
-          chatId: `whatsapp-${index}`,
-          userId: options.userId,
-        },
-        runtime: host,
-      });
-      await host.work();
-    }
-
-    return new WhatsAppGroup(options, {
-      resources: resources.move(),
-      participants,
-      replies,
-    });
+    validate(options);
+    return new WhatsAppGroup(options);
   }
 
   async send(content: string): Promise<readonly WhatsAppMessage[]> {
@@ -118,41 +59,21 @@ export class WhatsAppGroup implements AsyncDisposable {
     const message = content.trim();
     if (!message) throw new Error('WhatsAppGroup message cannot be empty');
 
-    this.#replies.drain();
     let pending: WhatsAppMessage[] = [
       { id: randomUUID(), author: HUMAN_AUTHOR, content: message },
     ];
     await this.#publish(pending);
 
     while (pending.length > 0) {
-      await Promise.all(
-        this.#participants.map(async (participant) => {
-          const notifications = pending.filter(
-            ({ author }) => author !== participant.name,
-          );
-          if (notifications.length === 0) return;
-
-          const turn = await participant.runtime.enqueue(
-            participant.conversation,
-            {
-              message: {
-                id: randomUUID(),
-                role: 'user',
-                parts: [
-                  {
-                    type: 'text',
-                    text: WhatsAppGroup.#notification(notifications),
-                  },
-                ],
-              },
-              trigger: 'submit-message',
-            },
-          );
-          await turn.stream.pipeTo(new WritableStream());
+      const batch = pending;
+      const replies = await Promise.all(
+        this.#options.participants.map(async (member) => {
+          const notifications = batch.filter(({ author }) => author !== member);
+          if (notifications.length === 0) return [];
+          return this.#notify(member, notification(notifications));
         }),
       );
-
-      pending = this.#replies.drain();
+      pending = replies.flat();
       await this.#publish(pending);
     }
 
@@ -164,50 +85,108 @@ export class WhatsAppGroup implements AsyncDisposable {
     await this.#resources.disposeAsync();
   }
 
+  /** Delivers a notification to a member's inbox and returns what its turn posted to the group. */
+  async #notify(member: string, text: string): Promise<WhatsAppMessage[]> {
+    const { username, password } = this.#options.credentials;
+    const response = await fetch(
+      new URL(
+        `/eve/v1/whatsapp/groups/${this.#group}/members/${encodeURIComponent(member)}/messages`,
+        this.#options.baseUrl,
+      ),
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ message: text }),
+      },
+    );
+    if (response.status !== 202) {
+      throw new Error(
+        `WhatsAppGroup could not notify ${member}: ${response.status} ${await response.text()}`,
+      );
+    }
+    const { sessionId, deliveryId } = receipt.parse(await response.json());
+    const session = this.#client.sessions.attach(sessionId);
+    if (!this.#members.has(member)) {
+      this.#members.add(member);
+      this.#resources.defer(async () => {
+        await session.end({ reason: 'The group closed.' });
+      });
+    }
+
+    const turnId = await settledTurn(session, deliveryId);
+    if (turnId === undefined) return [];
+    const { events } = await session.snapshot();
+    const view = foldEvents(emptySessionView(), events);
+    return calls(view, { name: 'reply_to_group', turnId }).flatMap((call) =>
+      call.state === 'completed'
+        ? [
+            {
+              id: call.callId,
+              author: member,
+              content: replyToGroupInput.parse(call.input).message,
+            },
+          ]
+        : [],
+    );
+  }
+
   async #publish(messages: WhatsAppMessage[]): Promise<void> {
     for (const message of messages) {
       this.#messages.push(message);
-      await this.#onMessage?.(message);
+      await this.#options.onMessage?.(message);
     }
   }
+}
 
-  static #notification(messages: WhatsAppMessage[]): string {
-    return [
-      'New WhatsApp group messages:',
-      '',
-      ...messages.flatMap(({ author, content }) => [`${author}:`, content, '']),
-      'Reply only through reply_to_group when you have something useful to add.',
-    ].join('\n');
+/** The turn that answered the delivery, read from the session stream once the delivery settles. */
+async function settledTurn(
+  session: ClientSession,
+  deliveryId: string,
+): Promise<string | undefined> {
+  for await (const event of session.stream()) {
+    if (
+      event.type === 'delivery.settled' &&
+      event.data.deliveryId === deliveryId
+    ) {
+      return event.data.turnId;
+    }
   }
+  throw new Error(
+    `The stream of session ${session.id} ended before delivery ${deliveryId} settled`,
+  );
+}
 
-  static #validate(options: WhatsAppGroupOptions): void {
-    if (!options.userId.trim()) {
-      throw new Error('WhatsAppGroup userId cannot be empty');
+function notification(messages: WhatsAppMessage[]): string {
+  return [
+    'New WhatsApp group messages:',
+    '',
+    ...messages.flatMap(({ author, content }) => [`${author}:`, content, '']),
+    'Reply only through reply_to_group when you have something useful to add.',
+  ].join('\n');
+}
+
+function validate(options: WhatsAppGroupOptions): void {
+  if (options.participants.length === 0) {
+    throw new Error('WhatsAppGroup requires at least one participant');
+  }
+  const names = new Set<string>();
+  for (const name of options.participants) {
+    if (!name.trim() || name !== name.trim()) {
+      throw new Error(
+        'WhatsAppGroup participant names must be non-empty and unpadded',
+      );
     }
-    if (options.participants.length === 0) {
-      throw new Error('WhatsAppGroup requires at least one participant');
+    if (name === HUMAN_AUTHOR) {
+      throw new Error(
+        `WhatsAppGroup participant name "${HUMAN_AUTHOR}" is reserved for the human author`,
+      );
     }
-    const names = new Set<string>();
-    for (const participant of options.participants) {
-      if (
-        !participant.name.trim() ||
-        participant.name !== participant.name.trim()
-      ) {
-        throw new Error(
-          'WhatsAppGroup participant names must be non-empty and unpadded',
-        );
-      }
-      if (participant.name === HUMAN_AUTHOR) {
-        throw new Error(
-          `WhatsAppGroup participant name "${HUMAN_AUTHOR}" is reserved for the human author`,
-        );
-      }
-      if (names.has(participant.name)) {
-        throw new Error(
-          `WhatsAppGroup participant name "${participant.name}" is duplicated`,
-        );
-      }
-      names.add(participant.name);
+    if (names.has(name)) {
+      throw new Error(`WhatsAppGroup participant name "${name}" is duplicated`);
     }
+    names.add(name);
   }
 }

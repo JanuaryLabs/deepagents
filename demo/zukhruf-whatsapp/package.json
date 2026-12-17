@@ -7,7 +7,12 @@
   "exports": {
     ".": "./whatsapp.ts"
   },
+  "imports": {
+    "#world": "./world/index.ts"
+  },
   "scripts": {
+    "eve:build": "eve build",
+    "eve:start": "eve start",
     "start": "node run.ts",
     "test": "node --test --no-warnings whatsapp.integration.test.ts"
   },
@@ -22,13 +27,18 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.137",
-    "@deepagents/agent": "*",
     "@deepagents/context": "*",
-    "@deepagents/sandbox": "*",
-    "just-bash": "^3.6.4",
+    "@deepagents/eve": "*",
+    "eve": "1.16.0",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "msw": "^3.0.8"
+    "@ai-sdk/provider": "^4.0.42",
+    "@types/pg": "^8.23.1",
+    "@zukhruf/fs": "^0.8.612",
+    "@zukhruf/process": "^0.8.612",
+    "@zukhruf/testing": "^0.8.612",
+    "ai": "^7.1.8"
   }
 }

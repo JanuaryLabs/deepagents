@@ -7,15 +7,13 @@
     "types": ["node"]
   },
   "include": ["**/*.ts"],
+  "exclude": ["dist", ".eve"],
   "references": [
-    {
-      "path": "../../packages/agent"
-    },
     {
       "path": "../../packages/context"
     },
     {
-      "path": "../../packages/sandbox"
+      "path": "../../packages/eve"
     }
   ]
 }
