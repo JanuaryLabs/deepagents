@@ -4,9 +4,11 @@ import pg from 'pg';
 
 import { PostgresContextStore } from '@deepagents/context';
 import { SessionMirror } from '@deepagents/eve/mirror';
-import { teamChannel, teamTools } from '@deepagents/eve/team';
+import { teamChannel, teamProfiles, teamTools } from '@deepagents/eve/team';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 import { PostgresMailboxStore, Team, WaitBounds } from '@deepagents/team';
+
+import { model as mock } from './model.ts';
 
 const env = process.env;
 
@@ -34,6 +36,17 @@ const mailbox = pMemoize(async () => PostgresMailboxStore.open({ pool }));
 
 export const channel = teamChannel({ mirror });
 
+const model = { model: mock, modelContextWindowTokens: 64_000 };
+
+/** One scripted model for every agent: the root may spawn workers, a worker nothing. */
+export const profiles = teamProfiles({
+  mirror,
+  root: { name: 'agent', model, instructions: [], subagents: ['worker'] },
+  profiles: [
+    { name: 'worker', description: 'Does one task.', model, instructions: [] },
+  ],
+});
+
 /** A tree of three: the root and two resident children at most. */
 export const tools = teamTools({
   team: Team.codex({
@@ -44,7 +57,7 @@ export const tools = teamTools({
   pool,
   mirror,
   mailbox,
-  subagents: [{ name: 'worker', description: 'Does one task.' }],
+  profiles,
 });
 
 export const team = { mirror, mailbox };

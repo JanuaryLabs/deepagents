@@ -1,6 +1,7 @@
 import { type ToolSet, asSchema } from 'ai';
+import type { DynamicContext, DynamicSentinel } from 'eve';
 import type { Channel } from 'eve/channels';
-import { type ToolDefinition, defineTool } from 'eve/tools';
+import { type DynamicToolResult, defineDynamic, defineTool } from 'eve/tools';
 import type pg from 'pg';
 import { z } from 'zod';
 
@@ -17,6 +18,7 @@ import type {
 import { type SessionMirror, agentTurnId } from '../mirror/index.ts';
 import { eveTeamControl } from './eve-team-control.ts';
 import type { TeamChannelTarget } from './team-channel.ts';
+import type { TeamProfiles } from './team-profiles.ts';
 
 const jsonObject = z.record(z.string(), z.json());
 
@@ -30,97 +32,107 @@ export interface TeamToolsOptions<TOOLS extends ToolSet & Spawning['tools']> {
   readonly mirror: () => Promise<SessionMirror>;
   /** On the mirror's schema; opened on each call, as `mirror` is. */
   readonly mailbox: () => Promise<PostgresMailboxStore>;
-  /** The agent types `spawn_agent` offers every agent of the tree. */
-  readonly subagents: readonly { name: string; description?: string }[];
+  /** The team's agent types: each agent's `spawn_agent` offers its own profile's subagents. */
+  readonly profiles: TeamProfiles;
   /** The mirror's schema. Default: `public`. */
   readonly schema?: string;
 }
 
 /**
- * The team's tools as eve tools, one per name, for the agent's `tools/`
- * files (`export default tools.spawn_agent`). Each call acts as the agent of
- * its session, as the mirror holds its thread, through `eveTeamControl`.
+ * The team's tools as one eve dynamic, for an `agent/tools/` file
+ * (`export default tools`). Each model call offers them as the agent of its
+ * session, whose profile names the agent types `spawn_agent` offers, and each
+ * call acts as that agent, as the mirror holds its thread, through
+ * `eveTeamControl`.
  */
 export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(
   options: TeamToolsOptions<TOOLS>,
-): { readonly [NAME in keyof TOOLS]: ToolDefinition } {
-  const tools: Record<string, ToolDefinition> = {};
-  for (const [name, collaboration] of Object.entries(options.team.tools)) {
-    const execute = collaboration.execute;
-    if (execute === undefined) {
-      throw new Error(`the team's "${name}" tool has no execute`);
-    }
-    const schema = asSchema(collaboration.inputSchema);
-    const { jsonSchema } = schema;
-    if ('then' in jsonSchema) {
-      throw new Error(`the team's "${name}" tool has an asynchronous schema`);
-    }
-    Object.assign(tools, {
-      [name]: defineTool({
-        description: describe(collaboration, options.subagents),
+): DynamicSentinel<DynamicToolResult, DynamicContext> {
+  const collaborations = Object.entries(options.team.tools).map(
+    ([name, collaboration]) => {
+      const execute = collaboration.execute;
+      if (execute === undefined) {
+        throw new Error(`the team's "${name}" tool has no execute`);
+      }
+      const schema = asSchema(collaboration.inputSchema);
+      const { jsonSchema } = schema;
+      if ('then' in jsonSchema) {
+        throw new Error(`the team's "${name}" tool has an asynchronous schema`);
+      }
+      return {
+        name,
+        collaboration,
+        execute,
+        schema,
         inputSchema: jsonObject.parse(jsonSchema),
-        async execute(raw, ctx) {
-          const parsed = await schema.validate?.(raw);
-          if (parsed !== undefined && !parsed.success) throw parsed.error;
-          const input = parsed === undefined ? raw : parsed.value;
-          const mirror = await options.mirror();
-          const thread = await mirror.thread(ctx.session.id);
-          const actor: AgentActor = {
-            turn: {
-              streamId: agentTurnId(
-                thread.conversation,
-                ctx.session.id,
-                ctx.session.turn.id,
-              ),
-            },
-            thread,
-            declaration: {
-              name: thread.declarationName,
-              subagents: options.subagents,
-            },
-          };
-          const context: AgentToolContext = {
-            actor,
-            controlPlane: eveTeamControl({
-              pool: options.pool,
-              mirror,
-              mailbox: await options.mailbox(),
-              channel: options.channel,
-              tool: ctx,
-              maxConcurrentThreads: options.team.maxConcurrentThreads,
-              ...(options.schema === undefined
-                ? {}
-                : { schema: options.schema }),
-            }),
-          };
-          return execute(input, {
-            toolCallId: ctx.callId,
-            messages: [...ctx.messages],
-            abortSignal: ctx.abortSignal,
-            context,
-          });
-        },
+      };
+    },
+  );
+  return defineDynamic(async (ctx) => {
+    const profile = await options.profiles.resolve(ctx);
+    const declaration: AgentActor['declaration'] = {
+      name: profile.name,
+      subagents: (profile.subagents ?? []).map((name) => {
+        const { description } = options.profiles.get(name);
+        return description === undefined ? { name } : { name, description };
       }),
-    });
-  }
-  if (!definesEvery(options.team.tools, tools)) {
-    throw new Error('a team tool has no eve definition');
-  }
-  return tools;
+    };
+    return Object.fromEntries(
+      collaborations.map(
+        ({ name, collaboration, execute, schema, inputSchema }) => [
+          name,
+          defineTool({
+            description: describe(collaboration, declaration),
+            inputSchema,
+            async execute(raw, tool) {
+              const parsed = await schema.validate?.(raw);
+              if (parsed !== undefined && !parsed.success) throw parsed.error;
+              const input = parsed === undefined ? raw : parsed.value;
+              const mirror = await options.mirror();
+              const thread = await mirror.thread(tool.session.id);
+              const actor: AgentActor = {
+                turn: {
+                  streamId: agentTurnId(
+                    thread.conversation,
+                    tool.session.id,
+                    tool.session.turn.id,
+                  ),
+                },
+                thread,
+                declaration,
+              };
+              const context: AgentToolContext = {
+                actor,
+                controlPlane: eveTeamControl({
+                  pool: options.pool,
+                  mirror,
+                  mailbox: await options.mailbox(),
+                  channel: options.channel,
+                  tool,
+                  maxConcurrentThreads: options.team.maxConcurrentThreads,
+                  ...(options.schema === undefined
+                    ? {}
+                    : { schema: options.schema }),
+                }),
+              };
+              return execute(input, {
+                toolCallId: tool.callId,
+                messages: [...tool.messages],
+                abortSignal: tool.abortSignal,
+                context,
+              });
+            },
+          }),
+        ],
+      ),
+    );
+  });
 }
 
-/** Whether `defined` holds an eve tool for every tool of `tools`. */
-function definesEvery<TOOLS extends ToolSet>(
-  tools: TOOLS,
-  defined: Record<string, ToolDefinition>,
-): defined is { readonly [NAME in keyof TOOLS]: ToolDefinition } {
-  return Object.keys(tools).every((name) => Object.hasOwn(defined, name));
-}
-
-/** A collaboration tool's description; one that reads its context reads only the offered agent types, which are static here. */
+/** A collaboration tool's description; one that reads its context reads only the agent types the actor's profile offers. */
 function describe(
   collaboration: ToolSet[string],
-  subagents: TeamToolsOptions<Spawning['tools']>['subagents'],
+  declaration: AgentActor['declaration'],
 ): string {
   const { description } = collaboration;
   if (typeof description !== 'function') return description ?? '';
@@ -131,7 +143,7 @@ function describe(
         { chatId: 'description', userId: 'description' },
         'description',
       ),
-      declaration: { name: 'description', subagents },
+      declaration,
     },
     controlPlane: refusing,
   };

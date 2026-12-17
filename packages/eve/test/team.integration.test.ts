@@ -1,11 +1,15 @@
 import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
+import { DockerTestbed } from '@zukhruf/testing/docker';
 import type { Client, ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import type { SessionMirror } from '@deepagents/eve/mirror';
+import { SandboxNotFoundError } from '@deepagents/sandbox';
+import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 import { PostgresMailboxStore } from '@deepagents/team';
 
 import {
@@ -78,13 +82,20 @@ function cmd(tool: string, input: Record<string, unknown>): string {
   return `CMD ${tool} ${JSON.stringify(input)}`;
 }
 
-/** The team's fixture app on two eve processes, with the mirror's leader in the test process. */
-async function teamApp(signal: AbortSignal) {
+/** A team fixture app on two eve processes, with the mirror's leader in the test process. */
+async function teamApp(
+  signal: AbortSignal,
+  options: {
+    readonly overlay: string;
+    readonly env: NodeJS.ProcessEnv;
+    readonly prewarm: boolean;
+  } = { overlay: 'team-fixture', env: {}, prewarm: false },
+) {
   const database = await worldDatabase(signal);
-  const env = worldEnv(database.connectionString, {});
+  const env = worldEnv(database.connectionString, options.env);
   const pool = await teamPool(database.connectionString);
   const app = await builtApp(
-    { overlays: ['team-fixture'], prewarm: false, env },
+    { overlays: [options.overlay], prewarm: options.prewarm, env },
     signal,
   );
   const first = await startedEve(app.path, env, signal);
@@ -338,4 +349,181 @@ test("a child's final answer reaches its parent when every eve process is killed
     await turn(team.first.origin, session, 'inbox', t.signal),
     'Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/late\nPayload:\nnapped',
   );
+});
+
+/**
+ * The team-profile fixture on two eve processes: its profiles' sandboxes are
+ * Docker environments in the namespaces `<namespace>-root` and
+ * `<namespace>-worker`, labelled for the testbed's reaper.
+ */
+async function profileApp(signal: AbortSignal) {
+  const { Labels } = await new DockerTestbed({
+    environment: process.env,
+  }).defaults();
+  const namespace = `eve-team-${randomUUID()}`;
+  const team = await teamApp(signal, {
+    overlay: 'team-profile-fixture',
+    env: {
+      TEST_SANDBOX_NAMESPACE: namespace,
+      TEST_SANDBOX_LABELS: JSON.stringify(Labels),
+    },
+    prewarm: true,
+  });
+  const environment = (profile: string) =>
+    new DockerSandboxEnvironment({
+      namespace: `${namespace}-${profile}`,
+      container: { Labels },
+    });
+  return Object.assign(team, {
+    root: environment('root'),
+    worker: environment('worker'),
+  });
+}
+
+/** The payload of the one FINAL_ANSWER envelope an `inbox` reply holds. */
+function finalAnswer(inbox: string): string {
+  const [, payload] = inbox.split('Payload:\n');
+  assert.ok(
+    inbox.startsWith('Message Type: FINAL_ANSWER') && payload !== undefined,
+    inbox,
+  );
+  return payload;
+}
+
+const teamToolNames = [
+  'followup_task',
+  'interrupt_agent',
+  'list_agents',
+  'send_message',
+  'spawn_agent',
+  'wait_agent',
+];
+
+test("a spawned child runs as its agent type's profile: the worker's model, instructions and tools, not the root's, and spawns only the worker's own subagents", async (t) => {
+  await using team = await profileApp(t.signal);
+  const { origin } = team.first;
+  const { session } = await rootSession(team.client, team.mirror, 'profiles');
+  const ask = (text: string) => turn(origin, session, text, t.signal);
+
+  assert.deepStrictEqual(JSON.parse(await ask('whoami')), {
+    model: 'root-mock',
+    instructions: ['<role>ROOT-PROMPT</role>'],
+    tools: ['root_only', ...teamToolNames].sort(),
+    spawn:
+      'Spawn an independent subagent. Available agent types: worker: Does one task.',
+  });
+
+  const spawn = (name: string, message: string) =>
+    ask(
+      cmd('spawn_agent', {
+        agent_type: 'worker',
+        task_name: name,
+        message,
+        fork_turns: 'none',
+      }),
+    );
+  const settledChild = async () => {
+    assert.deepStrictEqual(
+      result(await ask(cmd('wait_agent', { timeout_ms: 30_000 }))),
+      { message: 'Wait completed.', timed_out: false },
+    );
+    return finalAnswer(await ask('inbox'));
+  };
+
+  assert.deepStrictEqual(result(await spawn('w', 'whoami')), {
+    task_name: '/root/w',
+  });
+  assert.deepStrictEqual(JSON.parse(await settledChild()), {
+    model: 'worker-mock',
+    instructions: ['<role>WORKER-PROMPT</role>'],
+    // eve offers its task tools beside bash, which can run as a task.
+    tools: [
+      'bash',
+      'eve__task_cancel',
+      'eve__task_wait',
+      'worker_only',
+      ...teamToolNames,
+    ].sort(),
+    spawn: 'Spawn an independent subagent. Available agent types: none.',
+  });
+
+  assert.deepStrictEqual(
+    result(
+      await spawn(
+        'nested',
+        cmd('spawn_agent', {
+          agent_type: 'worker',
+          task_name: 'deeper',
+          message: 'whoami',
+          fork_turns: 'none',
+        }),
+      ),
+    ),
+    { task_name: '/root/nested' },
+  );
+  assert.equal(
+    result(await settledChild()),
+    'Error: spawn_agent: agent type "worker" is not a subagent of "worker"',
+  );
+});
+
+test("a spawned child's sandbox lives in its profile's environment: a file the worker writes is in the worker environment and not the root's", async (t) => {
+  await using team = await profileApp(t.signal);
+  const { session } = await rootSession(team.client, team.mirror, 'sandbox');
+  let child: string | undefined;
+  try {
+    const ask = (text: string) =>
+      turn(team.first.origin, session, text, t.signal);
+    assert.deepStrictEqual(
+      result(
+        await ask(
+          cmd('spawn_agent', {
+            agent_type: 'worker',
+            task_name: 'writer',
+            message: cmd('bash', {
+              command: 'echo from-worker > note.txt',
+            }),
+            fork_turns: 'none',
+          }),
+        ),
+      ),
+      { task_name: '/root/writer' },
+    );
+    child = await waitFor(
+      async () => {
+        const members = await team.mirror.members(
+          await team.mirror.thread(session.id),
+        );
+        const writer = members.find(
+          (member) => member.path.toString() === '/root/writer',
+        );
+        assert.ok(writer);
+        return writer.conversation.chatId;
+      },
+      { signal: t.signal },
+    );
+    assert.deepStrictEqual(
+      result(await ask(cmd('wait_agent', { timeout_ms: 60_000 }))),
+      { message: 'Wait completed.', timed_out: false },
+    );
+
+    const chat = { chatId: child, userId: 'test' };
+    {
+      await using sandbox = await team.worker.resume(chat);
+      const read = await sandbox.run({ command: 'cat note.txt' });
+      assert.deepStrictEqual(
+        [read.exitCode, read.stdout],
+        [0, 'from-worker\n'],
+      );
+    }
+    await assert.rejects(team.root.resume(chat), SandboxNotFoundError);
+  } finally {
+    for (const chatId of [
+      session.id,
+      ...(child === undefined ? [] : [child]),
+    ]) {
+      await team.root.delete({ chatId, userId: 'test' });
+      await team.worker.delete({ chatId, userId: 'test' });
+    }
+  }
 });

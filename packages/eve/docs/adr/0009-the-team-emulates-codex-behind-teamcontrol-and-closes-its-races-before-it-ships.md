@@ -57,3 +57,17 @@ As built in step 5:
 - Race 2 has no deterministic red without a production seam.
 
 R7 is green.
+
+## Update 2026-12-17 (#8947)
+
+Profile selection lives in `teamProfiles`, not in `teamInstructions`. eve 1.16.0's model, instructions, tools, skills and sandbox are each a definition of their own (a dynamic file each, the sandbox through its selector), so one instructions dynamic cannot choose a model or tools. `teamInstructions` stays the mail drain.
+
+As built:
+
+- `teamProfiles({ mirror, root, profiles })` holds the team's agent types as a name-keyed registry, checked as the old engine's `AgentDeclarationRegistry` checked its graph: names unique and trimmed, every `subagents` entry a known profile. It returns the dynamics `model`, `instructions`, `tools` and `skills`, the `environments` by profile and a `sandbox(environment)` selector.
+- Each dynamic reads the session's profile from its lineage in the mirror, once per session (`ctx.memo(['team-profile', sessionId])`): a root thread gets the root profile, a child the profile its `declarationName` names, and a session the mirror does not hold the root profile. Race 1's order (register, then send) puts the row there before the child's first model call. Channel metadata is not read: it belongs to the request that triggered a resolve.
+- `teamTools` takes `profiles` in place of the flat `subagents` list, and is one dynamic, because `spawn_agent`'s description lists the session's own subagents. A worker that spawns a type outside its profile's list is refused: `agent type "worker" is not a subagent of "worker"`.
+- `DeepagentsSandbox.environment({ environments })` takes an environment per profile (eve allows one environment per sandbox file); the session's state keeps the profile, so `resume`, `onSessionIdle` and `onSessionEnd` reach the right one.
+- A probe: with `defaultTools: false`, a dynamic tool map returning eve's built-in `bash` and `read_file` offers both, and `bash` runs. So a profile lists the built-ins it has, and one without them has none.
+
+`test/team.integration.test.ts` runs it on two eve processes: a `worker` child answers with the worker's model, instructions and tools, not the root's; the worker's nested spawn is refused; and a file the worker writes is in the worker's Docker environment and not the root's. Red: with every session resolved to the root profile, as before #8947, both tests failed.

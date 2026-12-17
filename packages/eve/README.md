@@ -145,8 +145,8 @@ ADRs 0003, 0004.
 ### `@deepagents/eve/sandbox`
 
 ```ts
-import type { SandboxSession } from 'eve/sandbox';
-import type { SandboxProvider, WithPrepareOption } from 'eve/sandbox/provider';
+import type { SandboxEnvironment, SandboxSession } from 'eve/sandbox';
+import type { WithPrepareOption } from 'eve/sandbox/provider';
 
 import type { StoppableSandboxEnvironment } from '@deepagents/sandbox';
 
@@ -154,14 +154,27 @@ export interface DeepagentsSandboxOptions {
   readonly environment: StoppableSandboxEnvironment;
 }
 
-export const DeepagentsSandbox: SandboxProvider<
-  WithPrepareOption<DeepagentsSandboxOptions, SandboxSession>,
-  undefined,
-  SandboxSession
->;
+/** Where each profile's sessions live, by profile name. */
+export interface DeepagentsProfileSandboxOptions {
+  readonly environments: Readonly<Record<string, StoppableSandboxEnvironment>>;
+}
+
+export interface DeepagentsSandboxProfile {
+  readonly profile: string;
+}
+
+export const DeepagentsSandbox: {
+  readonly name: string;
+  environment(
+    options: WithPrepareOption<DeepagentsSandboxOptions, SandboxSession>,
+  ): SandboxEnvironment<undefined, SandboxSession>;
+  environment(
+    options: WithPrepareOption<DeepagentsProfileSandboxOptions, SandboxSession>,
+  ): SandboxEnvironment<DeepagentsSandboxProfile, SandboxSession>;
+};
 ```
 
-Named like eve's own `DockerSandbox` (`eve/sandbox/docker`). It is the value `defineSandboxProvider` returns, as every eve provider is.
+Named like eve's own `DockerSandbox` (`eve/sandbox/docker`). It is the provider `defineSandboxProvider` returns, typed by its two forms: one `environment` for every session, opened with `environment.open()`, or `environments` by profile, opened with `environment.open({ profile })` (`teamProfiles(...).sandbox` does). eve allows one environment per sandbox file, so a team's profiles share this one provider environment; the session's state keeps its profile, `{ chatId, userId, profile }`, and `resume`, `onSessionIdle` and `onSessionEnd` reach that profile's environment. A state whose profile no environment names any more resumes as `SandboxSessionGoneError`, and a session eve saved no state of is stopped or deleted in every environment.
 
 | eve calls                                                  | What happens underneath                                                                                                                                         |
 | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -631,12 +644,23 @@ export default deepagentsChannel({
 
 ```ts
 import type { ToolSet } from 'ai';
+import type { DynamicModelContext, DynamicSentinel } from 'eve';
 import type { Channel } from 'eve/channels';
-import type { defineDynamic } from 'eve/instructions';
-import type { ToolContext, ToolDefinition } from 'eve/tools';
+import type { DynamicContext, defineDynamic } from 'eve/instructions';
+import type { DynamicModelResult } from 'eve/models';
+import type {
+  SandboxEnvironment,
+  SandboxSelector,
+  SandboxSession,
+} from 'eve/sandbox';
+import type { DynamicSkillResult, SkillPackageDefinition } from 'eve/skills';
+import type { DynamicToolResult, DynamicToolSet, ToolContext } from 'eve/tools';
 import type pg from 'pg';
 
+import type { ContextFragment } from '@deepagents/context';
 import type { SessionMirror } from '@deepagents/eve/mirror';
+import type { DeepagentsSandboxProfile } from '@deepagents/eve/sandbox';
+import type { StoppableSandboxEnvironment } from '@deepagents/sandbox';
 import type { AgentPath } from '@deepagents/sessions';
 import type {
   PostgresMailboxStore,
@@ -681,17 +705,64 @@ export function teamChannel(options: {
 /** One session per path: `${treeId}${path}`. */
 export function teamAddress(treeId: string, path: AgentPath): string;
 
-/** The team's tools as eve tools, one per name, for the agent's `tools/` files; each call runs `eveTeamControl` as the agent of its session. */
+/** One agent type of the team, as an old-engine agent declaration was. */
+export interface TeamProfile {
+  /** The agent type; a child's lineage keeps it as its `declarationName`. */
+  readonly name: string;
+  /** What `spawn_agent` tells an agent that may spawn this type. */
+  readonly description?: string;
+  /** What eve's dynamic `model` returns: a model, or a selection with its context window. */
+  readonly model: DynamicModelResult;
+  /** The system instructions, rendered as `fragmentInstructions` renders them. */
+  readonly instructions: readonly ContextFragment[];
+  /** eve tools; eve's built-ins (`eve/tools/bash`) too, when the agent sets `defaultTools: false`. */
+  readonly tools?: DynamicToolSet;
+  readonly skills?: Readonly<Record<string, SkillPackageDefinition>>;
+  /** The profiles this one may spawn. */
+  readonly subagents?: readonly string[];
+  /** Where its sessions live; a profile without one shares the root's. */
+  readonly sandbox?: StoppableSandboxEnvironment;
+}
+
+/** The team's agent types as eve dynamics; names unique and trimmed, every subagent a known profile, checked here. */
+export function teamProfiles(options: {
+  readonly mirror: () => Promise<SessionMirror>;
+  /** The profile of every root session, and of a session the mirror does not hold. */
+  readonly root: TeamProfile;
+  readonly profiles: readonly TeamProfile[];
+}): {
+  readonly root: TeamProfile;
+  get(name: string): TeamProfile;
+  /** The session's profile, read once per session (`ctx.memo`) from the mirror's lineage. */
+  resolve(
+    ctx: Pick<DynamicModelContext, 'session' | 'memo'>,
+  ): Promise<TeamProfile>;
+  /** For `agent.ts`'s `model` field. */
+  readonly model: DynamicSentinel<DynamicModelResult, DynamicModelContext>;
+  /** For an `agent/instructions/` file. */
+  readonly instructions: ReturnType<typeof defineDynamic>;
+  /** For an `agent/tools/` file: the profile's own tools. */
+  readonly tools: DynamicSentinel<DynamicToolResult, DynamicContext>;
+  /** For an `agent/skills/` file. */
+  readonly skills: DynamicSentinel<DynamicSkillResult, DynamicContext>;
+  /** Each profile's environment by name, for `DeepagentsSandbox.environment({ environments })`. */
+  readonly environments: Readonly<Record<string, StoppableSandboxEnvironment>>;
+  /** For `agent/sandbox.ts`: opens a session's sandbox with its profile. */
+  sandbox(
+    environment: SandboxEnvironment<DeepagentsSandboxProfile, SandboxSession>,
+  ): SandboxSelector;
+};
+
+/** The team's tools as one eve dynamic, for an `agent/tools/` file; `spawn_agent` offers the session's own profile's subagents, and each call runs `eveTeamControl` as the agent of its session. */
 export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(options: {
   readonly team: Team<TOOLS>;
   readonly channel: Channel<undefined, TeamChannelTarget>;
   readonly pool: pg.Pool;
   readonly mirror: () => Promise<SessionMirror>;
   readonly mailbox: () => Promise<PostgresMailboxStore>;
-  /** The agent types `spawn_agent` offers every agent of the tree. */
-  readonly subagents: readonly { name: string; description?: string }[];
+  readonly profiles: ReturnType<typeof teamProfiles>;
   readonly schema?: string;
-}): { readonly [NAME in keyof TOOLS]: ToolDefinition };
+}): DynamicSentinel<DynamicToolResult, DynamicContext>;
 
 /** The eve dynamic that hands an agent its queued mail at the start of its next turn, as one user message; an idle agent is never woken. */
 export function teamInstructions(options: {
@@ -700,7 +771,25 @@ export function teamInstructions(options: {
 }): ReturnType<typeof defineDynamic>;
 ```
 
-ADR 0009. The per-type child profile ADR 0009:21 describes is not built yet (#8947): `teamInstructions` only hands on mail (`team/team-instructions.ts`), so a child runs its root's model, instructions and tools.
+ADR 0009. eve 1.16.0 runs every detached session as the app's one agent (`create` and `send` take no agent), so a child's agent type is a profile chosen inside it (#8947): each dynamic of `teamProfiles` reads the session's lineage in the mirror once per session, where a spawn registered the child with its type before its first turn. A root session, and a session the mirror does not hold, gets the root profile; a child gets the profile its `declarationName` names. The type is never read from channel metadata, which belongs to the request that triggered a resolve. `teamInstructions` stays the mail drain. An app wires one file per dynamic, sets `defaultTools: false` and keeps no static instructions or tools a profile should not have, since a static one reaches every session:
+
+```ts
+// agent/agent.ts
+export default defineAgent({ model: profiles.model, defaultTools: false });
+// agent/instructions/profile.ts
+export default profiles.instructions;
+// agent/tools/profile.ts
+export default profiles.tools;
+// agent/tools/team.ts
+export default teamTools({ team, channel, pool, mirror, mailbox, profiles });
+// agent/sandbox.ts
+export const environment = DeepagentsSandbox.environment({
+  environments: profiles.environments,
+});
+export default defineSandbox(profiles.sandbox(environment));
+```
+
+A dynamic tool map re-offers eve's built-in tools: a profile with `tools: { bash }` (`eve/tools/bash`) gets `bash`, with eve's `eve__task_wait` and `eve__task_cancel` beside it, and one without gets none. What a profile cannot have on eve 1.16.0: its own hooks, build settings or extensions (app-wide), its model on `GET /info` (a dynamic model shows none), a choice in compaction's summary call, and skill files (R6).
 
 ### `@deepagents/eve/schedules`
 
