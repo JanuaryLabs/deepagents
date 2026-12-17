@@ -1,6 +1,6 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { Command, ExitError } from '@zukhruf/process';
+import { Command, ExitError, ProcessEndedError } from '@zukhruf/process';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -19,7 +19,8 @@ import { participants } from './agent/lib/participants.ts';
  * scripted model copied over `agent/agent.ts`, and one `eve start` process.
  * Copied from packages/eve/test/eve-app.ts (strike 2): `node`, `succeed`,
  * `worldDatabase`, `builtApp` and `freePort` as they are there; `startedEve`
- * without the origin it adds. Changed: the app is this demo's `agent/`,
+ * (its start again on EADDRINUSE, #8977) with `eveStart` inlined and without
+ * the origin it adds. Changed: the app is this demo's `agent/`,
  * `world/` and package.json, overlaid with `scripted/`; the world reads
  * `DATABASE_URL`. Mirror a fix in both.
  */
@@ -82,6 +83,37 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
+/**
+ * One `eve start` process, ready once it listens. eve's server binds the port
+ * it is given only once it has booted, and `eve start --port 0` picks the port
+ * the same way, so another process can take it first (#8977): a start that
+ * fails with EADDRINUSE starts again on a fresh port, until the signal aborts.
+ */
+async function startedEve(
+  app: string,
+  env: NodeJS.ProcessEnv,
+  signal: AbortSignal,
+) {
+  for (;;) {
+    const port = await freePort();
+    try {
+      const started = await node(
+        [eveBin, 'start', '--host', '127.0.0.1', '--port', String(port)],
+        { ...env, PORT: String(port) },
+        app,
+      ).start({ ready: { line: /Listening on/ }, signal });
+      return Object.assign(started, { port });
+    } catch (error) {
+      if (
+        !(error instanceof ProcessEndedError) ||
+        !error.stderr.includes('listen EADDRINUSE')
+      ) {
+        throw error;
+      }
+    }
+  }
+}
+
 /** The app served by one `eve start`, with the records its scripted model appends. */
 async function servedApp(signal: AbortSignal) {
   const resources = new AsyncDisposableStack();
@@ -92,7 +124,6 @@ async function servedApp(signal: AbortSignal) {
     const promptsFile = join(records.path, 'prompts.jsonl');
     await writeFile(promptsFile, '');
     const database = resources.use(await worldDatabase(signal));
-    const port = await freePort();
     const env = {
       ...process.env,
       DATABASE_URL: database.connectionString,
@@ -100,16 +131,9 @@ async function servedApp(signal: AbortSignal) {
       WHATSAPP_PASSWORD: credentials.password,
       TEST_PROMPTS_FILE: promptsFile,
       TEST_GROUP_SIZE: String(participants.size),
-      PORT: String(port),
     };
     const app = resources.use(await builtApp(env, signal));
-    resources.use(
-      await node(
-        [eveBin, 'start', '--host', '127.0.0.1', '--port', String(port)],
-        env,
-        app.path,
-      ).start({ ready: { line: /Listening on/ }, signal }),
-    );
+    const { port } = resources.use(await startedEve(app.path, env, signal));
     const moved = resources.move();
     return {
       baseUrl: `http://127.0.0.1:${port}`,

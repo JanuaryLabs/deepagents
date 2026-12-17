@@ -1,5 +1,10 @@
 import { TemporaryFiles } from '@zukhruf/fs';
-import { Command, ExitError, type Process } from '@zukhruf/process';
+import {
+  Command,
+  ExitError,
+  type Process,
+  ProcessEndedError,
+} from '@zukhruf/process';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
@@ -116,18 +121,38 @@ export function eveStart(app: string, port: number, env: NodeJS.ProcessEnv) {
   );
 }
 
-/** One `eve start` process, ready once it listens; disposal stops its process group. */
+/**
+ * One `eve start` process, ready once it listens; disposal stops its process
+ * group. eve's server binds the port it is given only once it has booted, and
+ * `eve start --port 0` picks the port the same way, so another process can take
+ * it first (#8977): a start that fails with EADDRINUSE starts again on a fresh
+ * port, until the signal aborts.
+ */
 export async function startedEve(
   app: string,
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
 ): Promise<Process<'pipe', 'pipe', 'pipe'> & { origin: string; port: number }> {
-  const port = await freePort();
-  const started = await eveStart(app, port, env).start({
-    ready: { line: /Listening on/ },
-    signal,
-  });
-  return Object.assign(started, { origin: `http://127.0.0.1:${port}`, port });
+  for (;;) {
+    const port = await freePort();
+    try {
+      const started = await eveStart(app, port, env).start({
+        ready: { line: /Listening on/ },
+        signal,
+      });
+      return Object.assign(started, {
+        origin: `http://127.0.0.1:${port}`,
+        port,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof ProcessEndedError) ||
+        !error.stderr.includes('listen EADDRINUSE')
+      ) {
+        throw error;
+      }
+    }
+  }
 }
 
 export async function send(origin: string, path: string, message: string) {
