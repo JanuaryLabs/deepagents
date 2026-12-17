@@ -178,12 +178,12 @@ Codex names come from the doc comments of our port (`projector.ts:35-82`, `sessi
 
 ## Who uses what
 
-| User                                                      | Uses                                                                 |
-| --------------------------------------------------------- | -------------------------------------------------------------------- |
-| `@deepagents/agent` (engine)                              | every export; 87 import edges after the move (plan, `packages3.mjs`) |
-| `@deepagents/team`                                        | `ConversationId`, `AgentThread`, `AgentPath`; 5 import edges         |
-| Meddit (`apps/backend/src/routes/answer-rating.route.ts`) | `TurnNotFoundError`: one import line, in the one bump at the end     |
-| demos, `apps/docs`, `packages/devtool`                    | the moved names, from this package since the move commit             |
+| User                                                                                        | Uses                                                                                             |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `@deepagents/agent` (engine)                                                                | every export; 87 import edges after the move (plan, `packages3.mjs`)                             |
+| `@deepagents/team`                                                                          | `ConversationId`, `AgentThread`, `AgentPath`; 5 import edges                                     |
+| Meddit (`apps/backend/src/routes/answer-rating.route.ts`, `tools/live-check/agent-host.ts`) | `TurnNotFoundError` and the `AgentHistoryItem` type, since its move to 7.114.12 (meddit 97e59ad) |
+| demos, `apps/docs`, `packages/devtool`                                                      | the moved names, from this package since the move commit                                         |
 
 ## What changes for a caller
 
