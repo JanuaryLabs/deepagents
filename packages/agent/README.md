@@ -559,8 +559,6 @@ Runnable end-to-end showcases live in
 deployable unit),
 [`demo/zukhruf-durable-turns`](../../demo/zukhruf-durable-turns) (the durable
 executor: enqueue, detach, resume, strict per-chat FIFO),
-[`demo/zukhruf-research-bot`](../../demo/zukhruf-research-bot) (durable
-planner and researcher chats with mailbox-delivered findings),
 [`demo/zukhruf-group-chat`](../../demo/zukhruf-group-chat) (managed group-chat
 orchestration over a shared transcript),
 [`demo/zukhruf-dynamic-subagents`](../../demo/zukhruf-dynamic-subagents)
