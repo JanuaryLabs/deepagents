@@ -10,6 +10,7 @@ import pg from 'pg';
 import { z } from 'zod';
 
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
+import { cmd, result } from '@deepagents/eve-testing/model';
 import { scheduleDeclaration } from '@deepagents/eve/schedules';
 
 import { credentials, facts, fixture, settled, worldEnv } from './eve-app.ts';
@@ -57,18 +58,6 @@ async function turn(
     ?.data.value;
   assert.equal(typeof reply, 'string');
   return String(reply);
-}
-
-/** A tool's result as the scripted model replies it: `RESULT <output>`. */
-function result(reply: string): unknown {
-  assert.match(reply, /^RESULT /);
-  const output: unknown = JSON.parse(reply.slice('RESULT '.length));
-  assert.ok(typeof output === 'object' && output !== null);
-  return 'value' in output ? output.value : output;
-}
-
-function cmd(tool: string, input: Record<string, unknown>): string {
-  return `CMD ${tool} ${JSON.stringify(input)}`;
 }
 
 /** Runs one schedule tool on the eve process at `origin`, in a session of its own. */

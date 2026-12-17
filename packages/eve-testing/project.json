@@ -9,7 +9,8 @@
       "executor": "@nx/esbuild:esbuild",
       "outputs": ["{options.outputPath}"],
       "options": {
-        "assets": []
+        "assets": [],
+        "additionalEntryPoints": ["packages/eve-testing/src/model/index.ts"]
       }
     }
   }

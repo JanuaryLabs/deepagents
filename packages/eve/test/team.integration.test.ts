@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { XmlRenderer, role, verbatim } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
+import { cmd, result } from '@deepagents/eve-testing/model';
 import type { SessionMirror } from '@deepagents/eve/mirror';
 import { SandboxNotFoundError } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
@@ -62,18 +63,6 @@ async function turn(
     ?.data.value;
   assert.equal(typeof reply, 'string');
   return String(reply);
-}
-
-/** A tool's result as the scripted model replies it: `RESULT <output>`. */
-function result(reply: string): unknown {
-  assert.match(reply, /^RESULT /);
-  const output: unknown = JSON.parse(reply.slice('RESULT '.length));
-  assert.ok(typeof output === 'object' && output !== null);
-  return 'value' in output ? output.value : output;
-}
-
-function cmd(tool: string, input: Record<string, unknown>): string {
-  return `CMD ${tool} ${JSON.stringify(input)}`;
 }
 
 /** A team fixture app on two eve processes, each running the mirror's leader. */

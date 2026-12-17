@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Boots an eve app for an integration test: a world-postgres database, the app built by eve build in a temporary directory, and eve start on a free port.",
+  "description": "Boots an eve app for an integration test (a world-postgres database, the app built by eve build in a temporary directory, and eve start on a free port), and scripts its model from ./model.",
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
@@ -11,12 +11,19 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./model": {
+      "types": "./dist/model/index.d.ts",
+      "import": "./dist/model/index.js",
+      "default": "./dist/model/index.js"
     }
   },
   "dependencies": {
+    "@ai-sdk/provider": "^4.0.42",
     "@workflow/world-postgres": "5.6.3",
     "@zukhruf/fs": "^0.8.652",
     "@zukhruf/process": "^0.8.652",
-    "@zukhruf/testing": "^0.8.652"
+    "@zukhruf/testing": "^0.8.652",
+    "ai": "^7.1.8"
   }
 }
