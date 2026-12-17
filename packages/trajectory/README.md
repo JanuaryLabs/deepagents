@@ -131,6 +131,7 @@ async function* whatHappened(stores: Store<unknown>[], since: Date) {
         toolDenials: facts.toolDenials(trajectory), // by 'hook' | 'permission', reason: the text the agent read
         answers: facts.answers(trajectory),
         prompts: facts.prompts(trajectory), // form 'typed' | 'command' | 'bash'
+        toolCalls: facts.toolCalls(trajectory), // kind 'returned' (result, isError) | 'unreturned'
         memoryWrites: (await store.memoryWrites(listing, trajectory)).writes,
       };
     }
@@ -144,6 +145,21 @@ newest first by `listing.changed`, the time `since` compares. An agent that
 does not record a fact gives `[]`: Codex records no tool denial, no answered
 dialog and no memory write. Each per-agent reader below keeps every detail its
 agent records (`denialKind`, `during`, pasted blocks, …).
+
+`toolCalls` joins each call of the trajectory and its subagents to its result,
+in transcript order, so a host never matches `tool_calls` to
+`observation.results` by `source_call_id` itself:
+
+```ts
+for (const call of facts.toolCalls(trajectory)) {
+  if (call.kind === 'unreturned') continue; // the session stopped before the result
+  // call.trajectoryId, call.stepId, call.timestamp, call.tool, call.arguments
+  // call.result: the text the transcript kept; call.isError
+}
+```
+
+A result Claude Code saved to `tool-results/` is its `<persisted-output>`
+preview in `result`.
 
 Over one day of real sessions on 2026-12-04 (218 Claude Code sessions, and 8
 Codex threads over 7 days), each fact count equals its per-agent reader's:

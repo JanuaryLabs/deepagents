@@ -1,4 +1,5 @@
-import type { Trajectory } from './atif.ts';
+import type { ObservationResult, Trajectory } from './atif.ts';
+import { resultText, walkToolCalls } from './steps.ts';
 
 /**
  * What a transcript records about the people and rules around the agent, in
@@ -15,6 +16,8 @@ export interface Facts {
   answers(trajectory: Trajectory): Answer[];
   /** Each thing the user typed. */
   prompts(trajectory: Trajectory): Prompt[];
+  /** Each tool call the agent made, joined to its result when the transcript holds one. */
+  toolCalls(trajectory: Trajectory): ToolCallFact[];
 }
 
 /** Where a fact is: the trajectory that holds its step (a subagent's own id for a subagent), and the step. */
@@ -66,4 +69,63 @@ export interface MemoryWrite extends Located {
   readonly after: string | null;
   /** The file before the write; null for a new file or when the record does not keep it. */
   readonly before: string | null;
+}
+
+interface ToolCallBase extends Located {
+  /** The ISO time of the agent step that made the call; absent when the agent's record gives none. */
+  readonly timestamp?: string;
+  readonly toolCallId: string;
+  readonly tool: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+}
+
+/** A tool call whose result the transcript holds. */
+export interface ReturnedToolCall extends ToolCallBase {
+  readonly kind: 'returned';
+  /**
+   * The result's text as the transcript kept it. For an output Claude Code
+   * saved to `tool-results/`, that is its `<persisted-output>` preview.
+   */
+  readonly result: string;
+  /** The transcript marks the result failed: Claude Code's `is_error`, Codex's failed event or non-zero exit code. */
+  readonly isError: boolean;
+}
+
+/** A tool call with no result in the transcript: the session stopped or ended before it came back. */
+export interface UnreturnedToolCall extends ToolCallBase {
+  readonly kind: 'unreturned';
+}
+
+/** A tool call the agent made, with its result or without one. */
+export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall;
+
+/**
+ * Each tool call of the trajectory and its subagents, in step order and in
+ * call order within a step, joined to its result. `isError` reads where the
+ * agent's adapter keeps a result's error flag.
+ */
+export function toolCallFacts(
+  trajectory: Trajectory,
+  isError: (result: ObservationResult) => boolean,
+): ToolCallFact[] {
+  return [...walkToolCalls(trajectory)].map(
+    ({ trajectoryId, step, call, result }): ToolCallFact => {
+      const base = {
+        trajectoryId,
+        stepId: step.step_id,
+        ...(step.timestamp ? { timestamp: step.timestamp } : {}),
+        toolCallId: call.tool_call_id,
+        tool: call.function_name,
+        arguments: call.arguments,
+      };
+      return result === undefined
+        ? { kind: 'unreturned', ...base }
+        : {
+            kind: 'returned',
+            ...base,
+            result: resultText(result.content),
+            isError: isError(result),
+          };
+    },
+  );
 }

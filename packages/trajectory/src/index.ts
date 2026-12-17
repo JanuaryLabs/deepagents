@@ -91,6 +91,9 @@ export type {
   Interrupt,
   MemoryWrite,
   Prompt,
+  ReturnedToolCall,
+  ToolCallFact,
   ToolDenial,
+  UnreturnedToolCall,
 } from './facts.ts';
 export type { Listing, MemoryWrites, Store } from './store.ts';

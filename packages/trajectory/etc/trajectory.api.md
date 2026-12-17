@@ -546,6 +546,7 @@ export interface Facts {
     answers(trajectory: Trajectory): Answer[];
     interrupts(trajectory: Trajectory): Interrupt[];
     prompts(trajectory: Trajectory): Prompt[];
+    toolCalls(trajectory: Trajectory): ToolCallFact[];
     toolDenials(trajectory: Trajectory): ToolDenial[];
 }
 
@@ -663,6 +664,16 @@ export interface ReadResult {
     trajectory: Trajectory;
 }
 
+// Warning: (ae-forgotten-export) The symbol "ToolCallBase" needs to be exported by the entry point index.d.ts
+//
+// @public
+export interface ReturnedToolCall extends ToolCallBase {
+    readonly isError: boolean;
+    // (undocumented)
+    readonly kind: 'returned';
+    readonly result: string;
+}
+
 // @public (undocumented)
 export type SchemaVersion = 'ATIF-v1.0' | 'ATIF-v1.1' | 'ATIF-v1.2' | 'ATIF-v1.3' | 'ATIF-v1.4' | 'ATIF-v1.5' | 'ATIF-v1.6' | 'ATIF-v1.7' | 'ATIF-v1.8';
 
@@ -720,6 +731,9 @@ export interface ToolCall {
 }
 
 // @public
+export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall;
+
+// @public
 export interface ToolDenial extends Located {
     // (undocumented)
     readonly by: 'hook' | 'permission';
@@ -749,6 +763,12 @@ export interface Trajectory {
     // (undocumented)
     subagent_trajectories?: Trajectory[] | null;
     trajectory_id?: string | null;
+}
+
+// @public
+export interface UnreturnedToolCall extends ToolCallBase {
+    // (undocumented)
+    readonly kind: 'unreturned';
 }
 
 // @public (undocumented)

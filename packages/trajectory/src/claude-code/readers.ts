@@ -1,5 +1,5 @@
 import type { ObservationResult, Step, Trajectory } from '../atif.ts';
-import { walkSteps } from '../steps.ts';
+import { resultText, walkSteps, walkToolCalls } from '../steps.ts';
 
 /** Where a fact is: the trajectory that holds its step (a subagent's own id for a subagent), and the step. */
 interface Located {
@@ -206,7 +206,7 @@ export function claudeCodeToolDenials(
     (call): ClaudeCodeToolDenial[] => {
       const denialKind = call.claudeCode?.tool_denial_kind;
       if (typeof denialKind !== 'string') return [];
-      const text = textOf(call.result.content);
+      const text = resultText(call.result.content);
       const decision = rejection(record(call.claudeCode?.permission_decision));
       const located = {
         trajectoryId: call.trajectoryId,
@@ -331,7 +331,7 @@ function interruptDuring(
   return INTERRUPTS.get(step.message);
 }
 
-/** Each tool result of each agent step, with its call's tool name and its `extra.claude_code`. */
+/** Each tool call that has its result, with the result's `extra.claude_code`. */
 function* callResults(trajectory: Trajectory): Generator<{
   trajectoryId: string;
   stepId: number;
@@ -340,21 +340,18 @@ function* callResults(trajectory: Trajectory): Generator<{
   result: ObservationResult;
   claudeCode: Record<string, unknown> | undefined;
 }> {
-  for (const { trajectoryId, step } of walkSteps(trajectory)) {
-    if (step.source !== 'agent') continue;
-    for (const result of step.observation?.results ?? []) {
-      const toolCallId = result.source_call_id ?? '';
-      yield {
-        trajectoryId,
-        stepId: step.step_id,
-        toolCallId,
-        tool:
-          step.tool_calls?.find((call) => call.tool_call_id === toolCallId)
-            ?.function_name ?? '',
-        result,
-        claudeCode: record(result.extra?.claude_code),
-      };
-    }
+  for (const { trajectoryId, step, call, result } of walkToolCalls(
+    trajectory,
+  )) {
+    if (result === undefined) continue;
+    yield {
+      trajectoryId,
+      stepId: step.step_id,
+      toolCallId: call.tool_call_id,
+      tool: call.function_name,
+      result,
+      claudeCode: record(result.extra?.claude_code),
+    };
   }
 }
 
@@ -376,13 +373,6 @@ function rejection(
     source: decision.source,
     ...Object.fromEntries(optional),
   };
-}
-
-function textOf(content: ObservationResult['content']): string {
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-    .join('\n');
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

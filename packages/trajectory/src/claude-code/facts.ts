@@ -1,4 +1,4 @@
-import type { Facts } from '../facts.ts';
+import { type Facts, toolCallFacts } from '../facts.ts';
 import {
   claudeCodeAnswers,
   claudeCodeInterrupts,
@@ -37,4 +37,17 @@ export const claudeCodeFacts: Facts = {
         text,
       }),
     ),
+  toolCalls: (trajectory) =>
+    toolCallFacts(
+      trajectory,
+      (result) => record(result.extra?.claude_code)?.is_error === true,
+    ),
 };
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

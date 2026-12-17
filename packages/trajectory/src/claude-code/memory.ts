@@ -4,8 +4,8 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import YAML from 'yaml';
 
 import type { Diagnostic } from '../adapter.ts';
-import type { AgentStep, Step, Trajectory } from '../atif.ts';
-import { walkSteps } from '../steps.ts';
+import type { ObservationResult, Step, Trajectory } from '../atif.ts';
+import { stepToolCalls, walkSteps } from '../steps.ts';
 
 /** The kinds of memory Claude Code's memory guidelines name. */
 export type ClaudeCodeMemoryType =
@@ -204,10 +204,10 @@ function stepActivity(
     });
   }
   if (step.source !== 'agent') return [];
-  return (step.tool_calls ?? []).flatMap((call) => {
+  return [...stepToolCalls(step)].flatMap(({ call, result }) => {
     const path = inFolder(call.arguments.file_path, folder);
     if (path === undefined) return [];
-    const event = callActivity(step, call.tool_call_id, call.function_name);
+    const event = callActivity(result, call.tool_call_id, call.function_name);
     return event === undefined
       ? []
       : [{ ...event, path, trajectoryId, stepId: step.step_id }];
@@ -219,15 +219,11 @@ type Unlocated<T> = T extends unknown ? Omit<T, Located> : never;
 
 /** One call's event, from its result; undefined when the call made none. */
 function callActivity(
-  step: AgentStep,
+  observed: ObservationResult | undefined,
   toolCallId: string,
   tool: string,
 ): Unlocated<ClaudeCodeMemoryActivity> | undefined {
-  const claudeCode = claudeCodeOf(
-    step.observation?.results.find(
-      (result) => result.source_call_id === toolCallId,
-    )?.extra,
-  );
+  const claudeCode = claudeCodeOf(observed?.extra);
   if (claudeCode === undefined || claudeCode.is_error === true) {
     return undefined;
   }

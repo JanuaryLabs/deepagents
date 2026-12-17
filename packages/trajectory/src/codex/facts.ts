@@ -1,4 +1,4 @@
-import type { Facts } from '../facts.ts';
+import { type Facts, toolCallFacts } from '../facts.ts';
 import { codexInterrupts, codexPrompts } from './readers.ts';
 
 /**
@@ -22,4 +22,6 @@ export const codexFacts: Facts = {
       form,
       text,
     })),
+  toolCalls: (trajectory) =>
+    toolCallFacts(trajectory, (result) => result.extra?.is_error === true),
 };

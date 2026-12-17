@@ -273,6 +273,197 @@ test("Codex's facts give each interrupt and typed prompt its readers find, and n
   assert.deepEqual(facts.answers(trajectory), []);
 });
 
+test("Claude Code's toolCalls fact gives each call of the session and its subagents in transcript order, with the result text and error flag, and a call with no result as unreturned", async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const [unanswered] = call(
+    'toolu-4',
+    'Bash',
+    { command: 'sleep 600' },
+    {
+      text: '',
+    },
+  );
+  assert.ok(unanswered);
+  const main = await transcript(dir.path, '-work', SESSION, [
+    typed('do the work'),
+    ...call(
+      'toolu-1',
+      'Bash',
+      { command: 'npm test' },
+      { text: 'ok 1 - passes' },
+    ),
+    ...call(
+      'toolu-2',
+      'Bash',
+      { command: 'git add -A' },
+      {
+        text: 'PreToolUse:Bash hook error: Stage only in the command that commits.',
+        toolDenialKind: 'permission-rule',
+      },
+    ),
+    ...call(
+      'toolu-3',
+      'Agent',
+      { prompt: 'read the docs' },
+      { text: 'The docs name two packages.' },
+    ),
+    unanswered,
+  ]);
+  const subagents = join(dirname(main), SESSION, 'subagents');
+  await mkdir(subagents, { recursive: true });
+  await writeFile(
+    join(subagents, 'agent-x1.jsonl'),
+    call(
+      'toolu-5',
+      'Read',
+      { file_path: '/work/README.md' },
+      {
+        text: '# Two packages',
+      },
+    )
+      .map((entry) => JSON.stringify(entry))
+      .join('\n') + '\n',
+  );
+  await writeFile(
+    join(subagents, 'agent-x1.meta.json'),
+    JSON.stringify({ agentType: 'Explore', toolUseId: 'toolu-3' }),
+  );
+  const store = new ClaudeCodeStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const calls = store.adapter.facts.toolCalls(trajectory);
+
+  const at = '2026-12-03T10:00:01.000Z';
+  assert.deepEqual(calls, [
+    {
+      kind: 'returned',
+      trajectoryId: SESSION,
+      stepId: 2,
+      timestamp: at,
+      toolCallId: 'toolu-1',
+      tool: 'Bash',
+      arguments: { command: 'npm test' },
+      result: 'ok 1 - passes',
+      isError: false,
+    },
+    {
+      kind: 'returned',
+      trajectoryId: SESSION,
+      stepId: 3,
+      timestamp: at,
+      toolCallId: 'toolu-2',
+      tool: 'Bash',
+      arguments: { command: 'git add -A' },
+      result:
+        'PreToolUse:Bash hook error: Stage only in the command that commits.',
+      isError: true,
+    },
+    {
+      kind: 'returned',
+      trajectoryId: SESSION,
+      stepId: 4,
+      timestamp: at,
+      toolCallId: 'toolu-3',
+      tool: 'Agent',
+      arguments: { prompt: 'read the docs' },
+      result: 'The docs name two packages.',
+      isError: false,
+    },
+    {
+      kind: 'unreturned',
+      trajectoryId: SESSION,
+      stepId: 5,
+      timestamp: at,
+      toolCallId: 'toolu-4',
+      tool: 'Bash',
+      arguments: { command: 'sleep 600' },
+    },
+    {
+      kind: 'returned',
+      trajectoryId: 'agent-x1',
+      stepId: 1,
+      timestamp: at,
+      toolCallId: 'toolu-5',
+      tool: 'Read',
+      arguments: { file_path: '/work/README.md' },
+      result: '# Two packages',
+      isError: false,
+    },
+  ]);
+});
+
+test("Codex's toolCalls fact gives each call with its output, failed when the exit code says so, and a call with no output as unreturned", async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const turn = { turn_id: 'turn-1' };
+  const functionCall = (callId: string, command: string) => ({
+    timestamp: '2026-11-20T10:00:02.000Z',
+    type: 'response_item',
+    payload: {
+      type: 'function_call',
+      id: `fc-${callId}`,
+      call_id: callId,
+      name: 'exec_command',
+      arguments: JSON.stringify({ cmd: command }),
+      internal_chat_message_metadata_passthrough: turn,
+    },
+  });
+  const output = (callId: string, text: string) => ({
+    timestamp: '2026-11-20T10:00:03.000Z',
+    type: 'response_item',
+    payload: {
+      type: 'function_call_output',
+      id: `fco-${callId}`,
+      call_id: callId,
+      output: text,
+      internal_chat_message_metadata_passthrough: turn,
+    },
+  });
+  await rollout(dir.path, THREAD, [
+    ...meta(THREAD, { cwd: '/work', source: 'cli' }),
+    typedMessage('m-user-1', 'turn-1', 'run the tests'),
+    functionCall('call-pass', 'npm test'),
+    output('call-pass', 'Process exited with code 0\nOutput:\nok 1'),
+    functionCall('call-fail', 'npm run lint'),
+    output('call-fail', 'Process exited with code 1\nOutput:\n1 error'),
+    functionCall('call-open', 'npm run build'),
+  ]);
+  const store = new CodexStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const calls = store.adapter.facts.toolCalls(trajectory);
+
+  assert.deepEqual(
+    calls.map((found) =>
+      found.kind === 'returned'
+        ? [found.toolCallId, found.arguments, found.result, found.isError]
+        : [found.toolCallId, found.arguments],
+    ),
+    [
+      [
+        'call-pass',
+        { cmd: 'npm test' },
+        'Process exited with code 0\nOutput:\nok 1',
+        false,
+      ],
+      [
+        'call-fail',
+        { cmd: 'npm run lint' },
+        'Process exited with code 1\nOutput:\n1 error',
+        true,
+      ],
+      ['call-open', { cmd: 'npm run build' }],
+    ],
+  );
+  assert.deepEqual(
+    new Set(calls.map(({ trajectoryId, tool }) => [trajectoryId, tool].join())),
+    new Set([[THREAD, 'exec_command'].join()]),
+  );
+});
+
 test("ClaudeCodeStore.memoryWrites gives each Write and Edit to the project's memory folder, and not a Read of it or a write elsewhere", async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const memory = join(dir.path, 'projects', '-work', 'memory');

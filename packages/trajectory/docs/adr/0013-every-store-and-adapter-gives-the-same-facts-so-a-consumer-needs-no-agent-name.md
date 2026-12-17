@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-04 by Ezz (neveragain #7209, deepagents #7197). It amends ADR 0012 and ADR 0008.
 
+Amended 2026-12-17 (#7526): `Facts` gains a fifth fact, `toolCalls`, each tool call of a trajectory and its subagents joined to its result, returned (text and `isError`) or unreturned. Every adapter gives it, so a host-written adapter must add it, the cost this ADR names for the other facts. What only Claude Code records about a call (its cwd, the time of the result, `toolUseResult`) stays out of the fact; a per-agent reader for it waits for a consumer that needs it.
+
 ## Context
 
 The package reads each agent into ATIF, but a consumer that wants what happened in a session still names each agent. There are two store classes with different methods (`ClaudeCodeStore.sessions()`, `CodexStore.threads()`) and different listings (`ClaudeCodeSessionInfo` has `cwd` and `entrypoint`, `CodexThread` has `source` and no `cwd`). There is also one reader for each agent and fact (`claudeCodeInterrupts`, `codexInterrupts`, `claudeCodePrompts`, `codexPrompts`, …). So `@neveragain/signals` names `claude-code` and `codex` in its public API, and a third agent would change it and break its callers. Ezz, 2026-12-04: "why you had to assume claudecode and codex. what if we add another agent later on".

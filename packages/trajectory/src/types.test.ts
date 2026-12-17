@@ -16,6 +16,7 @@ import {
   type ReadResult,
   type Step,
   type SystemStep,
+  type ToolCallFact,
   type Trajectory,
   type UserStep,
 } from '@deepagents/trajectory';
@@ -49,6 +50,7 @@ class GooseAdapter implements Adapter<GooseSession> {
             ]
           : [],
       ),
+    toolCalls: () => [],
   };
 
   async read(session: GooseSession): Promise<ReadResult> {
@@ -146,5 +148,21 @@ export function claimsTheTypeCheckerProves(user: UserStep, system: SystemStep) {
   user = { ...user, metrics: { prompt_tokens: 1 } };
   // @ts-expect-error only an agent step has metrics
   system = { ...system, metrics: { prompt_tokens: 1 } };
-  return [user, system];
+
+  const located = {
+    trajectoryId: 's-1',
+    stepId: 1,
+    toolCallId: 'c-1',
+    tool: 'Bash',
+    arguments: {},
+  };
+  const unreturned: ToolCallFact = {
+    kind: 'unreturned',
+    ...located,
+    // @ts-expect-error a call with no result carries no result text
+    result: '',
+  };
+  // @ts-expect-error a returned call carries its result text and error flag
+  const returned: ToolCallFact = { kind: 'returned', ...located };
+  return [user, system, unreturned, returned];
 }
