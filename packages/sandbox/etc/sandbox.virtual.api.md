@@ -90,6 +90,7 @@ export interface SubcommandDefinition {
 // @public
 export class VirtualSandboxEnvironment implements SandboxFilesEnvironment {
     constructor(options?: VirtualSandboxEnvironmentOptions);
+    create(chat: SandboxContext): Promise<void>;
     // (undocumented)
     delete(chat: SandboxContext): Promise<void>;
     // Warning: (ae-forgotten-export) The symbol "SandboxFiles" needs to be exported by the entry point index.d.ts

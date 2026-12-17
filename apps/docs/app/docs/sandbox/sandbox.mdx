@@ -118,9 +118,11 @@ on one engine reach the same sandboxes.
   starts the sandbox, and resolves when the sandbox is stopped or missing.
 - `files(chat)`, on a `SandboxFilesEnvironment` only, returns the chat's files
   with `readBinaryFile`, `writeBinaryFile` and `stat`, in any state of the
-  sandbox. It never starts the sandbox or runs a command in it. When the chat
-  has no sandbox, it creates one without starting it, so the next `open` starts
-  it with the files. A path that only a command reaches, such as a Docker tmpfs
+  sandbox. It never creates or starts the sandbox or runs a command in it: when
+  the chat has no sandbox, it rejects with `SandboxNotFoundError`, as `resume`
+  does. `create(chat)` makes the chat's sandbox without starting it when there
+  is none, so the next `open` starts it with the files written through
+  `files`. A path that only a command reaches, such as a Docker tmpfs
   mount, rejects with `SandboxNotRunningError` while the sandbox does not run.
   Docker, host and virtual implement it; Apple Container, Microsandbox and
   Daytona do not.
@@ -137,14 +139,14 @@ The handle, a `ChatSandbox`, is the sandbox session plus two methods:
   removes the sandbox. After `close()`, every operation of the handle rejects
   with an `Error`, not `SandboxNotFoundError`.
 
-| Environment                        | `stop`                                             | `delete`                                  | `files`                                                                                            |
-| ---------------------------------- | -------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `DockerSandboxEnvironment`         | `docker stop`; the container and its files stay    | `docker rm -f` with its anonymous volumes | The Engine API's archive requests, as `docker cp`; `docker create` and no start when there is none |
-| `AppleContainerSandboxEnvironment` | `container stop`; the container and its files stay | `container delete --force`                | None: it copies files only in a running container                                                  |
-| `MicrosandboxSandboxEnvironment`   | Stops the microVM and keeps its root filesystem    | The SDK's `destroy`                       | None: it reaches a stopped sandbox's volumes only                                                  |
-| `DaytonaSandboxEnvironment`        | None: use the `lifecyclePolicy` create option      | Deletes the sandbox found by name         | None                                                                                               |
-| `VirtualSandboxEnvironment`        | None: nothing runs between commands                | Drops the chat's in-memory filesystem     | The chat's in-memory filesystem                                                                    |
-| `HostSandboxEnvironment`           | None: nothing runs between commands                | Removes the chat's folder under `root`    | The chat's folder under `root`                                                                     |
+| Environment                        | `stop`                                             | `delete`                                  | `files`                                                                                     |
+| ---------------------------------- | -------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `DockerSandboxEnvironment`         | `docker stop`; the container and its files stay    | `docker rm -f` with its anonymous volumes | The Engine API's archive requests, as `docker cp`; `create` is `docker create` and no start |
+| `AppleContainerSandboxEnvironment` | `container stop`; the container and its files stay | `container delete --force`                | None: it copies files only in a running container                                           |
+| `MicrosandboxSandboxEnvironment`   | Stops the microVM and keeps its root filesystem    | The SDK's `destroy`                       | None: it reaches a stopped sandbox's volumes only                                           |
+| `DaytonaSandboxEnvironment`        | None: use the `lifecyclePolicy` create option      | Deletes the sandbox found by name         | None                                                                                        |
+| `VirtualSandboxEnvironment`        | None: nothing runs between commands                | Drops the chat's in-memory filesystem     | The chat's in-memory filesystem                                                             |
+| `HostSandboxEnvironment`           | None: nothing runs between commands                | Removes the chat's folder under `root`    | The chat's folder under `root`                                                              |
 
 A chat's sandbox takes no installers: a second worker could reach it before
 they finish, so what it needs belongs in its image. Its durable files, such

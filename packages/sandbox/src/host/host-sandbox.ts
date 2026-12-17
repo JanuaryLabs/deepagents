@@ -261,16 +261,37 @@ export class HostSandboxEnvironment implements SandboxFilesEnvironment {
     await rm(paths.temporary, { recursive: true, force: true });
   }
 
+  /** The chat's folder with its id, made when it has none, as `open` makes it. */
+  async create(chat: SandboxContext): Promise<void> {
+    const paths = await this.#paths(chat);
+    await realFolders(paths.folder, paths.temporary);
+    await claimIdentity(paths.identity);
+  }
+
   /**
-   * The chat's folder, made with its id when it has none, as `open` makes
-   * it. Prepares no sandboxer and runs no command: the calls run in this
-   * process and reach the chat's folder and its temporary folder only.
+   * The chat's folder as `open` left it; never makes a folder or an id.
+   * Prepares no sandboxer and runs no command: the calls run in this process
+   * and reach the chat's folder and its temporary folder only.
    */
   async files(chat: SandboxContext): Promise<SandboxFiles> {
-    const paths = await this.#paths(chat);
-    const folders = await realFolders(paths.folder, paths.temporary);
-    const id = await claimIdentity(paths.identity);
     const name = chatSandboxName(this.#options.namespace, chat);
+    // A copy of `resume`'s lookup of the chat's existing folders and id (strike 2).
+    let paths: ReturnType<typeof chatPaths>;
+    let folders: HostFolders;
+    let found: string | undefined;
+    try {
+      paths = chatPaths(await realpath(this.#options.root), name);
+      found = await currentIdentity(paths.identity);
+      folders = {
+        folder: await realpath(paths.folder),
+        temporary: await realpath(paths.temporary),
+      };
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+      throw new SandboxNotFoundError(name, { cause: error });
+    }
+    if (found === undefined) throw new SandboxNotFoundError(name);
+    const id = found;
     const reaches = (path: string) =>
       within(path, folders.folder) || within(path, folders.temporary);
     return guardFiles(

@@ -583,6 +583,7 @@ export interface SandboxFiles extends Pick<SandboxSession, 'readBinaryFile' | 'w
 
 // @public
 export interface SandboxFilesEnvironment extends SandboxEnvironment {
+    create(chat: SandboxContext): Promise<void>;
     files(chat: SandboxContext): Promise<SandboxFiles>;
 }
 

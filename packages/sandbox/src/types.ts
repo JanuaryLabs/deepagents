@@ -154,13 +154,25 @@ export interface SandboxFiles
     Pick<SandboxSession, 'readBinaryFile' | 'writeBinaryFile' | 'stat'>,
     AsyncDisposable {}
 
-/** An environment that reaches a chat sandbox's files without running it. */
+/**
+ * An environment that reaches a chat sandbox's files without running it. Only
+ * `create` makes a sandbox; reaching the files never does, so a read of a chat
+ * with no sandbox leaves nothing behind.
+ */
 export interface SandboxFilesEnvironment extends SandboxEnvironment {
   /**
-   * The files of the chat's sandbox. Never starts the sandbox and never runs
-   * a command in it. Creates the sandbox when the chat has none, as `open`
-   * would, but never starts it, so the next `open` starts it with the files
-   * written here. Two callers at once get the same sandbox.
+   * Makes the chat's sandbox without starting it when the chat has none, as
+   * `open` would make it, so `files` reaches it and the next `open` starts it
+   * with the files written there. Leaves an existing sandbox as it is, in
+   * whatever state. Never starts a sandbox and never runs a command. Two
+   * callers at once get the same sandbox.
+   */
+  create(chat: SandboxContext): Promise<void>;
+  /**
+   * The files of the chat's existing sandbox, in whatever state. Never
+   * creates or starts the sandbox and never runs a command in it: rejects
+   * with {@link SandboxNotFoundError} when the chat has none, as `resume`
+   * does.
    */
   files(chat: SandboxContext): Promise<SandboxFiles>;
 }

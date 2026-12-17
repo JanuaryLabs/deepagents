@@ -61,6 +61,7 @@ export interface HostProcess {
 // @public
 export class HostSandboxEnvironment implements SandboxFilesEnvironment {
     constructor(options: HostSandboxEnvironmentOptions);
+    create(chat: SandboxContext): Promise<void>;
     // (undocumented)
     delete(chat: SandboxContext): Promise<void>;
     // Warning: (ae-forgotten-export) The symbol "SandboxFiles" needs to be exported by the entry point index.d.ts

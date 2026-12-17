@@ -158,6 +158,11 @@ async function served(
         const { sessionId } = await mirror.session({ chatId, userId: user });
         await environment.stop({ chatId: sessionId, userId: user });
       },
+      /** Removes the conversation's session sandbox, as eve's session end does. */
+      async delete(user: User, chatId: string): Promise<void> {
+        const { sessionId } = await mirror.session({ chatId, userId: user });
+        await environment.delete({ chatId: sessionId, userId: user });
+      },
       /** The state of the conversation's session sandbox, and when the engine last started it. */
       async sandbox(user: User, chatId: string) {
         const { sessionId } = await mirror.session({ chatId, userId: user });
@@ -795,6 +800,12 @@ test("an upload to another user's chat id answers 404, stores nothing and leaves
   const own = await received(
     await upload(app.origin, sessionId, { filename: 'pixel.png' }),
   );
+  // eve's prewarm starts the new session's sandbox after the upload answers.
+  await waitFor(
+    async () =>
+      assert.equal((await app.sandbox('grace', sessionId)).status, 'running'),
+    { signal: t.signal },
+  );
   const containers = await app.containers();
 
   const foreign = await upload(app.origin, sessionId, {
@@ -829,6 +840,28 @@ test("an upload to another user's chat id answers 404, stores nothing and leaves
     async () => assert.deepEqual(await app.containers(), containers),
     { signal: t.signal },
   );
+});
+
+test('a file read of a session whose sandbox is gone answers 404 upload-not-found and creates no sandbox', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const own = await received(
+    await upload(app.origin, sessionId, { filename: 'pixel.png' }),
+  );
+  // eve's prewarm starts the new session's sandbox after the upload answers.
+  await waitFor(
+    async () =>
+      assert.equal((await app.sandbox('grace', sessionId)).status, 'running'),
+    { signal: t.signal },
+  );
+  await app.delete('grace', sessionId);
+
+  const read = await refused(
+    await request(app.origin, new URL(own.url).pathname),
+  );
+
+  assert.deepEqual(read, { status: 404, code: 'zukhruf/upload-not-found' });
+  assert.deepEqual(await app.containers(), []);
 });
 
 test('an archived session refuses POST /session/:sessionId/uploads with 409 session-archived and writes nothing, keeps serving a file uploaded before the archive, and takes uploads again once unarchived', async (t) => {

@@ -737,6 +737,7 @@ void describe('HostSandboxEnvironment files', () => {
       },
     });
 
+    await environment.create(chat('c'));
     const files = await environment.files(chat('c'));
     await files.writeBinaryFile({
       path: 'uploads/pixel.bin',
@@ -792,6 +793,19 @@ void describe('HostSandboxEnvironment files', () => {
     );
   });
 
+  it('rejects files of a chat with no folder with SandboxNotFoundError and makes no folder or id', async () => {
+    await using root = await temporaryFiles.directory('host-env-');
+    const environment = new HostSandboxEnvironment({
+      namespace: 'app',
+      root: root.path,
+      sandbox: mxc(),
+    });
+
+    await assert.rejects(environment.files(chat('c')), SandboxNotFoundError);
+
+    assert.deepStrictEqual(await readdir(root.path), []);
+  });
+
   it('rejects every files call with SandboxNotFoundError once its chat is deleted, also after the chat is made again', async () => {
     await using root = await temporaryFiles.directory('host-env-');
     const environment = new HostSandboxEnvironment({
@@ -799,6 +813,7 @@ void describe('HostSandboxEnvironment files', () => {
       root: root.path,
       sandbox: mxc(),
     });
+    await environment.create(chat('c'));
     await using stale = await environment.files(chat('c'));
 
     await environment.delete(chat('c'));
@@ -807,6 +822,7 @@ void describe('HostSandboxEnvironment files', () => {
       stale.writeBinaryFile({ path: 'a', content: new Uint8Array([1]) }),
       stale.stat({ path: 'a' }),
     ]);
+    await environment.create(chat('c'));
     await using fresh = await environment.files(chat('c'));
     const afterRemake = await Promise.allSettled([stale.stat({ path: 'a' })]);
     const named = (outcomes: PromiseSettledResult<unknown>[]) =>

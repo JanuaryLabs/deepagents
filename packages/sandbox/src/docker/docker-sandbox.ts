@@ -1246,11 +1246,21 @@ export class DockerSandboxEnvironment
     );
   }
 
+  /** `docker create`, never `docker start`, when the chat has no container. */
+  async create(chat: SandboxContext): Promise<void> {
+    await this.#withEngine((engine) =>
+      this.#strategy(engine, chat).unstartedChat(
+        chatSandboxName(this.#options.namespace, chat),
+        chatSandboxLabels(this.#options.namespace, chat),
+      ),
+    );
+  }
+
   /**
    * The chat container's files through the Engine API's archive requests,
-   * which reach a container that is stopped or was never started: `docker
-   * create`, never `docker start`, when the chat has none. A tmpfs mount and
-   * the kernel filesystems need a command, so a call there rejects with
+   * which reach a container that is stopped or was never started; never
+   * `docker create` or `docker start`. A tmpfs mount and the kernel
+   * filesystems need a command, so a call there rejects with
    * `SandboxNotRunningError` while the container does not run. Runs no
    * `readiness`, which needs the container to run.
    */
@@ -1258,10 +1268,10 @@ export class DockerSandboxEnvironment
     const engine = await this.#acquire();
     let container: ChatEngineContainer;
     try {
-      container = await this.#strategy(engine, chat).unstartedChat(
-        chatSandboxName(this.#options.namespace, chat),
-        chatSandboxLabels(this.#options.namespace, chat),
-      );
+      const name = chatSandboxName(this.#options.namespace, chat);
+      const found = await engine.find(name);
+      if (!found) throw new SandboxNotFoundError(name);
+      container = found;
     } catch (error) {
       await this.#release();
       throw error;

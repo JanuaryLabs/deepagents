@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 
 import { synthesizeReminderMessage } from '@deepagents/context';
-import type {
-  SandboxContext,
-  SandboxFilesEnvironment,
+import {
+  type SandboxContext,
+  type SandboxFilesEnvironment,
+  SandboxNotFoundError,
 } from '@deepagents/sandbox';
 import { type ConversationId, attachedUploads } from '@deepagents/sessions';
 
@@ -56,7 +57,8 @@ export interface UploadsOptions {
    * conversation's files go to the sandbox of the eve session behind it,
    * which the session's id names (ADR 0005). The store reaches them through
    * its `files`, so an upload or a read never starts the sandbox: the next
-   * turn that opens it finds them.
+   * turn that opens it finds them. Only an upload makes the sandbox, with
+   * `create`, when the session has none; a read never does.
    */
   readonly environment: SandboxFilesEnvironment;
   /** Absolute sandbox directory that receives `<userId>/<chatId>/<fileId>` files. */
@@ -111,12 +113,13 @@ export interface Uploads {
   readonly maxBytes: number;
   /**
    * Stores one file in the conversation's directory of the session's
-   * sandbox, which it creates when there is none; never starts it.
+   * sandbox, which it creates unstarted when there is none; never starts it.
+   * The caller checked that the conversation is its person's.
    */
   write(place: UploadPlace, upload: StoredUpload): Promise<WrittenUpload>;
   /**
-   * `undefined` for a file id this store never writes and a missing file.
-   * Never starts the sandbox; a session with none gets one, unstarted.
+   * `undefined` for a file id this store never writes, a missing file and a
+   * session with no sandbox. Never creates or starts the sandbox.
    */
   read(place: UploadPlace, fileId: string): Promise<StoredUpload | undefined>;
   /**
@@ -163,7 +166,9 @@ export function uploads(options: UploadsOptions): Uploads {
     async write(place, { data, mediaType }) {
       const fileId = `${randomUUID()}.${extensionByMediaType[mediaType]}`;
       const path = posix.join(scopeFor(directory, place.conversation), fileId);
-      await using files = await environment.files(sandboxChat(place));
+      const chat = sandboxChat(place);
+      await environment.create(chat);
+      await using files = await environment.files(chat);
       await files.writeBinaryFile({ path, content: data });
       return { fileId, path };
     },
@@ -173,8 +178,14 @@ export function uploads(options: UploadsOptions): Uploads {
         extension === undefined ? undefined : mediaTypeByExtension[extension];
       if (mediaType === undefined) return undefined;
       const path = posix.join(scopeFor(directory, place.conversation), fileId);
-      await using files = await environment.files(sandboxChat(place));
-      const bytes = await files.readBinaryFile({ path });
+      let bytes: Uint8Array | null;
+      try {
+        await using files = await environment.files(sandboxChat(place));
+        bytes = await files.readBinaryFile({ path });
+      } catch (error) {
+        if (error instanceof SandboxNotFoundError) return undefined;
+        throw error;
+      }
       if (bytes === null) return undefined;
       return { data: new Uint8Array(bytes), mediaType };
     },

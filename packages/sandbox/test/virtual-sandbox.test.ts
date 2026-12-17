@@ -431,7 +431,16 @@ describe('VirtualSandboxEnvironment', () => {
     );
   });
 
-  it("reaches a chat's files without a command, creating its sandbox when it has none, and the next open finds them in its working directory", async () => {
+  it('rejects files of a chat with no filesystem with SandboxNotFoundError and makes none', async () => {
+    const environment = new VirtualSandboxEnvironment();
+    const chat = { chatId: 'chat-1', userId: 'user-1' };
+
+    await assert.rejects(environment.files(chat), SandboxNotFoundError);
+
+    await assert.rejects(environment.resume(chat), SandboxNotFoundError);
+  });
+
+  it("create makes a chat's sandbox without a command, files reach it, and the next open finds them in its working directory", async () => {
     const ran: string[] = [];
     const environment = new VirtualSandboxEnvironment({
       customCommands: () => [
@@ -446,6 +455,7 @@ describe('VirtualSandboxEnvironment', () => {
     });
     const chat = { chatId: 'chat-1', userId: 'user-1' };
 
+    await environment.create(chat);
     const files = await environment.files(chat);
     await files.writeBinaryFile({
       path: 'uploads/pixel.bin',
@@ -487,6 +497,7 @@ describe('VirtualSandboxEnvironment', () => {
   it('rejects every files call with SandboxNotFoundError once its chat is deleted, also after the chat is opened again', async () => {
     const environment = new VirtualSandboxEnvironment();
     const chat = { chatId: 'chat-1', userId: 'user-1' };
+    await environment.create(chat);
     await using files = await environment.files(chat);
 
     await environment.delete(chat);

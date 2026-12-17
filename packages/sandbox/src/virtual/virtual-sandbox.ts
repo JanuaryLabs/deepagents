@@ -84,12 +84,19 @@ export class VirtualSandboxEnvironment implements SandboxFilesEnvironment {
     return this.#handle(chat, this.#filesystem(chat));
   }
 
+  /** The chat's in-memory filesystem, made when it has none, as `open` makes it. */
+  async create(chat: SandboxContext): Promise<void> {
+    this.#filesystem(chat);
+  }
+
   /**
-   * The chat's in-memory files, made when it has none, as `open` makes them.
-   * Nothing runs to reach them, and no custom command or readiness runs.
+   * The chat's in-memory files in this environment; a chat with none
+   * rejects. Nothing runs to reach them, and no custom command or readiness
+   * runs.
    */
   async files(chat: SandboxContext): Promise<SandboxFiles> {
-    const fs = this.#filesystem(chat);
+    const fs = this.#filesystems.get(chat.chatId);
+    if (fs === undefined) throw new SandboxNotFoundError(chat.chatId);
     const sandbox = await createVirtualSandbox({
       fs,
       cwd: this.#options.cwd ?? VIRTUAL_WORKING_DIRECTORY,

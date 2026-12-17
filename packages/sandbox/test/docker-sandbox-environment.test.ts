@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   type ChatSandbox,
   type SandboxContext,
+  SandboxNotFoundError,
   SandboxNotRunningError,
 } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
@@ -755,7 +756,19 @@ describe('DockerSandboxEnvironment', () => {
     }
   });
 
-  it('creates the container of a chat that has none without starting it, and the first open starts it with the files', async () => {
+  it('rejects files of a chat that has no container with SandboxNotFoundError and creates none', async () => {
+    const namespace = uniqueNamespace();
+    const environment = new DockerSandboxEnvironment({ namespace, container });
+    try {
+      await assert.rejects(environment.files(chat('c')), SandboxNotFoundError);
+
+      assert.deepStrictEqual(await chatContainers(namespace), []);
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
+
+  it('create makes the container of a chat that has none without starting it, two creates at once make one, and the first open starts it with the files', async () => {
     const namespace = uniqueNamespace();
     await using starts = await testbed.directory();
     const environment = new DockerSandboxEnvironment({
@@ -776,11 +789,14 @@ describe('DockerSandboxEnvironment', () => {
       ],
     });
     try {
+      await Promise.all([
+        environment.create(chat('c')),
+        environment.create(chat('c')),
+      ]);
       const [first, second] = await Promise.all([
         environment.files(chat('c')),
         environment.files(chat('c')),
       ]);
-      assert.ok(first && second);
       await first.writeBinaryFile({
         path: 'first.txt',
         content: new TextEncoder().encode('one'),

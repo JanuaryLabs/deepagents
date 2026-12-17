@@ -195,6 +195,7 @@ export class DockerNotAvailableError extends DockerSandboxError {
 // @public
 export class DockerSandboxEnvironment implements StoppableSandboxEnvironment, SandboxFilesEnvironment {
     constructor(options: DockerSandboxEnvironmentOptions);
+    create(chat: SandboxContext): Promise<void>;
     delete(chat: SandboxContext): Promise<void>;
     // Warning: (ae-forgotten-export) The symbol "SandboxFiles" needs to be exported by the entry point index.d.ts
     files(chat: SandboxContext): Promise<SandboxFiles>;
