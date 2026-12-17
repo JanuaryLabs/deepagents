@@ -3,12 +3,11 @@ import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
+import { ContextEngine, user } from '@deepagents/context';
 import {
-  ContextEngine,
   SqlServerContextStore,
   type SqlServerStoreOptions,
-  user,
-} from '@deepagents/context';
+} from '@deepagents/context/sqlserver';
 
 /** Applies the store's declaration, as a host does before it opens the store. */
 async function withSqlServerContextTables(

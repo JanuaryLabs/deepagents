@@ -7,10 +7,8 @@ import {
 } from '@zukhruf/sql/sqlserver';
 import { z } from 'zod';
 
-import { assertSqlIdentifier } from '../sql-identifier.ts';
-import { bigintColumn, parseJson, parseJsonObject } from './columns.ts';
-import { declaration, fullTextDDL } from './ddl.sqlserver.ts';
-import { withSqlServerSchemaLock } from './sqlserver-schema-lock.ts';
+import { assertSqlIdentifier } from '../../sql-identifier.ts';
+import { bigintColumn, parseJson, parseJsonObject } from '../columns.ts';
 import type {
   BranchData,
   BranchInfo,
@@ -29,8 +27,10 @@ import type {
   SearchOptions,
   SearchResult,
   StoredChatData,
-} from './store.ts';
-import { ChatNotFoundError, ContextStore } from './store.ts';
+} from '../store.ts';
+import { ChatNotFoundError, ContextStore } from '../store.ts';
+import { declaration, fullTextDDL } from './ddl.sqlserver.ts';
+import { withSqlServerSchemaLock } from './sqlserver-schema-lock.ts';
 
 // Row shapes as @zukhruf/sql (mssql over tedious) returns them for ddl.sqlserver.ts: BIGINT
 // arrives as a string (see bigintColumn), INT and COUNT() as numbers, BIT as a

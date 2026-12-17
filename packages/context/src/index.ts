@@ -24,7 +24,6 @@ export * from './lib/store/postgres-store-database.ts';
 export * from './lib/store/postgres-transaction.ts';
 export * from './lib/store/postgres.store.ts';
 export * from './lib/store/sqlite.store.ts';
-export * from './lib/store/sqlserver.store.ts';
 export * from './lib/store/store.ts';
 export * from './lib/stream-buffer.ts';
 export * from './lib/stream/change-source.ts';

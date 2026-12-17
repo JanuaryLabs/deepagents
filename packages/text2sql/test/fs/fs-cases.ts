@@ -4,7 +4,8 @@ import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 
-import { MssqlFs, PostgresFs, SqliteFs } from '@deepagents/text2sql';
+import { PostgresFs, SqliteFs } from '@deepagents/text2sql';
+import { MssqlFs } from '@deepagents/text2sql/sqlserver';
 
 /** A file system rooted at `/` over a fresh database; disposal closes it, then drops the database. */
 export interface OpenFs extends AsyncDisposable {

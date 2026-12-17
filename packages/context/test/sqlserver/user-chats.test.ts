@@ -6,12 +6,14 @@ import assert from 'node:assert';
 
 import {
   ContextEngine,
-  SqlServerContextStore,
-  type SqlServerStoreOptions,
   XmlRenderer,
   assistantText,
   user,
 } from '@deepagents/context';
+import {
+  SqlServerContextStore,
+  type SqlServerStoreOptions,
+} from '@deepagents/context/sqlserver';
 
 import { buildSandbox } from '../helpers/build-sandbox.ts';
 import { waitForFtsReady } from './wait-for-fts-ready.ts';

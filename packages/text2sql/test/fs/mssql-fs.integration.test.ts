@@ -5,7 +5,7 @@ import { SqlServer } from '@zukhruf/testing/sqlserver';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { MssqlFs } from '@deepagents/text2sql';
+import { MssqlFs } from '@deepagents/text2sql/sqlserver';
 
 const testSqlServer = new SqlServer({ environment: process.env });
 

@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import {
   SqlServerContextStore,
   type SqlServerStoreOptions,
-} from '@deepagents/context';
+} from '@deepagents/context/sqlserver';
 
 import { waitForFtsReady } from './wait-for-fts-ready.ts';
 

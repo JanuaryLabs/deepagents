@@ -350,9 +350,10 @@ async #useTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
 
 ## SQL Server adapter
 
-The `SqlServerContextStore` runs its SQL on the host's `SqlServerQueryable`
-(a `SqlServerDataSource` of `@zukhruf/sql/sqlserver`). Its search queries use
-full-text search when installed and `LIKE` otherwise.
+The `SqlServerContextStore` of `@deepagents/context/sqlserver` runs its SQL on
+the host's `SqlServerQueryable` (a `SqlServerDataSource` of
+`@zukhruf/sql/sqlserver`). Its search queries use full-text search when
+installed and `LIKE` otherwise.
 
 ### Graceful FTS degradation
 
@@ -365,7 +366,7 @@ SELECT CAST(SERVERPROPERTY('IsFullTextInstalled') AS INT) as ftsInstalled
 If the result is `1`, the store searches with `CONTAINSTABLE`; otherwise it uses
 `LIKE`. Errors from the check or search propagate to the caller.
 
-**Source:** `searchMessages` in `packages/context/src/lib/store/sqlserver.store.ts`.
+**Source:** `searchMessages` in `packages/context/src/lib/store/sqlserver/sqlserver.store.ts`.
 
 ## Schema design
 

@@ -27,8 +27,6 @@ import type { QueryResultRow } from 'pg';
 import { Rows } from '@zukhruf/schema-drift';
 import type { SandboxTools } from '@deepagents/sandbox';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
-import type { SqlServerDeclaration } from '@zukhruf/schema-drift/sqlserver';
-import { SqlServerQueryable } from '@zukhruf/sql/sqlserver';
 import { StopCondition } from 'ai';
 import { streamText } from 'ai';
 import { StreamTextResult } from 'ai';
@@ -1706,66 +1704,6 @@ export class SqliteStreamStore extends StreamStore {
         stream: StreamData;
         created: boolean;
     }>;
-}
-
-// @public
-export class SqlServerContextStore extends ContextStore {
-    // (undocumented)
-    addMessage(message: MessageData): Promise<void>;
-    // (undocumented)
-    createBranch(branch: BranchData): Promise<void>;
-    // (undocumented)
-    createChat(chat: ChatData): Promise<StoredChatData>;
-    // (undocumented)
-    createCheckpoint(checkpoint: CheckpointData): Promise<void>;
-    static declaration(schema?: string): SqlServerDeclaration;
-    // (undocumented)
-    deleteChat(chatId: string, options?: DeleteChatOptions): Promise<boolean>;
-    // (undocumented)
-    deleteCheckpoint(chatId: string, name: string): Promise<void>;
-    // (undocumented)
-    getActiveBranch(chatId: string): Promise<BranchData | undefined>;
-    // (undocumented)
-    getBranch(chatId: string, name: string): Promise<BranchData | undefined>;
-    // (undocumented)
-    getChat(chatId: string): Promise<StoredChatData | undefined>;
-    // (undocumented)
-    getCheckpoint(chatId: string, name: string): Promise<CheckpointData | undefined>;
-    // (undocumented)
-    getGraph(chatId: string): Promise<GraphData>;
-    // (undocumented)
-    getMessage(messageId: string): Promise<MessageData | undefined>;
-    // (undocumented)
-    getMessageChain(headId: string): Promise<MessageData[]>;
-    // (undocumented)
-    getMessages(chatId: string): Promise<MessageData[]>;
-    // (undocumented)
-    hasChildren(messageId: string): Promise<boolean>;
-    // (undocumented)
-    listBranches(chatId: string): Promise<BranchInfo[]>;
-    // (undocumented)
-    listChats(options?: ListChatsOptions): Promise<ChatInfo[]>;
-    // (undocumented)
-    listCheckpoints(chatId: string): Promise<CheckpointInfo[]>;
-    static open(options: SqlServerStoreOptions): Promise<SqlServerContextStore>;
-    // (undocumented)
-    searchMessages(chatId: string, query: string, options?: SearchOptions): Promise<SearchResult[]>;
-    // (undocumented)
-    setActiveBranch(chatId: string, branchId: string): Promise<void>;
-    // (undocumented)
-    setMessageParent(messageId: string, parentId: string | null): Promise<void>;
-    // (undocumented)
-    updateBranchHead(branchId: string, messageId: string | null, expectedHeadMessageId: string | null): Promise<boolean>;
-    // (undocumented)
-    updateChat(chatId: string, update: ChatUpdater): Promise<StoredChatData>;
-    // (undocumented)
-    upsertChat(chat: ChatData): Promise<StoredChatData>;
-}
-
-// @public (undocumented)
-export interface SqlServerStoreOptions {
-    queryable: SqlServerQueryable;
-    schema?: string;
 }
 
 // @public

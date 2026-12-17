@@ -155,7 +155,8 @@ Enterprise persistence with Microsoft SQL Server.
 ```typescript
 import { SqlServerDataSource } from '@zukhruf/sql/sqlserver';
 
-import { ContextEngine, SqlServerContextStore } from '@deepagents/context';
+import { ContextEngine } from '@deepagents/context';
+import { SqlServerContextStore } from '@deepagents/context/sqlserver';
 
 await using dataSource = new SqlServerDataSource({
   server: 'localhost',
@@ -183,7 +184,8 @@ const context = new ContextEngine({
 
 **Requirements:**
 
-- `npm install @zukhruf/sql mssql`
+- `npm install @zukhruf/sql mssql`: `mssql` is an optional peer that only
+  `@deepagents/context/sqlserver` loads
 - SQL Server 2025 or Azure SQL
 
 **Features:**
@@ -863,7 +865,7 @@ See the built-in implementations for reference:
 
 - `packages/context/src/lib/store/sqlite.store.ts`
 - `packages/context/src/lib/store/postgres.store.ts`
-- `packages/context/src/lib/store/sqlserver.store.ts`
+- `packages/context/src/lib/store/sqlserver/sqlserver.store.ts`
 
 ## Next steps
 

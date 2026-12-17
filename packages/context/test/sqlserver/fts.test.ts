@@ -3,12 +3,11 @@ import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
+import { ContextEngine, user } from '@deepagents/context';
 import {
-  ContextEngine,
   SqlServerContextStore,
   type SqlServerStoreOptions,
-  user,
-} from '@deepagents/context';
+} from '@deepagents/context/sqlserver';
 
 import { waitForFtsReady } from './wait-for-fts-ready.ts';
 

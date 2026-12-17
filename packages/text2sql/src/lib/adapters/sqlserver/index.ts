@@ -12,6 +12,7 @@ import { SqlServer } from './sqlserver.ts';
 import { SqlServerTableGrounding } from './table.sqlserver.grounding.ts';
 import { SqlServerViewGrounding } from './view.sqlserver.grounding.ts';
 
+export * from '../../fs/mssql/mssql-fs.ts';
 export * from './sqlserver.ts';
 export { textPolicy } from './sqlserver.sql-policy.ts';
 export {

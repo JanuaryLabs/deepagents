@@ -23,8 +23,6 @@ import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { RmOptions } from 'just-bash';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { SqlLanguage } from 'sql-formatter';
-import type { SqlServerDeclaration } from '@zukhruf/schema-drift/sqlserver';
-import type { SqlServerQueryable } from '@zukhruf/sql/sqlserver';
 import { z } from 'zod';
 
 // @public (undocumented)
@@ -395,14 +393,27 @@ export function jsonCodec<T>(schema: z.ZodType<T>): Codec<T>;
 export function matchesFilter(tableName: string, filter: TablesFilter): boolean;
 
 // @public (undocumented)
-export class MssqlFs implements IFileSystem {
+export type OnProgress = (progress: IntrospectionProgress) => void;
+
+// @public
+export class Point<T> {
+    // Warning: (ae-forgotten-export) The symbol "PointData" needs to be exported by the entry point index.d.ts
+    constructor(data: PointData, codec: Codec<T>, persist: () => Promise<void>);
+    commit(): Promise<void>;
+    isCommitted(): boolean;
+    through(input: unknown, compute: () => Promise<T>): Promise<T>;
+    values(): T[];
+}
+
+// @public (undocumented)
+export class PostgresFs implements IFileSystem {
     // (undocumented)
     appendFile(filePath: string, content: FileContent, options?: WriteFileOptions_2 | BufferEncoding_2): Promise<void>;
     // (undocumented)
     chmod(filePath: string, mode: number): Promise<void>;
     // (undocumented)
     cp(src: string, dest: string, options?: CpOptions): Promise<void>;
-    static declaration(schema?: string): SqlServerDeclaration;
+    static declaration(schema?: string): PostgresDeclaration;
     // (undocumented)
     exists(filePath: string): Promise<boolean>;
     // (undocumented)
@@ -417,7 +428,7 @@ export class MssqlFs implements IFileSystem {
     mkdir(dirPath: string, options?: MkdirOptions): Promise<void>;
     // (undocumented)
     mv(src: string, dest: string): Promise<void>;
-    static open(options: MssqlFsOptions): Promise<MssqlFs>;
+    static open(options: PostgresFsOptions): Promise<PostgresFs>;
     // (undocumented)
     readdir(dirPath: string): Promise<string[]>;
     // Warning: (ae-forgotten-export) The symbol "DirentEntry_2" needs to be exported by the entry point index.d.ts
@@ -448,83 +459,6 @@ export class MssqlFs implements IFileSystem {
     //
     // (undocumented)
     writeFile(filePath: string, content: FileContent, options?: WriteFileOptions_2 | BufferEncoding_2): Promise<void>;
-}
-
-// @public (undocumented)
-export interface MssqlFsOptions {
-    chunkSize?: number;
-    queryable: SqlServerQueryable;
-    root: string;
-    schema?: string;
-}
-
-// @public (undocumented)
-export type OnProgress = (progress: IntrospectionProgress) => void;
-
-// @public
-export class Point<T> {
-    // Warning: (ae-forgotten-export) The symbol "PointData" needs to be exported by the entry point index.d.ts
-    constructor(data: PointData, codec: Codec<T>, persist: () => Promise<void>);
-    commit(): Promise<void>;
-    isCommitted(): boolean;
-    through(input: unknown, compute: () => Promise<T>): Promise<T>;
-    values(): T[];
-}
-
-// @public (undocumented)
-export class PostgresFs implements IFileSystem {
-    // (undocumented)
-    appendFile(filePath: string, content: FileContent, options?: WriteFileOptions_3 | BufferEncoding_2): Promise<void>;
-    // (undocumented)
-    chmod(filePath: string, mode: number): Promise<void>;
-    // (undocumented)
-    cp(src: string, dest: string, options?: CpOptions): Promise<void>;
-    static declaration(schema?: string): PostgresDeclaration;
-    // (undocumented)
-    exists(filePath: string): Promise<boolean>;
-    // (undocumented)
-    getAllPaths(): string[];
-    // (undocumented)
-    getAllPathsAsync(): Promise<string[]>;
-    // (undocumented)
-    link(existingPath: string, newPath: string): Promise<void>;
-    // (undocumented)
-    lstat(filePath: string): Promise<FsStat>;
-    // (undocumented)
-    mkdir(dirPath: string, options?: MkdirOptions): Promise<void>;
-    // (undocumented)
-    mv(src: string, dest: string): Promise<void>;
-    static open(options: PostgresFsOptions): Promise<PostgresFs>;
-    // (undocumented)
-    readdir(dirPath: string): Promise<string[]>;
-    // Warning: (ae-forgotten-export) The symbol "DirentEntry_3" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    readdirWithFileTypes(dirPath: string): Promise<DirentEntry_3[]>;
-    // Warning: (ae-forgotten-export) The symbol "ReadFileOptions_3" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    readFile(filePath: string, options?: ReadFileOptions_3 | BufferEncoding_2): Promise<string>;
-    // (undocumented)
-    readFileBuffer(filePath: string): Promise<Uint8Array>;
-    // (undocumented)
-    readlink(linkPath: string): Promise<string>;
-    // (undocumented)
-    realpath(filePath: string): Promise<string>;
-    // (undocumented)
-    resolvePath(base: string, relativePath: string): string;
-    // (undocumented)
-    rm(filePath: string, options?: RmOptions): Promise<void>;
-    // (undocumented)
-    stat(filePath: string): Promise<FsStat>;
-    // (undocumented)
-    symlink(target: string, linkPath: string): Promise<void>;
-    // (undocumented)
-    utimes(filePath: string, _atime: Date, mtime: Date): Promise<void>;
-    // Warning: (ae-forgotten-export) The symbol "WriteFileOptions_3" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    writeFile(filePath: string, content: FileContent, options?: WriteFileOptions_3 | BufferEncoding_2): Promise<void>;
 }
 
 // @public (undocumented)
@@ -572,7 +506,7 @@ export function repairSqlCommand(command: string): string;
 export class ScopedFs implements IFileSystem {
     constructor(options: ScopedFsOptions);
     // (undocumented)
-    appendFile(path: string, content: FileContent, options?: WriteFileOptions_4 | BufferEncoding_3): Promise<void>;
+    appendFile(path: string, content: FileContent, options?: WriteFileOptions_3 | BufferEncoding_3): Promise<void>;
     // (undocumented)
     chmod(path: string, mode: number): Promise<void>;
     // (undocumented)
@@ -591,14 +525,14 @@ export class ScopedFs implements IFileSystem {
     mv(src: string, dest: string): Promise<void>;
     // (undocumented)
     readdir(path: string): Promise<string[]>;
-    // Warning: (ae-forgotten-export) The symbol "DirentEntry_4" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "DirentEntry_3" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
-    readdirWithFileTypes(path: string): Promise<DirentEntry_4[]>;
-    // Warning: (ae-forgotten-export) The symbol "ReadFileOptions_4" needs to be exported by the entry point index.d.ts
+    readdirWithFileTypes(path: string): Promise<DirentEntry_3[]>;
+    // Warning: (ae-forgotten-export) The symbol "ReadFileOptions_3" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
-    readFile(path: string, options?: ReadFileOptions_4 | BufferEncoding_3): Promise<string>;
+    readFile(path: string, options?: ReadFileOptions_3 | BufferEncoding_3): Promise<string>;
     // (undocumented)
     readFileBuffer(path: string): Promise<Uint8Array>;
     // (undocumented)
@@ -615,11 +549,11 @@ export class ScopedFs implements IFileSystem {
     symlink(target: string, linkPath: string): Promise<void>;
     // (undocumented)
     utimes(path: string, atime: Date, mtime: Date): Promise<void>;
-    // Warning: (ae-forgotten-export) The symbol "WriteFileOptions_4" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "WriteFileOptions_3" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "BufferEncoding_3" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
-    writeFile(path: string, content: FileContent, options?: WriteFileOptions_4 | BufferEncoding_3): Promise<void>;
+    writeFile(path: string, content: FileContent, options?: WriteFileOptions_3 | BufferEncoding_3): Promise<void>;
 }
 
 // @public (undocumented)

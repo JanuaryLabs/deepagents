@@ -1,6 +1,6 @@
 import { SqlServerDeclaration } from '@zukhruf/schema-drift/sqlserver';
 
-import { assertSqlIdentifier } from '../sql-identifier.ts';
+import { assertSqlIdentifier } from '../../sql-identifier.ts';
 
 /**
  * The schema, tables and indexes of the SQL Server context store, with the

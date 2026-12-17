@@ -10,10 +10,12 @@ import {
   PostgresContextStore,
   PostgresStoreDatabase,
   type PostgresStoreOptions,
-  SqlServerContextStore,
-  type SqlServerStoreOptions,
   SqliteContextStore,
 } from '@deepagents/context';
+import {
+  SqlServerContextStore,
+  type SqlServerStoreOptions,
+} from '@deepagents/context/sqlserver';
 
 import { waitForFtsReady } from '../sqlserver/wait-for-fts-ready.ts';
 

@@ -4,9 +4,18 @@
 
 ```ts
 
+import type { BufferEncoding as BufferEncoding_2 } from 'just-bash';
 import type { ContextFragment } from '@deepagents/context';
+import type { CpOptions } from 'just-bash';
+import type { FileContent } from 'just-bash';
 import type { FragmentObject } from '@deepagents/context';
+import type { FsStat } from 'just-bash';
+import type { IFileSystem } from 'just-bash';
+import type { MkdirOptions } from 'just-bash';
+import type { RmOptions } from 'just-bash';
 import { SqlLanguage } from 'sql-formatter';
+import type { SqlServerDeclaration } from '@zukhruf/schema-drift/sqlserver';
+import type { SqlServerQueryable } from '@zukhruf/sql/sqlserver';
 import { z } from 'zod';
 
 // Warning: (ae-forgotten-export) The symbol "Adapter" needs to be exported by the entry point index.d.ts
@@ -74,6 +83,70 @@ export function indexes(): (adapter: Adapter) => SqlServerIndexesGrounding;
 //
 // @public (undocumented)
 export function info(): (adapter: Adapter) => SqlServerInfoGrounding;
+
+// @public (undocumented)
+export class MssqlFs implements IFileSystem {
+    // (undocumented)
+    appendFile(filePath: string, content: FileContent, options?: WriteFileOptions | BufferEncoding_2): Promise<void>;
+    // (undocumented)
+    chmod(filePath: string, mode: number): Promise<void>;
+    // (undocumented)
+    cp(src: string, dest: string, options?: CpOptions): Promise<void>;
+    static declaration(schema?: string): SqlServerDeclaration;
+    // (undocumented)
+    exists(filePath: string): Promise<boolean>;
+    // (undocumented)
+    getAllPaths(): string[];
+    // (undocumented)
+    getAllPathsAsync(): Promise<string[]>;
+    // (undocumented)
+    link(existingPath: string, newPath: string): Promise<void>;
+    // (undocumented)
+    lstat(filePath: string): Promise<FsStat>;
+    // (undocumented)
+    mkdir(dirPath: string, options?: MkdirOptions): Promise<void>;
+    // (undocumented)
+    mv(src: string, dest: string): Promise<void>;
+    static open(options: MssqlFsOptions): Promise<MssqlFs>;
+    // (undocumented)
+    readdir(dirPath: string): Promise<string[]>;
+    // Warning: (ae-forgotten-export) The symbol "DirentEntry" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    readdirWithFileTypes(dirPath: string): Promise<DirentEntry[]>;
+    // Warning: (ae-forgotten-export) The symbol "ReadFileOptions" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    readFile(filePath: string, options?: ReadFileOptions | BufferEncoding_2): Promise<string>;
+    // (undocumented)
+    readFileBuffer(filePath: string): Promise<Uint8Array>;
+    // (undocumented)
+    readlink(linkPath: string): Promise<string>;
+    // (undocumented)
+    realpath(filePath: string): Promise<string>;
+    // (undocumented)
+    resolvePath(base: string, relativePath: string): string;
+    // (undocumented)
+    rm(filePath: string, options?: RmOptions): Promise<void>;
+    // (undocumented)
+    stat(filePath: string): Promise<FsStat>;
+    // (undocumented)
+    symlink(target: string, linkPath: string): Promise<void>;
+    // (undocumented)
+    utimes(filePath: string, _atime: Date, mtime: Date): Promise<void>;
+    // Warning: (ae-forgotten-export) The symbol "WriteFileOptions" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    writeFile(filePath: string, content: FileContent, options?: WriteFileOptions | BufferEncoding_2): Promise<void>;
+}
+
+// @public (undocumented)
+export interface MssqlFsOptions {
+    chunkSize?: number;
+    queryable: SqlServerQueryable;
+    root: string;
+    schema?: string;
+}
 
 // @public
 export class NoRemoteOperators implements Rule<PlanOperators> {

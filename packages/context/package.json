@@ -27,6 +27,11 @@
       "import": "./dist/browser.js",
       "default": "./dist/browser.js"
     },
+    "./sqlserver": {
+      "types": "./dist/lib/store/sqlserver/index.d.ts",
+      "import": "./dist/lib/store/sqlserver/index.js",
+      "default": "./dist/lib/store/sqlserver/index.js"
+    },
     "./tracing": {
       "types": "./dist/lib/tracing/index.d.ts",
       "import": "./dist/lib/tracing/index.js",
@@ -84,9 +89,13 @@
     "msw": "^3.0.8"
   },
   "peerDependencies": {
+    "mssql": "^12.8.5",
     "pg": "^8.22.0"
   },
   "peerDependenciesMeta": {
+    "mssql": {
+      "optional": true
+    },
     "pg": {
       "optional": true
     }
