@@ -13,6 +13,8 @@ eve reports `occurrence.failed` only from its Vercel consumer; with this provide
 
 Update 2026-12-17 (owner ruling, #8799 step 6a): eve 1.16.0 gives a custom schedule provider its delivery target only inside a schedule management operation (no boot-time entry; its consumer route serves Vercel only), so a replica fires schedules only after such an operation ran on it, and after a full restart occurrences wait until the next one. The owner accepted this gap (option A) instead of a scheduler of our own, and chose not to report it upstream.
 
+Update 2026-12-17 (owner ruling, #8799 C1): existing-conversation schedule targets are dropped. On eve every occurrence starts its own new session through our channel: eve 1.16.0 wraps the schedule run's runtime so it can only start fresh sessions (`node_modules/eve/dist/src/channel/schedule.js`; `providers-retries-delivery.mdx:53`). Still open: `deepagentsChannel` has no `receive` hook yet (`src/channel/deepagents-channel.ts:271`), so no schedule can target our channel; a follow-up adds it.
+
 ## Context
 
 eve has two kinds of schedules:
