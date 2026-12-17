@@ -72,6 +72,13 @@ is set and not empty, else `~/.claude`. It reads only the object you pass, so th
 store still never reads the home folder or the environment itself
 ([ADR 0005](./docs/adr/0005-a-store-takes-its-root-path-and-never-reads-home-or-env.md)).
 
+A hook or a CLI that needs only the path imports it from the `root` subpath,
+whose module graph is `node:path` alone:
+
+```ts
+import { claudeCodeRoot } from '@deepagents/trajectory/root';
+```
+
 ## Read a whole session after a /clear
 
 ```ts

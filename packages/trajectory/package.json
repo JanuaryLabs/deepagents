@@ -21,6 +21,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./root": {
+      "types": "./dist/claude-code/root.d.ts",
+      "import": "./dist/claude-code/root.js",
+      "default": "./dist/claude-code/root.js"
     }
   },
   "files": [

@@ -2,6 +2,7 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 
 import { claudeCodeRoot } from '@deepagents/trajectory';
+import { claudeCodeRoot as claudeCodeRootFromSubpath } from '@deepagents/trajectory/root';
 
 void test.each(
   [
@@ -49,4 +50,11 @@ test('extra environment variables do not change the root', () => {
   };
 
   assert.equal(claudeCodeRoot(env), '/srv/claude');
+});
+
+test('the root subpath gives the same claudeCodeRoot as the package entry', () => {
+  const env = { HOME: '/home/ada' };
+
+  assert.equal(claudeCodeRootFromSubpath, claudeCodeRoot);
+  assert.equal(claudeCodeRootFromSubpath(env), '/home/ada/.claude');
 });

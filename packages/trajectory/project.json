@@ -14,7 +14,19 @@
     },
     "build-lib": {
       "executor": "@nx/esbuild:esbuild",
-      "outputs": ["{options.outputPath}"]
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "additionalEntryPoints": [
+          "packages/trajectory/src/claude-code/root.ts"
+        ],
+        "esbuildOptions": {
+          "splitting": true,
+          "loader": {
+            ".txt": "text",
+            ".md": "text"
+          }
+        }
+      }
     },
     "build-cli": {
       "executor": "@nx/esbuild:esbuild",
