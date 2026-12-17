@@ -2,6 +2,8 @@
 
 Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved). Records the owner's decision 2 of 2026-12-16.
 
+Update 2026-12-17 (owner ruling): the rename does not happen. The old engine is not deleted and keeps the name `@deepagents/agent`; this package keeps the name `@deepagents/eve`. Both engines stay, and Meddit stays on the old one. The decision and consequences below describe the plan as accepted on 2026-12-16.
+
 ## Context
 
 While both engines exist, they need two names: `@deepagents/agent` is the old engine and has consumers on npm (Meddit on 7.110.1, dynamic-subagents, the demos). When the old engine is deleted (plan step 10), one of two things happens to the name `@deepagents/agent`: it is retired, or it points at the eve host.

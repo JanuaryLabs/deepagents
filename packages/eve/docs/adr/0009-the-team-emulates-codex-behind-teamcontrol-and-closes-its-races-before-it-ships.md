@@ -2,6 +2,8 @@
 
 Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved). Records the owner's decision 1 of 2026-12-16: option B.
 
+Update 2026-12-17 (owner ruling): the old engine is not deleted, so `control-plane/**` and `mailbox/coordinator.ts` stay.
+
 ## Context
 
 `@deepagents/team` holds the Codex collaboration tools; they call the six verbs of `TeamControl` (`packages/team/src/team-control.ts`): `spawn`, `sendMessage`, `followupTask`, `listAgents`, `interruptAgent`, `waitForMailbox`. Team ADR 0002 names `TeamControl` the team's only seam and expects a second implementer on eve.

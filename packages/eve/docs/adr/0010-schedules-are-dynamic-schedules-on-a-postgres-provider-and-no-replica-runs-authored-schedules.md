@@ -17,6 +17,8 @@ Update 2026-12-17 (owner ruling, #8799 C1): existing-conversation schedule targe
 
 Update 2026-12-17 (#8978): `deepagentsChannel` has its `receive` hook, so a schedule's `run` reaches our channel with `to(deepagents, {}).send(message)`. The new chat belongs to the send's `auth.principalId`, which eve sets to the schedule's revalidated creator, never to anything in the target. Its chat id is the v5 UUID of that principal and the send's `idempotencyKey`, which eve derives from the occurrence, so a redelivered occurrence reaches the chat its first delivery started. The hook sends first and registers the chat in the mirror after, the reverse of ADR 0006's create, register, send: on the schedule path eve gives `create()` a random continuation token, so a retry that created first would start a second session, while a send with the occurrence's key reaches the first one. `register` follows the session from line 0, so the scheduled message and its answer are projected all the same; the chat is not in `/history` until it is registered. The receive context has no `describe()`, so the hook names the agent from the client's `GET /eve/v1/info` (`agent.name`), which a probe showed equal to `describe().name`. `test/schedules.integration.test.ts` pins it: an invoked occurrence whose first attempt fails after its send is delivered twice and leaves one chat in its creator's `/history`, with the scheduled message and an answer.
 
+Update 2026-12-17 (owner ruling): the old engine is not deleted. Two queues stay side by side for good: pg-boss under the old engine, eve's schedules here.
+
 ## Context
 
 eve has two kinds of schedules:

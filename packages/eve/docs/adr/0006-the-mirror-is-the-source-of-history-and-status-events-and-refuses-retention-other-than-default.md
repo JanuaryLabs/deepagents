@@ -43,6 +43,8 @@ Update 2026-12-17 (#8799 step 4b-c3): the channel's contract gaps needed four mi
 - A message-id map, `eve_mirror_messages` (`message`, `admit`, `consumed`): per person's message the channel sent, the client's message id, a SHA-256 of its parts, eve's delivery id and, once consumed, eve's turn id. eve remembers idempotency keys but names no turn for a repeat, and forgets a key after 1,024 newer ones.
 - `supersede(conversation, turnId)` only marks the turn on its registry row (`superseding`). The leader hides the exchange when it commits the session's next completed compaction (`context.settled`, `kind: 'compaction'`, `outcome: 'completed'`): in the line's transaction it re-parents the next person's message after the exchange onto the parent of the turn's user message, as the regenerate strategy drops the exchange from eve's history, and clears the mark. A compaction that fails records nothing (probed: eve settles the model call and the turn `failed`, with no `context.*` fact), so the read keeps the exchange beside the failed turn; the mark waits for the next completed compaction, which the regenerate mark makes on the next message.
 
+Update 2026-12-17 (owner ruling): the old engine is not deleted, so `runtime/conversation-status/**` and the session operations of `AgentRuntime` stay, and the parity test stays two copies.
+
 ## Context
 
 eve 1.16.0 has no session list, no title, archive or delete route, and no cross-session feed (`channels/eve.mdx` route table; probe-mirror). Our UI needs all of them: `/history`, the session read, `/events` with `ConversationStatusEvent` (`@deepagents/sessions`).

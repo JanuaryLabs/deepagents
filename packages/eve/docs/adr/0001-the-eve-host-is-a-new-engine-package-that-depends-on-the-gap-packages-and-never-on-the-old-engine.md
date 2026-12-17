@@ -4,6 +4,8 @@ Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs a
 
 Update 2026-12-17 (#8799 step 4b-a): the delete saga's strike-2 item is #8856, and it waits for the old engine's deletion at step 10, not for a third consumer: the source copy is deleted with the engine, so no third copy comes.
 
+Update 2026-12-17 (owner ruling): the old engine is not deleted. Step 10 is dropped, so `@deepagents/agent` stays beside this package with its name, Meddit stays on it, and the `engine:legacy` tag and its constraints stay. The rule that neither package imports the other still holds. The delete saga stays at strike 2 with both copies; #8856 no longer waits for a deletion.
+
 ## Context
 
 The owner ruled on 2026-12-06 that eve is the backbone and we fill its gaps (#7360), and on 2026-12-16 that two engines exist only while migrating, with Meddit moving last (#8732, #8772). The split of #8732 left the old engine in `@deepagents/agent` (`scope:engine`) and the gap layer in `@deepagents/sessions`, `@deepagents/team` and `@deepagents/providers` (`scope:gap`), with a lint constraint that a gap project depends on no engine project (`eslint.config.mjs:96-97`, sessions ADR 0001).
