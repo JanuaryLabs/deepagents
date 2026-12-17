@@ -3,18 +3,44 @@
   "version": "6.2.0",
   "private": true,
   "type": "module",
-  "description": "Runnable Zukhruf Scheduled Tasks showcase managed from the DevTool, backed by pg-boss and PGlite.",
+  "description": "An eve agent that schedules a person's tasks, each occurrence starting a new chat for its creator.",
+  "imports": {
+    "#world": "./world/index.ts"
+  },
+  "scripts": {
+    "setup": "node setup.ts",
+    "eve:build": "eve build",
+    "eve:start": "eve start",
+    "mirror": "node mirror.ts",
+    "test": "node --test --no-warnings schedules.integration.test.ts"
+  },
+  "nx": {
+    "targets": {
+      "test": {
+        "dependsOn": [
+          "^build"
+        ]
+      }
+    }
+  },
   "dependencies": {
-    "@deepagents/agent": "*",
     "@deepagents/context": "*",
-    "@deepagents/devtool": "*",
+    "@deepagents/eve": "*",
     "@deepagents/providers": "*",
-    "@deepagents/sandbox": "*",
+    "@deepagents/sessions": "*",
+    "@zukhruf/mutex": "^0.8.632",
+    "@zukhruf/sql": "^0.8.632",
+    "eve": "1.16.0",
     "just-bash": "^3.6.4",
-    "pg-boss": "^12.40.0"
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@hono/node-server": "^2.0.10",
-    "hono": "^4.12.33"
+    "@ai-sdk/provider": "^4.0.42",
+    "@deepagents/eve-testing": "*",
+    "@types/pg": "^8.23.1",
+    "@zukhruf/process": "^0.8.632",
+    "@zukhruf/testing": "^0.8.632",
+    "ai": "^7.1.8"
   }
 }

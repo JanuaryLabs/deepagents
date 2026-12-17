@@ -7,21 +7,22 @@
     "types": ["node"]
   },
   "include": ["**/*.ts"],
+  "exclude": ["dist", ".eve"],
   "references": [
-    {
-      "path": "../../packages/devtool/host"
-    },
     {
       "path": "../../packages/context"
     },
     {
-      "path": "../../packages/agent"
+      "path": "../../packages/eve"
     },
     {
-      "path": "../../packages/sandbox"
+      "path": "../../packages/eve-testing"
     },
     {
       "path": "../../packages/providers"
+    },
+    {
+      "path": "../../packages/sessions"
     }
   ]
 }
