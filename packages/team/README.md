@@ -31,7 +31,7 @@ export default defineStack(async (resources) => {
 });
 ```
 
-This is `demo/zukhruf-research-bot/stack.ts` with its imports split. The root agent's `subagents` are the agent types `spawn_agent` offers.
+This is the old engine's team wiring that `demo/zukhruf-research-bot` used before it moved to eve, with its imports split. The root agent's `subagents` are the agent types `spawn_agent` offers.
 
 ## Run the team on an engine
 

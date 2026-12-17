@@ -3,24 +3,46 @@
   "version": "6.2.0",
   "private": true,
   "type": "module",
-  "description": "Asynchronous multi-agent research bot on Zukhruf: a root spawns a planner, the planner spawns independent web researchers, and findings return through durable mailboxes.",
-  "dependencies": {
-    "@ai-sdk/openai": "^4.0.137",
-    "@deepagents/agent": "*",
-    "@deepagents/context": "*",
-    "@deepagents/devtool": "*",
-    "@deepagents/sandbox": "*",
-    "@deepagents/team": "*",
-    "ai": "^7.1.8",
-    "just-bash": "^3.6.4",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@hono/node-server": "^2.0.10",
-    "hono": "^4.12.33"
+  "description": "Asynchronous multi-agent research bot on self-hosted eve: a root spawns a planner, the planner spawns independent web researchers, and findings return through durable mailboxes.",
+  "imports": {
+    "#world": "./world/index.ts"
   },
   "scripts": {
-    "start": "node --env-file=../../.env server.ts",
-    "prestart": "cd ../.. && nx run @deepagents/devtool:build"
+    "setup": "node setup.ts",
+    "eve:build": "eve build",
+    "eve:start": "eve start",
+    "mirror": "node mirror.ts",
+    "test": "node --test --no-warnings research-bot.integration.test.ts"
+  },
+  "nx": {
+    "targets": {
+      "test": {
+        "dependsOn": [
+          "^build"
+        ]
+      }
+    }
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "^4.0.137",
+    "@deepagents/context": "*",
+    "@deepagents/eve": "*",
+    "@deepagents/sessions": "*",
+    "@deepagents/team": "*",
+    "@zukhruf/mutex": "^0.8.634",
+    "@zukhruf/sql": "^0.8.634",
+    "eve": "1.16.0",
+    "just-bash": "^3.6.4",
+    "p-memoize": "^9.0.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@ai-sdk/provider": "^4.0.42",
+    "@deepagents/eve-testing": "*",
+    "@types/pg": "^8.23.1",
+    "@zukhruf/process": "^0.8.634",
+    "@zukhruf/testing": "^0.8.634",
+    "ai": "^7.1.8",
+    "zod": "^4.6.7"
   }
 }
