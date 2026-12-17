@@ -77,7 +77,9 @@ function recordedFeed(mirror: SessionMirror) {
   const stop = new AbortController();
   const events: ConversationStatusEvent[] = [];
   const reading = (async () => {
-    for await (const event of mirror.subscribe(stop.signal)) events.push(event);
+    for await (const event of await mirror.subscribe(stop.signal)) {
+      events.push(event);
+    }
   })();
   return {
     events,
@@ -440,7 +442,7 @@ test('the mirror neither registers nor reads a deleted chat', async (t) => {
   await assert.rejects(mirror.read(deleted), ConversationNotFoundError);
 });
 
-test('the mirror names a session, its latest turn and each turn by our id, and supersede hides a regenerated exchange from the read', async (t) => {
+test('the mirror names a session, its agent, its latest turn and each turn by our id, and supersede alone hides nothing while eve compacts nothing', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
   await using app = await builtApp(
@@ -467,7 +469,10 @@ test('the mirror names a session, its latest turn and each turn by our id, and s
       signal: t.signal,
     });
 
-  assert.deepEqual(await mirror.session(chat), { sessionId: session.id });
+  assert.deepEqual(await mirror.session(chat), {
+    sessionId: session.id,
+    agentName,
+  });
   await session.send('first');
   await fed(2);
   await session.send('second');
@@ -485,6 +490,7 @@ test('the mirror names a session, its latest turn and each turn by our id, and s
   };
   assert.deepEqual(await mirror.session(chat), {
     sessionId: session.id,
+    agentName,
     latest,
   });
   assert.equal(
@@ -505,17 +511,9 @@ test('the mirror names a session, its latest turn and each turn by our id, and s
     await assert.rejects(call, ConversationNotFoundError);
   }
 
+  // The exchange leaves the read when eve's compaction drops it (the
+  // regenerate tests); this agent has no regenerate strategy, so it stays.
   await mirror.supersede(chat, latest.turnId);
-  assert.deepEqual(
-    (await mirror.read(chat)).messages.map((message) => [
-      message.role,
-      messageText(message),
-    ]),
-    [
-      ['user', 'first'],
-      ['assistant', 'word 0 '],
-    ],
-  );
   await session.send('second again');
   await fed(6);
 
@@ -525,13 +523,15 @@ test('the mirror names a session, its latest turn and each turn by our id, and s
     [
       ['user', 'first'],
       ['assistant', 'word 0 '],
+      ['user', 'second'],
+      ['assistant', 'word 0 '],
       ['user', 'second again'],
       ['assistant', 'word 0 '],
     ],
   );
   assert.deepEqual(
     read.turns.map((turn) => turn.status),
-    ['completed', 'completed'],
+    ['completed', 'completed', 'completed'],
   );
 });
 
@@ -589,12 +589,17 @@ test('the mirror lists, renames, archives and unarchives a root session with its
   };
 
   assert.deepEqual(
-    (await mirror.history(root.userId, { archived: false })).map(summary),
+    (await mirror.history(root.userId, { archived: false, agentName })).map(
+      summary,
+    ),
     [listed],
   );
-  assert.deepEqual(await mirror.history(root.userId, { archived: true }), []);
   assert.deepEqual(
-    await mirror.history(stranger.userId, { archived: false }),
+    await mirror.history(root.userId, { archived: true, agentName }),
+    [],
+  );
+  assert.deepEqual(
+    await mirror.history(stranger.userId, { archived: false, agentName }),
     [],
   );
 
@@ -604,11 +609,17 @@ test('the mirror lists, renames, archives and unarchives a root session with its
   await mirror.archive(root);
   await fed(7);
   await assert.rejects(mirror.archive(root), ConversationArchivedError);
-  const archived = await mirror.history(root.userId, { archived: true });
+  const archived = await mirror.history(root.userId, {
+    archived: true,
+    agentName,
+  });
   assert.deepEqual(archived.map(summary), [
     { ...listed, title: 'Trip plan', archived: true },
   ]);
-  assert.deepEqual(await mirror.history(root.userId, { archived: false }), []);
+  assert.deepEqual(
+    await mirror.history(root.userId, { archived: false, agentName }),
+    [],
+  );
   assert.equal((await mirror.read(root)).archivedAt, archived[0].archivedAt);
   assert.equal((await mirror.read(child)).archivedAt, archived[0].archivedAt);
 
@@ -688,7 +699,10 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
     assert.equal(await store.getChat(member.chatId), undefined);
     assert.equal(await tombstones.has(member.chatId), true);
   }
-  assert.deepEqual(await mirror.history(root.userId, { archived: false }), []);
+  assert.deepEqual(
+    await mirror.history(root.userId, { archived: false, agentName }),
+    [],
+  );
   for (const call of [
     () => mirror.read(root),
     () => mirror.read(child),
@@ -748,12 +762,14 @@ test('the mirror renames and archives a root registered before its first send, a
     before.withPreview('hello').toMetadata(undefined),
   );
   assert.deepEqual(
-    (await mirror.history(root.userId, { archived: true })).map((item) => ({
-      chatId: item.chatId,
-      title: item.title,
-      preview: item.preview,
-      archivedAt: item.archivedAt,
-    })),
+    (await mirror.history(root.userId, { archived: true, agentName })).map(
+      (item) => ({
+        chatId: item.chatId,
+        title: item.title,
+        preview: item.preview,
+        archivedAt: item.archivedAt,
+      }),
+    ),
     [
       {
         chatId: root.chatId,
@@ -769,4 +785,43 @@ test('the mirror renames and archives a root registered before its first send, a
     { type: 'change', conversation: root, status: active },
     { type: 'change', conversation: root, status: idle },
   ]);
+});
+
+test('subscribe resolves once it listens, so a change committed right after it is fed, and session() carries the archive mark', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['parity-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  await using mirror = await openMirror(pool, eveClient(eve.origin));
+  const chat = { chatId: 'subscribed-chat', userId: 'judy' };
+  const { session } = await eveClient(eve.origin).sessions.create();
+  await mirror.register({
+    sessionId: session.id,
+    conversation: chat,
+    agentName,
+  });
+  const stop = new AbortController();
+  const deadline = setTimeout(() => stop.abort(), 5_000);
+  try {
+    const feed = await mirror.subscribe(stop.signal);
+    await mirror.rename(chat, 'Named');
+    const iterator = feed[Symbol.asyncIterator]();
+    assert.deepEqual(await iterator.next(), {
+      done: false,
+      value: { type: 'titled', conversation: chat, title: 'Named' },
+    });
+  } finally {
+    clearTimeout(deadline);
+    stop.abort();
+  }
+
+  assert.equal((await mirror.session(chat)).archivedAt, undefined);
+  await mirror.archive(chat);
+  assert.equal(typeof (await mirror.session(chat)).archivedAt, 'number');
+  await mirror.unarchive(chat);
+  assert.equal((await mirror.session(chat)).archivedAt, undefined);
 });

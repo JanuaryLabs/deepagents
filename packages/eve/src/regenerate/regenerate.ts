@@ -18,9 +18,10 @@ export interface RegenerateOptions {
 
 /**
  * Regenerates the conversation's latest answer in its own session: marks the
- * latest turn as superseded, moves the mirrored chat's head back before it,
- * and sends the turn's message again, so the next model call reads the
- * history without the old exchange (`regenerateCompaction`). Throws
+ * latest turn as superseded, in the marks and in the mirror, and sends the
+ * turn's message again, so the next model call reads the history without the
+ * old exchange (`regenerateCompaction`), and the mirror hides it once it
+ * commits that compaction. Throws
  * `RegenerateRefusedError`, having changed nothing, when there is no settled
  * turn with a person's message, or the latest turn is the one the last
  * regenerate superseded; the mirror's errors as its calls throw them. A

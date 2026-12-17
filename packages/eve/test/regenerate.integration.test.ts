@@ -321,3 +321,104 @@ test('a regenerate is refused, marking nothing, before the first turn and while 
   assert.equal(await marks.superseded(session.id), undefined);
   await session.cancel();
 });
+
+test("a regenerate whose compaction fails hides nothing: the read keeps the superseded exchange beside the failed turn, and the next message's compaction drops it from the model's history and the read alike", async (t) => {
+  await using prompts = await recordedPrompts();
+  await using database = await worldDatabase(t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const env = {
+    ...worldEnv(database.connectionString, {}),
+    TEST_PROMPTS_FILE: prompts.path,
+  };
+  await using app = await builtApp(
+    { overlays: ['regenerate-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  await using _running = running(mirror);
+  const marks = regenerateMarks({ pool });
+  const chat = { chatId: 'failed-compaction-chat', userId: 'ivan' };
+  const { session } = await client.sessions.create();
+  await mirror.register({
+    sessionId: session.id,
+    conversation: chat,
+    agentName: 'agent',
+  });
+  const readWhen = (turns: readonly string[]) =>
+    waitFor(
+      async () => {
+        const read = await mirror.read(chat);
+        assert.deepEqual(
+          read.turns.map((turn) => turn.status),
+          turns,
+        );
+        return read.messages.map((message) => [
+          message.role,
+          messageText(message),
+        ]);
+      },
+      { signal: t.signal },
+    );
+
+  await session.send('compaction breaks');
+  await factsWhen(eve.origin, session.id, settledTurns(1), t.signal);
+  const exchange = await readWhen(['completed']);
+
+  await regenerate({
+    marks,
+    mirror,
+    conversation: chat,
+    send: (message) => session.send(message),
+  });
+  const failed = await factsWhen(
+    eve.origin,
+    session.id,
+    settledTurns(2),
+    t.signal,
+  );
+  // A strategy that throws fails the model call and the turn; eve records
+  // no compaction for it.
+  assert.deepEqual(
+    failed.flatMap((fact) =>
+      fact.type === 'context.settled' || fact.type === 'turn.settled'
+        ? [[fact.type, fact.data.outcome]]
+        : [],
+    ),
+    [
+      ['turn.settled', 'completed'],
+      ['turn.settled', 'failed'],
+    ],
+  );
+  assert.deepEqual(await readWhen(['completed', 'failed']), [
+    ...exchange,
+    ['user', 'compaction breaks'],
+  ]);
+
+  const beforeNext = (await prompts.read()).length;
+  await session.send('hello');
+  const all = await factsWhen(
+    eve.origin,
+    session.id,
+    settledTurns(3),
+    t.signal,
+  );
+  assert.deepEqual(
+    all.flatMap((fact) =>
+      fact.type === 'context.settled' ? [fact.data.outcome] : [],
+    ),
+    ['completed'],
+  );
+  const [next] = (await prompts.read()).slice(beforeNext);
+  const read = await readWhen(['failed', 'completed']);
+  assert.deepEqual(transcript(next ?? []), [
+    'user: compaction breaks',
+    'user: hello',
+  ]);
+  assert.deepEqual(read.slice(0, 2), [
+    ['user', 'compaction breaks'],
+    ['user', 'hello'],
+  ]);
+  assert.equal(read.length, 3);
+});

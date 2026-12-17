@@ -1,6 +1,7 @@
 import { type UIMessage, isToolUIPart, safeValidateUIMessages } from 'ai';
 import { type MessagePart, parseAnswers } from 'eve/client';
 import { HTTPException } from 'hono/http-exception';
+import { hash } from 'node:crypto';
 import type { z } from 'zod';
 
 import type { turnBodySchema } from '@deepagents/sessions';
@@ -100,6 +101,28 @@ function approvalAnswers(message: UIMessage): ReturnType<typeof parseAnswers> {
             },
           ]
         : [],
+    ),
+  );
+}
+
+/**
+ * SHA-256 of the message's parts as JSON with every object's keys sorted, so
+ * a resend's key order does not matter. Copy of the old engine's
+ * `AgentControlPlane.#digest` (packages/agent/src/control-plane/agent-control-plane.ts),
+ * which this package may not import (ADR 0001); both go at step 10, mirror a
+ * fix in both until then.
+ */
+export function messageDigest(message: UIMessage): string {
+  return hash(
+    'sha256',
+    JSON.stringify(message.parts, (_key, value: unknown) =>
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.entries(value).toSorted(([a], [b]) =>
+              a < b ? -1 : a > b ? 1 : 0,
+            ),
+          )
+        : value,
     ),
   );
 }

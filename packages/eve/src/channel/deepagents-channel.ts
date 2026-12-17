@@ -12,6 +12,7 @@ import {
   defineChannel,
 } from 'eve/channels';
 import { type AuthFn, routeAuth } from 'eve/channels/auth';
+import type { AgentInfoResult, Client } from 'eve/client';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import pMemoize from 'p-memoize';
@@ -31,6 +32,7 @@ import {
   methodNotAllowed,
 } from './channel-host.ts';
 import { DeliveryStartedNoTurnError } from './delivery-started-no-turn-error.ts';
+import { MessageIdReusedError } from './message-id-reused-error.ts';
 import {
   EVENTS_ROUTE_PATH,
   HISTORY_ROUTE_PATH,
@@ -54,6 +56,12 @@ export interface DeepagentsChannelOptions {
   readonly schema?: string;
   /** Opens the mirror the channel reads and writes; called once, on the first request, so `eve build` loads the channel without a database, and again after it rejects. */
   readonly mirror: () => Promise<SessionMirror>;
+  /**
+   * An eve client with the mirror principal's operator credentials, which
+   * eve's channel grants `allowAgentInfo`: `/info` reads each agent's model
+   * and subagents from `GET /eve/v1/info`, which `describe()` lacks.
+   */
+  readonly client: Client;
   readonly marks: RegenerateMarks;
   readonly auth: AuthFn | readonly AuthFn[];
 }
@@ -126,6 +134,19 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
         NO_STORE,
       );
     }
+    if (error instanceof MessageIdReusedError) {
+      return context.json(
+        {
+          cause: {
+            code: 'zukhruf/session-message-id-reused',
+            detail: error.message,
+          },
+          error: 'Message id is reused',
+        },
+        409,
+        NO_STORE,
+      );
+    }
     if (error instanceof StaleTurnError) {
       return context.json(
         {
@@ -183,7 +204,11 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
   });
 
   app.get(INFO_ROUTE_PATH, async (context) => {
-    const agent = await context.env.args.describe();
+    const [agent, info] = await Promise.all([
+      context.env.args.describe(),
+      options.client.info(),
+    ]);
+    const model = runtimeModel(info.agent.model);
     return context.json(
       {
         root: agent.name,
@@ -193,7 +218,9 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
             ...(agent.description === undefined
               ? {}
               : { description: agent.description }),
+            ...(model === undefined ? {} : { model }),
             tools: agent.tools.map((tool) => tool.name),
+            subagents: info.subagents.local.map((subagent) => subagent.name),
           },
         ],
         capabilities: CAPABILITIES,
@@ -220,6 +247,28 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
       ),
     ),
   });
+}
+
+/**
+ * The agent's model as today's `/info` names it, `{ provider, modelId }`, the
+ * AI SDK model's own fields: eve names an external model
+ * `<provider>/<modelId>`, and a gateway model by the gateway's id. A model
+ * resolved per call (`routing.kind: 'dynamic'`) has no static one.
+ */
+function runtimeModel(
+  model: AgentInfoResult['agent']['model'],
+): { readonly provider: string; readonly modelId: string } | undefined {
+  if (model.id === undefined) return undefined;
+  if (model.routing.kind === 'gateway') {
+    return { provider: 'gateway', modelId: model.id };
+  }
+  const { provider } = model.routing;
+  return {
+    provider,
+    modelId: model.id.startsWith(`${provider}/`)
+      ? model.id.slice(provider.length + 1)
+      : model.id,
+  };
 }
 
 function host(options: DeepagentsChannelOptions): ChannelHost {

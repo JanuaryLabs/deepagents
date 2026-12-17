@@ -17,18 +17,22 @@ const pool = new pg.Pool({
   application_name: 'eve-channel',
 });
 
+/** The operator eve's channel admits to every session and to `/eve/v1/info`. */
+const operator = new Client({
+  baseUrl: `http://127.0.0.1:${env.PORT}`,
+  auth: { basic: { username: 'test', password } },
+});
+
 export default deepagentsChannel({
   pool,
   mirror: async () =>
     SessionMirror.open({
       pool,
-      client: new Client({
-        baseUrl: `http://127.0.0.1:${env.PORT}`,
-        auth: { basic: { username: 'test', password } },
-      }),
+      client: operator,
       store: await PostgresContextStore.open({ pool }),
       tombstones: await PostgresDeletedConversationStore.open({ pool }),
     }),
+  client: operator,
   marks: regenerateMarks({ pool }),
   auth: [
     httpBasic({ username: 'grace', password }),

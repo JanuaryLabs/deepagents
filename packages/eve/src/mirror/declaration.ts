@@ -1,6 +1,6 @@
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 
-/** The mirror's registry, lines, turns, team children and feed in `schema`, with the ledger of schema-drift in the same schema. */
+/** The mirror's registry, lines, turns, team children, admitted messages and feed in `schema`, with the ledger of schema-drift in the same schema. */
 export function declaration(schema: string): PostgresDeclaration {
   return new PostgresDeclaration(
     [
@@ -14,7 +14,8 @@ export function declaration(schema: string): PostgresDeclaration {
   next_line INTEGER NOT NULL,
   status JSONB,
   ended BOOLEAN NOT NULL,
-  epoch NUMERIC NOT NULL
+  epoch NUMERIC NOT NULL,
+  superseding TEXT
 )`,
       `CREATE TABLE "${schema}".eve_mirror_lines (
   session_id TEXT NOT NULL,
@@ -37,6 +38,14 @@ export function declaration(schema: string): PostgresDeclaration {
   tree_id TEXT NOT NULL,
   path TEXT NOT NULL,
   UNIQUE (tree_id, path)
+)`,
+      `CREATE TABLE "${schema}".eve_mirror_messages (
+  session_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  delivery_id TEXT NOT NULL,
+  turn_id TEXT,
+  PRIMARY KEY (session_id, message_id)
 )`,
       `CREATE TABLE "${schema}".eve_mirror_feed (
   id BIGSERIAL PRIMARY KEY,

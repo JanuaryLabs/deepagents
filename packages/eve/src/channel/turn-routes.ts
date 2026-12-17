@@ -1,7 +1,8 @@
 import { validate } from '@sdk-it/hono/runtime';
-import { createUIMessageStreamResponse } from 'ai';
+import { type UIMessage, createUIMessageStreamResponse } from 'ai';
 import type { RouteHandlerArgs } from 'eve/channels';
 import type { AuthResult } from 'eve/channels/auth';
+import type { SessionStreamEvent } from 'eve/client';
 import type { Delivery, Session } from 'eve/sessions';
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -22,6 +23,7 @@ import {
   type MirroredSession,
   type SessionMirror,
   agentTurnId,
+  turnActivity,
 } from '../mirror/index.ts';
 import { regenerate } from '../regenerate/index.ts';
 import {
@@ -30,11 +32,19 @@ import {
   NO_STORE,
   callerConversation,
   methodNotAllowed,
+  ownSession,
+  ownedBy,
 } from './channel-host.ts';
 import { DeliveryStartedNoTurnError } from './delivery-started-no-turn-error.ts';
+import { MessageIdReusedError } from './message-id-reused-error.ts';
 import { SESSION_ROUTE_PATH } from './session-routes.ts';
 import { StaleTurnError } from './stale-turn-error.ts';
-import { type TurnRequest, messageParts, turnRequest } from './turn-request.ts';
+import {
+  type TurnRequest,
+  messageDigest,
+  messageParts,
+  turnRequest,
+} from './turn-request.ts';
 import { toUIMessageStream } from './ui-message-stream.ts';
 
 const SESSION_CANCEL_ROUTE_PATH = '/session/:sessionId/cancel';
@@ -77,10 +87,10 @@ export function turnRoutes(host: ChannelHost) {
 
   app.get(SESSION_ROUTE_PATH, sessionParams, async (context) => {
     const { sessionId } = context.var.input;
+    const conversation = callerConversation(context.var.auth, sessionId);
     const mirror = await host.mirror();
-    const read = await mirror.read(
-      callerConversation(context.var.auth, sessionId),
-    );
+    await ownSession(mirror, context.env.args, conversation);
+    const read = await mirror.read(conversation);
     return context.json({ sessionId, ...read }, 200, NO_STORE);
   });
 
@@ -103,51 +113,61 @@ export function turnRoutes(host: ChannelHost) {
       }
       const conversation = callerConversation(context.var.auth, sessionId);
       const auth = context.var.auth;
+      const signal = context.req.raw.signal;
       const request = await turnRequest(body);
       const mirror = await host.mirror();
+      const known = await registered(mirror, conversation);
       const mirrored =
-        (await registered(mirror, conversation)) ??
-        (await started(context.env.args, mirror, conversation, auth, request));
+        known === undefined
+          ? await started(context.env.args, mirror, conversation, auth, request)
+          : await ownedBy(context.env.args, conversation, known);
       const session = context.env.args.attachSession(mirrored.sessionId);
-      const delivery = await host.serialized(mirrored.sessionId, async () => {
-        // Under the lock the archive route takes too, so no turn starts once
-        // an archive has answered.
-        if ((await mirror.read(conversation)).archivedAt !== undefined) {
-          throw new ConversationArchivedError(conversation.chatId);
-        }
-        switch (request.kind) {
-          case 'regenerate':
-            return regenerate({
-              marks: host.marks,
+      const eveTurn =
+        request.kind === 'message'
+          ? await messageTurn({
+              host,
               mirror,
+              session,
               conversation,
-              send: (message) => session.send(message, { auth }),
-            });
-          case 'answers': {
-            // A predicting check: eve takes a stale answer as a new message
-            // and runs a turn for it, so trying it is not harmless.
-            const current = await currentWindow(session, mirrored);
-            if (
-              current === undefined ||
-              agentTurnId(conversation, mirrored.sessionId, current.turnId) !==
-                request.turnId
-            ) {
-              throw new StaleTurnError(request.turnId);
-            }
-            return session.respond(request.answers, { auth });
-          }
-          case 'message':
-            return session.send(await messageParts(request.message), {
+              message: request.message,
               auth,
-              idempotencyKey: request.message.id,
-            });
-        }
-      });
-      const turnId = agentTurnId(
-        conversation,
-        mirrored.sessionId,
-        await consumingTurn(delivery, context.req.raw.signal),
-      );
+              signal,
+            })
+          : await consumingTurn(
+              await host.serialized(mirrored.sessionId, async () => {
+                // Under the lock the archive route takes too, so no turn
+                // starts once an archive has answered.
+                await refuseArchived(mirror, conversation);
+                switch (request.kind) {
+                  case 'regenerate':
+                    return regenerate({
+                      marks: host.marks,
+                      mirror,
+                      conversation,
+                      send: (message) => session.send(message, { auth }),
+                    });
+                  case 'answers': {
+                    // A predicting check: eve takes a stale answer as a new
+                    // message and runs a turn for it, so trying it is not
+                    // harmless.
+                    const current = await currentWindow(session, mirrored);
+                    if (
+                      current === undefined ||
+                      agentTurnId(
+                        conversation,
+                        mirrored.sessionId,
+                        current.turnId,
+                      ) !== request.turnId
+                    ) {
+                      throw new StaleTurnError(request.turnId);
+                    }
+                    return session.respond(request.answers, { auth });
+                  }
+                }
+              }),
+              signal,
+            );
+      const turnId = agentTurnId(conversation, mirrored.sessionId, eveTurn);
       return context.json({ ok: true, sessionId, turnId }, 202, {
         ...NO_STORE,
         [ZUKHRUF_SESSION_ID_HEADER]: sessionId,
@@ -160,6 +180,7 @@ export function turnRoutes(host: ChannelHost) {
     const { sessionId, turnId } = context.var.input;
     const conversation = callerConversation(context.var.auth, sessionId);
     const mirror = await host.mirror();
+    await ownSession(mirror, context.env.args, conversation);
     const { status } = await mirror.turn(conversation, turnId);
     const error =
       status === 'failed'
@@ -181,7 +202,7 @@ export function turnRoutes(host: ChannelHost) {
     const { sessionId, turnId } = context.var.input;
     const conversation = callerConversation(context.var.auth, sessionId);
     const mirror = await host.mirror();
-    const mirrored = await mirror.session(conversation);
+    const mirrored = await ownSession(mirror, context.env.args, conversation);
     const session = context.env.args.attachSession(mirrored.sessionId);
     return cancelled(
       context,
@@ -207,8 +228,11 @@ export function turnRoutes(host: ChannelHost) {
     const { sessionId } = context.var.input;
     const conversation = callerConversation(context.var.auth, sessionId);
     const mirror = await host.mirror();
-    const { sessionId: eveSessionId, latest } =
-      await mirror.session(conversation);
+    const { sessionId: eveSessionId, latest } = await ownSession(
+      mirror,
+      context.env.args,
+      conversation,
+    );
     return cancelled(
       context,
       sessionId,
@@ -226,7 +250,7 @@ export function turnRoutes(host: ChannelHost) {
     const { sessionId } = context.var.input;
     const conversation = callerConversation(context.var.auth, sessionId);
     const mirror = await host.mirror();
-    const mirrored = await mirror.session(conversation);
+    const mirrored = await ownSession(mirror, context.env.args, conversation);
     const session = context.env.args.attachSession(mirrored.sessionId);
     const current = await currentWindow(session, mirrored);
     if (current === undefined) {
@@ -292,12 +316,9 @@ async function started(
   const { session, created } = await args
     .from(address(conversation))
     .create({ auth });
+  const agentName = (await args.describe()).name;
   try {
-    await mirror.register({
-      sessionId: session.id,
-      conversation,
-      agentName: (await args.describe()).name,
-    });
+    await mirror.register({ sessionId: session.id, conversation, agentName });
   } catch (error) {
     // A deleted chat id is refused too, so its new session is not left open.
     if (created) await session.end({ auth });
@@ -306,7 +327,7 @@ async function started(
     }
     throw error;
   }
-  return { sessionId: session.id };
+  return { sessionId: session.id, agentName };
 }
 
 /** Postgres' `unique_violation`: the mirror's registry already holds the chat id for another conversation. */
@@ -316,35 +337,175 @@ function isUniqueViolation(error: unknown): boolean {
 
 /**
  * eve's id of the turn that took the delivery in: `delivery.consumed` names
- * it, on an idle session 5-150 ms after the send and behind a running turn
- * once that turn settles. Throws `DeliveryStartedNoTurnError` when eve
- * settles the delivery without one.
+ * it, on an idle session 5-150 ms after the send. Throws
+ * `DeliveryStartedNoTurnError` when eve settles the delivery without one.
  */
-async function consumingTurn(delivery: Delivery, signal: AbortSignal) {
-  for await (const event of delivery.stream({ signal })) {
+async function consumingTurn(
+  delivery: Delivery,
+  signal: AbortSignal,
+): Promise<string> {
+  return deliveryTurn(
+    delivery.stream({ signal }),
+    delivery.sessionId,
+    delivery.deliveryId,
+  );
+}
+
+/** The turn that took in delivery `deliveryId`, read from `events`, which cover it. */
+async function deliveryTurn(
+  events: AsyncIterable<SessionStreamEvent>,
+  sessionId: string,
+  deliveryId: string,
+): Promise<string> {
+  for await (const event of events) {
     if (
       event.type === 'delivery.consumed' &&
-      event.data.deliveryId === delivery.deliveryId
+      event.data.deliveryId === deliveryId
     ) {
       return event.data.turnId;
     }
     if (
       event.type === 'delivery.settled' &&
-      event.data.deliveryId === delivery.deliveryId
+      event.data.deliveryId === deliveryId
     ) {
       if (event.data.turnId !== undefined) return event.data.turnId;
       throw new DeliveryStartedNoTurnError(
-        delivery.sessionId,
-        delivery.deliveryId,
+        sessionId,
+        deliveryId,
         event.data.outcome,
       );
     }
   }
-  throw new DeliveryStartedNoTurnError(
-    delivery.sessionId,
-    delivery.deliveryId,
-    'unread',
-  );
+  throw new DeliveryStartedNoTurnError(sessionId, deliveryId, 'unread');
+}
+
+/** Throws `ConversationArchivedError` for an archived conversation, `ConversationNotFoundError` for a deleted one. */
+async function refuseArchived(
+  mirror: SessionMirror,
+  conversation: ConversationId,
+): Promise<MirroredSession> {
+  const current = await mirror.session(conversation);
+  if (current.archivedAt !== undefined) {
+    throw new ConversationArchivedError(conversation.chatId);
+  }
+  return current;
+}
+
+/** What the session lock decided for a person's message. */
+type MessageOutcome =
+  | { readonly kind: 'sent'; readonly turnId: string }
+  | { readonly kind: 'resent'; readonly deliveryId: string }
+  | { readonly kind: 'answered'; readonly turnId: string }
+  | { readonly kind: 'busy'; readonly from: number };
+
+/**
+ * eve's turn for a person's message, sent once per message id as today's
+ * engine admits it:
+ *
+ * - an id the conversation already sent answers with its turn, and with
+ *   other content throws `MessageIdReusedError`, sending nothing;
+ * - a message waits in the channel, not in eve, while a turn runs, and is
+ *   sent once the session is idle, unless the conversation was archived
+ *   meanwhile (`ConversationArchivedError`): eve would run a message it
+ *   holds once the archive's cancel ends the running turn, and a held
+ *   message cannot be withdrawn.
+ *
+ * The send waits under the session lock until eve consumes it, which an
+ * idle session does at once, so the next message sees its turn running.
+ */
+async function messageTurn(options: {
+  readonly host: ChannelHost;
+  readonly mirror: SessionMirror;
+  readonly session: Session;
+  readonly conversation: ConversationId;
+  readonly message: UIMessage;
+  readonly auth: AuthResult;
+  readonly signal: AbortSignal;
+}): Promise<string> {
+  const { host, mirror, session, conversation, message, signal } = options;
+  const digest = messageDigest(message);
+  for (;;) {
+    const outcome = await host.serialized(
+      session.id,
+      async (): Promise<MessageOutcome> => {
+        const current = await refuseArchived(mirror, conversation);
+        const admitted = await mirror.message(conversation, message.id);
+        if (admitted !== undefined) {
+          if (admitted.digest !== digest) {
+            throw new MessageIdReusedError(conversation.chatId, message.id);
+          }
+          return admitted.turnId === undefined
+            ? { kind: 'resent', deliveryId: admitted.deliveryId }
+            : { kind: 'answered', turnId: admitted.turnId };
+        }
+        const now = await activity(session, current.latest?.line ?? 0);
+        if (now.running) return { kind: 'busy', from: now.next };
+        const delivery = await session.send(await messageParts(message), {
+          auth: options.auth,
+          idempotencyKey: message.id,
+        });
+        await mirror.admit(conversation, {
+          messageId: message.id,
+          digest,
+          deliveryId: delivery.deliveryId,
+        });
+        const turnId = await consumingTurn(delivery, signal);
+        await mirror.consumed(conversation, message.id, turnId);
+        return { kind: 'sent', turnId };
+      },
+    );
+    switch (outcome.kind) {
+      case 'sent':
+      case 'answered':
+        return outcome.turnId;
+      case 'resent': {
+        // Only a send cut short before it saw its turn leaves none: find it
+        // in the whole stream.
+        const turnId = await deliveryTurn(
+          session.stream({ startIndex: 0, signal }),
+          session.id,
+          outcome.deliveryId,
+        );
+        await mirror.consumed(conversation, message.id, turnId);
+        return turnId;
+      }
+      case 'busy':
+        await settledFrom(session, outcome.from, signal);
+    }
+  }
+}
+
+/** Whether a turn of the session runs at its stream's tail, read from line `from`, and the line after the tail. */
+async function activity(
+  session: Session,
+  from: number,
+): Promise<{ readonly running: boolean; readonly next: number }> {
+  let running = false;
+  let next = from;
+  for await (const event of session.stream({
+    startIndex: from,
+    follow: false,
+  })) {
+    const kind = turnActivity(event)?.kind;
+    if (kind !== undefined) running = kind === 'running';
+    next = event.meta.next ?? event.meta.position.line + 1;
+  }
+  return { running, next };
+}
+
+/** Resolves once a whole line from line `from` on leaves the session's running turn paused or settled. */
+async function settledFrom(
+  session: Session,
+  from: number,
+  signal: AbortSignal,
+): Promise<void> {
+  let running = true;
+  for await (const event of session.stream({ startIndex: from, signal })) {
+    const kind = turnActivity(event)?.kind;
+    if (kind !== undefined) running = kind === 'running';
+    if (!running && event.meta.endOfLine !== false) return;
+  }
+  signal.throwIfAborted();
 }
 
 /**

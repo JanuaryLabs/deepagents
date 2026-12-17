@@ -1,4 +1,5 @@
 import { validate } from '@sdk-it/hono/runtime';
+import { SessionNotActiveError } from 'eve/sessions';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 
@@ -17,6 +18,7 @@ import {
   NO_STORE,
   callerConversation,
   methodNotAllowed,
+  ownSession,
 } from './channel-host.ts';
 
 export const SESSION_ROUTE_PATH = '/session/:sessionId';
@@ -54,6 +56,7 @@ export function sessionRoutes(host: ChannelHost) {
       return context.json(
         await mirror.history(context.var.auth.principalId, {
           archived: context.var.input.archived === 'true',
+          agentName: (await context.env.args.describe()).name,
         }),
         200,
         NO_STORE,
@@ -68,13 +71,24 @@ export function sessionRoutes(host: ChannelHost) {
       context.var.input.sessionId,
     );
     const mirror = await host.mirror();
-    const { sessionId } = await mirror.session(conversation);
-    // Our copy goes first, as ADR 0008 orders it: from then on the chat id is
-    // refused, and ending the eve session stops its running turn.
-    await host.serialized(sessionId, () => mirror.delete(conversation));
-    await context.env.args
-      .attachSession(sessionId)
-      .end({ auth: context.var.auth, reason: 'deleted' });
+    const { sessionId } = await ownSession(
+      mirror,
+      context.env.args,
+      conversation,
+    );
+    // Each part is safe to repeat, so a DELETE cut short between them
+    // finishes on its retry: eve's session ends first, which stops its
+    // running turn, then our copy goes and the chat id is refused.
+    await host.serialized(sessionId, async () => {
+      try {
+        await context.env.args
+          .attachSession(sessionId)
+          .end({ auth: context.var.auth, reason: 'deleted' });
+      } catch (error) {
+        if (!(error instanceof SessionNotActiveError)) throw error;
+      }
+      await mirror.delete(conversation);
+    });
     return context.body(null, 204, NO_STORE);
   });
 
@@ -84,7 +98,11 @@ export function sessionRoutes(host: ChannelHost) {
       context.var.input.sessionId,
     );
     const mirror = await host.mirror();
-    const { sessionId } = await mirror.session(conversation);
+    const { sessionId } = await ownSession(
+      mirror,
+      context.env.args,
+      conversation,
+    );
     // Under the lock a send takes, so no turn starts once the archive answers.
     await host.serialized(sessionId, async () => {
       await mirror.archive(conversation);
@@ -99,14 +117,13 @@ export function sessionRoutes(host: ChannelHost) {
   );
 
   app.post(SESSION_UNARCHIVE_ROUTE_PATH, sessionParams, async (context) => {
-    const mirror = await host.mirror();
-    return context.json(
-      await mirror.unarchive(
-        callerConversation(context.var.auth, context.var.input.sessionId),
-      ),
-      200,
-      NO_STORE,
+    const conversation = callerConversation(
+      context.var.auth,
+      context.var.input.sessionId,
     );
+    const mirror = await host.mirror();
+    await ownSession(mirror, context.env.args, conversation);
+    return context.json(await mirror.unarchive(conversation), 200, NO_STORE);
   });
   app.all(SESSION_UNARCHIVE_ROUTE_PATH, (context) =>
     methodNotAllowed(context, 'POST'),
@@ -120,11 +137,10 @@ export function sessionRoutes(host: ChannelHost) {
     })),
     async (context) => {
       const { body, sessionId } = context.var.input;
+      const conversation = callerConversation(context.var.auth, sessionId);
       const mirror = await host.mirror();
-      await mirror.rename(
-        callerConversation(context.var.auth, sessionId),
-        body.title,
-      );
+      await ownSession(mirror, context.env.args, conversation);
+      await mirror.rename(conversation, body.title);
       return context.body(null, 204, NO_STORE);
     },
   );
@@ -143,23 +159,17 @@ export function sessionRoutes(host: ChannelHost) {
       }, HEARTBEAT_MS);
       try {
         const mirror = await host.mirror();
-        const feed = mirror.subscribe(AbortSignal.any([signal, stop.signal]));
-        // The feed subscribes on its first read, so `ready` follows that
-        // read's start, not the subscription itself (README, /channel).
-        const first = feed.next();
-        // Awaited below; this keeps a rejection while `ready` is written from going unhandled.
-        first.catch(() => undefined);
+        // Resolves once it listens, so every change after `ready` is fed.
+        const feed = await mirror.subscribe(
+          AbortSignal.any([signal, stop.signal]),
+        );
         await stream.writeSSE({ data: JSON.stringify({ type: 'ready' }) });
-        const write = async (event: ConversationStatusEvent) => {
+        for await (const event of feed) {
           const owned = ownerEvent(event, userId);
           if (owned !== undefined) {
             await stream.writeSSE({ data: JSON.stringify(owned) });
           }
-        };
-        const head = await first;
-        if (head.done === true) return;
-        await write(head.value);
-        for await (const event of feed) await write(event);
+        }
       } catch (error) {
         if (!(Error.isError(error) && error.name === 'AbortError')) throw error;
       } finally {

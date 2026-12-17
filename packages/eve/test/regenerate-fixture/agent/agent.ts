@@ -5,6 +5,7 @@ import type {
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { defineAgent } from 'eve';
+import type { StoredHistoryMessage } from 'eve/experimental/compaction';
 import { randomUUID } from 'node:crypto';
 import { appendFile } from 'node:fs/promises';
 import pg from 'pg';
@@ -110,11 +111,35 @@ const model = new MockLanguageModelV4({
   },
 });
 
+/** The question whose regenerate fails its compaction: asked twice in a row, the second time is the regenerate's re-send. */
+const breaksCompaction = 'compaction breaks';
+
+function userText(message: StoredHistoryMessage): string | undefined {
+  if (message.role !== 'user') return undefined;
+  return typeof message.content === 'string'
+    ? message.content
+    : message.content
+        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+        .join('');
+}
+
+const regenerating = regenerateCompaction(marks);
+
 export default defineAgent({
   model,
   modelContextWindowTokens: 64_000,
   experimental: {
     workflow: { world: '#world', retention: 'default' },
-    compaction: regenerateCompaction(marks),
+    /** Throws, as a broken strategy would, when the last two questions are `breaksCompaction`. */
+    compaction: async (ctx, below) => {
+      const asked = ctx.history.flatMap((message) => userText(message) ?? []);
+      if (
+        asked.length >= 2 &&
+        asked.slice(-2).every((text) => text === breaksCompaction)
+      ) {
+        throw new Error('compaction broke');
+      }
+      return regenerating(ctx, below);
+    },
   },
 });

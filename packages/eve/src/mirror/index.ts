@@ -1,8 +1,11 @@
 export { agentTurnId } from './projection.ts';
 export { RetentionNotDefaultError } from './retention-not-default-error.ts';
 export {
+  type AdmittedMessage,
   type MirroredSession,
   type MirroredTurn,
   SessionMirror,
   type SessionMirrorOptions,
+  type TurnActivity,
+  turnActivity,
 } from './session-mirror.ts';

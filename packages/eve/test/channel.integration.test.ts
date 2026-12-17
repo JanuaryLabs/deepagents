@@ -1,3 +1,4 @@
+import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
 import {
@@ -11,7 +12,7 @@ import {
 } from 'ai';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { z } from 'zod';
@@ -83,6 +84,39 @@ async function served(signal: AbortSignal) {
       client,
       pool,
       mirror,
+      /** The last user text of every prompt the model read, in order. */
+      async asked(): Promise<string[]> {
+        return (await readFile(promptsFile, 'utf8'))
+          .split('\n')
+          .filter((line) => line !== '')
+          .map((line) => {
+            const prompt: LanguageModelV4Prompt = JSON.parse(line);
+            return prompt
+              .filter((message) => message.role === 'user')
+              .map((message) =>
+                message.content
+                  .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+                  .join(''),
+              );
+          })
+          .map((texts) => texts.at(-1) ?? '');
+      },
+      /** Every user text of every prompt the model read. */
+      async everAsked(): Promise<string[]> {
+        return (await readFile(promptsFile, 'utf8'))
+          .split('\n')
+          .filter((line) => line !== '')
+          .flatMap((line) => {
+            const prompt: LanguageModelV4Prompt = JSON.parse(line);
+            return prompt.flatMap((message) =>
+              message.role === 'user'
+                ? message.content.flatMap((part) =>
+                    part.type === 'text' ? [part.text] : [],
+                  )
+                : [],
+            );
+          });
+      },
       async [Symbol.asyncDispose]() {
         await moved.disposeAsync();
       },
@@ -258,12 +292,10 @@ test('POST /session/:sessionId creates, retries and continues one session as its
     'completed',
   );
 
-  // eve ignores a send whose idempotency key it remembers and names no turn
-  // for it, so a retry is refused where the old engine answered its turn id.
-  assert.deepEqual(await refused(await post(app.origin, sessionId, first)), {
-    status: 409,
-    code: 'zukhruf/session-delivery-started-no-turn',
-  });
+  assert.deepEqual(
+    await accepted(await post(app.origin, sessionId, first)),
+    created,
+  );
 
   const continued = await accepted(
     await post(app.origin, sessionId, userMessage('again')),
@@ -374,7 +406,12 @@ test('GET /health answers without auth, GET /info describes the agent, and POST 
     .strictObject({
       root: z.string(),
       agents: z.array(
-        z.strictObject({ name: z.string(), tools: z.array(z.string()) }),
+        z.strictObject({
+          name: z.string(),
+          model: z.strictObject({ provider: z.string(), modelId: z.string() }),
+          tools: z.array(z.string()),
+          subagents: z.array(z.string()),
+        }),
       ),
       capabilities: z.record(z.string(), z.strictObject({ href: z.string() })),
     })
@@ -382,8 +419,18 @@ test('GET /health answers without auth, GET /info describes the agent, and POST 
   const name = (await app.client.info()).agent.name;
   assert.equal(described.root, name);
   assert.deepEqual(
-    described.agents.map((agent) => agent.name),
-    [name],
+    described.agents.map(({ name, model, subagents }) => ({
+      name,
+      model,
+      subagents,
+    })),
+    [
+      {
+        name,
+        model: { provider: 'test', modelId: 'test-mock' },
+        subagents: [],
+      },
+    ],
   );
   assert.deepEqual(described.capabilities, {
     history: { href: '/history' },
@@ -1386,4 +1433,256 @@ test('archiving a session interrupts its running turn, and deleting one ends its
     settled(all).map((fact) => fact.data.outcome),
     ['cancelled'],
   );
+});
+
+/** A user message with `id` and other text, as a client that reuses an id sends it. */
+function edited(message: UIMessage, text: string): UIMessage {
+  return { ...message, parts: [{ type: 'text', text }] };
+}
+
+test('a POST that repeats a message id answers 202 with its turn again, after the turn and while it runs, and runs nothing; the id with other text is refused with 409 message-id-reused, also when both arrive at once', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const reused = { status: 409, code: 'zukhruf/session-message-id-reused' };
+
+  const question = userMessage('hello');
+  const first = await accepted(await post(app.origin, sessionId, question));
+  await turnStatus(
+    app.origin,
+    sessionId,
+    first.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  assert.deepEqual(
+    await accepted(await post(app.origin, sessionId, question)),
+    first,
+  );
+  assert.deepEqual(
+    await refused(await post(app.origin, sessionId, edited(question, 'other'))),
+    reused,
+  );
+
+  const running = userMessage('slow');
+  const slow = await accepted(await post(app.origin, sessionId, running));
+  assert.deepEqual(
+    await accepted(await post(app.origin, sessionId, running)),
+    slow,
+  );
+  assert.deepEqual(
+    await refused(await post(app.origin, sessionId, edited(running, 'other'))),
+    reused,
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    slow.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+
+  const sharedId = randomUUID();
+  const both = await Promise.all(
+    ['first of two', 'second of two'].map(async (each) => ({
+      each,
+      response: await post(app.origin, sessionId, userMessage(each, sharedId)),
+    })),
+  );
+  const winner = both.find(({ response }) => response.status === 202);
+  const loser = both.find(({ response }) => response.status !== 202);
+  assert.ok(winner !== undefined && loser !== undefined);
+  assert.deepEqual(await refused(loser.response), reused);
+  const last = await accepted(winner.response);
+  await turnStatus(
+    app.origin,
+    sessionId,
+    last.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+
+  const read = await waitFor(
+    async () => {
+      const body = readSchema.parse(
+        await (await get(app.origin, `/session/${sessionId}`, 'grace')).json(),
+      );
+      assert.equal(body.turns.length, 3);
+      return body;
+    },
+    { signal: t.signal },
+  );
+  assert.deepEqual(
+    read.messages.flatMap((message) =>
+      message.role === 'user' ? [text(message)] : [],
+    ),
+    ['hello', 'slow', winner.each],
+  );
+  assert.deepEqual(await app.asked(), ['hello', 'slow', winner.each]);
+});
+
+test('archiving a session drops the message queued behind its running turn: its POST is refused with 409 session-archived, and the message is never stored or read by the model, not even once the session is unarchived', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const slow = await accepted(
+    await post(app.origin, sessionId, userMessage('slow')),
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    slow.turnId,
+    t.signal,
+    (status) => status === 'inProgress',
+  );
+  const queued = post(app.origin, sessionId, userMessage('queued behind'));
+  // The queued POST waits behind the 4 s turn; give it time to reach the channel.
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  const archived = await sessionAction(
+    app.origin,
+    sessionId,
+    'archive',
+    'grace',
+  );
+  assert.equal(archived.status, 204, await archived.clone().text());
+  assert.deepEqual(await refused(await queued), {
+    status: 409,
+    code: 'zukhruf/session-archived',
+  });
+  assert.equal(
+    (
+      await turnStatus(
+        app.origin,
+        sessionId,
+        slow.turnId,
+        t.signal,
+        (status) => status !== 'inProgress',
+      )
+    ).status,
+    'interrupted',
+  );
+
+  const restored = await sessionAction(
+    app.origin,
+    sessionId,
+    'unarchive',
+    'grace',
+  );
+  assert.equal(restored.status, 200);
+  const next = await accepted(
+    await post(app.origin, sessionId, userMessage('hello')),
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    next.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  const read = await waitFor(
+    async () => {
+      const body = readSchema.parse(
+        await (await get(app.origin, `/session/${sessionId}`, 'grace')).json(),
+      );
+      assert.equal(body.turns.at(-1)?.status, 'completed');
+      return body;
+    },
+    { signal: t.signal },
+  );
+  assert.deepEqual(
+    {
+      turns: read.turns.map((turn) => [turn.turnId, turn.status]),
+      questions: read.messages.flatMap((message) =>
+        message.role === 'user' ? [text(message)] : [],
+      ),
+      asked: (await app.everAsked()).includes('queued behind'),
+    },
+    {
+      turns: [
+        [slow.turnId, 'interrupted'],
+        [next.turnId, 'completed'],
+      ],
+      questions: ['slow', 'hello'],
+      asked: false,
+    },
+  );
+});
+
+test('a DELETE retried after it was cut short once eve ended the session finishes the delete, and a third answers 404', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const first = await accepted(
+    await post(app.origin, sessionId, userMessage('hello')),
+  );
+  await turnStatus(
+    app.origin,
+    sessionId,
+    first.turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  const { sessionId: eveSessionId } = await app.mirror.session({
+    chatId: sessionId,
+    userId: 'grace',
+  });
+  await app.client.sessions.attach(eveSessionId).end();
+
+  const remove = () =>
+    request(app.origin, `/session/${sessionId}`, {
+      method: 'DELETE',
+      user: 'grace',
+    });
+  const retried = await remove();
+  assert.equal(retried.status, 204, await retried.clone().text());
+  assert.deepEqual(
+    await Promise.all(
+      [
+        await remove(),
+        await get(app.origin, `/session/${sessionId}`, 'grace'),
+      ].map(refused),
+    ),
+    [
+      { status: 404, code: 'zukhruf/session-not-found' },
+      { status: 404, code: 'zukhruf/session-not-found' },
+    ],
+  );
+  assert.deepEqual(await history(app.origin, 'grace'), []);
+});
+
+test('a chat another agent registered on the shared mirror schema is absent here: each session route answers 404 and the history leaves it out', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const { session } = await app.client.sessions.create();
+  await app.mirror.register({
+    sessionId: session.id,
+    conversation: { chatId: sessionId, userId: 'grace' },
+    agentName: 'another-agent',
+  });
+  const turnId = `zukhruf-turn:${randomUUID()}:${randomUUID()}`;
+
+  const answers = [
+    await get(app.origin, `/session/${sessionId}`, 'grace'),
+    await post(app.origin, sessionId, userMessage('hello')),
+    await get(app.origin, `/session/${sessionId}/stream`, 'grace'),
+    await get(app.origin, `/session/${sessionId}/turn/${turnId}`, 'grace'),
+    await cancel(app.origin, `/session/${sessionId}/cancel`, 'grace'),
+    await cancel(
+      app.origin,
+      `/session/${sessionId}/turn/${turnId}/cancel`,
+      'grace',
+    ),
+    await sessionAction(app.origin, sessionId, 'archive', 'grace'),
+    await sessionAction(app.origin, sessionId, 'unarchive', 'grace'),
+    await sessionAction(app.origin, sessionId, 'title', 'grace', {
+      title: 'Mine',
+    }),
+    await request(app.origin, `/session/${sessionId}`, {
+      method: 'DELETE',
+      user: 'grace',
+    }),
+  ];
+  assert.deepEqual(
+    await Promise.all(answers.map(refused)),
+    answers.map(() => ({ status: 404, code: 'zukhruf/session-not-found' })),
+  );
+  assert.deepEqual(await history(app.origin, 'grace'), []);
+  assert.deepEqual(await history(app.origin, 'grace', '?archived=true'), []);
 });

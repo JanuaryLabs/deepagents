@@ -69,6 +69,7 @@ const fencedRow = z.object({
   tree_id: z.string(),
   parent_session_id: z.string().nullable(),
   status: statusColumn,
+  superseding: z.string().nullable(),
 });
 const memberRow = z.object({
   session_id: z.string(),
@@ -102,6 +103,11 @@ const lastTurnRow = z.object({
 });
 const MEMBER_COLUMNS =
   'session_id, chat_id, user_id, tree_id, parent_session_id, status';
+const admittedRow = z.object({
+  digest: z.string(),
+  delivery_id: z.string(),
+  turn_id: z.string().nullable(),
+});
 const uiMessage = z.custom<UIMessage>();
 const xminRow = z.object({ xid: z.string() });
 const feedRow = z.object({
@@ -137,7 +143,21 @@ export interface MirroredTurn {
 /** The eve session behind a conversation; `latest` is absent before its first turn. */
 export interface MirroredSession {
   readonly sessionId: string;
+  /** The agent its tree's root was registered for, as eve's `describe()` names it. */
+  readonly agentName: string;
+  /** When its tree was archived; absent while it is not. */
+  readonly archivedAt?: number;
   readonly latest?: MirroredTurn;
+}
+
+/** A person's message the channel sent to eve, by the message id the client gave it. */
+export interface AdmittedMessage {
+  /** The message's own digest, so a resend with other content is told apart. */
+  readonly digest: string;
+  /** eve's delivery of the message. */
+  readonly deliveryId: string;
+  /** eve's turn that took it in; absent until the channel saw it consumed. */
+  readonly turnId?: string;
 }
 
 /** The session's leader lost its term: a newer one already wrote this session. */
@@ -456,10 +476,85 @@ export class SessionMirror implements AsyncDisposable {
         WHERE session_id = $1 ORDER BY line DESC LIMIT 1`,
       [session.session_id],
     );
+    const root = { chatId: session.tree_id, userId: session.user_id };
+    const thread = agentThread(
+      root,
+      (await this.#store.getChat(root.chatId))?.metadata,
+    );
     return {
       sessionId: session.session_id,
+      agentName: thread.declarationName,
+      ...(thread.archivedAt === undefined
+        ? {}
+        : { archivedAt: thread.archivedAt }),
       ...(latest === undefined ? {} : { latest: mirroredTurn(latest) }),
     };
+  }
+
+  /**
+   * The message a conversation's caller sent with `messageId`, as `admit`
+   * recorded it; `undefined` for an id never sent. Throws
+   * `ConversationNotFoundError` as `read` does.
+   */
+  async message(
+    conversation: ConversationId,
+    messageId: string,
+  ): Promise<AdmittedMessage | undefined> {
+    const session = await this.#member(conversation);
+    const [row] = await this.#database.rows(
+      admittedRow,
+      `SELECT digest, delivery_id, turn_id FROM ${this.#table('messages')}
+        WHERE session_id = $1 AND message_id = $2`,
+      [session.session_id, messageId],
+    );
+    if (row === undefined) return undefined;
+    return {
+      digest: row.digest,
+      deliveryId: row.delivery_id,
+      ...(row.turn_id === null ? {} : { turnId: row.turn_id }),
+    };
+  }
+
+  /**
+   * Records that the caller's message `messageId` went to eve as
+   * `deliveryId`, so a resend of the id answers with its turn (`consumed`)
+   * and a resend with other content is told apart by `digest`. Throws
+   * `ConversationNotFoundError` as `read` does, and a unique violation for an
+   * id already recorded.
+   */
+  async admit(
+    conversation: ConversationId,
+    message: {
+      readonly messageId: string;
+      readonly digest: string;
+      readonly deliveryId: string;
+    },
+  ): Promise<void> {
+    const session = await this.#member(conversation);
+    await this.#database.query(
+      `INSERT INTO ${this.#table('messages')} (session_id, message_id, digest, delivery_id, turn_id)
+       VALUES ($1, $2, $3, $4, NULL)`,
+      [
+        session.session_id,
+        message.messageId,
+        message.digest,
+        message.deliveryId,
+      ],
+    );
+  }
+
+  /** Records eve's turn that took in the admitted message `messageId`; repeating it changes nothing. */
+  async consumed(
+    conversation: ConversationId,
+    messageId: string,
+    turnId: string,
+  ): Promise<void> {
+    const session = await this.#member(conversation);
+    await this.#database.query(
+      `UPDATE ${this.#table('messages')} SET turn_id = $3
+        WHERE session_id = $1 AND message_id = $2`,
+      [session.session_id, messageId, turnId],
+    );
   }
 
   /**
@@ -485,12 +580,13 @@ export class SessionMirror implements AsyncDisposable {
   /**
    * The user's root sessions, newest activity first: by default the ones not
    * archived, and with `archived: true` only the archived ones, as the old
-   * engine's `listHistory` and Codex's thread/list give them. A deleted
-   * session is gone, since its delete removed its chat.
+   * engine's `listHistory` and Codex's thread/list give them, of the root
+   * agent `agentName` only, since agents can share one mirror schema. A
+   * deleted session is gone, since its delete removed its chat.
    */
   async history(
     userId: string,
-    options: { readonly archived: boolean },
+    options: { readonly archived: boolean; readonly agentName: string },
   ): Promise<AgentHistoryItem[]> {
     const roots = await this.#database.rows(
       memberRow,
@@ -502,7 +598,13 @@ export class SessionMirror implements AsyncDisposable {
     const items: AgentHistoryItem[] = [];
     for (const chat of await this.#store.listChats({ userId })) {
       const root = byChat.get(chat.id);
-      if (root === undefined) continue;
+      if (
+        root === undefined ||
+        AgentThread.fromMetadata({ chatId: chat.id, userId }, chat.metadata)
+          ?.declarationName !== options.agentName
+      ) {
+        continue;
+      }
       const item = await this.#historyItem(chat, root);
       if ((item.archivedAt !== undefined) === options.archived) {
         items.push(item);
@@ -639,20 +741,21 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   /**
-   * Hides a regenerated turn from the read: the chat's active branch head
-   * moves back to the parent of the turn's user message, so the re-sent
-   * message and its answer replace the exchange, and every later message
-   * goes with it. `turnId` is eve's, the turn the regenerate mark names; the
-   * caller supersedes a settled turn, before the re-send. Throws
+   * Marks a regenerated turn to be hidden from the read once eve drops its
+   * exchange: when the mirror commits the session's next completed
+   * compaction (ADR 0007), the next person's message after the turn is
+   * re-parented onto the turn's user message's parent, so the re-sent message
+   * and its answer replace the exchange. Until then, and after a compaction
+   * that fails, the read shows both. `turnId` is eve's, the turn the
+   * regenerate mark names; a later mark replaces it. Throws
    * `TurnNotFoundError` for a turn the session never ran and
    * `ConversationNotFoundError` as `archive` does.
    */
   async supersede(conversation: ConversationId, turnId: string): Promise<void> {
     await this.#database.transaction(async (tx) => {
       const db = this.#database.bind(tx);
-      const store = this.#store.bind(tx);
       // The registry row's lock holds off the leader's commit of this
-      // session, which moves the same head.
+      // session, which reads the mark.
       const root = await this.#root(conversation, tx);
       const [turn] = await db.rows(
         mirroredTurnRow,
@@ -661,29 +764,19 @@ export class SessionMirror implements AsyncDisposable {
         [root.session_id, turnId],
       );
       if (turn === undefined) throw new TurnNotFoundError(turnId);
-      const question = await store.getMessage(
-        turnRequestId(root.session_id, turnId),
-      );
-      if (question === undefined) {
+      if (
+        (await this.#store
+          .bind(tx)
+          .getMessage(turnRequestId(root.session_id, turnId))) === undefined
+      ) {
         throw new Error(
           `turn ${turnId} of eve session ${root.session_id} holds no user message`,
         );
       }
-      const branch = await store.getActiveBranch(conversation.chatId);
-      if (branch === undefined) {
-        throw new Error(`chat ${conversation.chatId} has no branch`);
-      }
-      if (
-        !(await store.updateBranchHead(
-          branch.id,
-          question.parentId,
-          branch.headMessageId,
-        ))
-      ) {
-        throw new Error(
-          `the head of chat ${conversation.chatId} moved under the mirror`,
-        );
-      }
+      await db.query(
+        `UPDATE ${this.#table('sessions')} SET superseding = $2 WHERE session_id = $1`,
+        [root.session_id, turnId],
+      );
     });
   }
 
@@ -732,53 +825,80 @@ export class SessionMirror implements AsyncDisposable {
     ]);
   }
 
-  /** The status feed, from the shared feed table, on any process, from now until `signal` aborts. */
-  async *subscribe(
+  /**
+   * The status feed, from the shared feed table, on any process, until
+   * `signal` aborts. It resolves once it listens and has taken its snapshot,
+   * so every row committed after it resolves is fed.
+   */
+  async subscribe(
     signal: AbortSignal,
-  ): AsyncGenerator<ConversationStatusEvent> {
+  ): Promise<AsyncIterable<ConversationStatusEvent>> {
     const stop = AbortSignal.any([signal, this.#closing.signal]);
     const listener = await this.#pool.connect();
+    const listening = new DisposableStack();
+    // Destroyed, not returned: a pooled connection must not keep listening.
+    listening.defer(() => listener.release(true));
+    try {
+      await listener.query(`LISTEN "${this.#channel}"`);
+      // Every transaction below the snapshot's xmin has ended, and every
+      // later one gets a higher id: reading (xid, id) in order, only below
+      // xmin, never skips a row that commits late.
+      const [start] = await this.#database.rows(
+        xminRow,
+        `SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS xid`,
+      );
+      stop.throwIfAborted();
+      const moved = listening.move();
+      // A feed that is never read never runs its `finally`, so the abort releases the listener too.
+      const release = () => moved.dispose();
+      stop.addEventListener('abort', release, { once: true });
+      return this.#fed(listener, start.xid, stop, () => {
+        stop.removeEventListener('abort', release);
+        release();
+      });
+    } finally {
+      listening.dispose();
+    }
+  }
+
+  async *#fed(
+    listener: pg.PoolClient,
+    startXid: string,
+    stop: AbortSignal,
+    release: () => void,
+  ): AsyncGenerator<ConversationStatusEvent> {
     let wake = Promise.withResolvers<void>();
     const onNotification = () => wake.resolve();
     listener.on('notification', onNotification);
-    using listening = new DisposableStack();
-    // Destroyed, not returned: a pooled connection must not keep listening.
-    listening.defer(() => {
+    try {
+      let cursor = { xid: startXid, id: '0' };
+      while (!stop.aborted) {
+        wake = Promise.withResolvers<void>();
+        const rows = await this.#database.rows(
+          feedRow,
+          `SELECT id::text AS id, xid::text AS xid, event
+             FROM ${this.#table('feed')}
+            WHERE (xid, id) > ($1::xid8, $2::bigint)
+              AND xid < pg_snapshot_xmin(pg_current_snapshot())
+            ORDER BY xid, id`,
+          [cursor.xid, cursor.id],
+        );
+        for (const row of rows) {
+          cursor = { xid: row.xid, id: row.id };
+          yield row.event;
+        }
+        if (rows.length === 0) {
+          await Promise.race([
+            wake.promise,
+            delay(POLL_MS, undefined, { signal: stop }),
+          ]);
+        }
+      }
+      stop.throwIfAborted();
+    } finally {
       listener.off('notification', onNotification);
-      listener.release(true);
-    });
-    await listener.query(`LISTEN "${this.#channel}"`);
-    // Every transaction below the snapshot's xmin has ended, and every
-    // later one gets a higher id: reading (xid, id) in order, only below
-    // xmin, never skips a row that commits late.
-    const [start] = await this.#database.rows(
-      xminRow,
-      `SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS xid`,
-    );
-    let cursor = { xid: start.xid, id: '0' };
-    while (!stop.aborted) {
-      wake = Promise.withResolvers<void>();
-      const rows = await this.#database.rows(
-        feedRow,
-        `SELECT id::text AS id, xid::text AS xid, event
-           FROM ${this.#table('feed')}
-          WHERE (xid, id) > ($1::xid8, $2::bigint)
-            AND xid < pg_snapshot_xmin(pg_current_snapshot())
-          ORDER BY xid, id`,
-        [cursor.xid, cursor.id],
-      );
-      for (const row of rows) {
-        cursor = { xid: row.xid, id: row.id };
-        yield row.event;
-      }
-      if (rows.length === 0) {
-        await Promise.race([
-          wake.promise,
-          delay(POLL_MS, undefined, { signal: stop }),
-        ]);
-      }
+      release();
     }
-    stop.throwIfAborted();
   }
 
   /** Stops `run` and every subscription. */
@@ -854,7 +974,7 @@ export class SessionMirror implements AsyncDisposable {
         fencedRow,
         `UPDATE ${this.#table('sessions')} SET epoch = $2::numeric
           WHERE session_id = $1 AND epoch <= $2::numeric
-          RETURNING chat_id, user_id, tree_id, parent_session_id, status`,
+          RETURNING chat_id, user_id, tree_id, parent_session_id, status, superseding`,
         [sessionId, epoch.toString()],
       );
       if (session === undefined) throw new StaleTermError(sessionId, epoch);
@@ -867,9 +987,10 @@ export class SessionMirror implements AsyncDisposable {
       }
       const conversation = { chatId: session.chat_id, userId: session.user_id };
       const projection = new LineProjection(store, conversation, sessionId);
-      let facts: LineFacts | undefined;
+      let facts: TurnActivity | undefined;
       let settled: SettledTurn | undefined;
       let ended = false;
+      let compacted = false;
       for (const event of line) {
         const { line: at, index } = event.meta.position;
         const inserted = await db.query(
@@ -918,9 +1039,27 @@ export class SessionMirror implements AsyncDisposable {
           );
         }
         if (event.type === 'session.ended') ended = true;
-        facts = lineFacts(event) ?? facts;
+        if (
+          event.type === 'context.settled' &&
+          event.data.kind === 'compaction' &&
+          event.data.outcome === 'completed'
+        ) {
+          compacted = true;
+        }
+        facts = turnActivity(event) ?? facts;
       }
       const head = await projection.flush();
+      const superseding =
+        compacted &&
+        session.superseding !== null &&
+        (await dropExchange(
+          store,
+          conversation,
+          sessionId,
+          session.superseding,
+        ))
+          ? null
+          : session.superseding;
       if (settled !== undefined && session.parent_session_id !== null) {
         await this.#deliverFinalAnswer(tx, sessionId, settled, head);
       }
@@ -959,13 +1098,15 @@ export class SessionMirror implements AsyncDisposable {
       }
       await db.query(
         `UPDATE ${this.#table('sessions')}
-            SET next_line = GREATEST(next_line, $2), status = $3, ended = ended OR $4
+            SET next_line = GREATEST(next_line, $2), status = $3, ended = ended OR $4,
+                superseding = $5
           WHERE session_id = $1`,
         [
           sessionId,
           last.meta.next ?? last.meta.position.line + 1,
           JSON.stringify(status),
           ended,
+          superseding,
         ],
       );
       if (fed) await db.query(`SELECT pg_notify($1, '')`, [this.#channel]);
@@ -1231,7 +1372,8 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   #table(
-    name: 'sessions' | 'lines' | 'turns' | 'team_children' | 'feed',
+    name:
+      'sessions' | 'lines' | 'turns' | 'team_children' | 'messages' | 'feed',
   ): string {
     return this.#database.table(`eve_mirror_${name}`);
   }
@@ -1258,6 +1400,35 @@ function agentThread(
   return thread;
 }
 
+/**
+ * Re-parents the first person's message after `turnId`'s exchange on the
+ * active branch onto the parent of the turn's own user message, as
+ * `regenerateCompaction` drops the exchange from eve's history. `true` once
+ * the exchange is off the branch; `false` while no later message of another
+ * turn is there to keep, so the mark waits for one.
+ */
+async function dropExchange(
+  store: PostgresContextStore,
+  conversation: ConversationId,
+  sessionId: string,
+  turnId: string,
+): Promise<boolean> {
+  const questionId = turnRequestId(sessionId, turnId);
+  const chain = await store.getMessages(conversation.chatId);
+  const start = chain.findIndex((message) => message.id === questionId);
+  if (start === -1) return true;
+  const kept = chain.find(
+    (message, index) =>
+      index > start &&
+      message.name === 'user' &&
+      message.id !== questionId &&
+      !message.id.startsWith(`${questionId}:`),
+  );
+  if (kept === undefined) return false;
+  await store.setMessageParent(kept.id, chain[start]?.parentId ?? null);
+  return true;
+}
+
 /** A line's `turn.settled`, keyed by its position. */
 interface SettledTurn {
   readonly id: string;
@@ -1265,8 +1436,8 @@ interface SettledTurn {
   readonly error: string | undefined;
 }
 
-/** What a line's last deciding event says of its session's activity. */
-type LineFacts =
+/** What an event says of its session's activity: a turn runs, waits paused, or has settled. */
+export type TurnActivity =
   | { readonly kind: 'running' }
   | { readonly kind: 'paused' }
   | { readonly kind: 'settled'; readonly outcome: keyof typeof turnStatus };
@@ -1276,7 +1447,9 @@ type LineFacts =
  * nothing. eve announces no resume after a pause: the delivery it consumes,
  * the call it starts or the model run it requests next shows it.
  */
-function lineFacts(event: SessionStreamEvent): LineFacts | undefined {
+export function turnActivity(
+  event: SessionStreamEvent,
+): TurnActivity | undefined {
   switch (event.type) {
     case 'turn.started':
     case 'delivery.consumed':
@@ -1294,7 +1467,7 @@ function lineFacts(event: SessionStreamEvent): LineFacts | undefined {
 
 /** A paused turn has not ended: the head's open calls decide. */
 function statusFacts(
-  facts: LineFacts,
+  facts: TurnActivity,
   head: UIMessage | undefined,
 ): ConversationStatusFacts {
   if (facts.kind === 'running') return { activity: 'running' };
