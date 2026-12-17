@@ -538,7 +538,7 @@ The sessions belong to their people, so the host's eve channel admits the mirror
 ```ts
 import type { UIMessage } from 'ai';
 
-import type { SandboxEnvironment } from '@deepagents/sandbox';
+import type { SandboxFilesEnvironment } from '@deepagents/sandbox';
 import type { ConversationId } from '@deepagents/sessions';
 
 export type UploadMediaType =

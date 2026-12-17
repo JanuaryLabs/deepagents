@@ -45,6 +45,8 @@ Update 2026-12-17 (#8799 step 6): with `deepagentsChannel({ uploads })` the chan
 
 Update 2026-12-17 (owner ruling, #8799): `publish_upload` is dropped on eve. `@deepagents/eve/uploads` has no counterpart, and the tool is deleted with the old plugin at step 10. When a consumer names the need, it comes back as `Uploads.publish` plus an exported eve tool.
 
+Update 2026-12-17 (#8941, #8940, bcc59895): two lines of the step 6 update no longer hold. An upload or a file read never starts the session's sandbox: the routes go through `@deepagents/sandbox`'s `SandboxFilesEnvironment.files`, which reads and writes a created or stopped container without starting it, so a stopped sandbox stays stopped. A regenerate keeps the uploads reminder: eve stores the reminder as its own history message before the person's message, and regenerate drops only from that message on (a test pins it).
+
 ## Context
 
 Every client of ours speaks `@deepagents/agent/http`: the paths of `plugins/http/session-routes.ts` and `turn-routes.ts` (`/session/:sessionId`, `…/stream`, `…/cancel`, `…/turn/:turnId`, `…/turn/:turnId/cancel`, `…/archive`, `…/unarchive`, `…/title`, `/history`, `/events`), JSON bodies, and AI SDK `UIMessageChunk` SSE. react-genai's transport, devtool and Meddit depend on it.
