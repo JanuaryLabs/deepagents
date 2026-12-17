@@ -19,21 +19,14 @@ import type pg from 'pg';
 import { z } from 'zod';
 
 import { PostgresContextStore } from '@deepagents/context';
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import {
   AgentThread,
   ZUKHRUF_SESSION_ID_HEADER,
   ZUKHRUF_TURN_ID_HEADER,
 } from '@deepagents/sessions';
 
-import {
-  builtApp,
-  credentials,
-  facts,
-  settled,
-  startedEve,
-  worldDatabase,
-  worldEnv,
-} from './eve-app.ts';
+import { credentials, facts, fixture, settled, worldEnv } from './eve-app.ts';
 import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
 
 /** The answer the fixture's model streams for "markdown", in five deltas. */
@@ -65,17 +58,14 @@ async function served(signal: AbortSignal) {
       TEST_PROMPTS_FILE: promptsFile,
     };
     const app = resources.use(
-      await builtApp(
-        {
-          overlays: ['regenerate-fixture', 'channel-fixture'],
-          // eve opens only a sandbox its build prepared: the approval tool's just-bash one.
-          prewarm: true,
-          env,
-        },
+      await buildEveApp(fixture('regenerate-fixture', 'channel-fixture'), {
+        env,
+        // eve opens only a sandbox its build prepared: the approval tool's just-bash one.
+        skipSandboxPrewarm: false,
         signal,
-      ),
+      }),
     );
-    const eve = resources.use(await startedEve(app.path, env, signal));
+    const eve = resources.use(await app.serve(env, signal));
     const client = eveClient(eve.origin);
     const mirror = resources.use(await openMirror(pool, client));
     resources.use(running(mirror));

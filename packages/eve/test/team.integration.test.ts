@@ -7,20 +7,13 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import type { SessionMirror } from '@deepagents/eve/mirror';
 import { SandboxNotFoundError } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 import { PostgresMailboxStore } from '@deepagents/team';
 
-import {
-  builtApp,
-  eveStart,
-  facts,
-  settled,
-  startedEve,
-  worldDatabase,
-  worldEnv,
-} from './eve-app.ts';
+import { facts, fixture, settled, worldEnv } from './eve-app.ts';
 import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
 
 const agentName = 'agent';
@@ -94,12 +87,13 @@ async function teamApp(
   const database = await worldDatabase(signal);
   const env = worldEnv(database.connectionString, options.env);
   const pool = await teamPool(database.connectionString);
-  const app = await builtApp(
-    { overlays: [options.overlay], prewarm: options.prewarm, env },
+  const app = await buildEveApp(fixture(options.overlay), {
+    env,
+    skipSandboxPrewarm: !options.prewarm,
     signal,
-  );
-  const first = await startedEve(app.path, env, signal);
-  const second = await startedEve(app.path, env, signal);
+  });
+  const first = await app.serve(env, signal);
+  const second = await app.serve(env, signal);
   const client = eveClient(first.origin);
   const mirror = await openMirror(pool, client);
   const mailbox = await PostgresMailboxStore.open({ pool });
@@ -335,11 +329,9 @@ test("a child's final answer reaches its parent when every eve process is killed
   }
 
   // The mirror's client reads from the first process's port.
-  await using restarted = await eveStart(
-    team.app.path,
-    team.first.port,
-    team.env,
-  ).start({ ready: { line: /Listening on/ }, signal: t.signal });
+  await using restarted = await team.app
+    .command(team.first.port, team.env)
+    .start({ ready: { line: /Listening on/ }, signal: t.signal });
   assert.ok(restarted);
   await waitFor(
     async () => assert.equal(await team.mailbox.hasPending(conversation), true),

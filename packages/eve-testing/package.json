@@ -1,0 +1,22 @@
+{
+  "name": "@deepagents/eve-testing",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Boots an eve app for an integration test: a world-postgres database, the app built by eve build in a temporary directory, and eve start on a free port.",
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@workflow/world-postgres": "5.6.3",
+    "@zukhruf/fs": "^0.8.620",
+    "@zukhruf/process": "^0.8.620",
+    "@zukhruf/testing": "^0.8.620"
+  }
+}

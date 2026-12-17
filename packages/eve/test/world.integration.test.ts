@@ -3,26 +3,16 @@ import { waitFor } from '@zukhruf/testing/async';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import {
   WorldBootError,
   type WorldBootRefusal,
   connectionBudget,
 } from '@deepagents/eve/world';
 
-import {
-  builtApp,
-  eveStart,
-  facts,
-  freePort,
-  poolMax,
-  send,
-  settled,
-  startedEve,
-  worldDatabase,
-  worldEnv,
-} from './eve-app.ts';
+import { facts, fixture, poolMax, send, settled, worldEnv } from './eve-app.ts';
 
-const app = { overlays: [], prewarm: false, env: process.env };
+const build = { env: process.env, skipSandboxPrewarm: true };
 
 function disposablePool(connectionString: string, max: number) {
   const pool = new pg.Pool({ connectionString, max });
@@ -35,10 +25,13 @@ function disposablePool(connectionString: string, max: number) {
 
 test('one session takes turns through two eve processes on the host pool world', async (t) => {
   await using database = await worldDatabase(t.signal);
-  await using built = await builtApp(app, t.signal);
+  await using built = await buildEveApp(fixture(), {
+    ...build,
+    signal: t.signal,
+  });
   const env = worldEnv(database.connectionString, {});
-  await using a = await startedEve(built.path, env, t.signal);
-  await using b = await startedEve(built.path, env, t.signal);
+  await using a = await built.serve(env, t.signal);
+  await using b = await built.serve(env, t.signal);
 
   const { sessionId } = await send(a.origin, '/eve/v1/session', 'from a');
   await waitFor(
@@ -70,10 +63,13 @@ test('one session takes turns through two eve processes on the host pool world',
 
 test('each eve process holds its pool max plus 2 connections at full load', async (t) => {
   await using database = await worldDatabase(t.signal);
-  await using built = await builtApp(app, t.signal);
+  await using built = await buildEveApp(fixture(), {
+    ...build,
+    signal: t.signal,
+  });
   const env = worldEnv(database.connectionString, {});
-  await using a = await startedEve(built.path, env, t.signal);
-  await using b = await startedEve(built.path, env, t.signal);
+  await using a = await built.serve(env, t.signal);
+  await using b = await built.serve(env, t.signal);
   await using sampler = disposablePool(database.connectionString, 1);
 
   const sessions = await Promise.all(
@@ -153,13 +149,14 @@ void test.each(
   ({ name, overrides, expected }) =>
     test(`eve refuses to boot on ${name}`, async (t) => {
       await using database = await worldDatabase(t.signal);
-      await using built = await builtApp(app, t.signal);
+      await using built = await buildEveApp(fixture(), {
+        ...build,
+        signal: t.signal,
+      });
 
-      const run = await eveStart(
-        built.path,
-        await freePort(),
-        worldEnv(database.connectionString, overrides),
-      ).run({ signal: t.signal });
+      const run = await built
+        .command(0, worldEnv(database.connectionString, overrides))
+        .run({ signal: t.signal });
 
       assert.notEqual(run.exitCode, 0, run.output);
       assert.ok(run.output.includes(`WorldBootError: ${expected}`), run.output);
@@ -168,7 +165,10 @@ void test.each(
 
 test('eve refuses to boot when Postgres has fewer free connections than the budget', async (t) => {
   await using database = await worldDatabase(t.signal);
-  await using built = await builtApp(app, t.signal);
+  await using built = await buildEveApp(fixture(), {
+    ...build,
+    signal: t.signal,
+  });
   await using probe = disposablePool(database.connectionString, 1);
   const {
     rows: [{ max }],
@@ -176,13 +176,14 @@ test('eve refuses to boot when Postgres has fewer free connections than the budg
     `SELECT current_setting('max_connections')::int AS max`,
   );
 
-  const run = await eveStart(
-    built.path,
-    await freePort(),
-    worldEnv(database.connectionString, {
-      TEST_WORLD_POOL_MAX: String(max),
-    }),
-  ).run({ signal: t.signal });
+  const run = await built
+    .command(
+      0,
+      worldEnv(database.connectionString, {
+        TEST_WORLD_POOL_MAX: String(max),
+      }),
+    )
+    .run({ signal: t.signal });
 
   assert.notEqual(run.exitCode, 0, run.output);
   assert.match(
@@ -196,13 +197,17 @@ test('eve refuses to boot when Postgres has fewer free connections than the budg
 
 test('eve refuses to boot on a world that declares a spec its runtime does not run', async (t) => {
   await using database = await worldDatabase(t.signal);
-  await using built = await builtApp(app, t.signal);
+  await using built = await buildEveApp(fixture(), {
+    ...build,
+    signal: t.signal,
+  });
 
-  const run = await eveStart(
-    built.path,
-    await freePort(),
-    worldEnv(database.connectionString, { TEST_WORLD_DECLARED_SPEC: '11' }),
-  ).run({ signal: t.signal });
+  const run = await built
+    .command(
+      0,
+      worldEnv(database.connectionString, { TEST_WORLD_DECLARED_SPEC: '11' }),
+    )
+    .run({ signal: t.signal });
 
   assert.notEqual(run.exitCode, 0, run.output);
   assert.match(

@@ -6,16 +6,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import {
-  builtApp,
-  facts,
-  replies,
-  send,
-  settled,
-  startedEve,
-  worldDatabase,
-  worldEnv,
-} from './eve-app.ts';
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
+
+import { facts, fixture, replies, send, settled, worldEnv } from './eve-app.ts';
 
 /**
  * The file the fixture's model appends each prompt it reads to. Copied from
@@ -80,11 +73,12 @@ test('fragmentInstructions hands every model call of every turn its own sessionâ
     ...worldEnv(database.connectionString, {}),
     TEST_PROMPTS_FILE: prompts.path,
   };
-  await using app = await builtApp(
-    { overlays: ['instructions-fixture/app'], prewarm: false, env },
-    t.signal,
-  );
-  await using eve = await startedEve(app.path, env, t.signal);
+  await using app = await buildEveApp(fixture('instructions-fixture/app'), {
+    env,
+    skipSandboxPrewarm: true,
+    signal: t.signal,
+  });
+  await using eve = await app.serve(env, t.signal);
 
   const first = await send(eve.origin, '/eve/v1/session', 'ping');
   await replies(eve.origin, first.sessionId, 1, t.signal);
@@ -118,11 +112,12 @@ test('reminderInstructions joins the history as a <system-reminder> user message
     ...worldEnv(database.connectionString, {}),
     TEST_PROMPTS_FILE: prompts.path,
   };
-  await using app = await builtApp(
-    { overlays: ['instructions-fixture/app'], prewarm: false, env },
-    t.signal,
-  );
-  await using eve = await startedEve(app.path, env, t.signal);
+  await using app = await buildEveApp(fixture('instructions-fixture/app'), {
+    env,
+    skipSandboxPrewarm: true,
+    signal: t.signal,
+  });
+  await using eve = await app.serve(env, t.signal);
 
   const { sessionId } = await send(eve.origin, '/eve/v1/session', 'hello');
   await replies(eve.origin, sessionId, 1, t.signal);
@@ -156,15 +151,11 @@ test('fragmentInstructions fails the turn when it is handed a reminder() fragmen
     ...worldEnv(database.connectionString, {}),
     TEST_PROMPTS_FILE: prompts.path,
   };
-  await using app = await builtApp(
-    {
-      overlays: ['instructions-fixture/app', 'instructions-fixture/refusal'],
-      prewarm: false,
-      env,
-    },
-    t.signal,
+  await using app = await buildEveApp(
+    fixture('instructions-fixture/app', 'instructions-fixture/refusal'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
   );
-  await using eve = await startedEve(app.path, env, t.signal);
+  await using eve = await app.serve(env, t.signal);
 
   const { sessionId } = await send(eve.origin, '/eve/v1/session', 'hello');
   const [turn] = await waitFor(

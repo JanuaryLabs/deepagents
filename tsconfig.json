@@ -52,6 +52,9 @@
       "path": "./packages/eve"
     },
     {
+      "path": "./packages/eve-testing"
+    },
+    {
       "path": "./packages/react/formatters"
     },
     {

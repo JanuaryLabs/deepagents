@@ -9,17 +9,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { z } from 'zod';
 
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import { scheduleDeclaration } from '@deepagents/eve/schedules';
 
-import {
-  builtApp,
-  credentials,
-  facts,
-  settled,
-  startedEve,
-  worldDatabase,
-  worldEnv,
-} from './eve-app.ts';
+import { credentials, facts, fixture, settled, worldEnv } from './eve-app.ts';
 import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
 
 const tools = {
@@ -143,11 +136,12 @@ async function pastNextMinute(): Promise<void> {
 test('a schedule created through the provider fires on its own clock and on invoke, until it is deleted; without EVE_SCHEDULES_DISABLED the authored schedule runs too', async (t) => {
   await using db = await schedulesDatabase(t.signal);
   const env = worldEnv(db.database.connectionString, {});
-  await using app = await builtApp(
-    { overlays: ['schedules-fixture'], prewarm: false, env },
-    t.signal,
-  );
-  await using eve = await startedEve(app.path, env, t.signal);
+  await using app = await buildEveApp(fixture('schedules-fixture'), {
+    env,
+    skipSandboxPrewarm: true,
+    signal: t.signal,
+  });
+  await using eve = await app.serve(env, t.signal);
 
   const name = scheduleName(
     await manage(
@@ -195,12 +189,12 @@ test("after a SIGKILL of the replica delivering an occurrence, another replica d
   const base = worldEnv(db.database.connectionString, {
     EVE_SCHEDULES_DISABLED: '1',
   });
-  await using app = await builtApp(
-    { overlays: ['schedules-fixture'], prewarm: false, env: base },
-    t.signal,
-  );
-  await using holder = await startedEve(
-    app.path,
+  await using app = await buildEveApp(fixture('schedules-fixture'), {
+    env: base,
+    skipSandboxPrewarm: true,
+    signal: t.signal,
+  });
+  await using holder = await app.serve(
     { ...base, TEST_SCHEDULES_HANG: '1' },
     t.signal,
   );
@@ -229,7 +223,7 @@ test("after a SIGKILL of the replica delivering an occurrence, another replica d
 
   // A replica that has served no operation of the collection holds no
   // delivery target, so it claims nothing, past the holder's lease too.
-  await using other = await startedEve(app.path, base, t.signal);
+  await using other = await app.serve(base, t.signal);
   holder.signal('SIGKILL', { to: 'group' });
   await holder.ended.catch(() => undefined);
   await delay(20_000);
@@ -339,16 +333,16 @@ test("a schedule run that targets the deepagents channel starts a chat in its cr
   await using db = await schedulesDatabase(t.signal);
   await using pool = await mirrorPool(db.database.connectionString);
   const env = worldEnv(db.database.connectionString, {});
-  await using app = await builtApp(
+  await using app = await buildEveApp(
+    fixture('channel-fixture', 'schedules-fixture'),
     {
-      overlays: ['channel-fixture', 'schedules-fixture'],
-      // eve opens only a sandbox its build prepared: channel-fixture's just-bash one.
-      prewarm: true,
       env,
+      // eve opens only a sandbox its build prepared: channel-fixture's just-bash one.
+      skipSandboxPrewarm: false,
+      signal: t.signal,
     },
-    t.signal,
   );
-  await using eve = await startedEve(app.path, env, t.signal);
+  await using eve = await app.serve(env, t.signal);
   await using mirror = await openMirror(pool, eveClient(eve.origin));
   await using _running = running(mirror);
 

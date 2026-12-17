@@ -4,17 +4,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
-import {
-  auth,
-  builtApp,
-  replies,
-  send,
-  startedEve,
-  worldDatabase,
-  worldEnv,
-} from './eve-app.ts';
+import { auth, fixture, replies, send, worldEnv } from './eve-app.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
 
@@ -70,14 +63,15 @@ test("a session's sandbox stops when idle, and a second eve process resumes it w
   try {
     await using database = await worldDatabase(t.signal);
     const env = { ...worldEnv(database.connectionString, {}), ...sandbox.env };
-    await using app = await builtApp(
-      { overlays: ['sandbox-fixture'], prewarm: true, env },
-      t.signal,
-    );
+    await using app = await buildEveApp(fixture('sandbox-fixture'), {
+      env,
+      skipSandboxPrewarm: false,
+      signal: t.signal,
+    });
 
     let sessionId: string;
     {
-      await using a = await startedEve(app.path, env, t.signal);
+      await using a = await app.serve(env, t.signal);
       ({ sessionId } = await send(
         a.origin,
         '/eve/v1/session',
@@ -92,7 +86,7 @@ test("a session's sandbox stops when idle, and a second eve process resumes it w
         { signal: t.signal },
       );
     }
-    await using b = await startedEve(app.path, env, t.signal);
+    await using b = await app.serve(env, t.signal);
     await send(b.origin, `/eve/v1/session/${sessionId}`, 'cat note.txt');
     const both = await replies(b.origin, sessionId, 2, t.signal);
     t.diagnostic(`replies: ${JSON.stringify(both)}`);
@@ -110,11 +104,12 @@ test("ending a session deletes its sandbox's container", async (t) => {
   try {
     await using database = await worldDatabase(t.signal);
     const env = { ...worldEnv(database.connectionString, {}), ...sandbox.env };
-    await using app = await builtApp(
-      { overlays: ['sandbox-fixture'], prewarm: true, env },
-      t.signal,
-    );
-    await using a = await startedEve(app.path, env, t.signal);
+    await using app = await buildEveApp(fixture('sandbox-fixture'), {
+      env,
+      skipSandboxPrewarm: false,
+      signal: t.signal,
+    });
+    await using a = await app.serve(env, t.signal);
 
     const { sessionId } = await send(a.origin, '/eve/v1/session', 'true');
     await replies(a.origin, sessionId, 1, t.signal);
@@ -140,11 +135,12 @@ test('a session whose sandbox was deleted gets a fresh one without its files', a
   try {
     await using database = await worldDatabase(t.signal);
     const env = { ...worldEnv(database.connectionString, {}), ...sandbox.env };
-    await using app = await builtApp(
-      { overlays: ['sandbox-fixture'], prewarm: true, env },
-      t.signal,
-    );
-    await using a = await startedEve(app.path, env, t.signal);
+    await using app = await buildEveApp(fixture('sandbox-fixture'), {
+      env,
+      skipSandboxPrewarm: false,
+      signal: t.signal,
+    });
+    await using a = await app.serve(env, t.signal);
 
     const { sessionId } = await send(
       a.origin,

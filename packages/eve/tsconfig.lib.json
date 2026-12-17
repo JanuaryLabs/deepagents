@@ -22,6 +22,9 @@
     },
     {
       "path": "../team/tsconfig.lib.json"
+    },
+    {
+      "path": "../eve-testing/tsconfig.lib.json"
     }
   ]
 }

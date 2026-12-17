@@ -1,0 +1,16 @@
+{
+  "name": "@deepagents/eve-testing",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/eve-testing/src",
+  "projectType": "library",
+  "tags": ["scope:engine", "engine:eve"],
+  "targets": {
+    "build": {
+      "executor": "@nx/esbuild:esbuild",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "assets": []
+      }
+    }
+  }
+}

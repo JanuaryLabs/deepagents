@@ -10,20 +10,14 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import {
   RegenerateRefusedError,
   regenerate,
   regenerateMarks,
 } from '@deepagents/eve/regenerate';
 
-import {
-  builtApp,
-  facts,
-  settled,
-  startedEve,
-  worldDatabase,
-  worldEnv,
-} from './eve-app.ts';
+import { facts, fixture, settled, worldEnv } from './eve-app.ts';
 import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
@@ -147,11 +141,11 @@ test("a regenerate answers again in the same session: the model reads the histor
     ...sandbox.env,
     TEST_PROMPTS_FILE: prompts.path,
   };
-  await using app = await builtApp(
-    { overlays: ['sandbox-fixture', 'regenerate-fixture'], prewarm: true, env },
-    t.signal,
+  await using app = await buildEveApp(
+    fixture('sandbox-fixture', 'regenerate-fixture'),
+    { env, skipSandboxPrewarm: false, signal: t.signal },
   );
-  await using eve = await startedEve(app.path, env, t.signal);
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using _running = running(mirror);
@@ -272,11 +266,12 @@ test('a regenerate is refused, marking nothing, before the first turn and while 
     ...worldEnv(database.connectionString, {}),
     TEST_PROMPTS_FILE: prompts.path,
   };
-  await using app = await builtApp(
-    { overlays: ['regenerate-fixture'], prewarm: false, env },
-    t.signal,
-  );
-  await using eve = await startedEve(app.path, env, t.signal);
+  await using app = await buildEveApp(fixture('regenerate-fixture'), {
+    env,
+    skipSandboxPrewarm: true,
+    signal: t.signal,
+  });
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using _running = running(mirror);
@@ -330,11 +325,12 @@ test("a regenerate whose compaction fails hides nothing: the read keeps the supe
     ...worldEnv(database.connectionString, {}),
     TEST_PROMPTS_FILE: prompts.path,
   };
-  await using app = await builtApp(
-    { overlays: ['regenerate-fixture'], prewarm: false, env },
-    t.signal,
-  );
-  await using eve = await startedEve(app.path, env, t.signal);
+  await using app = await buildEveApp(fixture('regenerate-fixture'), {
+    env,
+    skipSandboxPrewarm: true,
+    signal: t.signal,
+  });
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using _running = running(mirror);

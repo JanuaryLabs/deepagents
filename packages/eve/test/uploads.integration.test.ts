@@ -11,19 +11,14 @@ import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { z } from 'zod';
 
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import {
   UPLOAD_MEDIA_TYPES,
   type UploadReceipt,
 } from '@deepagents/eve/uploads';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
-import {
-  builtApp,
-  credentials,
-  startedEve,
-  worldDatabase,
-  worldEnv,
-} from './eve-app.ts';
+import { credentials, fixture, worldEnv } from './eve-app.ts';
 import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
 
 const UPLOAD_DIRECTORY = '/workspace/uploads';
@@ -105,20 +100,12 @@ async function served(
         : { TEST_SANDBOX_IDLE_MS: String(options.idleTimeoutMs) }),
     };
     const app = resources.use(
-      await builtApp(
-        {
-          overlays: [
-            'regenerate-fixture',
-            'channel-fixture',
-            'uploads-fixture',
-          ],
-          prewarm: true,
-          env,
-        },
-        signal,
+      await buildEveApp(
+        fixture('regenerate-fixture', 'channel-fixture', 'uploads-fixture'),
+        { env, skipSandboxPrewarm: false, signal },
       ),
     );
-    const eve = resources.use(await startedEve(app.path, env, signal));
+    const eve = resources.use(await app.serve(env, signal));
     const mirror = resources.use(await openMirror(pool, eveClient(eve.origin)));
     resources.use(running(mirror));
     const environment = new DockerSandboxEnvironment({

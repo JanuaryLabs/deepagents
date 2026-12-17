@@ -35,10 +35,9 @@
   },
   "devDependencies": {
     "@ai-sdk/provider": "^4.0.42",
+    "@deepagents/eve-testing": "*",
     "@types/pg": "^8.23.1",
     "@zukhruf/fs": "^0.8.620",
-    "@zukhruf/process": "^0.8.620",
-    "@zukhruf/testing": "^0.8.620",
     "ai": "^7.1.8"
   }
 }
