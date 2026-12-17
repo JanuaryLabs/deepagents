@@ -430,4 +430,82 @@ describe('VirtualSandboxEnvironment', () => {
       SandboxNotFoundError,
     );
   });
+
+  it("reaches a chat's files without a command, creating its sandbox when it has none, and the next open finds them in its working directory", async () => {
+    const ran: string[] = [];
+    const environment = new VirtualSandboxEnvironment({
+      customCommands: () => [
+        defineCommand('noted', async () => {
+          ran.push('noted');
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }),
+      ],
+      readiness: async () => {
+        ran.push('readiness');
+      },
+    });
+    const chat = { chatId: 'chat-1', userId: 'user-1' };
+
+    const files = await environment.files(chat);
+    await files.writeBinaryFile({
+      path: 'uploads/pixel.bin',
+      content: new Uint8Array([1, 2, 3]),
+    });
+    const read = await files.readBinaryFile({
+      path: '/workspace/uploads/pixel.bin',
+    });
+    const stats = await Promise.all(
+      ['uploads/pixel.bin', 'uploads', 'missing'].map((path) =>
+        files.stat({ path }),
+      ),
+    );
+    await files[Symbol.asyncDispose]();
+    await using opened = await environment.open(chat);
+    const listed = await opened.run({ command: 'ls uploads' });
+
+    assert.deepStrictEqual(
+      {
+        read: read && [...read],
+        kinds: stats.map((stat) => stat?.type ?? null),
+        listed: listed.stdout,
+        ranBeforeOpen: ran.filter((each) => each === 'noted'),
+      },
+      {
+        read: [1, 2, 3],
+        kinds: ['file', 'directory', null],
+        listed: 'pixel.bin\n',
+        ranBeforeOpen: [],
+      },
+    );
+    assert.deepStrictEqual(ran, ['readiness']);
+    await assert.rejects(
+      Promise.resolve(files.readBinaryFile({ path: 'uploads/pixel.bin' })),
+      /is closed/,
+    );
+  });
+
+  it('rejects every files call with SandboxNotFoundError once its chat is deleted, also after the chat is opened again', async () => {
+    const environment = new VirtualSandboxEnvironment();
+    const chat = { chatId: 'chat-1', userId: 'user-1' };
+    await using files = await environment.files(chat);
+
+    await environment.delete(chat);
+    await using reopened = await environment.open(chat);
+
+    const outcomes = await Promise.allSettled([
+      files.readBinaryFile({ path: 'a' }),
+      files.writeBinaryFile({ path: 'a', content: new Uint8Array([1]) }),
+      files.stat({ path: 'a' }),
+    ]);
+    assert.deepStrictEqual(
+      outcomes.map((outcome) =>
+        outcome.status === 'rejected' &&
+        outcome.reason instanceof SandboxNotFoundError
+          ? 'SandboxNotFoundError'
+          : outcome.status,
+      ),
+      ['SandboxNotFoundError', 'SandboxNotFoundError', 'SandboxNotFoundError'],
+    );
+    assert.strictEqual(await reopened.readBinaryFile({ path: 'a' }), null);
+  });
 });

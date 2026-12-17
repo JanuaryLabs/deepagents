@@ -7,12 +7,13 @@ import {
   type SandboxOptions,
 } from 'just-bash';
 
-import { chatSandboxHandle } from '../session.ts';
+import { chatSandboxHandle, guardFiles } from '../session.ts';
 import {
   type ChatSandbox,
   type DisposableSandbox,
   type SandboxContext,
-  type SandboxEnvironment,
+  type SandboxFiles,
+  type SandboxFilesEnvironment,
   SandboxNotFoundError,
   type SandboxReadinessOptions,
 } from '../types.ts';
@@ -71,7 +72,7 @@ const VIRTUAL_WORKING_DIRECTORY = '/workspace';
  * just-bash itself keeps serving a stopped interpreter, and a deleted chat's
  * filesystem lives on in the handles that hold it.
  */
-export class VirtualSandboxEnvironment implements SandboxEnvironment {
+export class VirtualSandboxEnvironment implements SandboxFilesEnvironment {
   readonly #options: VirtualSandboxEnvironmentOptions;
   readonly #filesystems = new Map<string, IFileSystem>();
 
@@ -80,12 +81,24 @@ export class VirtualSandboxEnvironment implements SandboxEnvironment {
   }
 
   async open(chat: SandboxContext): Promise<ChatSandbox> {
-    let fs = this.#filesystems.get(chat.chatId);
-    if (fs === undefined) {
-      fs = new InMemoryFs();
-      this.#filesystems.set(chat.chatId, fs);
-    }
-    return this.#handle(chat, fs);
+    return this.#handle(chat, this.#filesystem(chat));
+  }
+
+  /**
+   * The chat's in-memory files, made when it has none, as `open` makes them.
+   * Nothing runs to reach them, and no custom command or readiness runs.
+   */
+  async files(chat: SandboxContext): Promise<SandboxFiles> {
+    const fs = this.#filesystem(chat);
+    const sandbox = await createVirtualSandbox({
+      fs,
+      cwd: this.#options.cwd ?? VIRTUAL_WORKING_DIRECTORY,
+    });
+    return guardFiles(sandbox, {
+      release: () => sandbox.dispose(),
+      releasedMessage: `The files handle of chat "${chat.chatId}" is closed.`,
+      assertCurrent: () => this.#assertCurrent(chat, fs),
+    });
   }
 
   /** The chat's filesystem in this environment; another one rejects. */
@@ -97,6 +110,22 @@ export class VirtualSandboxEnvironment implements SandboxEnvironment {
 
   async delete(chat: SandboxContext): Promise<void> {
     this.#filesystems.delete(chat.chatId);
+  }
+
+  #filesystem(chat: SandboxContext): IFileSystem {
+    let fs = this.#filesystems.get(chat.chatId);
+    if (fs === undefined) {
+      fs = new InMemoryFs();
+      this.#filesystems.set(chat.chatId, fs);
+    }
+    return fs;
+  }
+
+  /** A handle of `fs` whose chat was deleted, or opened again after that, reaches files no other handle sees. */
+  #assertCurrent(chat: SandboxContext, fs: IFileSystem): void {
+    if (this.#filesystems.get(chat.chatId) !== fs) {
+      throw new SandboxNotFoundError(chat.chatId);
+    }
   }
 
   /** A handle that runs its own interpreter over the chat's `fs`. */
@@ -112,11 +141,7 @@ export class VirtualSandboxEnvironment implements SandboxEnvironment {
       customCommands: customCommands?.(chat),
       fs,
     });
-    const assertCurrent = () => {
-      if (this.#filesystems.get(chat.chatId) !== fs) {
-        throw new SandboxNotFoundError(chat.chatId);
-      }
-    };
+    const assertCurrent = () => this.#assertCurrent(chat, fs);
     return chatSandboxHandle(chat.chatId, sandbox, {
       resume: async () => assertCurrent(),
       release: () => sandbox.dispose(),

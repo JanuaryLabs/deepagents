@@ -139,6 +139,33 @@ export interface StoppableSandboxEnvironment extends SandboxEnvironment {
 }
 
 /**
+ * The files of one chat's sandbox, from {@link SandboxFilesEnvironment.files},
+ * in whatever state the sandbox is: no call starts it or runs a command in
+ * it. Relative paths resolve against the sandbox's working directory, as a
+ * {@link ChatSandbox}'s do. A path that only a running sandbox reaches, such
+ * as a container's tmpfs mount, rejects with {@link SandboxNotRunningError}
+ * while it does not run. Once the chat's sandbox is deleted, every call
+ * rejects with {@link SandboxNotFoundError}. Disposing it releases what this
+ * process holds, such as the engine client, and never touches the sandbox;
+ * afterwards every call rejects with an Error that names the chat.
+ */
+export interface SandboxFiles
+  extends
+    Pick<SandboxSession, 'readBinaryFile' | 'writeBinaryFile' | 'stat'>,
+    AsyncDisposable {}
+
+/** An environment that reaches a chat sandbox's files without running it. */
+export interface SandboxFilesEnvironment extends SandboxEnvironment {
+  /**
+   * The files of the chat's sandbox. Never starts the sandbox and never runs
+   * a command in it. Creates the sandbox when the chat has none, as `open`
+   * would, but never starts it, so the next `open` starts it with the files
+   * written here. Two callers at once get the same sandbox.
+   */
+  files(chat: SandboxContext): Promise<SandboxFiles>;
+}
+
+/**
  * The environment behind a sandbox no longer exists (its container was
  * removed), so every operation of that sandbox rejects with this error until
  * its owner acquires a new one by name, or closes the handle and opens the
@@ -148,6 +175,22 @@ export class SandboxNotFoundError extends Error {
   constructor(sandbox: string, options?: ErrorOptions) {
     super(`The sandbox "${sandbox}" no longer exists.`, options);
     this.name = 'SandboxNotFoundError';
+  }
+}
+
+/**
+ * A {@link SandboxFiles} call reached a path that only a command in the
+ * running sandbox reaches, such as a container's tmpfs mount or `/proc`,
+ * while the sandbox does not run. The call changed nothing; the caller opens
+ * the chat to reach the path.
+ */
+export class SandboxNotRunningError extends Error {
+  constructor(sandbox: string, path: string, options?: ErrorOptions) {
+    super(
+      `The sandbox "${sandbox}" does not run, and only a command in it reaches "${path}".`,
+      options,
+    );
+    this.name = 'SandboxNotRunningError';
   }
 }
 

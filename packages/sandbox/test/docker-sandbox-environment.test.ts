@@ -8,7 +8,11 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { type ChatSandbox, type SandboxContext } from '@deepagents/sandbox';
+import {
+  type ChatSandbox,
+  type SandboxContext,
+  SandboxNotRunningError,
+} from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
 import { every, outcomes } from './helpers/chat-sandbox-outcomes.ts';
@@ -665,6 +669,183 @@ describe('DockerSandboxEnvironment', () => {
       assert.strictEqual(await status(namespace, 'c'), 'running');
       const after = await resumed.run({ command: 'echo after' });
       assert.strictEqual(after.stdout, 'after\n');
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
+
+  it('reads, writes and stats the files of a stopped chat container without starting it, and the next open finds what it wrote', async () => {
+    const namespace = uniqueNamespace();
+    await using starts = await testbed.directory();
+    const environment = new DockerSandboxEnvironment({
+      namespace,
+      container,
+      command: [
+        'sh',
+        '-c',
+        'echo start >> /starts/log; exec tail -f /dev/null',
+      ],
+      volumes: () => [
+        {
+          type: 'bind',
+          hostPath: starts.path,
+          containerPath: '/starts',
+          readOnly: false,
+        },
+      ],
+    });
+    try {
+      const opened = await environment.open(chat('c'));
+      await opened.writeTextFile({ path: 'kept.txt', content: 'kept' });
+      await opened.close();
+      await environment.stop(chat('c'));
+      const before = await (await chatContainer(namespace, 'c')).inspect();
+
+      const files = await environment.files(chat('c'));
+      const kept = await files.readBinaryFile({ path: 'kept.txt' });
+      await files.writeBinaryFile({
+        path: 'uploads/new/pixel.bin',
+        content: new Uint8Array([1, 2, 3]),
+      });
+      const written = await files.readBinaryFile({
+        path: '/workspace/uploads/new/pixel.bin',
+      });
+      const stats = await Promise.all(
+        ['kept.txt', 'uploads/new', 'missing.txt'].map((path) =>
+          files.stat({ path }),
+        ),
+      );
+      const missing = await files.readBinaryFile({ path: 'missing.txt' });
+      await files[Symbol.asyncDispose]();
+      const after = await (await chatContainer(namespace, 'c')).inspect();
+
+      assert.deepStrictEqual(
+        {
+          kept: kept && new TextDecoder().decode(kept),
+          written: written && [...written],
+          kinds: stats.map((stat) => stat?.type ?? null),
+          keptSize: stats[0]?.size,
+          missing,
+        },
+        {
+          kept: 'kept',
+          written: [1, 2, 3],
+          kinds: ['file', 'directory', null],
+          keptSize: 4,
+          missing: null,
+        },
+      );
+      assert.deepStrictEqual(
+        { status: after.State?.Status, startedAt: after.State?.StartedAt },
+        { status: 'exited', startedAt: before.State?.StartedAt },
+      );
+      assert.strictEqual(await starts.readFile('log'), 'start\n');
+      await assert.rejects(
+        Promise.resolve(files.readBinaryFile({ path: 'kept.txt' })),
+        /is closed/,
+      );
+
+      await using reopened = await environment.open(chat('c'));
+      const read = await reopened.run({
+        command: 'od -An -tu1 uploads/new/pixel.bin',
+      });
+      assert.deepStrictEqual(read.stdout.trim().split(/\s+/), ['1', '2', '3']);
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
+
+  it('creates the container of a chat that has none without starting it, and the first open starts it with the files', async () => {
+    const namespace = uniqueNamespace();
+    await using starts = await testbed.directory();
+    const environment = new DockerSandboxEnvironment({
+      namespace,
+      container,
+      command: [
+        'sh',
+        '-c',
+        'echo start >> /starts/log; exec tail -f /dev/null',
+      ],
+      volumes: () => [
+        {
+          type: 'bind',
+          hostPath: starts.path,
+          containerPath: '/starts',
+          readOnly: false,
+        },
+      ],
+    });
+    try {
+      const [first, second] = await Promise.all([
+        environment.files(chat('c')),
+        environment.files(chat('c')),
+      ]);
+      assert.ok(first && second);
+      await first.writeBinaryFile({
+        path: 'first.txt',
+        content: new TextEncoder().encode('one'),
+      });
+      const seen = await second.readBinaryFile({ path: 'first.txt' });
+      await first[Symbol.asyncDispose]();
+      await second[Symbol.asyncDispose]();
+
+      assert.strictEqual(seen && new TextDecoder().decode(seen), 'one');
+      assert.strictEqual(await status(namespace, 'c'), 'created');
+      assert.strictEqual((await chatContainers(namespace, 'c')).length, 1);
+      await assert.rejects(starts.readFile('log'), { code: 'ENOENT' });
+
+      await using opened = await environment.open(chat('c'));
+      const read = await opened.run({ command: 'cat first.txt' });
+      assert.strictEqual(read.stdout, 'one');
+      assert.strictEqual(await status(namespace, 'c'), 'running');
+      assert.strictEqual(await starts.readFile('log'), 'start\n');
+    } finally {
+      await removeNamespace(namespace);
+    }
+  });
+
+  it('rejects with SandboxNotRunningError a path only a command reaches, a tmpfs mount or a kernel filesystem, while the container does not run, and leaves it stopped', async () => {
+    const namespace = uniqueNamespace();
+    const environment = new DockerSandboxEnvironment({
+      namespace,
+      container: { ...container, HostConfig: { Tmpfs: { '/scratch': '' } } },
+    });
+    try {
+      const opened = await environment.open(chat('c'));
+      await opened.writeTextFile({ path: '/scratch/note.txt', content: 'x' });
+      await opened.close();
+      await environment.stop(chat('c'));
+
+      await using files = await environment.files(chat('c'));
+      const outcomes = await Promise.allSettled([
+        files.writeBinaryFile({
+          path: '/scratch/upload.bin',
+          content: new Uint8Array([1]),
+        }),
+        files.readBinaryFile({ path: '/scratch/note.txt' }),
+        files.stat({ path: '/proc/1/status' }),
+      ]);
+
+      assert.deepStrictEqual(
+        outcomes.map((outcome) =>
+          outcome.status === 'rejected' && Error.isError(outcome.reason)
+            ? outcome.reason.name
+            : outcome.status,
+        ),
+        [
+          'SandboxNotRunningError',
+          'SandboxNotRunningError',
+          'SandboxNotRunningError',
+        ],
+      );
+      assert.ok(
+        outcomes.every(
+          (outcome) =>
+            outcome.status === 'rejected' &&
+            outcome.reason instanceof SandboxNotRunningError,
+        ),
+      );
+      assert.strictEqual(await status(namespace, 'c'), 'exited');
     } finally {
       await removeNamespace(namespace);
     }

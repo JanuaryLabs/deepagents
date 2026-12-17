@@ -12,6 +12,7 @@ import type {
   CommandResult,
   DisposableSandbox,
   SandboxContext,
+  SandboxFiles,
   SandboxSession,
 } from './types.ts';
 
@@ -60,12 +61,51 @@ export interface SessionGuard {
  */
 export function guardSession(
   session: SandboxSession,
-  { release, releasedMessage, assertCurrent }: SessionGuard,
+  sessionGuard: SessionGuard,
 ): {
   session: SandboxSession;
   release: () => Promise<void>;
   assertOpen: () => void;
 } {
+  const { live, release, assertOpen } = guard(sessionGuard);
+  return {
+    session: Object.assign(session, {
+      run: live(session, session.run),
+      spawn: live(session, session.spawn),
+      readFile: live(session, session.readFile),
+      readBinaryFile: live(session, session.readBinaryFile),
+      readTextFile: live(session, session.readTextFile),
+      writeFile: live(session, session.writeFile),
+      writeBinaryFile: live(session, session.writeBinaryFile),
+      writeTextFile: live(session, session.writeTextFile),
+      stat: live(session, session.stat),
+      listDirectory: live(session, session.listDirectory),
+      deleteFile: live(session, session.deleteFile),
+    }),
+    release,
+    assertOpen,
+  };
+}
+
+/**
+ * `files` as a {@link SandboxFiles}, guarded as {@link guardSession} guards a
+ * session; disposing it runs `release` once.
+ */
+export function guardFiles(
+  files: Pick<SandboxSession, 'readBinaryFile' | 'writeBinaryFile' | 'stat'>,
+  filesGuard: SessionGuard,
+): SandboxFiles {
+  const { live, release } = guard(filesGuard);
+  return {
+    readBinaryFile: live(files, files.readBinaryFile),
+    writeBinaryFile: live(files, files.writeBinaryFile),
+    stat: live(files, files.stat),
+    [Symbol.asyncDispose]: release,
+  };
+}
+
+/** What `guardSession` and `guardFiles` wrap each operation in. */
+function guard({ release, releasedMessage, assertCurrent }: SessionGuard) {
   let releasing: Promise<void> | undefined;
   const releaseOnce = () => (releasing ??= release());
   const assertOpen = () => {
@@ -73,30 +113,15 @@ export function guardSession(
   };
   const live =
     <Args extends unknown[], Result>(
+      target: object,
       operation: (...args: Args) => PromiseLike<Result>,
     ) =>
     async (...args: Args): Promise<Result> => {
       assertOpen();
       await assertCurrent?.();
-      return operation.apply(session, args);
+      return operation.apply(target, args);
     };
-  return {
-    session: Object.assign(session, {
-      run: live(session.run),
-      spawn: live(session.spawn),
-      readFile: live(session.readFile),
-      readBinaryFile: live(session.readBinaryFile),
-      readTextFile: live(session.readTextFile),
-      writeFile: live(session.writeFile),
-      writeBinaryFile: live(session.writeBinaryFile),
-      writeTextFile: live(session.writeTextFile),
-      stat: live(session.stat),
-      listDirectory: live(session.listDirectory),
-      deleteFile: live(session.deleteFile),
-    }),
-    release: releaseOnce,
-    assertOpen,
-  };
+  return { live, release: releaseOnce, assertOpen };
 }
 
 /** What a backend gives {@link chatSandboxHandle} beside the session. */

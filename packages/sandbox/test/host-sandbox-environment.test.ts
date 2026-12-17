@@ -719,3 +719,119 @@ import { srt } from '@deepagents/sandbox/srt';`,
     });
   },
 );
+
+void describe('HostSandboxEnvironment files', () => {
+  it("reaches the chat's folder in this process, without preparing the sandboxer or running a command, and keeps to the folder", async () => {
+    await using root = await temporaryFiles.directory('host-env-');
+    const prepared: string[] = [];
+    const sandboxer = mxc();
+    const environment = new HostSandboxEnvironment({
+      namespace: 'app',
+      root: root.path,
+      sandbox: {
+        ...sandboxer,
+        prepare: (chat) => {
+          prepared.push(chat.folder);
+          return sandboxer.prepare(chat);
+        },
+      },
+    });
+
+    const files = await environment.files(chat('c'));
+    await files.writeBinaryFile({
+      path: 'uploads/pixel.bin',
+      content: new Uint8Array([1, 2, 3]),
+    });
+    const read = await files.readBinaryFile({ path: 'uploads/pixel.bin' });
+    const stats = await Promise.all(
+      ['uploads/pixel.bin', 'uploads', 'missing'].map((path) =>
+        files.stat({ path }),
+      ),
+    );
+    const outside = await Promise.allSettled([
+      files.readBinaryFile({ path: '../outside.txt' }),
+      files.writeBinaryFile({
+        path: `${root.path}/outside.txt`,
+        content: new Uint8Array([1]),
+      }),
+    ]);
+    const folders = (await readdir(root.path)).filter(
+      (entry) => !entry.endsWith('.tmp') && !entry.endsWith('.id'),
+    );
+    const [folder] = folders;
+    assert.ok(folder);
+    const onHost = await readFile(`${root.path}/${folder}/uploads/pixel.bin`);
+    await files[Symbol.asyncDispose]();
+
+    assert.deepStrictEqual(
+      {
+        read: read && [...read],
+        kinds: stats.map((stat) => stat?.type ?? null),
+        outside: outside.map((outcome) =>
+          outcome.status === 'rejected' &&
+          outcome.reason instanceof HostSandboxError
+            ? 'HostSandboxError'
+            : outcome.status,
+        ),
+        folders: folders.length,
+        onHost: [...onHost],
+        prepared,
+      },
+      {
+        read: [1, 2, 3],
+        kinds: ['file', 'directory', null],
+        outside: ['HostSandboxError', 'HostSandboxError'],
+        folders: 1,
+        onHost: [1, 2, 3],
+        prepared: [],
+      },
+    );
+    await assert.rejects(
+      Promise.resolve(files.stat({ path: 'uploads' })),
+      /is closed/,
+    );
+  });
+
+  it('rejects every files call with SandboxNotFoundError once its chat is deleted, also after the chat is made again', async () => {
+    await using root = await temporaryFiles.directory('host-env-');
+    const environment = new HostSandboxEnvironment({
+      namespace: 'app',
+      root: root.path,
+      sandbox: mxc(),
+    });
+    await using stale = await environment.files(chat('c'));
+
+    await environment.delete(chat('c'));
+    const afterDelete = await Promise.allSettled([
+      stale.readBinaryFile({ path: 'a' }),
+      stale.writeBinaryFile({ path: 'a', content: new Uint8Array([1]) }),
+      stale.stat({ path: 'a' }),
+    ]);
+    await using fresh = await environment.files(chat('c'));
+    const afterRemake = await Promise.allSettled([stale.stat({ path: 'a' })]);
+    const named = (outcomes: PromiseSettledResult<unknown>[]) =>
+      outcomes.map((outcome) =>
+        outcome.status === 'rejected' &&
+        outcome.reason instanceof SandboxNotFoundError
+          ? 'SandboxNotFoundError'
+          : outcome.status,
+      );
+
+    assert.deepStrictEqual(
+      {
+        afterDelete: named(afterDelete),
+        afterRemake: named(afterRemake),
+        fresh: await fresh.stat({ path: 'a' }),
+      },
+      {
+        afterDelete: [
+          'SandboxNotFoundError',
+          'SandboxNotFoundError',
+          'SandboxNotFoundError',
+        ],
+        afterRemake: ['SandboxNotFoundError'],
+        fresh: null,
+      },
+    );
+  });
+});

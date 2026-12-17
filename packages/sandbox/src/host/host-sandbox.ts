@@ -30,6 +30,7 @@ import {
   collect,
   controlProcess,
   createByteReadable,
+  guardFiles,
   guardSession,
   resolveIn,
   streamCalls,
@@ -39,12 +40,13 @@ import {
   type ChatSandbox,
   type DisposableSandbox,
   type SandboxContext,
-  type SandboxEnvironment,
+  type SandboxFiles,
+  type SandboxFilesEnvironment,
   SandboxNotFoundError,
   type SandboxReadinessOptions,
   type SandboxSession,
 } from '../types.ts';
-import { errorCode, isMissing, realTarget } from './host-paths.ts';
+import { errorCode, isMissing, realTarget, within } from './host-paths.ts';
 import {
   HostSandboxError,
   HostSandboxNotAvailableError,
@@ -214,7 +216,7 @@ export async function createHostSandbox(
  * handle opened before it then rejects every operation with
  * {@link SandboxNotFoundError}, also after the chat is opened again.
  */
-export class HostSandboxEnvironment implements SandboxEnvironment {
+export class HostSandboxEnvironment implements SandboxFilesEnvironment {
   readonly #options: HostSandboxEnvironmentOptions;
 
   constructor(options: HostSandboxEnvironmentOptions) {
@@ -260,6 +262,28 @@ export class HostSandboxEnvironment implements SandboxEnvironment {
   }
 
   /**
+   * The chat's folder, made with its id when it has none, as `open` makes
+   * it. Prepares no sandboxer and runs no command: the calls run in this
+   * process and reach the chat's folder and its temporary folder only.
+   */
+  async files(chat: SandboxContext): Promise<SandboxFiles> {
+    const paths = await this.#paths(chat);
+    const folders = await realFolders(paths.folder, paths.temporary);
+    const id = await claimIdentity(paths.identity);
+    const name = chatSandboxName(this.#options.namespace, chat);
+    const reaches = (path: string) =>
+      within(path, folders.folder) || within(path, folders.temporary);
+    return guardFiles(
+      hostFiles(folders.folder, { canRead: reaches, canWrite: reaches }),
+      {
+        release: async () => {},
+        releasedMessage: `The files handle of chat "${chat.chatId}" is closed.`,
+        assertCurrent: () => assertIdentity(paths.identity, id, name),
+      },
+    );
+  }
+
+  /**
    * The handle of the chat's `folders`, confined by the sandboxer, whose
    * identity is the id `identify` gives once the confinement is prepared.
    * It proves a command runs and then runs readiness; a failure closes it.
@@ -281,11 +305,7 @@ export class HostSandboxEnvironment implements SandboxEnvironment {
     const id = await identify();
     const name = chatSandboxName(namespace, chat);
     const identity = chatPaths(root, name).identity;
-    const assertCurrent = async () => {
-      if ((await currentIdentity(identity)) !== id) {
-        throw new SandboxNotFoundError(name);
-      }
-    };
+    const assertCurrent = () => assertIdentity(identity, id, name);
     const owned = prepared.move();
     const sandbox = chatSandboxHandle(
       chat.chatId,
@@ -383,6 +403,17 @@ async function claimIdentity(path: string): Promise<string> {
   }
 }
 
+/** Rejects with `SandboxNotFoundError` once the folder of id `id` is deleted, also when it was made again. */
+async function assertIdentity(
+  path: string,
+  id: string,
+  name: string,
+): Promise<void> {
+  if ((await currentIdentity(path)) !== id) {
+    throw new SandboxNotFoundError(name);
+  }
+}
+
 async function currentIdentity(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, 'utf8');
@@ -470,54 +501,10 @@ function hostSession(
     return { ...process, stdin: Writable.toWeb(child.stdin) };
   }
 
-  const confined = async (
-    path: string,
-    access: 'read' | 'write',
-    followLink = true,
-  ): Promise<string> => {
-    const absolute = resolveIn(folder, path);
-    // The file calls run in this process, outside the confinement, so they
-    // follow a link as the kernel would and keep to the paths a command
-    // reaches: no link leads a call out.
-    const target = followLink
-      ? await realTarget(absolute)
-      : join(await realTarget(dirname(absolute)), basename(absolute));
-    const allowed =
-      access === 'write'
-        ? confinement.canWrite(target)
-        : confinement.canRead(target);
-    if (!allowed) {
-      throw new HostSandboxError(
-        `${absolute} is outside the paths the sandbox may ${access}.`,
-      );
-    }
-    return target;
-  };
-
-  const readBinaryFile: SandboxSession['readBinaryFile'] = async ({
-    path,
-    abortSignal,
-  }) => {
-    abortSignal?.throwIfAborted();
-    const target = await confined(path, 'read');
-    try {
-      return new Uint8Array(await readFile(target, { signal: abortSignal }));
-    } catch (error) {
-      if (isMissing(error)) return null;
-      throw error;
-    }
-  };
-
-  const writeBinaryFile: SandboxSession['writeBinaryFile'] = async ({
-    path,
-    content,
-    abortSignal,
-  }) => {
-    abortSignal?.throwIfAborted();
-    const target = await confined(path, 'write');
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, content, { signal: abortSignal });
-  };
+  const { confined, readBinaryFile, writeBinaryFile, stat } = hostFiles(
+    folder,
+    confinement,
+  );
 
   return {
     description: confinement.description,
@@ -528,16 +515,7 @@ function hostSession(
     writeBinaryFile,
     ...streamCalls({ readBinaryFile, writeBinaryFile }),
     ...textCalls({ readBinaryFile, writeBinaryFile }),
-    stat: async ({ path, abortSignal }) => {
-      abortSignal?.throwIfAborted();
-      try {
-        const found = await stat(await confined(path, 'read'));
-        return { type: kindOf(found), size: found.size };
-      } catch (error) {
-        if (isMissing(error)) return null;
-        throw error;
-      }
-    },
+    stat,
     listDirectory: async ({ path, abortSignal }) => {
       abortSignal?.throwIfAborted();
       const target = await confined(path, 'read');
@@ -571,6 +549,75 @@ function hostSession(
       }
     },
   };
+}
+
+/**
+ * The file calls of the chat folder `folder`, run in this process, which
+ * reach only the paths `reach` allows a command.
+ */
+function hostFiles(
+  folder: string,
+  reach: Pick<HostConfinement, 'canRead' | 'canWrite'>,
+) {
+  const confined = async (
+    path: string,
+    access: 'read' | 'write',
+    followLink = true,
+  ): Promise<string> => {
+    const absolute = resolveIn(folder, path);
+    // The file calls run in this process, outside the confinement, so they
+    // follow a link as the kernel would and keep to the paths a command
+    // reaches: no link leads a call out.
+    const target = followLink
+      ? await realTarget(absolute)
+      : join(await realTarget(dirname(absolute)), basename(absolute));
+    const allowed =
+      access === 'write' ? reach.canWrite(target) : reach.canRead(target);
+    if (!allowed) {
+      throw new HostSandboxError(
+        `${absolute} is outside the paths the sandbox may ${access}.`,
+      );
+    }
+    return target;
+  };
+
+  const readBinaryFile: SandboxSession['readBinaryFile'] = async ({
+    path,
+    abortSignal,
+  }) => {
+    abortSignal?.throwIfAborted();
+    const target = await confined(path, 'read');
+    try {
+      return new Uint8Array(await readFile(target, { signal: abortSignal }));
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  };
+
+  const writeBinaryFile: SandboxSession['writeBinaryFile'] = async ({
+    path,
+    content,
+    abortSignal,
+  }) => {
+    abortSignal?.throwIfAborted();
+    const target = await confined(path, 'write');
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, content, { signal: abortSignal });
+  };
+
+  const statFile: SandboxSession['stat'] = async ({ path, abortSignal }) => {
+    abortSignal?.throwIfAborted();
+    try {
+      const found = await stat(await confined(path, 'read'));
+      return { type: kindOf(found), size: found.size };
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  };
+
+  return { confined, readBinaryFile, writeBinaryFile, stat: statFile };
 }
 
 function kindOf(

@@ -8,6 +8,7 @@ import type {
   ContainerEngine,
   EngineContainer,
   SandboxVolume,
+  UnstartedChatContainerEngine,
 } from './container-engine.ts';
 import { containerSession, validateEnv } from './container-session.ts';
 import { type Installer } from './installers/installer.ts';
@@ -144,6 +145,29 @@ export abstract class ContainerSandboxStrategy<
       throw error;
     }
     return container;
+  }
+
+  /**
+   * The chat container `name` as it is, whatever its state: created with
+   * `labels` and not started when there is none. Runs no configuration,
+   * which needs the container to run; the engine stays open.
+   */
+  async unstartedChat(
+    this: ContainerSandboxStrategy<TOpts, UnstartedChatContainerEngine<TOpts>>,
+    name: string,
+    labels: Record<string, string>,
+  ): Promise<ChatEngineContainer> {
+    const found = await this.engine.find(name);
+    if (found) return found;
+    const image = await this.getImage();
+    await this.prepareVolumes();
+    return this.engine.createUnstartedChat(
+      image,
+      name,
+      this.opts,
+      this.workdir,
+      labels,
+    );
   }
 
   /** Runs the one-off's container under a generated name. */

@@ -231,6 +231,7 @@ export abstract class ContainerSandboxStrategy<TOpts extends CommonSandboxOption
     // (undocumented)
     protected prepareVolumes(): Promise<void>;
     protected release(container: EngineContainer): Promise<void>;
+    unstartedChat(this: ContainerSandboxStrategy<TOpts, UnstartedChatContainerEngine<TOpts>>, name: string, labels: Record<string, string>): Promise<ChatEngineContainer>;
     // (undocumented)
     protected validateVolumes(): void;
     // (undocumented)
@@ -577,6 +578,15 @@ export interface SandboxExternalVolume {
 }
 
 // @public
+export interface SandboxFiles extends Pick<SandboxSession, 'readBinaryFile' | 'writeBinaryFile' | 'stat'>, AsyncDisposable {
+}
+
+// @public
+export interface SandboxFilesEnvironment extends SandboxEnvironment {
+    files(chat: SandboxContext): Promise<SandboxFiles>;
+}
+
+// @public
 export interface SandboxNamedVolume {
     // (undocumented)
     containerPath: string;
@@ -598,6 +608,11 @@ export interface SandboxNamedVolume {
 // @public
 export class SandboxNotFoundError extends Error {
     constructor(sandbox: string, options?: ErrorOptions);
+}
+
+// @public
+export class SandboxNotRunningError extends Error {
+    constructor(sandbox: string, path: string, options?: ErrorOptions);
 }
 
 // @public
@@ -623,6 +638,11 @@ export type SandboxVolume = SandboxBindVolume | SandboxNamedVolume;
 // @public
 export interface StoppableSandboxEnvironment extends SandboxEnvironment {
     stop(chat: SandboxContext): Promise<void>;
+}
+
+// @public
+export interface UnstartedChatContainerEngine<TOpts extends CommonSandboxOptions = CommonSandboxOptions> extends ChatContainerEngine<TOpts> {
+    createUnstartedChat(image: string, name: string, opts: TOpts, workdir: string, labels: Record<string, string>): Promise<ChatEngineContainer>;
 }
 
 // @public

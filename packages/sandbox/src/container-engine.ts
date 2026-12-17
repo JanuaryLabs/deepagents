@@ -260,3 +260,25 @@ export interface ChatContainerEngine<
     labels: Record<string, string>,
   ): Promise<{ created: boolean; container: ChatEngineContainer }>;
 }
+
+/**
+ * A chat engine whose file calls reach a container that does not run, such
+ * as Docker's archive requests, so it can also create a chat container
+ * without starting it.
+ */
+export interface UnstartedChatContainerEngine<
+  TOpts extends CommonSandboxOptions = CommonSandboxOptions,
+> extends ChatContainerEngine<TOpts> {
+  /**
+   * As {@link ChatContainerEngine.createChat}, but never starts the
+   * container: it gives the one it created, or the one another caller made
+   * under the name, as it is.
+   */
+  createUnstartedChat(
+    image: string,
+    name: string,
+    opts: TOpts,
+    workdir: string,
+    labels: Record<string, string>,
+  ): Promise<ChatEngineContainer>;
+}

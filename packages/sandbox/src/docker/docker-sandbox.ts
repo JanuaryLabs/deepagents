@@ -4,6 +4,7 @@ import {
   ConnectionFailedError,
   type Container,
   ContainerNotFoundError,
+  ContainerNotRunningError,
   type ContainerProcess,
   type Containers,
   type Created,
@@ -25,7 +26,6 @@ import { posix } from 'node:path';
 import pMemoize from 'p-memoize';
 
 import type {
-  ChatContainerEngine,
   ChatEngineContainer,
   ChatSandboxVolume,
   CommonSandboxOptions,
@@ -40,6 +40,7 @@ import type {
   SandboxBindVolume,
   SandboxNamedVolume,
   SandboxVolume,
+  UnstartedChatContainerEngine,
 } from '../container-engine.ts';
 import {
   ContainerSandboxStrategy,
@@ -49,6 +50,7 @@ import {
 } from '../container-sandbox.ts';
 import {
   chatContainerSandbox,
+  containerSession,
   readFileOverExec,
   statOverExec,
   validateEnv,
@@ -63,13 +65,17 @@ import {
   chatSandboxLabels,
   chatSandboxName,
   createByteReadable,
+  guardFiles,
 } from '../session.ts';
 import {
   type ChatSandbox,
   type CommandResult,
   type DisposableSandbox,
   type SandboxContext,
+  type SandboxFiles,
+  type SandboxFilesEnvironment,
   SandboxNotFoundError,
+  SandboxNotRunningError,
   type StoppableSandboxEnvironment,
 } from '../types.ts';
 import {
@@ -338,6 +344,15 @@ function messageOf(error: unknown): string {
 }
 
 /**
+ * As with `docker exec`: a command the engine cannot run is a failed
+ * command, not a thrown error.
+ */
+function failedCommand(error: unknown): CommandResult {
+  if (!(error instanceof DockerError)) throw error;
+  return { stdout: '', stderr: error.message, exitCode: 1 };
+}
+
+/**
  * The engine answers 500 for a path under a file and for a symbolic link loop,
  * and an answer to the stat has no body to tell them apart. The shell can.
  */
@@ -395,9 +410,9 @@ class DockerContainer implements EngineContainer {
     };
   }
 
-  async exec(
+  async #exec(
     argv: string[],
-    options: EngineExecOptions = {},
+    options: EngineExecOptions,
   ): Promise<CommandResult> {
     try {
       const { stdout, stderr, exitCode } = await this.#container.exec(
@@ -406,14 +421,42 @@ class DockerContainer implements EngineContainer {
       );
       return { stdout, stderr, exitCode };
     } catch (error) {
-      if (error instanceof ContainerNotFoundError) {
-        throw this.#notFound(error);
-      }
-      if (!(error instanceof DockerError)) throw error;
-      // As with `docker exec`: a command the engine cannot run is a failed
-      // command, not a thrown error.
-      return { stdout: '', stderr: error.message, exitCode: 1 };
+      throw this.#notFound(error);
     }
+  }
+
+  async exec(
+    argv: string[],
+    options: EngineExecOptions = {},
+  ): Promise<CommandResult> {
+    try {
+      return await this.#exec(argv, options);
+    } catch (error) {
+      return failedCommand(error);
+    }
+  }
+
+  /**
+   * The commands of a file call at `path` that no archive request serves. A
+   * container that does not run refuses them with
+   * {@link SandboxNotRunningError}, never a failed command, so a file call
+   * of a stopped container never reads as a missing or unreadable path.
+   */
+  #fileCommands(path: string): Pick<EngineContainer, 'exec'> {
+    return {
+      exec: async (argv, options = {}) => {
+        try {
+          return await this.#exec(argv, options);
+        } catch (error) {
+          if (error instanceof ContainerNotRunningError) {
+            throw new SandboxNotRunningError(this.name, path, {
+              cause: error,
+            });
+          }
+          return failedCommand(error);
+        }
+      },
+    };
   }
 
   async spawn(
@@ -486,14 +529,14 @@ class DockerContainer implements EngineContainer {
   ): Promise<Uint8Array | null> {
     const target = this.#resolve(path);
     if (this.#isExecOnly(target)) {
-      return readFileOverExec(this, target, signal);
+      return readFileOverExec(this.#fileCommands(target), target, signal);
     }
     try {
       return await this.#container.readFile(target, { signal });
     } catch (error) {
       if (error instanceof PathNotFoundError) return null;
       if (isUnexplainedFailure(error)) {
-        return readFileOverExec(this, target, signal);
+        return readFileOverExec(this.#fileCommands(target), target, signal);
       }
       if (!(error instanceof NotAFileError && error.kind === 'symlink')) {
         throw error;
@@ -510,7 +553,8 @@ class DockerContainer implements EngineContainer {
     signal: AbortSignal | undefined,
   ): Promise<Experimental_SandboxFileStat | null> {
     const target = this.#resolve(path);
-    if (this.#isExecOnly(target)) return statOverExec(this, target, signal);
+    if (this.#isExecOnly(target))
+      return statOverExec(this.#fileCommands(target), target, signal);
     try {
       const followed = await this.#followLinks(target, signal);
       if (followed) {
@@ -521,7 +565,7 @@ class DockerContainer implements EngineContainer {
       return null;
     } catch (error) {
       if (isUnexplainedFailure(error)) {
-        return statOverExec(this, target, signal);
+        return statOverExec(this.#fileCommands(target), target, signal);
       }
       throw this.#notFound(error);
     }
@@ -539,7 +583,12 @@ class DockerContainer implements EngineContainer {
       this.#isExecOnly(target) ||
       (await this.#isLinkOrUnstatable(target, signal))
     ) {
-      return writeFileOverExec(this, target, content, signal);
+      return writeFileOverExec(
+        this.#fileCommands(target),
+        target,
+        content,
+        signal,
+      );
     }
     try {
       await this.#container.writeFiles([{ path: target, data: content }], {
@@ -647,7 +696,7 @@ class DockerChatContainer
  * does for the CLI. Image builds and Compose stay on the CLI, sent to the same
  * engine through `docker.cliEnvironment`.
  */
-export class DockerEngine implements ChatContainerEngine<DockerCommonOptions> {
+export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOptions> {
   readonly bindMountsOnClient = false;
   readonly defaultImage = 'bash:5.3-alpine3.24';
   readonly errors = dockerErrors;
@@ -726,10 +775,38 @@ export class DockerEngine implements ChatContainerEngine<DockerCommonOptions> {
     workdir: string,
     labels: Record<string, string>,
   ): Promise<{ created: boolean; container: DockerChatContainer }> {
-    const result = await this.#createOrGet(image, name, opts, workdir, {
-      kind: 'chat',
-      labels,
-    });
+    return this.#chat(
+      name,
+      await this.#createAndStart(image, name, opts, workdir, {
+        kind: 'chat',
+        labels,
+      }),
+    );
+  }
+
+  /** `docker create` of the chat's container, never `docker start`: the archive requests reach its files as created. */
+  async createUnstartedChat(
+    image: string,
+    name: string,
+    opts: DockerCommonOptions,
+    workdir: string,
+    labels: Record<string, string>,
+  ): Promise<DockerChatContainer> {
+    const { container } = await this.#chat(
+      name,
+      await this.#createOrGet(image, name, opts, workdir, {
+        kind: 'chat',
+        labels,
+      }),
+    );
+    return container;
+  }
+
+  /** The chat container of a create; one this call created is removed when its inspect fails. */
+  async #chat(
+    name: string,
+    result: Created<'container', OwnedContainer, Container>,
+  ): Promise<{ created: boolean; container: DockerChatContainer }> {
     try {
       return {
         created: result.created,
@@ -751,7 +828,7 @@ export class DockerEngine implements ChatContainerEngine<DockerCommonOptions> {
     opts: DockerCommonOptions,
     workdir: string,
   ): Promise<RunResult> {
-    const result = await this.#createOrGet(image, name, opts, workdir, {
+    const result = await this.#createAndStart(image, name, opts, workdir, {
       kind: 'one-off',
     });
     if (!result.created) return { created: false };
@@ -772,6 +849,34 @@ export class DockerEngine implements ChatContainerEngine<DockerCommonOptions> {
    * Creates and starts the container, or gives the one that another caller
    * has under the name, as it is.
    */
+  async #createAndStart(
+    image: string,
+    name: string,
+    opts: DockerCommonOptions,
+    workdir: string,
+    lifetime: ContainerLifetime,
+  ): Promise<Created<'container', OwnedContainer, Container>> {
+    const result = await this.#createOrGet(
+      image,
+      name,
+      opts,
+      workdir,
+      lifetime,
+    );
+    if (!result.created) return result;
+    try {
+      await result.container.start();
+    } catch (error) {
+      await result.container[Symbol.asyncDispose]();
+      throw this.#runError(error, image, opts.volumes ?? []);
+    }
+    return result;
+  }
+
+  /**
+   * Creates the container without starting it, or gives the one that
+   * another caller has under the name, as it is.
+   */
   async #createOrGet(
     image: string,
     name: string,
@@ -786,19 +891,11 @@ export class DockerEngine implements ChatContainerEngine<DockerCommonOptions> {
           name,
           platform: opts.platform,
         });
-      const result = await create().catch(async (error: unknown) => {
+      return await create().catch(async (error: unknown) => {
         if (!(error instanceof ImageNotFoundError)) throw error;
         await this.docker.images.pull(image, { platform: opts.platform });
         return create();
       });
-      if (!result.created) return result;
-      try {
-        await result.container.start();
-      } catch (error) {
-        await result.container[Symbol.asyncDispose]();
-        throw error;
-      }
-      return result;
     } catch (error) {
       throw this.#runError(error, image, opts.volumes ?? []);
     }
@@ -1062,7 +1159,9 @@ export type DockerSandboxEnvironmentOptions =
  * handles share one engine client, which the first `open` connects and the
  * last `close` closes.
  */
-export class DockerSandboxEnvironment implements StoppableSandboxEnvironment {
+export class DockerSandboxEnvironment
+  implements StoppableSandboxEnvironment, SandboxFilesEnvironment
+{
   readonly #options: DockerSandboxEnvironmentOptions;
   /** The connected engine, while something holds it; concurrent connects share one. */
   readonly #connected = new Map<undefined, DockerEngine>();
@@ -1145,6 +1244,32 @@ export class DockerSandboxEnvironment implements StoppableSandboxEnvironment {
         chatSandboxName(this.#options.namespace, chat),
       ),
     );
+  }
+
+  /**
+   * The chat container's files through the Engine API's archive requests,
+   * which reach a container that is stopped or was never started: `docker
+   * create`, never `docker start`, when the chat has none. A tmpfs mount and
+   * the kernel filesystems need a command, so a call there rejects with
+   * `SandboxNotRunningError` while the container does not run. Runs no
+   * `readiness`, which needs the container to run.
+   */
+  async files(chat: SandboxContext): Promise<SandboxFiles> {
+    const engine = await this.#acquire();
+    let container: ChatEngineContainer;
+    try {
+      container = await this.#strategy(engine, chat).unstartedChat(
+        chatSandboxName(this.#options.namespace, chat),
+        chatSandboxLabels(this.#options.namespace, chat),
+      );
+    } catch (error) {
+      await this.#release();
+      throw error;
+    }
+    return guardFiles(containerSession(container, dockerErrors), {
+      release: () => this.#release(),
+      releasedMessage: `The files handle of chat "${chat.chatId}" is closed.`,
+    });
   }
 
   /**

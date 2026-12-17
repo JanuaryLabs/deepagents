@@ -104,10 +104,10 @@ export type DockerContainerConfig = Omit<EngineApi.ContainerCreateRequest, 'Imag
     HostConfig?: Omit<EngineApi.HostConfig, 'AutoRemove' | 'Mounts'>;
 };
 
-// Warning: (ae-forgotten-export) The symbol "ChatContainerEngine" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "UnstartedChatContainerEngine" needs to be exported by the entry point index.d.ts
 //
 // @public
-export class DockerEngine implements ChatContainerEngine<DockerCommonOptions> {
+export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOptions> {
     // (undocumented)
     readonly bindMountsOnClient = false;
     // Warning: (ae-forgotten-export) The symbol "ImageBuildSpec" needs to be exported by the entry point index.d.ts
@@ -120,6 +120,7 @@ export class DockerEngine implements ChatContainerEngine<DockerCommonOptions> {
         created: boolean;
         container: DockerChatContainer;
     }>;
+    createUnstartedChat(image: string, name: string, opts: DockerCommonOptions, workdir: string, labels: Record<string, string>): Promise<DockerChatContainer>;
     // (undocumented)
     createVolume(volume: DockerNamedVolume, opts: DockerCommonOptions): Promise<void>;
     // (undocumented)
@@ -189,11 +190,14 @@ export class DockerNotAvailableError extends DockerSandboxError {
 }
 
 // Warning: (ae-forgotten-export) The symbol "StoppableSandboxEnvironment" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "SandboxFilesEnvironment" needs to be exported by the entry point index.d.ts
 //
 // @public
-export class DockerSandboxEnvironment implements StoppableSandboxEnvironment {
+export class DockerSandboxEnvironment implements StoppableSandboxEnvironment, SandboxFilesEnvironment {
     constructor(options: DockerSandboxEnvironmentOptions);
     delete(chat: SandboxContext): Promise<void>;
+    // Warning: (ae-forgotten-export) The symbol "SandboxFiles" needs to be exported by the entry point index.d.ts
+    files(chat: SandboxContext): Promise<SandboxFiles>;
     // Warning: (ae-forgotten-export) The symbol "SandboxContext" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "ChatSandbox" needs to be exported by the entry point index.d.ts
     //

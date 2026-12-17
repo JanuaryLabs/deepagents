@@ -56,13 +56,15 @@ export interface HostProcess {
     }>;
 }
 
-// Warning: (ae-forgotten-export) The symbol "SandboxEnvironment" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "SandboxFilesEnvironment" needs to be exported by the entry point index.d.ts
 //
 // @public
-export class HostSandboxEnvironment implements SandboxEnvironment {
+export class HostSandboxEnvironment implements SandboxFilesEnvironment {
     constructor(options: HostSandboxEnvironmentOptions);
     // (undocumented)
     delete(chat: SandboxContext): Promise<void>;
+    // Warning: (ae-forgotten-export) The symbol "SandboxFiles" needs to be exported by the entry point index.d.ts
+    files(chat: SandboxContext): Promise<SandboxFiles>;
     // Warning: (ae-forgotten-export) The symbol "SandboxContext" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "ChatSandbox" needs to be exported by the entry point index.d.ts
     //
