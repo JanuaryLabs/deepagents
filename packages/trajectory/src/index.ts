@@ -54,6 +54,7 @@ export {
   claudeCodePrompts,
   claudeCodeToolDenials,
 } from './claude-code/readers.ts';
+export { claudeCodeRoot } from './claude-code/root.ts';
 export {
   type ClaudeCodeChain,
   type ClaudeCodeEntrypoint,

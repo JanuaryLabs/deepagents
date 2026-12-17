@@ -55,10 +55,29 @@ step too. Task notifications, peer messages and hand-backs are user steps with
 their own `origin`, even when stored with `isMeta`. Skill bodies, command
 expansions and other `isMeta` entries with no `origin` are system steps. See [ADR 0004](./docs/adr/0004-every-claude-code-entry-becomes-a-step-or-a-counted-diagnostic.md).
 
+## Open the Claude Code store
+
+```ts
+import { homedir } from 'node:os';
+
+import { ClaudeCodeStore, claudeCodeRoot } from '@deepagents/trajectory';
+
+const store = new ClaudeCodeStore({
+  root: claudeCodeRoot({ ...process.env, HOME: homedir() }),
+});
+```
+
+`claudeCodeRoot` holds Claude Code's location rule: `CLAUDE_CONFIG_DIR` when it
+is set and not empty, else `~/.claude`. It reads only the object you pass, so the
+store still never reads the home folder or the environment itself
+([ADR 0005](./docs/adr/0005-a-store-takes-its-root-path-and-never-reads-home-or-env.md)).
+
 ## Read a whole session after a /clear
 
 ```ts
-const store = new ClaudeCodeStore({ root: join(homedir(), '.claude') });
+const store = new ClaudeCodeStore({
+  root: claudeCodeRoot({ ...process.env, HOME: homedir() }),
+});
 const session = await store.session(process.env.CLAUDE_CODE_SESSION_ID);
 const { sessions, missing } = await store.chain(session); // oldest first, linked by derived-from entries
 ```
@@ -71,7 +90,9 @@ store. Each segment reads as its own trajectory. All segments share one `session
 ## Mine every session since a date
 
 ```ts
-const store = new ClaudeCodeStore({ root: join(homedir(), '.claude') });
+const store = new ClaudeCodeStore({
+  root: claudeCodeRoot({ ...process.env, HOME: homedir() }),
+});
 const adapter = new ClaudeCodeAdapter();
 for await (const { session, cwd } of store.sessions({
   since: new Date('2026-11-20'),
@@ -129,7 +150,9 @@ Claude Code keeps one memory per Markdown file with YAML frontmatter, beside a
 The files on disk are the state; a transcript holds only part of their history.
 
 ```ts
-const store = new ClaudeCodeStore({ root: join(homedir(), '.claude') });
+const store = new ClaudeCodeStore({
+  root: claudeCodeRoot({ ...process.env, HOME: homedir() }),
+});
 for await (const { project, folder } of store.memoryFolders()) {
   const { memories, index, diagnostics } = await folder.read();
   for (const memory of memories) {
@@ -405,6 +428,7 @@ export type DiagnosticCode =
   | 'invalid_memory_citation';     // a Codex memory_citation without entries or rolloutIds, or an entry without path, lines or note
 
 // Claude Code.
+export function claudeCodeRoot(env: { CLAUDE_CONFIG_DIR?: string; HOME: string }): string; // CLAUDE_CONFIG_DIR when set and not empty, else <HOME>/.claude
 export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
   constructor(options: { root: string }); // the folder that holds projects/
   readonly adapter: ClaudeCodeAdapter;

@@ -257,6 +257,12 @@ export type ClaudeCodePrompt = (Located_2 & {
 export function claudeCodePrompts(trajectory: Trajectory): ClaudeCodePrompt[];
 
 // @public
+export function claudeCodeRoot(env: {
+    readonly CLAUDE_CONFIG_DIR?: string;
+    readonly HOME: string;
+}): string;
+
+// @public
 export class ClaudeCodeSession {
     static [placeInChain](session: ClaudeCodeSession, runId: string, continuedBy: string | undefined): ClaudeCodeSession;
     readonly continuedBy: string | undefined;

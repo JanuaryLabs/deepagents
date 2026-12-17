@@ -2,6 +2,8 @@
 
 Status: ruled by Ezz on 2026-11-27 (deepagents #6107). Since 2026-11-27 a check enforces it: the `packages/trajectory/src` block of the root `eslint.config.mjs` runs `island/no-ambient-time` and restricts `process.env`, `os.homedir` and the `homedir` import (proved on a probe file: all five reads flagged). Amended on 2026-11-27 (3a7b077a): the block bans any import of `node:os`, `os`, `node:process` and `process`, so an aliased or destructured read of the home folder or the environment is caught too.
 
+Note of 2026-12-17 (deepagents #8579): Claude Code's location rule (`CLAUDE_CONFIG_DIR` when set and not empty, else `<HOME>/.claude`) lives in the pure function `claudeCodeRoot(env)`. The host passes its env and home, `new ClaudeCodeStore({ root: claudeCodeRoot({ ...process.env, HOME: homedir() }) })`, so the store still requires `root` and the package still reads no ambient state.
+
 ## Context
 
 Every reader surveyed finds the store on its own:
