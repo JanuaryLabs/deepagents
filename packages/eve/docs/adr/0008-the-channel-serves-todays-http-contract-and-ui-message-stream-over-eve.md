@@ -43,6 +43,8 @@ Update 2026-12-17 (#8799 step 6): with `deepagentsChannel({ uploads })` the chan
 - An upload or a read starts a stopped sandbox, and nothing stops it until eve's idle stop after the session's next turn; the old engine armed its idle stop after each borrow.
 - `publish_upload`, the old plugin's tool that adopts a file the agent wrote, has no eve counterpart yet.
 
+Update 2026-12-17 (owner ruling, #8799): `publish_upload` is dropped on eve. `@deepagents/eve/uploads` has no counterpart, and the tool is deleted with the old plugin at step 10. When a consumer names the need, it comes back as `Uploads.publish` plus an exported eve tool.
+
 ## Context
 
 Every client of ours speaks `@deepagents/agent/http`: the paths of `plugins/http/session-routes.ts` and `turn-routes.ts` (`/session/:sessionId`, `…/stream`, `…/cancel`, `…/turn/:turnId`, `…/turn/:turnId/cancel`, `…/archive`, `…/unarchive`, `…/title`, `/history`, `/events`), JSON bodies, and AI SDK `UIMessageChunk` SSE. react-genai's transport, devtool and Meddit depend on it.
