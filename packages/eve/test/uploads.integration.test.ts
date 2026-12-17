@@ -140,11 +140,6 @@ async function served(
         }
         return files;
       },
-      /** Stops the conversation's session sandbox and keeps its files, as eve's idle stop does. */
-      async stop(user: User, chatId: string): Promise<void> {
-        const { sessionId } = await mirror.session({ chatId, userId: user });
-        await environment.stop({ chatId: sessionId, userId: user });
-      },
       /** Removes the conversation's session sandbox, as eve's session end does. */
       async delete(user: User, chatId: string): Promise<void> {
         const { sessionId } = await mirror.session({ chatId, userId: user });
@@ -164,6 +159,22 @@ async function served(
         assert.ok(found, `container ${summary.Id} must exist`);
         const { State } = await found.inspect();
         return { status: State?.Status, startedAt: State?.StartedAt };
+      },
+      /**
+       * The session sandbox's state once eve's idle stop has stopped it. eve
+       * idle-stops it only after its prewarm settles, so no prewarm still in
+       * flight starts it again later, as one can after a stop of the test's
+       * own (#9022).
+       */
+      async idleStopped(user: User, chatId: string) {
+        return waitFor(
+          async () => {
+            const sandbox = await this.sandbox(user, chatId);
+            assert.equal(sandbox.status, 'exited');
+            return sandbox;
+          },
+          { signal },
+        );
       },
       /** The chat each container of the test's namespace holds, with its state. */
       async containers(): Promise<string[]> {
@@ -944,14 +955,12 @@ test('a regenerate sends the message again with the uploads reminder it was firs
 });
 
 test('an upload and a file read into a session whose sandbox is stopped never start it, and a turn that opens it reads both files', async (t) => {
-  await using app = await served(t.signal);
+  await using app = await served(t.signal, { idleTimeoutMs: 1000 });
   const sessionId = randomUUID();
   const first = await received(
     await upload(app.origin, sessionId, { filename: 'first.png' }),
   );
-  await app.stored('grace', sessionId);
-  await app.stop('grace', sessionId);
-  const before = await app.sandbox('grace', sessionId);
+  const before = await app.idleStopped('grace', sessionId);
 
   const second = await received(
     await upload(app.origin, sessionId, { filename: 'second.png' }),
@@ -979,9 +988,7 @@ test('an upload while a turn that never uses the sandbox runs leaves the stopped
   await received(
     await upload(app.origin, sessionId, { filename: 'first.png' }),
   );
-  await app.stored('grace', sessionId);
-  await app.stop('grace', sessionId);
-  const before = await app.sandbox('grace', sessionId);
+  const before = await app.idleStopped('grace', sessionId);
 
   const slow = await turn(app.origin, sessionId, {
     parts: [{ type: 'text', text: 'slow' }],
@@ -1016,14 +1023,7 @@ test("uploads to a brand-new session leave its sandbox to eve: the session's pre
   const first = await received(
     await upload(app.origin, sessionId, { filename: 'first.png' }),
   );
-  const idle = await waitFor(
-    async () => {
-      const sandbox = await app.sandbox('grace', sessionId);
-      assert.equal(sandbox.status, 'exited');
-      return sandbox;
-    },
-    { signal: t.signal },
-  );
+  const idle = await app.idleStopped('grace', sessionId);
   const second = await received(
     await upload(app.origin, sessionId, { filename: 'second.png' }),
   );

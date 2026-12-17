@@ -140,7 +140,8 @@ export interface Uploads {
  * the file-id pattern, the scope checks and the reminder's preamble are a
  * copy of that plugin's (packages/agent/src/plugins/uploads/index.ts), which
  * this package may not import (ADR 0001); the preamble names eve's
- * `read_file` tool. Both go at step 10; mirror a fix in both until then.
+ * `read_file` tool. Both engines stay, so this strike-2 copy ends only by
+ * extraction at a third consumer (#8937); mirror a fix in both until then.
  */
 export function uploads(options: UploadsOptions): Uploads {
   const { environment, directory, maxBytes } = options;

@@ -60,7 +60,9 @@ const uploadFilenameSchema = z
  * conversation's session as a message does, and its sandbox is that
  * session's. The route shapes and the byte-range reading are a copy of the
  * old engine's `uploadsHttp` (packages/agent/src/plugins/uploads/http.ts),
- * which this package may not import (ADR 0001); both go at step 10.
+ * which this package may not import (ADR 0001). Both engines stay, so this
+ * strike-2 copy ends only by extraction at a third consumer (#8937); mirror a
+ * fix in both until then.
  */
 export function uploadRoutes(host: ChannelHost, uploads: Uploads) {
   const app = new Hono<ChannelEnv>();
