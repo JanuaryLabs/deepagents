@@ -28,8 +28,8 @@
     "@deepagents/eve": "*",
     "@deepagents/providers": "*",
     "@deepagents/sessions": "*",
-    "@zukhruf/mutex": "^0.8.650",
-    "@zukhruf/sql": "^0.8.650",
+    "@zukhruf/mutex": "^0.8.652",
+    "@zukhruf/sql": "^0.8.652",
     "eve": "1.16.0",
     "just-bash": "^3.6.4",
     "pg": "^8.23.1",
@@ -39,8 +39,8 @@
     "@ai-sdk/provider": "^4.0.42",
     "@deepagents/eve-testing": "*",
     "@types/pg": "^8.23.1",
-    "@zukhruf/process": "^0.8.650",
-    "@zukhruf/testing": "^0.8.650",
+    "@zukhruf/process": "^0.8.652",
+    "@zukhruf/testing": "^0.8.652",
     "ai": "^7.1.8"
   }
 }
