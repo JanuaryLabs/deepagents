@@ -664,6 +664,46 @@ test('receipts under message.metadata.uploads reach the model as a reminder list
   );
 });
 
+test('the session read gives a user message the metadata.uploads it was sent with, so a reload still shows its attachments; a message sent without them reads back with no metadata', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const receipt = await received(
+    await upload(app.origin, sessionId, { filename: 'pixel.png' }),
+  );
+
+  const attached = await turn(app.origin, sessionId, {
+    parts: [{ type: 'text', text: 'What is in [Image #1]?' }],
+    metadata: { uploads: [receipt] },
+  });
+  assert.equal(attached.status, 202, await attached.clone().text());
+  await waitFor(async () => assert.equal((await app.prompts()).length, 1), {
+    signal: t.signal,
+  });
+  const plain = await turn(app.origin, sessionId, {
+    parts: [{ type: 'text', text: 'Thanks' }],
+  });
+  assert.equal(plain.status, 202, await plain.clone().text());
+  const users = await waitFor(
+    async () => {
+      const response = await request(app.origin, `/session/${sessionId}`);
+      const body = z
+        .looseObject({ messages: z.array(z.custom<UIMessage>()) })
+        .parse(await response.json());
+      const messages = body.messages.filter(
+        (message) => message.role === 'user',
+      );
+      assert.equal(messages.length, 2);
+      return messages;
+    },
+    { signal: t.signal },
+  );
+
+  assert.deepEqual(
+    users.map((message) => message.metadata),
+    [{ uploads: [receipt] }, undefined],
+  );
+});
+
 test('uploads narrowed to the images the model reads advertise only those types, answer 415 to a HEIC, store a PNG, and speak only of images to the model', async (t) => {
   const mediaTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
   await using app = await served(t.signal, { mediaTypes });

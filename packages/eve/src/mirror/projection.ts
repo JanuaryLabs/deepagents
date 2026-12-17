@@ -41,15 +41,20 @@ export interface ThreadPlace {
   readonly parent?: { readonly chatId: string; readonly name: string };
 }
 
+/** The `metadata.uploads` the channel admitted a delivery with; `undefined` for a delivery sent without them. */
+export type AdmittedUploads = (deliveryId: string) => Promise<unknown>;
+
 /**
  * One line of a session folded into its chat, inside the line's transaction:
- * each user delivery a user message, each turn one assistant message with its
- * text, reasoning and tool parts. Writes happen at `flush`.
+ * each user delivery a user message, with the `metadata.uploads` it was
+ * admitted with, each turn one assistant message with its text, reasoning and
+ * tool parts. Writes happen at `flush`.
  */
 export class LineProjection {
   readonly #store: PostgresContextStore;
   readonly #conversation: ConversationId;
   readonly #sessionId: string;
+  readonly #uploads: AdmittedUploads;
   readonly #dirty = new Map<string, UIMessage>();
   readonly #created: string[] = [];
 
@@ -57,10 +62,12 @@ export class LineProjection {
     store: PostgresContextStore,
     conversation: ConversationId,
     sessionId: string,
+    uploads: AdmittedUploads,
   ) {
     this.#store = store;
     this.#conversation = conversation;
     this.#sessionId = sessionId;
+    this.#uploads = uploads;
   }
 
   async apply(event: SessionStreamEvent): Promise<void> {
@@ -127,7 +134,13 @@ export class LineProjection {
     const id = (await this.#has(first))
       ? `${first}:${event.data.deliveryId}`
       : first;
-    const message: UIMessage = { id, role: 'user', parts };
+    const uploads = await this.#uploads(event.data.deliveryId);
+    const message: UIMessage = {
+      id,
+      role: 'user',
+      parts,
+      ...(uploads === undefined ? {} : { metadata: { uploads } }),
+    };
     this.#create(message);
     await this.#preview(message);
   }

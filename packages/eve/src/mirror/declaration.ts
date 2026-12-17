@@ -45,6 +45,7 @@ export function declaration(schema: string): PostgresDeclaration {
   digest TEXT NOT NULL,
   delivery_id TEXT NOT NULL,
   turn_id TEXT,
+  uploads JSONB,
   PRIMARY KEY (session_id, message_id)
 )`,
       `CREATE TABLE "${schema}".eve_mirror_feed (

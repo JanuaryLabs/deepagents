@@ -6,6 +6,7 @@ import type { Delivery, Session } from 'eve/sessions';
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import { isRecord } from '@deepagents/context';
 import {
   ConversationArchivedError,
   type ConversationId,
@@ -394,6 +395,9 @@ async function messageTurn(options: {
           messageId: message.id,
           digest,
           deliveryId: delivery.deliveryId,
+          ...(isRecord(message.metadata) && 'uploads' in message.metadata
+            ? { uploads: message.metadata.uploads }
+            : {}),
         });
         const turnId = await consumingTurn(delivery, signal);
         await mirror.consumed(conversation, message.id, turnId);

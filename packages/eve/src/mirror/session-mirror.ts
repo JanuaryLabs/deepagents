@@ -108,6 +108,7 @@ const admittedRow = z.object({
   delivery_id: z.string(),
   turn_id: z.string().nullable(),
 });
+const uploadsRow = z.object({ uploads: z.unknown() });
 const uiMessage = z.custom<UIMessage>();
 const xminRow = z.object({ xid: z.string() });
 const feedRow = z.object({
@@ -518,7 +519,9 @@ export class SessionMirror implements AsyncDisposable {
   /**
    * Records that the caller's message `messageId` went to eve as
    * `deliveryId`, so a resend of the id answers with its turn (`consumed`)
-   * and a resend with other content is told apart by `digest`. Throws
+   * and a resend with other content is told apart by `digest`. Its
+   * `uploads`, the message's `metadata.uploads` as sent, go on the user
+   * message the session's chat projects for `deliveryId`. Throws
    * `ConversationNotFoundError` as `read` does, and a unique violation for an
    * id already recorded.
    */
@@ -528,17 +531,19 @@ export class SessionMirror implements AsyncDisposable {
       readonly messageId: string;
       readonly digest: string;
       readonly deliveryId: string;
+      readonly uploads?: unknown;
     },
   ): Promise<void> {
     const session = await this.#member(conversation);
     await this.#database.query(
-      `INSERT INTO ${this.#table('messages')} (session_id, message_id, digest, delivery_id, turn_id)
-       VALUES ($1, $2, $3, $4, NULL)`,
+      `INSERT INTO ${this.#table('messages')} (session_id, message_id, digest, delivery_id, turn_id, uploads)
+       VALUES ($1, $2, $3, $4, NULL, $5)`,
       [
         session.session_id,
         message.messageId,
         message.digest,
         message.deliveryId,
+        message.uploads === undefined ? null : JSON.stringify(message.uploads),
       ],
     );
   }
@@ -986,7 +991,20 @@ export class SessionMirror implements AsyncDisposable {
         return;
       }
       const conversation = { chatId: session.chat_id, userId: session.user_id };
-      const projection = new LineProjection(store, conversation, sessionId);
+      const projection = new LineProjection(
+        store,
+        conversation,
+        sessionId,
+        async (deliveryId) => {
+          const [row] = await db.rows(
+            uploadsRow,
+            `SELECT uploads FROM ${this.#table('messages')}
+              WHERE session_id = $1 AND delivery_id = $2`,
+            [sessionId, deliveryId],
+          );
+          return row?.uploads ?? undefined;
+        },
+      );
       let facts: TurnActivity | undefined;
       let settled: SettledTurn | undefined;
       let ended = false;
