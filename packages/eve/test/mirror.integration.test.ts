@@ -4,6 +4,7 @@ import { Client, type ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import pg from 'pg';
 
 import { PostgresContextStore } from '@deepagents/context';
 import {
@@ -825,3 +826,161 @@ test('subscribe resolves once it listens, so a change committed right after it i
   await mirror.unarchive(chat);
   assert.equal((await mirror.session(chat)).archivedAt, undefined);
 });
+
+test('a session read is one snapshot: a turn that settles while the read runs shows in none of it', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['mirror-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  const chat = { chatId: 'snapshot-chat', userId: 'heidi' };
+  const { session } = await client.sessions.create();
+  await mirror.register({
+    sessionId: session.id,
+    conversation: chat,
+    agentName,
+  });
+  await using _leader = await mirrorProcess(
+    database.connectionString,
+    eve.origin,
+    t.signal,
+  );
+  await session.send('slow one');
+  await waitFor(
+    async () =>
+      assert.deepEqual(
+        (await mirror.read(chat)).turns.map((turn) => turn.status),
+        ['inProgress'],
+      ),
+    { signal: t.signal },
+  );
+  const waiting = (count: number) =>
+    waitFor(
+      async () => {
+        const { rows } = await pool.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM pg_locks
+            WHERE relation = 'eve_mirror_turns'::regclass AND NOT granted`,
+        );
+        assert.equal(rows[0]?.count, count);
+      },
+      { signal: t.signal },
+    );
+
+  // The line that settles the turn waits behind `holder`'s lock of the turns
+  // table, `queued` asks for the same lock behind it, and the read waits
+  // behind `queued` once it read the rest: when `holder` commits, the
+  // settling line commits before the read reaches the turns table.
+  await using holder = await connected(database.connectionString);
+  await using queued = await connected(database.connectionString);
+  await holder.query('BEGIN');
+  await holder.query('LOCK TABLE eve_mirror_turns IN ACCESS EXCLUSIVE MODE');
+  await waiting(1);
+  await queued.query('BEGIN');
+  const queuing = queued.query(
+    'LOCK TABLE eve_mirror_turns IN ACCESS EXCLUSIVE MODE',
+  );
+  await waiting(2);
+  const reading = mirror.read(chat);
+  await waiting(3);
+  await holder.query('COMMIT');
+  await queuing;
+  await queued.query('COMMIT');
+  const read = await reading;
+  assert.deepEqual(
+    [read.status, read.turns.map((turn) => turn.status)],
+    [active, ['inProgress']],
+  );
+
+  const settled = await mirror.read(chat);
+  assert.deepEqual(
+    [settled.status, settled.turns.map((turn) => turn.status)],
+    [idle, ['completed']],
+  );
+});
+
+test('session() is one snapshot: a delete that commits while it runs shows in none of it', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await builtApp(
+    { overlays: ['mirror-fixture'], prewarm: false, env },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  const chat = { chatId: 'snapshot-session', userId: 'ivan' };
+  const { session } = await client.sessions.create();
+  await mirror.register({
+    sessionId: session.id,
+    conversation: chat,
+    agentName,
+  });
+  await using _leader = await mirrorProcess(
+    database.connectionString,
+    eve.origin,
+    t.signal,
+  );
+  await session.send('hello');
+  const before = await waitFor(
+    async () => {
+      const mirrored = await mirror.session(chat);
+      assert.equal(mirrored.latest?.status, 'completed');
+      return mirrored;
+    },
+    { signal: t.signal },
+  );
+  // Copy of the wait in 'a session read is one snapshot…' above.
+  const waiting = (count: number) =>
+    waitFor(
+      async () => {
+        const { rows } = await pool.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM pg_locks
+            WHERE relation = 'eve_mirror_turns'::regclass AND NOT granted`,
+        );
+        assert.equal(rows[0]?.count, count);
+      },
+      { signal: t.signal },
+    );
+
+  // The delete waits behind `holder`'s lock of the turns table, `queued`
+  // asks for the same lock behind it, and session() waits behind `queued`
+  // once it read the registry row: when `holder` commits, the delete commits
+  // before session() reaches the turns table and the chat.
+  await using holder = await connected(database.connectionString);
+  await using queued = await connected(database.connectionString);
+  await holder.query('BEGIN');
+  await holder.query('LOCK TABLE eve_mirror_turns IN ACCESS EXCLUSIVE MODE');
+  const deleting = mirror.delete(chat);
+  await waiting(1);
+  await queued.query('BEGIN');
+  const queuing = queued.query(
+    'LOCK TABLE eve_mirror_turns IN ACCESS EXCLUSIVE MODE',
+  );
+  await waiting(2);
+  const reading = mirror.session(chat);
+  await waiting(3);
+  await holder.query('COMMIT');
+  await deleting;
+  await queuing;
+  await queued.query('COMMIT');
+  assert.deepEqual(await reading, before);
+
+  await assert.rejects(mirror.session(chat), ConversationNotFoundError);
+});
+
+/** A connection of its own to `connectionString`, ended on disposal. */
+async function connected(connectionString: string) {
+  const connection = new pg.Client({ connectionString });
+  await connection.connect();
+  return Object.assign(connection, {
+    async [Symbol.asyncDispose]() {
+      await connection.end();
+    },
+  });
+}

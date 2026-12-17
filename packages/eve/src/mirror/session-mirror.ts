@@ -309,7 +309,7 @@ export class SessionMirror implements AsyncDisposable {
           `eve session ${child.parentSessionId} is not registered in the mirror`,
         );
       }
-      const root = await this.#member(
+      const root = await this.#locked(
         { chatId: parent.tree_id, userId: parent.user_id },
         tx,
       );
@@ -426,70 +426,77 @@ export class SessionMirror implements AsyncDisposable {
 
   /**
    * The session read of a registered conversation, as sessions'
-   * `projectSession` makes it from the mirrored chat. Throws
+   * `projectSession` makes it from the mirrored chat, of one snapshot: a
+   * line that commits while it reads shows in none of it. Throws
    * `ConversationNotFoundError` when the caller does not own it or it was
    * deleted.
    */
   async read(conversation: ConversationId): Promise<SessionRead> {
-    const session = await this.#member(conversation);
-    const chat = await this.#store.getChat(conversation.chatId);
-    const chain = (await this.#store.getMessages(conversation.chatId)).map(
-      (message) => uiMessage.parse(message.data),
-    );
-    const turns = await this.#database.rows(
-      turnRow,
-      `SELECT agent_turn_id, status, error FROM ${this.#table('turns')}
-        WHERE session_id = $1`,
-      [session.session_id],
-    );
-    const archivedAt = AgentThread.fromMetadata(
-      conversation,
-      chat?.metadata,
-    )?.archivedAt;
-    return {
-      ...projectSession(conversation, {
-        chain,
-        streams: new Map(
-          turns.map((turn) => [
-            turn.agent_turn_id,
-            {
-              status: turn.status,
-              ...(turn.error === null ? {} : { error: turn.error }),
-            },
-          ]),
-        ),
-      }),
-      status: session.status ?? { type: 'idle' },
-      ...(archivedAt === undefined ? {} : { archivedAt }),
-    };
+    return this.#snapshot(async (tx) => {
+      const store = this.#store.bind(tx);
+      const session = await this.#member(conversation, tx);
+      const chat = await store.getChat(conversation.chatId);
+      const chain = (await store.getMessages(conversation.chatId)).map(
+        (message) => uiMessage.parse(message.data),
+      );
+      const turns = await this.#database.bind(tx).rows(
+        turnRow,
+        `SELECT agent_turn_id, status, error FROM ${this.#table('turns')}
+          WHERE session_id = $1`,
+        [session.session_id],
+      );
+      const archivedAt = AgentThread.fromMetadata(
+        conversation,
+        chat?.metadata,
+      )?.archivedAt;
+      return {
+        ...projectSession(conversation, {
+          chain,
+          streams: new Map(
+            turns.map((turn) => [
+              turn.agent_turn_id,
+              {
+                status: turn.status,
+                ...(turn.error === null ? {} : { error: turn.error }),
+              },
+            ]),
+          ),
+        }),
+        status: session.status ?? { type: 'idle' },
+        ...(archivedAt === undefined ? {} : { archivedAt }),
+      };
+    });
   }
 
   /**
    * The eve session behind a conversation and its latest turn, so the
-   * channel reaches the session and resumes the turn's stream from its line.
-   * Throws `ConversationNotFoundError` as `read` does.
+   * channel reaches the session and resumes the turn's stream from its line,
+   * of one snapshot as `read` is. Throws `ConversationNotFoundError` as
+   * `read` does.
    */
   async session(conversation: ConversationId): Promise<MirroredSession> {
-    const session = await this.#member(conversation);
-    const [latest] = await this.#database.rows(
-      mirroredTurnRow,
-      `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
-        WHERE session_id = $1 ORDER BY line DESC LIMIT 1`,
-      [session.session_id],
-    );
-    const root = { chatId: session.tree_id, userId: session.user_id };
-    const thread = agentThread(
-      root,
-      (await this.#store.getChat(root.chatId))?.metadata,
-    );
-    return {
-      sessionId: session.session_id,
-      agentName: thread.declarationName,
-      ...(thread.archivedAt === undefined
-        ? {}
-        : { archivedAt: thread.archivedAt }),
-      ...(latest === undefined ? {} : { latest: mirroredTurn(latest) }),
-    };
+    return this.#snapshot(async (tx) => {
+      const session = await this.#member(conversation, tx);
+      const [latest] = await this.#database.bind(tx).rows(
+        mirroredTurnRow,
+        `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
+          WHERE session_id = $1 ORDER BY line DESC LIMIT 1`,
+        [session.session_id],
+      );
+      const root = { chatId: session.tree_id, userId: session.user_id };
+      const thread = agentThread(
+        root,
+        (await this.#store.bind(tx).getChat(root.chatId))?.metadata,
+      );
+      return {
+        sessionId: session.session_id,
+        agentName: thread.declarationName,
+        ...(thread.archivedAt === undefined
+          ? {}
+          : { archivedAt: thread.archivedAt }),
+        ...(latest === undefined ? {} : { latest: mirroredTurn(latest) }),
+      };
+    });
   }
 
   /**
@@ -586,36 +593,39 @@ export class SessionMirror implements AsyncDisposable {
    * The user's root sessions, newest activity first: by default the ones not
    * archived, and with `archived: true` only the archived ones, as the old
    * engine's `listHistory` and Codex's thread/list give them, of the root
-   * agent `agentName` only, since agents can share one mirror schema. A
-   * deleted session is gone, since its delete removed its chat.
+   * agent `agentName` only, since agents can share one mirror schema, of
+   * one snapshot as `read` is. A deleted session is gone, since its delete
+   * removed its chat.
    */
   async history(
     userId: string,
     options: { readonly archived: boolean; readonly agentName: string },
   ): Promise<AgentHistoryItem[]> {
-    const roots = await this.#database.rows(
-      memberRow,
-      `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
-        WHERE user_id = $1 AND parent_session_id IS NULL`,
-      [userId],
-    );
-    const byChat = new Map(roots.map((root) => [root.chat_id, root]));
-    const items: AgentHistoryItem[] = [];
-    for (const chat of await this.#store.listChats({ userId })) {
-      const root = byChat.get(chat.id);
-      if (
-        root === undefined ||
-        AgentThread.fromMetadata({ chatId: chat.id, userId }, chat.metadata)
-          ?.declarationName !== options.agentName
-      ) {
-        continue;
+    return this.#snapshot(async (tx) => {
+      const roots = await this.#database.bind(tx).rows(
+        memberRow,
+        `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
+          WHERE user_id = $1 AND parent_session_id IS NULL`,
+        [userId],
+      );
+      const byChat = new Map(roots.map((root) => [root.chat_id, root]));
+      const items: AgentHistoryItem[] = [];
+      for (const chat of await this.#store.bind(tx).listChats({ userId })) {
+        const root = byChat.get(chat.id);
+        if (
+          root === undefined ||
+          AgentThread.fromMetadata({ chatId: chat.id, userId }, chat.metadata)
+            ?.declarationName !== options.agentName
+        ) {
+          continue;
+        }
+        const item = await this.#historyItem(tx, chat, root);
+        if ((item.archivedAt !== undefined) === options.archived) {
+          items.push(item);
+        }
       }
-      const item = await this.#historyItem(chat, root);
-      if ((item.archivedAt !== undefined) === options.archived) {
-        items.push(item);
-      }
-    }
-    return items;
+      return items;
+    });
   }
 
   /**
@@ -641,23 +651,26 @@ export class SessionMirror implements AsyncDisposable {
   /**
    * Unarchives a root session and every subagent session of its tree, with
    * an `unarchived` feed row for each, in one transaction, and resolves with
-   * its history item. Throws `ConversationNotArchivedError` for a root that
+   * its history item, read of one snapshot after that commit. Throws `ConversationNotArchivedError` for a root that
    * is not archived and `ConversationNotFoundError` as `archive` does.
    */
   async unarchive(conversation: ConversationId): Promise<AgentHistoryItem> {
-    const root = await this.#markTree(conversation, 'unarchived', (thread) => {
+    await this.#markTree(conversation, 'unarchived', (thread) => {
       if (thread.path.isRoot && thread.archivedAt === undefined) {
         throw new ConversationNotArchivedError(conversation.chatId);
       }
       return thread.archivedAt === undefined ? undefined : thread.unarchived();
     });
-    const chat = (
-      await this.#store.listChats({ userId: conversation.userId })
-    ).find(({ id }) => id === conversation.chatId);
-    if (chat === undefined) {
-      throw new ConversationNotFoundError(conversation.chatId);
-    }
-    return this.#historyItem(chat, root);
+    return this.#snapshot(async (tx) => {
+      const root = await this.#member(conversation, tx);
+      const chat = (
+        await this.#store.bind(tx).listChats({ userId: conversation.userId })
+      ).find(({ id }) => id === conversation.chatId);
+      if (chat === undefined) {
+        throw new ConversationNotFoundError(conversation.chatId);
+      }
+      return this.#historyItem(tx, chat, root);
+    });
   }
 
   /**
@@ -1244,9 +1257,8 @@ export class SessionMirror implements AsyncDisposable {
 
   /**
    * The registry row of a conversation its caller owns, in a tree not
-   * deleted; inside a transaction the row is locked. Throws
-   * `ConversationNotFoundError` otherwise, so another owner's chat reads as
-   * absent.
+   * deleted, read in `tx` when given. Throws `ConversationNotFoundError`
+   * otherwise, so another owner's chat reads as absent.
    */
   async #member(
     conversation: ConversationId,
@@ -1258,7 +1270,7 @@ export class SessionMirror implements AsyncDisposable {
     const [member] = await db.rows(
       memberRow,
       `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
-        WHERE chat_id = $1${tx === undefined ? '' : ' FOR UPDATE'}`,
+        WHERE chat_id = $1`,
       [conversation.chatId],
     );
     if (
@@ -1271,12 +1283,36 @@ export class SessionMirror implements AsyncDisposable {
     return member;
   }
 
-  /** As `#member`, for a root: a subagent's chat reads as absent, as the old engine's session operations read it. */
+  /** Runs `read` in one read-only transaction whose every statement sees the snapshot of its first. */
+  #snapshot<T>(read: (tx: PostgresTransaction) => Promise<T>): Promise<T> {
+    return this.#database.transaction(async (tx) => {
+      await tx.query(
+        'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+      );
+      return read(tx);
+    });
+  }
+
+  /** As `#member`, with the registry row locked until `tx` ends. */
+  async #locked(
+    conversation: ConversationId,
+    tx: PostgresTransaction,
+  ): Promise<MemberRow> {
+    await this.#database
+      .bind(tx)
+      .query(
+        `SELECT 1 FROM ${this.#table('sessions')} WHERE chat_id = $1 FOR UPDATE`,
+        [conversation.chatId],
+      );
+    return this.#member(conversation, tx);
+  }
+
+  /** As `#locked`, for a root: a subagent's chat reads as absent, as the old engine's session operations read it. */
   async #root(
     conversation: ConversationId,
     tx: PostgresTransaction,
   ): Promise<MemberRow> {
-    const member = await this.#member(conversation, tx);
+    const member = await this.#locked(conversation, tx);
     if (member.parent_session_id !== null) {
       throw new ConversationNotFoundError(conversation.chatId);
     }
@@ -1297,14 +1333,14 @@ export class SessionMirror implements AsyncDisposable {
   /**
    * In one transaction, applies `mark` to the `AgentThread` of a root and of
    * every subagent of its tree, and writes a `type` feed row for each, the
-   * root first. Resolves with the root's registry row.
+   * root first.
    */
   async #markTree(
     conversation: ConversationId,
     type: 'archived' | 'unarchived',
     mark: (thread: AgentThread) => AgentThread | undefined,
-  ): Promise<MemberRow> {
-    return this.#database.transaction(async (tx) => {
+  ): Promise<void> {
+    await this.#database.transaction(async (tx) => {
       const db = this.#database.bind(tx);
       const store = this.#store.bind(tx);
       const root = await this.#root(conversation, tx);
@@ -1325,7 +1361,6 @@ export class SessionMirror implements AsyncDisposable {
           conversation: { chatId: member.chat_id, userId: member.user_id },
         })),
       );
-      return root;
     });
   }
 
@@ -1344,15 +1379,17 @@ export class SessionMirror implements AsyncDisposable {
 
   /** A root's history item, with each subagent's progress, as the old engine's `#historyItem` makes it. */
   async #historyItem(
+    tx: PostgresTransaction,
     chat: ChatInfo,
     root: MemberRow,
   ): Promise<AgentHistoryItem> {
+    const db = this.#database.bind(tx);
     const thread = AgentThread.fromMetadata(
       { chatId: chat.id, userId: chat.userId },
       chat.metadata,
     );
-    const members = await this.#children(this.#database, root.tree_id);
-    const lastTurns = await this.#database.rows(
+    const members = await this.#children(db, root.tree_id);
+    const lastTurns = await db.rows(
       lastTurnRow,
       `SELECT DISTINCT ON (session_id) session_id, status FROM ${this.#table('turns')}
         WHERE session_id = ANY($1::text[])
@@ -1366,7 +1403,7 @@ export class SessionMirror implements AsyncDisposable {
     for (const member of members) {
       children.push(
         await childProgress(
-          this.#store,
+          this.#store.bind(tx),
           { chatId: member.chat_id, userId: member.user_id },
           member.status ?? { type: 'idle' },
           lastTurn.get(member.session_id),
