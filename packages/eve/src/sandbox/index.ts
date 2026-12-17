@@ -4,6 +4,7 @@ import {
   type SandboxConnection,
   type SandboxSessionContext,
   SandboxSessionGoneError,
+  SandboxTemplateNotProvisionedError,
   type WithPrepareOption,
   defineSandboxProvider,
 } from 'eve/sandbox/provider';
@@ -11,6 +12,8 @@ import {
 import {
   type ChatSandbox,
   SandboxNotFoundError,
+  type SandboxTemplateEnvironment,
+  SandboxTemplateNotFoundError,
   type StoppableSandboxEnvironment,
 } from '@deepagents/sandbox';
 
@@ -58,10 +61,54 @@ function chatOf(ctx: SandboxSessionContext): ChatState {
   return { chatId: ctx.session.id, userId: owner.principalId };
 }
 
-function connect(
+/**
+ * What `prepare` built and ships with the deployment: the template each
+ * profile's sessions start from, by profile name; the one environment's is
+ * under `''`, as its sessions have no profile.
+ */
+type Templates = { readonly templates: Readonly<Record<string, string>> };
+
+/**
+ * Thrown by `prepare` for an agent with workspace files, skill files or a
+ * sandbox `prepare` when an environment cannot build the template its
+ * sessions start from: it does not implement `SandboxTemplateEnvironment`.
+ */
+export class SandboxTemplateUnsupportedError extends Error {
+  /** The environment's class, such as `AppleContainerSandboxEnvironment`. */
+  readonly backend: string;
+
+  constructor(backend: string) {
+    super(
+      `DeepagentsSandbox: ${backend} is no SandboxTemplateEnvironment, so it builds no template and an agent with workspace files, skill files or a sandbox prepare cannot run on it (R6).`,
+    );
+    this.name = 'SandboxTemplateUnsupportedError';
+    this.backend = backend;
+  }
+}
+
+function isTemplating(
   environment: StoppableSandboxEnvironment,
-  chat: ChatState,
+): environment is SandboxTemplateEnvironment {
+  return 'buildTemplate' in environment && 'withTemplate' in environment;
+}
+
+function templating(
+  environment: StoppableSandboxEnvironment,
+): SandboxTemplateEnvironment {
+  if (isTemplating(environment)) return environment;
+  throw new SandboxTemplateUnsupportedError(environment.constructor.name);
+}
+
+/** The build sandbox of a template has no session to stop: `buildTemplate` stops it when it captures it. */
+async function stopBuild(): Promise<never> {
+  throw new Error(
+    'DeepagentsSandbox: a template build sandbox stops when buildTemplate captures it, not through its connection.',
+  );
+}
+
+function connect(
   sandbox: ChatSandbox,
+  stop: () => Promise<void>,
 ): SandboxConnection {
   return {
     workspaceRoot: sandbox.defaultWorkingDirectory,
@@ -91,7 +138,7 @@ function connect(
         throw new Error(`Cannot remove "${path}": ${stderr.trim()}`);
       }
     },
-    stop: () => environment.stop(chat),
+    stop,
     close: () => sandbox.close(),
   };
 }
@@ -107,13 +154,17 @@ interface Placement {
   environment(state: ChatState): StoppableSandboxEnvironment | undefined;
   /** Every environment, for a session eve saved no state of. */
   readonly environments: readonly StoppableSandboxEnvironment[];
+  /** Each profile's environment; the one environment's is under `''`. */
+  readonly profiles: ReadonlyMap<string, StoppableSandboxEnvironment>;
 }
 
 /** Every session in one environment. */
 class OnePlacement implements Placement {
   readonly environments: readonly StoppableSandboxEnvironment[];
+  readonly profiles: ReadonlyMap<string, StoppableSandboxEnvironment>;
   constructor(environment: StoppableSandboxEnvironment) {
     this.environments = [environment];
+    this.profiles = new Map([['', environment]]);
   }
   state(ctx: SandboxSessionContext): ChatState {
     return chatOf(ctx);
@@ -125,16 +176,16 @@ class OnePlacement implements Placement {
 
 /** Each session in the environment of the profile its selector names. */
 class ProfilePlacement implements Placement {
-  readonly #byProfile: ReadonlyMap<string, StoppableSandboxEnvironment>;
+  readonly profiles: ReadonlyMap<string, StoppableSandboxEnvironment>;
   readonly environments: readonly StoppableSandboxEnvironment[];
   constructor(environments: DeepagentsProfileSandboxOptions['environments']) {
-    this.#byProfile = new Map(Object.entries(environments));
-    if (this.#byProfile.size === 0) {
+    this.profiles = new Map(Object.entries(environments));
+    if (this.profiles.size === 0) {
       throw new TypeError(
         'DeepagentsSandbox: environments names no profile, so no session has a place to run.',
       );
     }
-    this.environments = [...new Set(this.#byProfile.values())];
+    this.environments = [...new Set(this.profiles.values())];
   }
   state(
     ctx: SandboxSessionContext,
@@ -145,7 +196,7 @@ class ProfilePlacement implements Placement {
         `DeepagentsSandbox: eve session "${ctx.session.id}" opened a profile environment without its profile; call environment.open({ profile }).`,
       );
     }
-    if (!this.#byProfile.has(options.profile)) {
+    if (!this.profiles.has(options.profile)) {
       throw new Error(
         `DeepagentsSandbox: no environment for profile "${options.profile}" of eve session "${ctx.session.id}".`,
       );
@@ -155,14 +206,14 @@ class ProfilePlacement implements Placement {
   environment(state: ChatState): StoppableSandboxEnvironment | undefined {
     return state.profile === undefined
       ? undefined
-      : this.#byProfile.get(state.profile);
+      : this.profiles.get(state.profile);
   }
 }
 
 const provider = defineSandboxProvider<
   DeepagentsSandboxOptions | DeepagentsProfileSandboxOptions,
   DeepagentsSandboxProfile | undefined,
-  null,
+  Templates | null,
   ChatState
 >({
   name: 'deepagents',
@@ -176,18 +227,38 @@ const provider = defineSandboxProvider<
     return {
       async prepare(ctx) {
         if (ctx.isEmpty) return null;
-        throw new Error(
-          'DeepagentsSandbox builds no template, so an agent with workspace files, skill files or a sandbox prepare cannot use it yet (Open R6).',
-        );
+        const key = ctx.templateKey({ provider: 'deepagents', version: 1 });
+        const built = new Map<StoppableSandboxEnvironment, string>();
+        const templates: Record<string, string> = {};
+        for (const [profile, environment] of placement.profiles) {
+          const template =
+            built.get(environment) ??
+            (await templating(environment).buildTemplate({
+              key,
+              prepare: (sandbox) => ctx.populate(connect(sandbox, stopBuild)),
+            }));
+          built.set(environment, template);
+          templates[profile] = template;
+        }
+        return { templates };
       },
-      async start(ctx, open: Readonly<DeepagentsSandboxProfile> | undefined) {
+      async start(
+        ctx,
+        open: Readonly<DeepagentsSandboxProfile> | undefined,
+        artifact: Readonly<Templates> | null,
+      ) {
         const chat = placement.state(ctx, open);
         const environment = placement.environment(chat);
         if (environment === undefined) {
           throw new Error(`no environment holds chat "${chat.chatId}"`);
         }
-        const sandbox = await environment.open(chat);
-        return { connection: connect(environment, chat, sandbox), state: chat };
+        const sandbox = await opening(environment, chat, artifact)
+          .open(chat)
+          .catch(notProvisioned);
+        return {
+          connection: connect(sandbox, () => environment.stop(chat)),
+          state: chat,
+        };
       },
       async resume(_ctx, _artifact, state: ChatState) {
         const environment = placement.environment(state);
@@ -197,7 +268,9 @@ const provider = defineSandboxProvider<
           );
         }
         try {
-          return connect(environment, state, await environment.resume(state));
+          return connect(await environment.resume(state), () =>
+            environment.stop(state),
+          );
         } catch (error) {
           if (error instanceof SandboxNotFoundError) {
             throw new SandboxSessionGoneError(error.message);
@@ -218,6 +291,39 @@ const provider = defineSandboxProvider<
     };
   },
 });
+
+/**
+ * The environment whose `open` creates the session's sandbox: from the
+ * template the build made for its profile, or from the environment's own
+ * base when the agent needs none.
+ */
+function opening(
+  environment: StoppableSandboxEnvironment,
+  chat: ChatState,
+  artifact: Readonly<Templates> | null,
+): StoppableSandboxEnvironment {
+  if (artifact === null) return environment;
+  const profile = chat.profile ?? '';
+  const template = artifact.templates[profile];
+  if (template === undefined) {
+    throw new SandboxTemplateNotProvisionedError({
+      providerName: 'deepagents',
+      templateKey: profile,
+      reason: `The build made no template for profile "${profile}".`,
+    });
+  }
+  return templating(environment).withTemplate(template);
+}
+
+/** A create from a template the engine no longer has asks eve for a new build. */
+function notProvisioned(error: unknown): never {
+  if (!(error instanceof SandboxTemplateNotFoundError)) throw error;
+  throw new SandboxTemplateNotProvisionedError({
+    providerName: 'deepagents',
+    templateKey: error.template,
+    reason: error.message,
+  });
+}
 
 /**
  * The environments that may hold the session's sandbox: the one its state

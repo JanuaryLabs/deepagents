@@ -1,7 +1,10 @@
+import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
@@ -127,6 +130,106 @@ test("ending a session deletes its sandbox's container", async (t) => {
     );
   } finally {
     await removeNamespace(sandbox.namespace);
+  }
+});
+
+test("every new session's sandbox starts from one template that holds the agent's skill and workspace files and what its prepare left, and prepare ran once", async (t) => {
+  const sandbox = await sandboxEnv(300_000);
+  await using logs = await new TemporaryFiles().directory('eve-prepare-');
+  const prepareLog = join(logs.path, 'prepare.log');
+  const templates = new Set<string>();
+  try {
+    await using database = await worldDatabase(t.signal);
+    const env = {
+      ...worldEnv(database.connectionString, {}),
+      ...sandbox.env,
+      TEST_PREPARE_LOG: prepareLog,
+    };
+    await using app = await buildEveApp(
+      fixture('sandbox-template-fixture/one'),
+      { env, skipSandboxPrewarm: false, signal: t.signal },
+    );
+    await using a = await app.serve(env, t.signal);
+
+    /** A new session reads the skill's file, the workspace seed and prepare's file. */
+    const newSession = async () => {
+      const { sessionId } = await send(
+        a.origin,
+        '/eve/v1/session',
+        'cat "$HOME/.agents/skills/house-rules/references/token.md" seed.txt /tmp/prepared',
+      );
+      const [reply] = await replies(a.origin, sessionId, 1, t.signal);
+      t.diagnostic(`reply: ${JSON.stringify(reply)}`);
+      for (const { Image } of await chatContainers(
+        sandbox.namespace,
+        sessionId,
+      )) {
+        if (Image !== undefined) templates.add(Image);
+      }
+      return String(reply);
+    };
+    const sessions = [await newSession(), await newSession()];
+
+    const runs = (await readFile(prepareLog, 'utf8')).trim().split('\n');
+    assert.equal(runs.length, 1, `prepare ran ${runs.length} times`);
+    const [run] = runs;
+    for (const reply of sessions) {
+      assert.match(reply, /skill-token-7f3a/);
+      assert.match(reply, /seeded/);
+      assert.match(reply, new RegExp(String(run)));
+    }
+    assert.equal(templates.size, 1);
+    assert.match([...templates][0] ?? '', /^sandbox-template:/);
+  } finally {
+    await removeNamespace(sandbox.namespace);
+    const client = await testbed.client();
+    for (const template of templates) {
+      await client.images.remove(template, { force: true });
+    }
+  }
+});
+
+test("a profile's session starts from the template the build made for that profile's environment", async (t) => {
+  const sandbox = await sandboxEnv(300_000);
+  const worker = `${sandbox.namespace}-worker`;
+  const root = `${sandbox.namespace}-root`;
+  const templates = new Set<string>();
+  try {
+    await using database = await worldDatabase(t.signal);
+    const env = { ...worldEnv(database.connectionString, {}), ...sandbox.env };
+    await using app = await buildEveApp(
+      fixture(
+        'sandbox-template-fixture/one',
+        'sandbox-template-fixture/profiles',
+      ),
+      { env, skipSandboxPrewarm: false, signal: t.signal },
+    );
+    await using a = await app.serve(env, t.signal);
+
+    const { sessionId } = await send(
+      a.origin,
+      '/eve/v1/session',
+      'cat "$HOME/.agents/skills/house-rules/references/token.md" seed.txt',
+    );
+    const [reply] = await replies(a.origin, sessionId, 1, t.signal);
+    t.diagnostic(`reply: ${JSON.stringify(reply)}`);
+    const containers = await chatContainers(worker, sessionId);
+    for (const { Image } of containers) {
+      if (Image !== undefined) templates.add(Image);
+    }
+
+    assert.match(String(reply), /skill-token-7f3a/);
+    assert.match(String(reply), /seeded/);
+    assert.equal(containers.length, 1);
+    assert.match([...templates][0] ?? '', /^sandbox-template:/);
+    assert.deepEqual(await chatContainers(root), []);
+  } finally {
+    await removeNamespace(worker);
+    await removeNamespace(root);
+    const client = await testbed.client();
+    for (const template of templates) {
+      await client.images.remove(template, { force: true });
+    }
   }
 });
 
