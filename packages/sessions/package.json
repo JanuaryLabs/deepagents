@@ -36,16 +36,16 @@
     "@ai-sdk/provider-utils": "^5.0.94",
     "@deepagents/context": "7.16.0",
     "@deepagents/elements": "7.16.0",
-    "@zukhruf/async": "^0.8.629",
-    "@zukhruf/schema-drift": "^0.8.629",
-    "@zukhruf/sql": "^0.8.629",
+    "@zukhruf/async": "^0.8.630",
+    "@zukhruf/schema-drift": "^0.8.630",
+    "@zukhruf/sql": "^0.8.630",
     "ai": "^7.1.8",
     "uuid": "^14.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
-    "@zukhruf/parameterized-test": "^0.8.629"
+    "@zukhruf/parameterized-test": "^0.8.630"
   },
   "peerDependencies": {
     "pg": "^8.22.0"
