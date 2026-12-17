@@ -235,7 +235,8 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   /**
-   * Before the first send: the conversation's chat gets the root's
+   * Before the first send, or right after it when the channel's `receive`
+   * starts the chat (ADR 0010): the conversation's chat gets the root's
    * `AgentThread` of `agentName`, so it can be archived and renamed at once,
    * and the session's lines are followed from line 0 into it. Idempotent: a thread already there stays.
    * Throws `ConversationNotFoundError` for a deleted chat id.

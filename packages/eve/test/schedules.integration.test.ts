@@ -1,22 +1,26 @@
 import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
+import { type UIMessage, isTextUIPart } from 'ai';
 import type { ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { z } from 'zod';
 
 import { scheduleDeclaration } from '@deepagents/eve/schedules';
 
 import {
   builtApp,
+  credentials,
   facts,
   settled,
   startedEve,
   worldDatabase,
   worldEnv,
 } from './eve-app.ts';
-import { eveClient } from './mirror-host.ts';
+import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
 
 const tools = {
   create: 'schedule__reminders__create',
@@ -28,7 +32,7 @@ const tools = {
 const everyMinute = { type: 'cron', cron: '* * * * *' } as const;
 
 interface Run {
-  readonly kind: 'dynamic' | 'static';
+  readonly kind: 'dynamic' | 'static' | 'chat';
   readonly execution_id: string;
   readonly port: string;
   readonly session_id: string;
@@ -253,4 +257,158 @@ test("after a SIGKILL of the replica delivering an occurrence, another replica d
   assert.equal(again[1]?.session_id, first.session_id);
 
   assert.deepEqual(await db.runs('static'), []);
+});
+
+/*
+ * `basic`, `composerTurn`, `chat` and `history` copy (strike 2) what
+ * test/channel.integration.test.ts does with `basic`, `post`, `readSchema`
+ * and `history`; mirror a fix in both files.
+ */
+
+/** The basic credentials of a person the deepagents channel admits. */
+function basic(user: 'grace' | 'mallory') {
+  return `Basic ${Buffer.from(`${user}:${credentials.password}`).toString('base64')}`;
+}
+
+const chatSchema = z.looseObject({ messages: z.array(z.custom<UIMessage>()) });
+const historySchema = z.array(z.looseObject({ chatId: z.string() }));
+
+/** A chat as `GET /session/:sessionId` reads it to its owner. */
+async function chat(origin: string, chatId: string) {
+  const response = await fetch(`${origin}/session/${chatId}`, {
+    headers: { authorization: basic('grace') },
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  return chatSchema.parse(await response.json());
+}
+
+function text(message: UIMessage | undefined): string {
+  return (message?.parts ?? [])
+    .filter(isTextUIPart)
+    .map((part) => part.text)
+    .join('');
+}
+
+/** Sends `message` as grace's next message in the chat, and resolves with the answer, once the chat holds `messages` of them. */
+async function composerTurn(
+  origin: string,
+  chatId: string,
+  message: string,
+  messages: number,
+  signal: AbortSignal,
+): Promise<string> {
+  const response = await fetch(`${origin}/session/${chatId}`, {
+    method: 'POST',
+    headers: {
+      authorization: basic('grace'),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      sessionId: chatId,
+      message: {
+        id: randomUUID(),
+        role: 'user',
+        parts: [{ type: 'text', text: message }],
+      },
+      trigger: 'submit-message',
+    }),
+  });
+  assert.equal(response.status, 202, await response.clone().text());
+  const read = await waitFor(
+    async () => {
+      const current = await chat(origin, chatId);
+      assert.equal(current.messages.length, messages);
+      assert.match(text(current.messages.at(-1)), /^RESULT /);
+      return current;
+    },
+    { signal, interval: 500 },
+  );
+  return text(read.messages.at(-1));
+}
+
+/** The chat ids `GET /history` lists to `user`. */
+async function history(origin: string, user: 'grace' | 'mallory') {
+  const response = await fetch(`${origin}/history`, {
+    headers: { authorization: basic(user) },
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  return historySchema.parse(await response.json()).map((item) => item.chatId);
+}
+
+test("a schedule run that targets the deepagents channel starts a chat in its creator's history with the scheduled message and its answer, and a redelivery of the occurrence reaches the same chat", async (t) => {
+  await using db = await schedulesDatabase(t.signal);
+  await using pool = await mirrorPool(db.database.connectionString);
+  const env = worldEnv(db.database.connectionString, {});
+  await using app = await builtApp(
+    {
+      overlays: ['channel-fixture', 'schedules-fixture'],
+      // eve opens only a sandbox its build prepared: channel-fixture's just-bash one.
+      prewarm: true,
+      env,
+    },
+    t.signal,
+  );
+  await using eve = await startedEve(app.path, env, t.signal);
+  await using mirror = await openMirror(pool, eveClient(eve.origin));
+  await using _running = running(mirror);
+
+  const composer = randomUUID();
+  const name = scheduleName(
+    result(
+      await composerTurn(
+        eve.origin,
+        composer,
+        cmd('schedule__chats__create', {
+          name: 'water',
+          expression: { type: 'cron', cron: '0 0 1 1 *' },
+          payload: { task: 'water' },
+        }),
+        2,
+        t.signal,
+      ),
+    ),
+  );
+  await composerTurn(
+    eve.origin,
+    composer,
+    cmd('schedule__chats__invoke', { name }),
+    4,
+    t.signal,
+  );
+
+  const runs = await waitFor(
+    async () => {
+      const recorded = await db.runs('chat');
+      assert.equal(recorded.length, 2);
+      return recorded;
+    },
+    { signal: t.signal, interval: 500 },
+  );
+  assert.equal(runs[0]?.execution_id, runs[1]?.execution_id);
+  assert.equal(runs[0]?.session_id, runs[1]?.session_id);
+
+  const scheduled = await waitFor(
+    async () => {
+      const chats = (await history(eve.origin, 'grace')).filter(
+        (chatId) => chatId !== composer,
+      );
+      assert.equal(chats.length, 1, JSON.stringify(chats));
+      const [chatId = ''] = chats;
+      const read = await chat(eve.origin, chatId);
+      assert.deepEqual(
+        read.messages.map((message) => [message.role, text(message)]),
+        [
+          ['user', 'remind water'],
+          ['assistant', 'ok'],
+        ],
+      );
+      return chatId;
+    },
+    { signal: t.signal, interval: 500 },
+  );
+  assert.deepEqual(
+    (await history(eve.origin, 'grace')).sort(),
+    [composer, scheduled].sort(),
+  );
+  assert.deepEqual(await history(eve.origin, 'mallory'), []);
 });

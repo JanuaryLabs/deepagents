@@ -2,10 +2,12 @@ import type { RouteHandlerArgs } from 'eve/channels';
 import type { AuthResult } from 'eve/channels/auth';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { randomUUID } from 'node:crypto';
 
 import {
   type ConversationId,
   ConversationNotFoundError,
+  conversationNamespace,
 } from '@deepagents/sessions';
 
 import type { MirroredSession, SessionMirror } from '../mirror/index.ts';
@@ -78,8 +80,28 @@ export async function ownedBy(
   return mirrored;
 }
 
+/**
+ * The conversation a `receive` starts for its sender's principal: one chat
+ * per idempotency key and principal, so a redelivered send reaches the chat
+ * the first one started, as eve's Slack channel derives a threadless
+ * target's thread from the key. The chat id is a UUID, as the session
+ * routes take it: the v5 UUID of the principal and the key.
+ */
+export function receivedConversation(
+  userId: string,
+  idempotencyKey: string | undefined,
+): ConversationId {
+  return {
+    chatId:
+      idempotencyKey === undefined
+        ? randomUUID()
+        : conversationNamespace({ userId, chatId: idempotencyKey }),
+    userId,
+  };
+}
+
 /** The conversation's channel address: one user's chat id never reaches another user's session. */
-function address(conversation: ConversationId): string {
+export function address(conversation: ConversationId): string {
   return JSON.stringify([conversation.userId, conversation.chatId]);
 }
 

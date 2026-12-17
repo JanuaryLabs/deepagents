@@ -30,7 +30,9 @@ import {
   type ChannelEnv,
   type ChannelHost,
   NO_STORE,
+  address,
   methodNotAllowed,
+  receivedConversation,
 } from './channel-host.ts';
 import { DeliveryStartedNoTurnError } from './delivery-started-no-turn-error.ts';
 import { MessageIdReusedError } from './message-id-reused-error.ts';
@@ -117,9 +119,12 @@ const CAPABILITIES = {
  * delete and the `/events` owner feed), the upload routes when `uploads` is
  * given, `/info` and `/health`. The
  * session's address is the conversation, and every call that reaches eve
- * comes after the mirror's owner check.
+ * comes after the mirror's owner check. Its `receive` starts a new chat for
+ * the sender of `to(channel, {}).send(...)`, such as a schedule's creator.
  */
-export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
+export function deepagentsChannel(
+  options: DeepagentsChannelOptions,
+): Channel<undefined, Record<string, never>> {
   const app = new Hono<ChannelEnv>();
   app.onError((error, context) => {
     if (error instanceof HTTPException) {
@@ -268,12 +273,47 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
 
   const handler = (request: Request, args: RouteHandlerArgs) =>
     Promise.resolve(app.fetch(request, { args }));
-  return defineChannel({
+  return defineChannel<undefined, void, Record<string, never>>({
     routes: PATHS.flatMap((path) =>
       [GET, HEAD, POST, PUT, PATCH, DELETE].map((method) =>
         method(path, handler),
       ),
     ),
+    /*
+     * A schedule's run or another channel starts a new chat for its sender,
+     * who owns it (eve gives a schedule's sends its revalidated creator). The
+     * send comes before the registration (ADR 0010): eve's schedule path gives
+     * `create()` a random continuation token, so a redelivery that created
+     * first would start a second session, while a send with the occurrence's
+     * idempotency key reaches the first one.
+     */
+    async receive(input, { from }) {
+      if (input.auth === null) {
+        throw new Error(
+          'deepagentsChannel starts a chat only for an authenticated sender, its owner',
+        );
+      }
+      const conversation = receivedConversation(
+        input.auth.principalId,
+        input.idempotencyKey,
+      );
+      // eve reads its send options from the input and passes over the message and the empty target.
+      const delivery = await from(address(conversation)).send(
+        input.message,
+        input,
+      );
+      // The receive context has no `describe()`; eve's agent info names the agent as it does.
+      const [mirror, info] = await Promise.all([
+        routesHost.mirror(),
+        options.client.info(),
+      ]);
+      await mirror.register({
+        sessionId: delivery.sessionId,
+        conversation,
+        agentName: info.agent.name,
+      });
+      return delivery;
+    },
   });
 }
 
