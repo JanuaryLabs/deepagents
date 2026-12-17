@@ -155,13 +155,19 @@ await sandbox.run({ command: 'echo kept > /workspace/note.txt' });
 Every `open` of the chat reaches the same container. `close()` (or scope exit)
 releases the handle and leaves the container running; `environment.stop(chat)`
 stops it and keeps its files, and `environment.delete(chat)` removes it.
+`environment.files(chat)` reads, writes and stats the chat's files through the
+Engine API's archive requests, as `docker cp`, on a running, created or stopped
+container, and never starts it. When the chat has no container, it runs
+`docker create` and no `docker start`. A path the archive requests cannot reach
+while the container is stopped, such as a tmpfs mount, rejects with
+`SandboxNotRunningError`.
 
 The chat's container has no auto-remove, and its PID 1 is Docker's init, so a
 stop ends it at once and killed commands leave no zombies. It takes the image or
 `dockerfile` options without `installers`, and `volumes` as a function of the
 chat: `(chat) => [...]`, with bind mounts and external volumes only. The handles
 of one environment share one engine client. See [one-off and chat sandboxes](/docs/sandbox/sandbox#one-off-and-chat-sandboxes) for what `open`, `stop`,
-`delete`, `resume` and `close` promise on every backend.
+`delete`, `resume`, `files` and `close` promise on every backend.
 
 ## Container command overrides
 

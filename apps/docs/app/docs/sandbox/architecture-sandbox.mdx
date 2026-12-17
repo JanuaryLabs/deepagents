@@ -111,7 +111,9 @@ A `DockerSandboxEnvironment` or `AppleContainerSandboxEnvironment` opens a
 chat's container through the same strategies, with an engine that also
 implements `ChatContainerEngine`. Its `find(name)` returns the container that
 has the chat's name, and `createChat(...)` creates one under that name with the
-chat's labels. A chat container has no auto-remove, so a stop keeps it, and its
+chat's labels. Docker's engine also implements `UnstartedChatContainerEngine`,
+whose `createUnstartedChat(...)` creates the chat's container without starting
+it, for `files(chat)`. A chat container has no auto-remove, so a stop keeps it, and its
 PID 1 is the engine's init, which reaps what killed commands leave behind. The
 strategy's `openChat` works in this order:
 
