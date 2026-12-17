@@ -345,6 +345,6 @@ remaining required work.
 
 ## Exact next action
 
-Browser-smoke the implemented `zukhruf-schedules` demo across task management,
+(2026-12-17: `demo/zukhruf-schedules` moved onto eve and no longer mounts the DevTool, so this smoke waits for #8799 step 8, when the DevTool moves too.) Browser-smoke the implemented `zukhruf-schedules` demo across task management,
 pending review, exact-conversation navigation, browser Back/Forward, responsive
 overflow, accessibility, and console errors. No implementation phase remains.

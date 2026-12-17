@@ -85,7 +85,7 @@ No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `Postg
 
 | User                                                                          | Uses                                                                                                                                  |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `demo/zukhruf-schedules/agent.ts`                                             | `codex`                                                                                                                               |
+| `demo/zukhruf-schedules/agent/lib/model.ts`                                   | `codex`                                                                                                                               |
 | `apps/docs` (`agent/providers.mdx`, `agent/index.mdx`, `agent/schedules.mdx`) | the docs pages                                                                                                                        |
 | `@deepagents/agent`, one test                                                 | `codex` in `src/runtime/codex-provider.integration.test.ts` ("Zukhruf executes a host tool and persists history across queued turns") |
 | Limerence                                                                     | intended consumer of accounts (#7546); no import today                                                                                |
