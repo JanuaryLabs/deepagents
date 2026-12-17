@@ -161,14 +161,23 @@ container, and never starts it; when the chat has no container, it rejects
 with `SandboxNotFoundError`. `environment.create(chat)` runs `docker create`
 and no `docker start` when the chat has no container. A path the archive requests cannot reach
 while the container is stopped, such as a tmpfs mount, rejects with
-`SandboxNotRunningError`.
+`SandboxNotRunningError`. `environment.buildTemplate({ key, prepare })` runs
+`prepare` in the build container `sandbox-template-<hash>-build`, which starts
+from the environment's image, mounts no volume and runs no `readiness`; it
+stops, commits it to the image `sandbox-template:<hash>` and removes it. The
+build container's name is the key's lock, so concurrent builds make one image,
+but a build process that dies mid-build leaves the key waiting until that
+container is removed (#9148). `environment.withTemplate(template).open(chat)`
+creates a missing chat container from that image. The image stays on the
+engine that built it; remove it with `docker image rm` when no chat needs it.
 
 The chat's container has no auto-remove, and its PID 1 is Docker's init, so a
 stop ends it at once and killed commands leave no zombies. It takes the image or
 `dockerfile` options without `installers`, and `volumes` as a function of the
 chat: `(chat) => [...]`, with bind mounts and external volumes only. The handles
 of one environment share one engine client. See [one-off and chat sandboxes](/docs/sandbox/sandbox#one-off-and-chat-sandboxes) for what `open`, `stop`,
-`delete`, `resume`, `create`, `files` and `close` promise on every backend.
+`delete`, `resume`, `create`, `files`, `buildTemplate`, `withTemplate` and
+`close` promise.
 
 ## Container command overrides
 

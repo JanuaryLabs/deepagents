@@ -111,7 +111,7 @@ Contract: a `@deepagents/sandbox` environment backs every eve session's sandbox:
 
 Because the provider defines `close()`, eve's docs require it to implement `onSessionIdle` (provider-lifecycle.mdx:23); it does.
 
-`prepare` returns no artifact when `ctx.isEmpty` is true. Otherwise it builds an image through `ContainerEngine.buildImage` (container-engine.ts:227) from `ctx.resourcesDirectory()`; that route is unproven (Open, S1). This adapter is what lets replicas on several hosts share sandboxes: eve's built-in Docker provider keeps each sandbox on the daemon of the host that made it (self-hosted-operations.md:33).
+`prepare` returns no artifact when `ctx.isEmpty` is true. Otherwise it builds a template with `SandboxTemplateEnvironment.buildTemplate` (sandbox types.ts:162): a build sandbox runs `prepare`, and Docker commits it to an image. `ContainerEngine.buildImage` cannot run the authored `prepare`, so #8948 replaced it. Step 1, the sandbox side, shipped in c83de33d; step 2, eve's `prepare`, is in progress. This adapter is what lets replicas on several hosts share sandboxes: eve's built-in Docker provider keeps each sandbox on the daemon of the host that made it (self-hosted-operations.md:33).
 
 **`@deepagents/eve/mirror`**
 
@@ -305,7 +305,7 @@ See Open below. The ones that decide the plan are R1 (the UI stream translation)
 
 ## Gaps in Ezz's packages
 
-- none found (searched: `@deepagents/sandbox` src `types.ts` and `container-engine.ts` for the provider verbs; `@deepagents/team` `team-control.ts`; the sessions README exports). Whether a sandbox template can be built from `ctx.resourcesDirectory()` through `ContainerEngine.buildImage` is open, not a gap.
+- none found (searched: `@deepagents/sandbox` src `types.ts` and `container-engine.ts` for the provider verbs; `@deepagents/team` `team-control.ts`; the sessions README exports). Sandbox templates now exist: `SandboxTemplateEnvironment.buildTemplate` commits a prepared build sandbox (#8948 step 1, c83de33d); wiring eve's `prepare` to it is step 2, in progress.
 
 ## Terms
 
@@ -321,7 +321,7 @@ See Open below. The ones that decide the plan are R1 (the UI stream translation)
 - Read fully: the backlog items #8794 and #8772; the eve-backbone README; probe-setup-and-summary.md; probe-core.md; probe-team.md; package-split-plan.md; the sessions README and CONTEXT; sessions ADRs 0001, 0004 and 0005; team ADR 0002; the parity rows X1-X35 and C26; the memory reference_vercel_eve_vs_zukhruf.md; the memory project_deepagents_consumer_repos.md; eve docs postgres-multi-deployment.md, self-hosted-operations.md, custom-providers.mdx, workflow-and-retention.md, and the head of experimental/compaction.md.
 - Read in part: probe-mirror.md (lines 1-80), probe-regen.md (1-60), probe-owner.md (1-40), the team README, eve agent-config.md (159-200), eve CHANGELOG 1.16.0.
 - Probed: `npm view eve` and `npm view @workflow/world-postgres`; `npm install eve@1.16.0 --ignore-scripts` into the scratch folder `eve-plan`; greps for consumer imports in this repo, Meddit, dynamic-subagents, factory and finetuning; `wc -l` of the engine sources.
-- Searched and absent: a public AI SDK `UIMessage` bridge in eve (the export map's `./ai` holds only `decide`; `grep createUIMessageHandler` over the dist `.d.ts` files: none); a dependency of eve on `@workflow/world` (`package.json` dependencies: undefined, so it is bundled); template or snapshot verbs on `SandboxEnvironment` (grep over sandbox `types.ts`: none; `ContainerEngine.buildImage` exists).
+- Searched and absent: a public AI SDK `UIMessage` bridge in eve (the export map's `./ai` holds only `decide`; `grep createUIMessageHandler` over the dist `.d.ts` files: none); a dependency of eve on `@workflow/world` (`package.json` dependencies: undefined, so it is bundled); template or snapshot verbs on `SandboxEnvironment` (grep over sandbox `types.ts`: none then; since c83de33d `SandboxTemplateEnvironment` has `buildTemplate` and `withTemplate`).
 - Failed: `cat packages/devtool/package.json`, because devtool is a folder of projects; fallback: grep its subfolders.
 
 ## Open
@@ -331,7 +331,7 @@ See Open below. The ones that decide the plan are R1 (the UI stream translation)
 - R3. `experimental.compaction` and `experimental.workflow.retention` carry no compatibility promise. Next probe: the step 1 CI boots eve on every eve bump and runs the regenerate and retention tests.
 - R4. Does eve accept a subpath (`@deepagents/eve/world`) or an absolute path as the world specifier, which would remove the per-host `world/` package? Next probe: `eve build` with `world: '<pkg>/world'` in a scratch app.
 - R5. What does the provider context carry for a sandbox's `userId` (is the owner on `ctx.session.auth`)? Next probe: log the context in `start()` in a scratch provider.
-- R6. Can `prepare` build a Docker template from `ctx.resourcesDirectory()` with `ContainerEngine.buildImage`? Next probe: run `eve build` with a scratch provider over `@deepagents/sandbox/docker`.
+- R6. Answered: `prepare` builds a Docker template with `SandboxTemplateEnvironment.buildTemplate`, a commit of a prepared build sandbox, not `ContainerEngine.buildImage`, which cannot run `prepare` (#8948 step 1, c83de33d). A builder that dies mid-build leaves its key locked (#9148). Left: wire eve's `prepare` to it (step 2, in progress).
 - R7. Do the team emulation's hooks and inbox hold across two processes, and do the two races close? Green on two eve processes, and option B stands (58ee466b).
 - R8. Can the mirror read `$retention` through the World API, rather than through `workflow.workflow_runs`? Next probe: `world.runs.get(id)` in a scratch script.
 - R9. Answered in step 6a (ADR 0010): no replica runs authored schedules. `EVE_SCHEDULES_DISABLED=1` on every replica gates only authored tasks, and dynamic schedules keep firing. The check left is a lint rule that refuses `defineSchedule` (open in #8799).

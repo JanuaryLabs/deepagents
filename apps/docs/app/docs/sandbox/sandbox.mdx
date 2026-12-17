@@ -126,6 +126,15 @@ on one engine reach the same sandboxes.
   mount, rejects with `SandboxNotRunningError` while the sandbox does not run.
   Docker, host and virtual implement it; Apple Container, Microsandbox and
   Daytona do not.
+- `buildTemplate({ key, prepare })`, on a `SandboxTemplateEnvironment` only,
+  runs `prepare` once in a build sandbox of no chat, captures it as a template
+  and resolves to the template's name. When the key's template exists, it runs
+  nothing. Concurrent builds of one key, in any process, run `prepare` once.
+  A build process that dies mid-build leaves the key waiting until its build
+  sandbox is removed (#9148). `withTemplate(template)` gives the same
+  environment, whose `open` creates a missing chat sandbox from the template;
+  a missing template rejects with `SandboxTemplateNotFoundError`. Only Docker
+  implements it.
 
 The handle, a `ChatSandbox`, is the sandbox session plus two methods:
 
