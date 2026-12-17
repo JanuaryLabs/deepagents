@@ -988,16 +988,17 @@ The plan's risks R1-R10, tightened by this paper's reading of eve 1.16.0, and th
 
 ## Who uses what
 
-| Consumer                                                                      | Needs                                                                                          | Moves at plan step                                                 |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| zukhruf-simple demo                                                           | world, sandbox, mirror, channel, regenerate                                                    | 7 (after 4b)                                                       |
-| durable-turns, group-chat, self-extending-agent-tree, dynamic-subagents demos | world, sandbox, mirror, channel, regenerate and team                                           | 7 (after 5)                                                        |
-| research-bot demo                                                             | world, mirror, channel, team (profiles), regenerate                                            | 7 (moved, 2fd0b89f)                                                |
-| schedules demo                                                                | world, mirror, channel, regenerate, schedules (eve's own just-bash sandbox)                    | 7 (moved, e7bc5dbe)                                                |
-| whatsapp demo                                                                 | world, instructions                                                                            | 7 (moved, 27b3ad39)                                                |
-| devtool                                                                       | mirror (history), eve OTel (traces), schedules                                                 | 8                                                                  |
-| dynamic-subagents, finetuning, factory                                        | world, channel; finetuning eve's MCP connections, no wrapper; factory uploads                  | 9                                                                  |
-| Meddit                                                                        | world, sandbox, mirror, channel, regenerate, uploads, OTel; no import of old chats (R2 ruling) | none: Meddit stays on the old engine (step 9M dropped, 2026-12-17) |
+| Consumer                                                       | Needs                                                                                           | Moves at plan step                                                 |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| zukhruf-simple demo                                            | world, sandbox, mirror, channel, regenerate                                                     | 7 (after 4b)                                                       |
+| group-chat, self-extending-agent-tree, dynamic-subagents demos | world, sandbox, mirror, channel, regenerate and team                                            | 7 (after 5)                                                        |
+| durable-turns demo                                             | world, sandbox (a Docker environment per profile), mirror, channel, team (profiles), regenerate | 7 (moved, f81a50f6)                                                |
+| research-bot demo                                              | world, mirror, channel, team (profiles), regenerate                                             | 7 (moved, 2fd0b89f)                                                |
+| schedules demo                                                 | world, mirror, channel, regenerate, schedules (eve's own just-bash sandbox)                     | 7 (moved, e7bc5dbe)                                                |
+| whatsapp demo                                                  | world, instructions                                                                             | 7 (moved, 27b3ad39)                                                |
+| devtool                                                        | mirror (history), eve OTel (traces), schedules                                                  | 8                                                                  |
+| dynamic-subagents, finetuning, factory                         | world, channel; finetuning eve's MCP connections, no wrapper; factory uploads                   | 9                                                                  |
+| Meddit                                                         | world, sandbox, mirror, channel, regenerate, uploads, OTel; no import of old chats (R2 ruling)  | none: Meddit stays on the old engine (step 9M dropped, 2026-12-17) |
 
 About 13 consumers need `/world` and `/channel`, past strike 3 by places.
 

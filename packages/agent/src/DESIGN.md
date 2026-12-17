@@ -1618,8 +1618,6 @@ work({concurrency?}) → AsyncDisposable }`.
   sandbox idle wakes.
 - `storage/` — the `AgentStorage` port (the four parts, `sandboxIdleWakes`, `settleQueue` and `admit`), `PostgresAgentStorage`, and
   `EmbeddedAgentStorage` (SQLite + PGlite pg-boss, admission gate, turn and settle outboxes and relay).
-- `demo/zukhruf-durable-turns/agent.ts`, `instructions.ts`, and sandbox factories are pure
-  declarations (no top-level await; importing spins no container or agent turn).
 - `runtime/conversation-status/projector.ts` — Codex `thread/status/changed` for hosts. `ConversationStatus`
   is `idle | active{activeFlags: waitingOnApproval | waitingOnUserInput} | systemError`, derived
   from durable state (queue activity, unsettled tool parts at the chain head unless the head's own
@@ -1661,11 +1659,6 @@ work({concurrency?}) → AsyncDisposable }`.
   the view. DevTool consumes the same owner event connection and shows only the selected tree's
   children in chat/history, one row per child. Activity storage failures cannot fail an accepted
   operation; durable queue/stream state remains the execution authority.
-- `demo/zukhruf-durable-turns/run.ts` — the **independent-agent showcase**: PGlite-backed pg-boss
-  (self-contained, no server), concurrent in-process `work()`, detach/resume a root turn that calls
-  nonblocking `spawn_agent` and then `wait_agent` until the specialist's queue-only `FINAL_ANSWER`
-  lands in the same turn, while the host prints conversation status changes for the root and the
-  specialist. Uses `EmbeddedAgentStorage.open({ directory: import.meta.dirname })`.
 - Integration suites cover enqueue/work/observe durability, ownership and stream isolation,
   topology validation, approval continuation and sibling-decision races, failed-continuation
   settlement and parked-turn revival, cancellation during setup and the atomic execution-claim
