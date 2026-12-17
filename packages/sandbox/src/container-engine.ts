@@ -261,6 +261,30 @@ export interface ChatContainerEngine<
   ): Promise<{ created: boolean; container: ChatEngineContainer }>;
 }
 
+/** A chat container that the engine can capture as an image. */
+export interface TemplateEngineContainer extends ChatEngineContainer {
+  /**
+   * Makes the image `reference` of its filesystem and configuration, as
+   * `docker commit` does.
+   */
+  commit(reference: string, signal: AbortSignal | undefined): Promise<void>;
+  /** Resolves when it is removed, at once when it is already gone. */
+  removed(signal: AbortSignal | undefined): Promise<void>;
+}
+
+/** A chat engine whose containers can become templates, images that new containers start from. */
+export interface TemplateContainerEngine<
+  TOpts extends CommonSandboxOptions = CommonSandboxOptions,
+> extends ChatContainerEngine<TOpts> {
+  createChat(
+    image: string,
+    name: string,
+    opts: TOpts,
+    workdir: string,
+    labels: Record<string, string>,
+  ): Promise<{ created: boolean; container: TemplateEngineContainer }>;
+}
+
 /**
  * A chat engine whose file calls reach a container that does not run, such
  * as Docker's archive requests, so it can also create a chat container

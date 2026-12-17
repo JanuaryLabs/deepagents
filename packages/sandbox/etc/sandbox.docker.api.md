@@ -105,15 +105,16 @@ export type DockerContainerConfig = Omit<EngineApi.ContainerCreateRequest, 'Imag
 };
 
 // Warning: (ae-forgotten-export) The symbol "UnstartedChatContainerEngine" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "TemplateContainerEngine" needs to be exported by the entry point index.d.ts
 //
 // @public
-export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOptions> {
+export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOptions>, TemplateContainerEngine<DockerCommonOptions> {
     // (undocumented)
     readonly bindMountsOnClient = false;
     // Warning: (ae-forgotten-export) The symbol "ImageBuildSpec" needs to be exported by the entry point index.d.ts
     buildImage(spec: ImageBuildSpec): Promise<void>;
     readonly cliEnv: NodeJS.ProcessEnv;
-    static connect(environment: Environment, commandTimeout: number | undefined): Promise<DockerEngine>;
+    static connect(environment: Environment, commandTimeout: number | undefined, images: DockerEngineImages): Promise<DockerEngine>;
     container(name: string, container: Container, info: EngineApi.ContainerInspectResponse): DockerContainer;
     // (undocumented)
     createChat(image: string, name: string, opts: DockerCommonOptions, workdir: string, labels: Record<string, string>): Promise<{
@@ -150,6 +151,9 @@ export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOp
     // (undocumented)
     volumeExists(name: string): Promise<boolean>;
 }
+
+// @public
+export type DockerEngineImages = 'registry' | 'templates';
 
 // @public (undocumented)
 export class DockerfileBuildError extends DockerSandboxError {
@@ -189,12 +193,14 @@ export class DockerNotAvailableError extends DockerSandboxError {
     constructor();
 }
 
-// Warning: (ae-forgotten-export) The symbol "StoppableSandboxEnvironment" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "SandboxTemplateEnvironment" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "SandboxFilesEnvironment" needs to be exported by the entry point index.d.ts
 //
 // @public
-export class DockerSandboxEnvironment implements StoppableSandboxEnvironment, SandboxFilesEnvironment {
+export class DockerSandboxEnvironment implements SandboxTemplateEnvironment, SandboxFilesEnvironment {
     constructor(options: DockerSandboxEnvironmentOptions);
+    // Warning: (ae-forgotten-export) The symbol "SandboxTemplateOptions" needs to be exported by the entry point index.d.ts
+    buildTemplate(options: SandboxTemplateOptions): Promise<string>;
     create(chat: SandboxContext): Promise<void>;
     delete(chat: SandboxContext): Promise<void>;
     // Warning: (ae-forgotten-export) The symbol "SandboxFiles" needs to be exported by the entry point index.d.ts
@@ -206,6 +212,7 @@ export class DockerSandboxEnvironment implements StoppableSandboxEnvironment, Sa
     open(chat: SandboxContext): Promise<ChatSandbox>;
     resume(chat: SandboxContext): Promise<ChatSandbox>;
     stop(chat: SandboxContext): Promise<void>;
+    withTemplate(template: string): DockerSandboxEnvironment;
 }
 
 // Warning: (ae-forgotten-export) The symbol "ChatEnvironmentBase" needs to be exported by the entry point index.d.ts

@@ -40,6 +40,8 @@ import type {
   SandboxBindVolume,
   SandboxNamedVolume,
   SandboxVolume,
+  TemplateContainerEngine,
+  TemplateEngineContainer,
   UnstartedChatContainerEngine,
 } from '../container-engine.ts';
 import {
@@ -76,7 +78,9 @@ import {
   type SandboxFilesEnvironment,
   SandboxNotFoundError,
   SandboxNotRunningError,
-  type StoppableSandboxEnvironment,
+  type SandboxTemplateEnvironment,
+  SandboxTemplateNotFoundError,
+  type SandboxTemplateOptions,
 } from '../types.ts';
 import {
   ComposeStartError,
@@ -261,6 +265,14 @@ function containerCreateRequest(
     },
   };
 }
+
+/**
+ * Where the images of an engine's containers come from: `'registry'` pulls a
+ * missing one, as `docker run` does; `'templates'` are images this engine
+ * built, which no registry has, so a missing one is
+ * {@link SandboxTemplateNotFoundError} and never a pull of the same name.
+ */
+export type DockerEngineImages = 'registry' | 'templates';
 
 /** Maps an unreachable engine to {@link DockerNotAvailableError}. */
 function unavailable(error: unknown): never {
@@ -643,7 +655,7 @@ class DockerContainer implements EngineContainer {
 /** The container of a chat, which the engine keeps when it stops. */
 class DockerChatContainer
   extends DockerContainer
-  implements ChatEngineContainer
+  implements TemplateEngineContainer
 {
   readonly #container: Container;
   readonly #containers: Containers;
@@ -687,6 +699,19 @@ class DockerChatContainer
   async remove(): Promise<void> {
     await this.#container.remove({ force: true, v: true }).catch(unavailable);
   }
+
+  async commit(reference: string, signal: AbortSignal | undefined) {
+    await this.#container.commit({ reference, signal }).catch(unavailable);
+  }
+
+  async removed(signal: AbortSignal | undefined): Promise<void> {
+    try {
+      await this.#container.wait({ condition: 'removed', signal });
+    } catch (error) {
+      if (error instanceof ContainerNotFoundError) return;
+      unavailable(error);
+    }
+  }
 }
 
 /**
@@ -696,7 +721,11 @@ class DockerChatContainer
  * does for the CLI. Image builds and Compose stay on the CLI, sent to the same
  * engine through `docker.cliEnvironment`.
  */
-export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOptions> {
+export class DockerEngine
+  implements
+    UnstartedChatContainerEngine<DockerCommonOptions>,
+    TemplateContainerEngine<DockerCommonOptions>
+{
   readonly bindMountsOnClient = false;
   readonly defaultImage = 'bash:5.3-alpine3.24';
   readonly errors = dockerErrors;
@@ -704,20 +733,28 @@ export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOp
   /** The environment of a docker CLI process that targets this engine. */
   readonly cliEnv: NodeJS.ProcessEnv;
   readonly #commandTimeout: number | undefined;
+  readonly #images: DockerEngineImages;
 
-  private constructor(docker: Docker, commandTimeout: number | undefined) {
+  private constructor(
+    docker: Docker,
+    commandTimeout: number | undefined,
+    images: DockerEngineImages,
+  ) {
     this.docker = docker;
     this.cliEnv = { ...process.env, ...docker.cliEnvironment };
     this.#commandTimeout = commandTimeout;
+    this.#images = images;
   }
 
   /**
    * Connects to the engine that the Docker CLI selects from `environment`.
-   * `commandTimeout` bounds each command of the sandbox's containers.
+   * `commandTimeout` bounds each command of the sandbox's containers;
+   * `images` says where the images of its containers come from.
    */
   static async connect(
     environment: Environment,
     commandTimeout: number | undefined,
+    images: DockerEngineImages,
   ): Promise<DockerEngine> {
     // The sandbox runs real containers, so the waits of the engine client and
     // the time of the files that it writes come from the real clock; no
@@ -726,7 +763,7 @@ export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOp
       clock: globalThis,
       environment,
     }).catch(unavailable);
-    return new DockerEngine(docker, commandTimeout);
+    return new DockerEngine(docker, commandTimeout, images);
   }
 
   /** A sandbox container handle for a container of this engine. */
@@ -893,6 +930,9 @@ export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOp
         });
       return await create().catch(async (error: unknown) => {
         if (!(error instanceof ImageNotFoundError)) throw error;
+        if (this.#images === 'templates') {
+          throw new SandboxTemplateNotFoundError(image, { cause: error });
+        }
         await this.docker.images.pull(image, { platform: opts.platform });
         return create();
       });
@@ -902,6 +942,7 @@ export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOp
   }
 
   #runError(error: unknown, image: string, volumes: SandboxVolume[]): Error {
+    if (error instanceof SandboxTemplateNotFoundError) return error;
     if (error instanceof ConnectionFailedError) {
       return new DockerNotAvailableError();
     }
@@ -1160,9 +1201,11 @@ export type DockerSandboxEnvironmentOptions =
  * last `close` closes.
  */
 export class DockerSandboxEnvironment
-  implements StoppableSandboxEnvironment, SandboxFilesEnvironment
+  implements SandboxTemplateEnvironment, SandboxFilesEnvironment
 {
   readonly #options: DockerSandboxEnvironmentOptions;
+  /** The image a missing chat container is created from, in place of the options' base. */
+  #template: string | undefined;
   /** The connected engine, while something holds it; concurrent connects share one. */
   readonly #connected = new Map<undefined, DockerEngine>();
   readonly #connect = pMemoize(
@@ -1170,6 +1213,7 @@ export class DockerSandboxEnvironment
       DockerEngine.connect(
         this.#options.environment ?? process.env,
         this.#options.commandTimeout,
+        this.#template === undefined ? 'registry' : 'templates',
       ),
     { cache: this.#connected },
   );
@@ -1209,10 +1253,16 @@ export class DockerSandboxEnvironment
 
   #strategy(
     engine: DockerEngine,
-    chat: SandboxContext,
+    volumes: SandboxVolume[],
   ): ContainerSandboxStrategy<DockerCommonOptions, DockerEngine> {
-    const { volumes, ...options } = this.#options;
-    const opts = { ...options, volumes: volumes?.(chat) ?? [] };
+    const options = this.#options;
+    const opts = { ...options, volumes };
+    if (this.#template !== undefined) {
+      return new RuntimeStrategy(opts, engine, {
+        image: this.#template,
+        installers: [],
+      });
+    }
     if (options.dockerfile !== undefined) {
       return new ContainerfileStrategy(opts, engine, {
         dockerfile: options.dockerfile,
@@ -1227,9 +1277,13 @@ export class DockerSandboxEnvironment
     });
   }
 
+  #volumes(chat: SandboxContext): SandboxVolume[] {
+    return this.#options.volumes?.(chat) ?? [];
+  }
+
   open(chat: SandboxContext): Promise<ChatSandbox> {
     return this.#handle(chat, (engine) =>
-      this.#strategy(engine, chat).openChat(
+      this.#strategy(engine, this.#volumes(chat)).openChat(
         chatSandboxName(this.#options.namespace, chat),
         chatSandboxLabels(this.#options.namespace, chat),
       ),
@@ -1249,7 +1303,7 @@ export class DockerSandboxEnvironment
   /** `docker create`, never `docker start`, when the chat has no container. */
   async create(chat: SandboxContext): Promise<void> {
     await this.#withEngine((engine) =>
-      this.#strategy(engine, chat).unstartedChat(
+      this.#strategy(engine, this.#volumes(chat)).unstartedChat(
         chatSandboxName(this.#options.namespace, chat),
         chatSandboxLabels(this.#options.namespace, chat),
       ),
@@ -1312,6 +1366,29 @@ export class DockerSandboxEnvironment
       onFailure.move();
     }
     return sandbox;
+  }
+
+  /**
+   * `docker commit` of a build container, named
+   * `sandbox-template-<hash>-build` after its template, that `prepare` set
+   * up from this environment's image or Dockerfile image, and the template
+   * `sandbox-template:<hash>` folds that image, `platform` and `key`. The
+   * template lives on the engine that built it.
+   */
+  buildTemplate(options: SandboxTemplateOptions): Promise<string> {
+    return this.#withEngine((engine) =>
+      this.#strategy(engine, []).buildTemplate(options, this.#options.platform),
+    );
+  }
+
+  /**
+   * The same options, whose `open` and `create` create a missing chat
+   * container from `template` and never pull it.
+   */
+  withTemplate(template: string): DockerSandboxEnvironment {
+    const environment = new DockerSandboxEnvironment(this.#options);
+    environment.#template = template;
+    return environment;
   }
 
   /** `docker stop` with the engine's grace, which the init cuts short. */
@@ -1386,6 +1463,7 @@ export async function createDockerSandbox(
   const engine = await DockerEngine.connect(
     options.environment ?? process.env,
     options.commandTimeout,
+    'registry',
   );
   let strategy: ContainerSandboxStrategy<DockerCommonOptions>;
   try {

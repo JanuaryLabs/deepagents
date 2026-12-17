@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, hash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
 import type {
@@ -8,12 +8,21 @@ import type {
   ContainerEngine,
   EngineContainer,
   SandboxVolume,
+  TemplateContainerEngine,
   UnstartedChatContainerEngine,
 } from './container-engine.ts';
-import { containerSession, validateEnv } from './container-session.ts';
+import {
+  chatContainerSandbox,
+  containerSession,
+  validateEnv,
+} from './container-session.ts';
 import { type Installer } from './installers/installer.ts';
 import { guardSession } from './session.ts';
-import { type DisposableSandbox, SandboxNotFoundError } from './types.ts';
+import {
+  type DisposableSandbox,
+  SandboxNotFoundError,
+  type SandboxTemplateOptions,
+} from './types.ts';
 
 /** Records a cleanup failure on the error that started the cleanup. */
 function suppress(originalError: unknown, cleanupError: unknown): void {
@@ -168,6 +177,64 @@ export abstract class ContainerSandboxStrategy<
       this.workdir,
       labels,
     );
+  }
+
+  /**
+   * The template of `key` on this strategy's image, `sandbox-template:<hash>`
+   * of the image, `identity` and `key`: given when the engine has it, built
+   * otherwise. The build container's name is the build's lock on the engine:
+   * the caller that creates it runs `prepare` in it, stops it, commits it to
+   * the template and removes it; a caller that finds it waits until it is
+   * removed and looks again, so a failed build leaves the key to the next.
+   * The build container mounts no volume and runs no `readiness`.
+   */
+  async buildTemplate(
+    this: ContainerSandboxStrategy<TOpts, TemplateContainerEngine<TOpts>>,
+    { key, prepare, signal }: SandboxTemplateOptions,
+    identity: string | undefined,
+  ): Promise<string> {
+    const image = await this.getImage();
+    const digest = hash(
+      'sha256',
+      JSON.stringify([image, identity ?? '', key]),
+    ).slice(0, 24);
+    const template = `sandbox-template:${digest}`;
+    for (;;) {
+      signal?.throwIfAborted();
+      // Predicting check, not EAFP: the trial is a build that runs `prepare`.
+      if (await this.engine.imageExists(template)) return template;
+      const { created, container } = await this.engine.createChat(
+        image,
+        `sandbox-template-${digest}-build`,
+        this.opts,
+        this.workdir,
+        {},
+      );
+      if (!created) {
+        await container.removed(signal);
+        continue;
+      }
+      await using build = new AsyncDisposableStack();
+      build.defer(() => container.remove());
+      // Another build can have committed it between the look and the create.
+      if (await this.engine.imageExists(template)) return template;
+      await this.engine.ensureWorkdir(container, this.workdir);
+      await this.configure(container, image);
+      await this.assertBashAvailable(container);
+      {
+        await using sandbox = chatContainerSandbox(
+          container,
+          this.engine.errors,
+          container.name,
+          async () => {},
+        );
+        await prepare(sandbox);
+      }
+      signal?.throwIfAborted();
+      await container.stop();
+      await container.commit(template, signal);
+      return template;
+    }
   }
 
   /** Runs the one-off's container under a generated name. */

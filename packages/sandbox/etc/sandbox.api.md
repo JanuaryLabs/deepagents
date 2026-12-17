@@ -217,6 +217,7 @@ export class ContainerSandboxError extends Error {
 export abstract class ContainerSandboxStrategy<TOpts extends CommonSandboxOptions = CommonSandboxOptions, TEngine extends ContainerEngine<TOpts> = ContainerEngine<TOpts>> {
     constructor(opts: TOpts, engine: TEngine);
     protected acquireContainer(image: string): Promise<EngineContainer>;
+    buildTemplate(this: ContainerSandboxStrategy<TOpts, TemplateContainerEngine<TOpts>>, input: SandboxTemplateOptions, identity: string | undefined): Promise<string>;
     // (undocumented)
     protected abstract configure(container: EngineContainer, image: string): Promise<void>;
     create(): Promise<DisposableSandbox>;
@@ -629,6 +630,26 @@ export interface SandboxSession extends Omit<Experimental_SandboxSession, 'run'>
 }
 
 // @public
+export interface SandboxTemplateEnvironment extends StoppableSandboxEnvironment {
+    buildTemplate(options: SandboxTemplateOptions): Promise<string>;
+    withTemplate(template: string): StoppableSandboxEnvironment;
+}
+
+// @public
+export class SandboxTemplateNotFoundError extends Error {
+    constructor(template: string, options?: ErrorOptions);
+    // (undocumented)
+    readonly template: string;
+}
+
+// @public
+export interface SandboxTemplateOptions {
+    key: string;
+    prepare(sandbox: ChatSandbox): Promise<void>;
+    signal?: AbortSignal;
+}
+
+// @public
 export type SandboxTools = {
     bash: WrappedBashTool;
 };
@@ -639,6 +660,21 @@ export type SandboxVolume = SandboxBindVolume | SandboxNamedVolume;
 // @public
 export interface StoppableSandboxEnvironment extends SandboxEnvironment {
     stop(chat: SandboxContext): Promise<void>;
+}
+
+// @public
+export interface TemplateContainerEngine<TOpts extends CommonSandboxOptions = CommonSandboxOptions> extends ChatContainerEngine<TOpts> {
+    // (undocumented)
+    createChat(image: string, name: string, opts: TOpts, workdir: string, labels: Record<string, string>): Promise<{
+        created: boolean;
+        container: TemplateEngineContainer;
+    }>;
+}
+
+// @public
+export interface TemplateEngineContainer extends ChatEngineContainer {
+    commit(reference: string, signal: AbortSignal | undefined): Promise<void>;
+    removed(signal: AbortSignal | undefined): Promise<void>;
 }
 
 // @public

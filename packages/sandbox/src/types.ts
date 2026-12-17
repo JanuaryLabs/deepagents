@@ -138,6 +138,61 @@ export interface StoppableSandboxEnvironment extends SandboxEnvironment {
   stop(chat: SandboxContext): Promise<void>;
 }
 
+/** What {@link SandboxTemplateEnvironment.buildTemplate} builds a template from. */
+export interface SandboxTemplateOptions {
+  /**
+   * Names the template together with the environment's base: the same key on
+   * the same base gives the same template, in this process or another.
+   */
+  key: string;
+  /**
+   * Sets up the build sandbox, a sandbox of no chat. What it leaves in the
+   * sandbox's filesystem is the template. Runs once per template; the handle
+   * is closed when it settles.
+   */
+  prepare(sandbox: ChatSandbox): Promise<void>;
+  /** Ends a wait for another build of the key, and the build between its steps. */
+  signal?: AbortSignal;
+}
+
+/**
+ * An environment whose sandboxes can start from a template: a sandbox set up
+ * once and captured, which each new chat sandbox starts as.
+ */
+export interface SandboxTemplateEnvironment extends StoppableSandboxEnvironment {
+  /**
+   * The template of `key` on this environment's base: built when it does not
+   * exist yet, by running `prepare` in a build sandbox and capturing it, and
+   * given as it is when it does. Concurrent builds of one key, in this process
+   * or another, build it once: each waits for the build in progress. A build
+   * whose `prepare` rejects leaves no template and rejects with its error.
+   * Resolves to the template's name, which {@link withTemplate} takes.
+   */
+  buildTemplate(options: SandboxTemplateOptions): Promise<string>;
+  /**
+   * This environment, with the same namespace and so the same chat sandboxes,
+   * whose `open` creates a missing chat sandbox from `template`. Does no I/O.
+   * Creating a sandbox from a template that does not exist rejects with
+   * {@link SandboxTemplateNotFoundError}.
+   */
+  withTemplate(template: string): StoppableSandboxEnvironment;
+}
+
+/**
+ * The template a sandbox was to be created from does not exist: it was never
+ * built on this engine, or it was removed. Nothing was created; the owner
+ * builds the template again.
+ */
+export class SandboxTemplateNotFoundError extends Error {
+  readonly template: string;
+
+  constructor(template: string, options?: ErrorOptions) {
+    super(`The sandbox template "${template}" does not exist.`, options);
+    this.name = 'SandboxTemplateNotFoundError';
+    this.template = template;
+  }
+}
+
 /**
  * The files of one chat's sandbox, from {@link SandboxFilesEnvironment.files},
  * in whatever state the sandbox is: no call starts it or runs a command in
