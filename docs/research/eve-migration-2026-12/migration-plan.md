@@ -117,12 +117,11 @@ Because the provider defines `close()`, eve's docs require it to implement `onSe
 
 ```ts
 export class SessionMirror {
-  constructor(options: {
+  static open(options: {
     pool: pg.Pool;
-    store: ContextStore;
-    tombstones: DeletedConversationStore;
     client: Client;
-  });
+    schema?: string;
+  }): Promise<SessionMirror>; // opens its stores itself (21d74df0, #9101)
   register(root: {
     sessionId: string;
     conversation: ConversationId;

@@ -45,6 +45,8 @@ Update 2026-12-17 (#8799 step 4b-c3): the channel's contract gaps needed four mi
 
 Update 2026-12-17 (owner ruling): the old engine is not deleted, so `runtime/conversation-status/**` and the session operations of `AgentRuntime` stay, and the parity test stays two copies.
 
+Update 2026-12-17 (#9101, 21d74df0): the host no longer passes `store` and `tombstones`. `SessionMirror.open({ pool, client, schema? })` opens the context store, the tombstone store and the leader lock itself; the host still applies their declarations (`PostgresContextStore.declaration`, `PostgresDeletedConversationStore.declaration` and the mirror's) before it opens the mirror.
+
 ## Context
 
 eve 1.16.0 has no session list, no title, archive or delete route, and no cross-session feed (`channels/eve.mdx` route table; probe-mirror). Our UI needs all of them: `/history`, the session read, `/events` with `ConversationStatusEvent` (`@deepagents/sessions`).
