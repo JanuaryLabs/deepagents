@@ -1,6 +1,5 @@
 import { validate } from '@sdk-it/hono/runtime';
 import { type UIMessage, createUIMessageStreamResponse } from 'ai';
-import type { RouteHandlerArgs } from 'eve/channels';
 import type { AuthResult } from 'eve/channels/auth';
 import type { SessionStreamEvent } from 'eve/client';
 import type { Delivery, Session } from 'eve/sessions';
@@ -10,7 +9,6 @@ import { HTTPException } from 'hono/http-exception';
 import {
   ConversationArchivedError,
   type ConversationId,
-  ConversationNotFoundError,
   TurnNotFoundError,
   ZUKHRUF_SESSION_ID_HEADER,
   ZUKHRUF_TURN_ID_HEADER,
@@ -34,17 +32,14 @@ import {
   methodNotAllowed,
   ownSession,
   ownedBy,
+  registered,
+  started,
 } from './channel-host.ts';
 import { DeliveryStartedNoTurnError } from './delivery-started-no-turn-error.ts';
 import { MessageIdReusedError } from './message-id-reused-error.ts';
 import { SESSION_ROUTE_PATH } from './session-routes.ts';
 import { StaleTurnError } from './stale-turn-error.ts';
-import {
-  type TurnRequest,
-  messageDigest,
-  messageParts,
-  turnRequest,
-} from './turn-request.ts';
+import { messageDigest, messageParts, turnRequest } from './turn-request.ts';
 import { toUIMessageStream } from './ui-message-stream.ts';
 
 const SESSION_CANCEL_ROUTE_PATH = '/session/:sessionId/cancel';
@@ -63,24 +58,6 @@ const turnParams = validate((payload) => ({
   sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
   turnId: { select: payload.params.turnId, against: agentTurnIdSchema },
 }));
-
-/** The conversation's channel address: one user's chat id never reaches another user's session. */
-function address(conversation: ConversationId): string {
-  return JSON.stringify([conversation.userId, conversation.chatId]);
-}
-
-/** The mirrored session of a conversation its caller owns; `undefined` when the mirror has none for the caller. */
-async function registered(
-  mirror: SessionMirror,
-  conversation: ConversationId,
-): Promise<MirroredSession | undefined> {
-  try {
-    return await mirror.session(conversation);
-  } catch (error) {
-    if (error instanceof ConversationNotFoundError) return undefined;
-    throw error;
-  }
-}
 
 export function turnRoutes(host: ChannelHost) {
   const app = new Hono<ChannelEnv>();
@@ -117,9 +94,24 @@ export function turnRoutes(host: ChannelHost) {
       const request = await turnRequest(body);
       const mirror = await host.mirror();
       const known = await registered(mirror, conversation);
+      if (
+        known === undefined &&
+        (request.kind !== 'message' || request.message.role !== 'user')
+      ) {
+        throw new HTTPException(400, {
+          message: 'Invalid message',
+          cause: {
+            code: 'api/validation-failed',
+            detail:
+              request.kind === 'regenerate'
+                ? 'A new session cannot regenerate a response'
+                : 'A new session must start with a user message',
+          },
+        });
+      }
       const mirrored =
         known === undefined
-          ? await started(context.env.args, mirror, conversation, auth, request)
+          ? await started(context.env.args, mirror, conversation, auth)
           : await ownedBy(context.env.args, conversation, known);
       const session = context.env.args.attachSession(mirrored.sessionId);
       const eveTurn =
@@ -288,54 +280,6 @@ export function turnRoutes(host: ChannelHost) {
 }
 
 /**
- * A new conversation's eve session, registered in the mirror before its
- * first send (ADR 0006) under the agent's own name; only a person's message
- * starts one. A chat id the mirror holds for another user, or deleted, is
- * refused as absent; when the mirror refuses the registration, the session
- * eve made for it is ended.
- */
-async function started(
-  args: RouteHandlerArgs,
-  mirror: SessionMirror,
-  conversation: ConversationId,
-  auth: AuthResult,
-  request: TurnRequest,
-): Promise<MirroredSession> {
-  if (request.kind !== 'message' || request.message.role !== 'user') {
-    throw new HTTPException(400, {
-      message: 'Invalid message',
-      cause: {
-        code: 'api/validation-failed',
-        detail:
-          request.kind === 'regenerate'
-            ? 'A new session cannot regenerate a response'
-            : 'A new session must start with a user message',
-      },
-    });
-  }
-  const { session, created } = await args
-    .from(address(conversation))
-    .create({ auth });
-  const agentName = (await args.describe()).name;
-  try {
-    await mirror.register({ sessionId: session.id, conversation, agentName });
-  } catch (error) {
-    // A deleted chat id is refused too, so its new session is not left open.
-    if (created) await session.end({ auth });
-    if (isUniqueViolation(error)) {
-      throw new ConversationNotFoundError(conversation.chatId);
-    }
-    throw error;
-  }
-  return { sessionId: session.id, agentName };
-}
-
-/** Postgres' `unique_violation`: the mirror's registry already holds the chat id for another conversation. */
-function isUniqueViolation(error: unknown): boolean {
-  return Error.isError(error) && 'code' in error && error.code === '23505';
-}
-
-/**
  * eve's id of the turn that took the delivery in: `delivery.consumed` names
  * it, on an idle session 5-150 ms after the send. Throws
  * `DeliveryStartedNoTurnError` when eve settles the delivery without one.
@@ -440,9 +384,11 @@ async function messageTurn(options: {
         }
         const now = await activity(session, current.latest?.line ?? 0);
         if (now.running) return { kind: 'busy', from: now.next };
+        const reminder = host.uploads?.reminder(conversation, message);
         const delivery = await session.send(await messageParts(message), {
           auth: options.auth,
           idempotencyKey: message.id,
+          ...(reminder === undefined ? {} : { context: [reminder] }),
         });
         await mirror.admit(conversation, {
           messageId: message.id,

@@ -35,6 +35,14 @@ Update 2026-12-17 (#8799 step 4b-c3): the gaps the 4b-c and 4b-d updates listed 
 - `/events` writes `ready` once `mirror.subscribe` listens.
 - A chat another agent registered on a shared mirror schema is a 404 on every session route, and `GET /history` leaves it out, as the old engine answers another runtime's chat. `/events` still carries such a chat's rows to its owner: the feed row names no agent.
 
+Update 2026-12-17 (#8799 step 6): with `deepagentsChannel({ uploads })` the channel serves today's upload routes, `POST /session/:sessionId/uploads` and `GET`/`HEAD …/uploads/:fileId`, with today's receipt, byte ranges, refusals and `/info` capability (`test/uploads.integration.test.ts`, the old `uploads-http` cases on a real eve app with Docker sandboxes). Where it differs from today's `uploadsHttp`:
+
+- An eve sandbox is named by the eve session's id (ADR 0005), and the composer uploads before the first message, so an upload to a new conversation starts its session as a first message does: `create`, then `mirror.register`. The conversation is then in `GET /history` before any message, and `GET /session/:sessionId` reads it; the old engine kept no chat for an upload alone.
+- Another user's chat id answers `404 zukhruf/session-not-found` on `GET …/uploads/:fileId` too, also before any turn, where the old engine answered `zukhruf/upload-not-found` from the caller's own empty sandbox. The upload that names such a chat id gets a short-lived sandbox of its own: eve starts one for the session it makes at the caller's address, and deletes it once the refused registration ends that session (probed: two containers, then one).
+- The reminder of a message's attached files is eve's `context` on the send: a user message just before the message, kept in eve's history and out of the mirror's read, where the old engine appended it to the message as a reminder part. It names eve's `read_file` tool. A regenerate re-sends the turn's message without it.
+- An upload or a read starts a stopped sandbox, and nothing stops it until eve's idle stop after the session's next turn; the old engine armed its idle stop after each borrow.
+- `publish_upload`, the old plugin's tool that adopts a file the agent wrote, has no eve counterpart yet.
+
 ## Context
 
 Every client of ours speaks `@deepagents/agent/http`: the paths of `plugins/http/session-routes.ts` and `turn-routes.ts` (`/session/:sessionId`, `…/stream`, `…/cancel`, `…/turn/:turnId`, `…/turn/:turnId/cancel`, `…/archive`, `…/unarchive`, `…/title`, `/history`, `/events`), JSON bodies, and AI SDK `UIMessageChunk` SSE. react-genai's transport, devtool and Meddit depend on it.

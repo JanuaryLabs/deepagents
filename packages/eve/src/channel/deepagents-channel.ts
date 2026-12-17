@@ -25,6 +25,7 @@ import {
   type RegenerateMarks,
   RegenerateRefusedError,
 } from '../regenerate/index.ts';
+import type { Uploads } from '../uploads/index.ts';
 import {
   type ChannelEnv,
   type ChannelHost,
@@ -44,6 +45,11 @@ import {
 } from './session-routes.ts';
 import { StaleTurnError } from './stale-turn-error.ts';
 import { turnRoutes } from './turn-routes.ts';
+import {
+  SESSION_UPLOADS_ROUTE_PATH,
+  SESSION_UPLOAD_ROUTE_PATH,
+  uploadRoutes,
+} from './upload-routes.ts';
 
 export interface DeepagentsChannelOptions {
   /**
@@ -64,6 +70,12 @@ export interface DeepagentsChannelOptions {
   readonly client: Client;
   readonly marks: RegenerateMarks;
   readonly auth: AuthFn | readonly AuthFn[];
+  /**
+   * The composer's uploads, from `@deepagents/eve/uploads`: the upload
+   * routes, their `/info` capability and the reminder that lists a
+   * message's attached files for the model. Without it the routes answer 404.
+   */
+  readonly uploads?: Uploads;
 }
 
 const HEALTH_ROUTE_PATH = '/health';
@@ -83,6 +95,8 @@ const PATHS = [
   '/session/:sessionId/cancel',
   '/session/:sessionId/turn/:turnId',
   '/session/:sessionId/turn/:turnId/cancel',
+  SESSION_UPLOADS_ROUTE_PATH,
+  SESSION_UPLOAD_ROUTE_PATH,
 ] as const;
 
 /** The features `/info` advertises, each at its path under the channel's root, as today's `http()` lists them. */
@@ -100,7 +114,8 @@ const CAPABILITIES = {
  * The eve channel that serves today's `@deepagents/agent/http` contract over
  * eve (ADR 0008): `POST /session/:sessionId`, its stream, read, turn status
  * and cancel routes, the session routes (history, archive, unarchive, title,
- * delete and the `/events` owner feed), `/info` and `/health`. The
+ * delete and the `/events` owner feed), the upload routes when `uploads` is
+ * given, `/info` and `/health`. The
  * session's address is the conversation, and every call that reaches eve
  * comes after the mirror's owner check.
  */
@@ -223,7 +238,17 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
             subagents: info.subagents.local.map((subagent) => subagent.name),
           },
         ],
-        capabilities: CAPABILITIES,
+        capabilities:
+          options.uploads === undefined
+            ? CAPABILITIES
+            : {
+                ...CAPABILITIES,
+                uploads: {
+                  href: '/session',
+                  mediaTypes: options.uploads.mediaTypes,
+                  maxBytes: options.uploads.maxBytes,
+                },
+              },
       },
       200,
       NO_STORE,
@@ -234,6 +259,9 @@ export function deepagentsChannel(options: DeepagentsChannelOptions): Channel {
   const routesHost = host(options);
   app.route('/', turnRoutes(routesHost));
   app.route('/', sessionRoutes(routesHost));
+  if (options.uploads !== undefined) {
+    app.route('/', uploadRoutes(routesHost, options.uploads));
+  }
   app.all(SESSION_ROUTE_PATH, (context) =>
     methodNotAllowed(context, 'GET, POST, DELETE'),
   );
@@ -290,6 +318,7 @@ function host(options: DeepagentsChannelOptions): ChannelHost {
       return (await opened()).mirror;
     },
     marks: options.marks,
+    ...(options.uploads === undefined ? {} : { uploads: options.uploads }),
     async serialized(sessionId, task) {
       return (await opened()).mutex.acquire(`eve-channel:${sessionId}`, task);
     },

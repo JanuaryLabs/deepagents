@@ -54,6 +54,11 @@
       "types": "./dist/instructions/index.d.ts",
       "import": "./dist/instructions/index.js",
       "default": "./dist/instructions/index.js"
+    },
+    "./uploads": {
+      "types": "./dist/uploads/index.d.ts",
+      "import": "./dist/uploads/index.js",
+      "default": "./dist/uploads/index.js"
     }
   },
   "files": [

@@ -17,7 +17,8 @@
           "packages/eve/src/channel/index.ts",
           "packages/eve/src/team/index.ts",
           "packages/eve/src/schedules/index.ts",
-          "packages/eve/src/instructions/index.ts"
+          "packages/eve/src/instructions/index.ts",
+          "packages/eve/src/uploads/index.ts"
         ],
         "assets": []
       }

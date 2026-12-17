@@ -10,6 +10,7 @@ import {
 
 import type { MirroredSession, SessionMirror } from '../mirror/index.ts';
 import type { RegenerateMarks } from '../regenerate/index.ts';
+import type { Uploads } from '../uploads/index.ts';
 
 /** The channel's router: eve's route arguments as its bindings, and the caller eve's route auth admitted. */
 export type ChannelEnv = {
@@ -21,6 +22,8 @@ export type ChannelEnv = {
 export interface ChannelHost {
   mirror(): Promise<SessionMirror>;
   readonly marks: RegenerateMarks;
+  /** The composer's uploads, when the host composed them; their reminder joins each message that attaches files. */
+  readonly uploads?: Uploads;
   /** Runs `task` while no other send or regenerate of the eve session runs, on any process. */
   serialized<T>(sessionId: string, task: () => Promise<T>): Promise<T>;
 }
@@ -73,4 +76,56 @@ export async function ownedBy(
     throw new ConversationNotFoundError(conversation.chatId);
   }
   return mirrored;
+}
+
+/** The conversation's channel address: one user's chat id never reaches another user's session. */
+function address(conversation: ConversationId): string {
+  return JSON.stringify([conversation.userId, conversation.chatId]);
+}
+
+/** The mirrored session of a conversation its caller owns; `undefined` when the mirror has none for the caller. */
+export async function registered(
+  mirror: SessionMirror,
+  conversation: ConversationId,
+): Promise<MirroredSession | undefined> {
+  try {
+    return await mirror.session(conversation);
+  } catch (error) {
+    if (error instanceof ConversationNotFoundError) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * A new conversation's eve session, registered in the mirror before its
+ * first send (ADR 0006) under the agent's own name. A chat id the mirror
+ * holds for another user, or deleted, is refused as absent; when the mirror
+ * refuses the registration, the session eve made for it is ended.
+ */
+export async function started(
+  args: RouteHandlerArgs,
+  mirror: SessionMirror,
+  conversation: ConversationId,
+  auth: AuthResult,
+): Promise<MirroredSession> {
+  const { session, created } = await args
+    .from(address(conversation))
+    .create({ auth });
+  const agentName = (await args.describe()).name;
+  try {
+    await mirror.register({ sessionId: session.id, conversation, agentName });
+  } catch (error) {
+    // A deleted chat id is refused too, so its new session is not left open.
+    if (created) await session.end({ auth });
+    if (isUniqueViolation(error)) {
+      throw new ConversationNotFoundError(conversation.chatId);
+    }
+    throw error;
+  }
+  return { sessionId: session.id, agentName };
+}
+
+/** Postgres' `unique_violation`: the mirror's registry already holds the chat id for another conversation. */
+function isUniqueViolation(error: unknown): boolean {
+  return Error.isError(error) && 'code' in error && error.code === '23505';
 }
