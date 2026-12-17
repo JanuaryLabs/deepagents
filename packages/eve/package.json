@@ -74,11 +74,11 @@
     "@deepagents/team": "7.16.0",
     "@sdk-it/hono": "^0.52.2",
     "@workflow/world-postgres": "5.6.3",
-    "@zukhruf/async": "^0.8.637",
-    "@zukhruf/election": "^0.8.637",
-    "@zukhruf/mutex": "^0.8.637",
-    "@zukhruf/schema-drift": "^0.8.637",
-    "@zukhruf/sql": "^0.8.637",
+    "@zukhruf/async": "^0.8.643",
+    "@zukhruf/election": "^0.8.643",
+    "@zukhruf/mutex": "^0.8.643",
+    "@zukhruf/schema-drift": "^0.8.643",
+    "@zukhruf/sql": "^0.8.643",
     "cron-parser": "^5.10.7",
     "eve": "1.16.0",
     "hono": "^4.12.33",
@@ -88,10 +88,10 @@
   "devDependencies": {
     "@deepagents/eve-testing": "*",
     "@types/pg": "^8.23.1",
-    "@zukhruf/fs": "^0.8.637",
-    "@zukhruf/parameterized-test": "^0.8.637",
-    "@zukhruf/process": "^0.8.637",
-    "@zukhruf/testing": "^0.8.637"
+    "@zukhruf/fs": "^0.8.643",
+    "@zukhruf/parameterized-test": "^0.8.643",
+    "@zukhruf/process": "^0.8.643",
+    "@zukhruf/testing": "^0.8.643"
   },
   "peerDependencies": {
     "ai": "^7.1.4",
