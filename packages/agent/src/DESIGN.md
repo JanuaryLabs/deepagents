@@ -1329,8 +1329,8 @@ lifecycle}` per member.
   10 s in all (Codex's shutdown bound, no option) for the running turns to exit and carries on
   after that, then forgets the jobs again for a turn that parked or failed on its way out. A turn
   that outlives the wait fails on the deleted rows; its orphan finds no stream and settles without
-  resolving the chat, and a status read of a chat with no row does not open it, so nothing
-  creates the chat again.
+  resolving the chat, and a status read opens no context engine: it reads the chain head through
+  the store and writes nothing, so nothing creates the chat again (#8901).
 - **The hooks, in order.** Each member, deepest first, goes to every plugin's
   `conversationDeleting` while its metadata is still readable: `schedules()` archives each task
   whose target is the member, and `conversationScheduling()` cancels the cron, dynamic and
