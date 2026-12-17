@@ -2,6 +2,17 @@
 
 Status: accepted by Ezz on 2026-12-16 (#8794 step 0 paper review: all ten ADRs approved).
 
+Update 2026-12-17 (#8799 step 6a): eve 1.16.0's real contract differs from the paper in four ways.
+
+- **Delivery needs a target from an operation.** A custom provider runs an occurrence only through `context.target.deliver`, which eve builds inside a management operation (`schedules/runtime/collection-client.js`, `createScheduleProviderContext`). eve calls no provider method at boot, and its only out-of-request entry, the `/.well-known/eve/v1/schedules/consumer` route, serves `providerKind: 'vercel'` alone (`internal/nitro/routes/schedule-collection-consumer.js`). So "fires from any replica" holds for every replica that has served one operation (`create`, `list`, `get`, …) of the collection since it started; a replica that has served none claims nothing, and an occurrence waits, not lost, until one has. With every replica restarted and no operation since, nothing fires. The fix is eve's: a delivery entry for self-hosted providers at boot (Open).
+- **What fires them (Open C2): our own lease table.** `postgresScheduleProvider({ pool })` keeps `eve_schedules`, `eve_schedule_occurrences` and `eve_schedule_operations` in `public` (`scheduleDeclaration()`, applied by the host; the provider checks it and runs no DDL). Each process's clock, started by its first operation, makes each due occurrence once (the schedule row locked `FOR UPDATE SKIP LOCKED` while its next firing moves on; a missed run collapses into one catch-up, as `plugins/schedules` does), then claims occurrences of the collections it holds a target for with a 15 s lease that a running delivery renews. A SIGKILLed holder's lease lapses, and another replica delivers the occurrence again with the same `executionId` (`<scheduleId>@<scheduledAt>`, or `manual_<hash of operationId>` for `invoke`), so eve's occurrence-keyed send reaches the session the first attempt started. Graphile Worker does not fit: it releases a dead worker's lock only after a fixed 4 hours, and a worker's task list is fixed at start, while a target arrives later. A Workflow run per schedule still needs the in-process target.
+- **R9 answered: yes.** `EVE_SCHEDULES_DISABLED` gates only authored schedule tasks (`internal/nitro/routes/schedule-task.js`); eve runs no clock for a custom provider, so dynamic schedules keep firing with it set on every replica. Every replica sets it.
+- **The lint rule cannot refuse the folder.** `defineDynamicSchedules` definitions must be exported from `agent/schedules/` too (`schedules/client.js`), so the rule refuses `defineSchedule` (an authored schedule), not files under `agent/schedules/`. No such rule exists yet.
+
+eve reports `occurrence.failed` only from its Vercel consumer; with this provider an occurrence that runs out of its ten attempts emits a `ScheduleDeliveryWarning` and is dropped. The provider retries every failure alike: eve's permanent-failure class (`PermanentScheduleMessageError`) is internal, so a permanent failure is not told apart.
+
+Update 2026-12-17 (owner ruling, #8799 step 6a): eve 1.16.0 gives a custom schedule provider its delivery target only inside a schedule management operation (no boot-time entry; its consumer route serves Vercel only), so a replica fires schedules only after such an operation ran on it, and after a full restart occurrences wait until the next one. The owner accepted this gap (option A) instead of a scheduler of our own, and chose not to report it upstream.
+
 ## Context
 
 eve has two kinds of schedules:

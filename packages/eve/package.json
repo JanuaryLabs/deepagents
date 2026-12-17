@@ -45,6 +45,11 @@
       "import": "./dist/team/index.js",
       "default": "./dist/team/index.js"
     },
+    "./schedules": {
+      "types": "./dist/schedules/index.d.ts",
+      "import": "./dist/schedules/index.js",
+      "default": "./dist/schedules/index.js"
+    },
     "./instructions": {
       "types": "./dist/instructions/index.d.ts",
       "import": "./dist/instructions/index.js",
@@ -69,6 +74,7 @@
     "@zukhruf/mutex": "^0.8.605",
     "@zukhruf/schema-drift": "^0.8.605",
     "@zukhruf/sql": "^0.8.605",
+    "cron-parser": "^5.10.7",
     "eve": "1.16.0",
     "hono": "^4.12.33",
     "p-memoize": "^8.0.0",

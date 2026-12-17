@@ -1,0 +1,12 @@
+/** An occurrence's delivery failed; the clock retries it, or gives it up after its last attempt. */
+export class ScheduleDeliveryWarning extends Error {
+  readonly code = 'DEEPAGENTS_EVE_SCHEDULE_DELIVERY_FAILED';
+
+  constructor(executionId: string, attempt: number, failure: unknown) {
+    super(
+      `Delivering schedule occurrence ${executionId} failed on attempt ${attempt}: ${Error.isError(failure) ? failure.message : String(failure)}`,
+      { cause: failure },
+    );
+    this.name = 'ScheduleDeliveryWarning';
+  }
+}

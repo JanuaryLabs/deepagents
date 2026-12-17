@@ -16,6 +16,7 @@
           "packages/eve/src/regenerate/index.ts",
           "packages/eve/src/channel/index.ts",
           "packages/eve/src/team/index.ts",
+          "packages/eve/src/schedules/index.ts",
           "packages/eve/src/instructions/index.ts"
         ],
         "assets": []
