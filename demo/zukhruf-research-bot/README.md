@@ -48,13 +48,14 @@ the mail reaches the root at the start of the person's next turn.
   the mail drain and the team tools.
 - `agent/channels/deepagents.ts`: the chats, on the session routes and wire
   format of `@deepagents/agent/http`.
-- `agent/channels/eve.ts`: eve's session routes, for the mirror's client.
+- `agent/channels/eve.ts`: eve's session routes, for the mirror's client
+  (`operatorChannel`).
 - `agent/channels/team.ts`: the channel each child's chat lives on.
 - `world/index.ts`: the Postgres world on its own pool.
 - `setup.ts`: the tables of the mirror, the chats, the mailboxes and the
   regenerate marks.
-- `mirror.ts`: the mirror's leader, which writes the chats, `/history` and each
-  child's final answer from eve's session streams.
+- `mirror.ts`: the mirror's leader (`SessionMirror`), which writes the chats,
+  `/history` and each child's final answer from eve's session streams.
 - `scripted/agent/lib/models.ts`: the test's models, copied over
   `agent/lib/models.ts`.
 

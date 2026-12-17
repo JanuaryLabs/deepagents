@@ -201,6 +201,8 @@ ADR 0005.
 
 ```ts
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import type { HttpBasicCredentials } from 'eve/channels/auth';
+import type { EveChannel } from 'eve/channels/eve';
 import type { Client, SessionStreamEvent } from 'eve/client';
 import type pg from 'pg';
 
@@ -340,6 +342,43 @@ export class SessionMirror implements AsyncDisposable {
 export class RetentionNotDefaultError extends Error {
   readonly sessionId: string;
   readonly retention: string;
+}
+
+/** eve's own channel for the mirror's operator: every session (`sessionAccess`) and `GET /eve/v1/info` (`allowAgentInfo`). The host exports it from `agent/channels/eve.ts`. */
+export function operatorChannel(operator: HttpBasicCredentials): EveChannel;
+/** The eve client that signs in as that operator, for `SessionMirror.open` and `deepagentsChannel({ client })`. */
+export function operatorClient(
+  operator: HttpBasicCredentials,
+  baseUrl: string,
+): Client;
+```
+
+```ts
+// agent/lib/operator.ts
+export const operator = {
+  username: 'operator',
+  password: process.env.OPERATOR_PASSWORD ?? '',
+};
+
+// agent/channels/eve.ts
+export default operatorChannel(operator);
+
+// mirror.ts, run beside every `eve start`: every process runs the mirror and one leads
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 4,
+});
+const stopping = new AbortController();
+process.once('SIGTERM', () => stopping.abort());
+try {
+  await using mirror = await SessionMirror.open({
+    pool,
+    client: operatorClient(operator, process.env.EVE_URL ?? ''),
+  });
+  console.log('mirror running');
+  await mirror.run(stopping.signal);
+} finally {
+  await pool.end();
 }
 ```
 
@@ -524,7 +563,7 @@ export default deepagentsChannel({
 });
 ```
 
-The sessions belong to their people, so the host's eve channel admits the mirror's client with `sessionAccess`, and grants it `allowAgentInfo` for `/info`.
+The sessions belong to their people, so the host's eve channel is `operatorChannel(operator)`: it admits the mirror's client, `operatorClient(operator, origin)`, with `sessionAccess`, and grants it `allowAgentInfo` for `/info`.
 
 | Route (today's paths)                                                                 | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

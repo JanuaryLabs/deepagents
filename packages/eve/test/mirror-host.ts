@@ -1,10 +1,10 @@
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
-import { Client } from 'eve/client';
+import type { Client } from 'eve/client';
 import pg from 'pg';
 
 import { PostgresContextStore } from '@deepagents/context';
-import { SessionMirror } from '@deepagents/eve/mirror';
+import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { regenerateMarksDeclaration } from '@deepagents/eve/regenerate';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 
@@ -45,7 +45,7 @@ export function openMirror(pool: pg.Pool, client: Client) {
 }
 
 export function eveClient(origin: string) {
-  return new Client({ baseUrl: origin, auth: { basic: credentials } });
+  return operatorClient(credentials, origin);
 }
 
 /** `mirror.run` in this process until disposal. */

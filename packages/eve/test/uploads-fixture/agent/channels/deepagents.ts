@@ -1,9 +1,8 @@
 import { httpBasic } from 'eve/channels/auth';
-import { Client } from 'eve/client';
 import pg from 'pg';
 
 import { deepagentsChannel } from '@deepagents/eve/channel';
-import { SessionMirror } from '@deepagents/eve/mirror';
+import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { regenerateMarks } from '@deepagents/eve/regenerate';
 import { type UploadMediaType, uploads } from '@deepagents/eve/uploads';
 
@@ -19,10 +18,10 @@ const pool = new pg.Pool({
 });
 
 /** The operator eve's channel admits to every session and to `/eve/v1/info`. */
-const operator = new Client({
-  baseUrl: `http://127.0.0.1:${env.PORT}`,
-  auth: { basic: { username: 'test', password } },
-});
+const operator = operatorClient(
+  { username: 'test', password },
+  `http://127.0.0.1:${env.PORT}`,
+);
 
 /** The media types the test narrows the uploads to, when it names them. */
 const mediaTypes: [UploadMediaType, ...UploadMediaType[]] | undefined =

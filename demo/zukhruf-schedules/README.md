@@ -28,12 +28,13 @@ for you with the task and the agent's answer, listed in your `/history`.
 - `agent/schedules/tasks.ts`: the person's tasks.
 - `agent/channels/deepagents.ts`: the chats, on the session routes and wire
   format of `@deepagents/agent/http`.
-- `agent/channels/eve.ts`: eve's session routes, for the mirror's client.
+- `agent/channels/eve.ts`: eve's session routes, for the mirror's client
+  (`operatorChannel`).
 - `world/index.ts`: the Postgres world on its own pool.
 - `setup.ts`: the tables of the mirror, the chats, the regenerate marks and the
   schedules.
-- `mirror.ts`: the mirror's leader, which writes the chats and `/history`
-  from eve's session streams.
+- `mirror.ts`: the mirror's leader (`SessionMirror`), which writes the chats and
+  `/history` from eve's session streams.
 - `scripted/agent/lib/model.ts`: the test's model, copied over
   `agent/lib/model.ts`.
 

@@ -1,8 +1,7 @@
-import { Client } from 'eve/client';
 import pMemoize from 'p-memoize';
 import pg from 'pg';
 
-import { SessionMirror } from '@deepagents/eve/mirror';
+import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { teamChannel, teamProfiles, teamTools } from '@deepagents/eve/team';
 import { PostgresMailboxStore, Team, WaitBounds } from '@deepagents/team';
 
@@ -19,12 +18,10 @@ const pool = new pg.Pool({
 const mirror = pMemoize(() =>
   SessionMirror.open({
     pool,
-    client: new Client({
-      baseUrl: `http://127.0.0.1:${env.PORT}`,
-      auth: {
-        basic: { username: 'test', password: env.TEST_EVE_PASSWORD ?? '' },
-      },
-    }),
+    client: operatorClient(
+      { username: 'test', password: env.TEST_EVE_PASSWORD ?? '' },
+      `http://127.0.0.1:${env.PORT}`,
+    ),
   }),
 );
 

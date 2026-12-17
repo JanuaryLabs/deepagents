@@ -1,3 +1,4 @@
+export { operatorChannel, operatorClient } from './operator.ts';
 export { agentTurnId } from './projection.ts';
 export { RetentionNotDefaultError } from './retention-not-default-error.ts';
 export {

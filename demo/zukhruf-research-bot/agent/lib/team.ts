@@ -1,7 +1,6 @@
-import { Client } from 'eve/client';
 import pMemoize from 'p-memoize';
 
-import { SessionMirror } from '@deepagents/eve/mirror';
+import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { teamChannel, teamProfiles, teamTools } from '@deepagents/eve/team';
 import { PostgresMailboxStore, Team } from '@deepagents/team';
 
@@ -12,10 +11,10 @@ import { researcher } from './researcher.ts';
 import { root } from './root.ts';
 
 /** The mirror's operator client, on this process's own eve routes. */
-export const client = new Client({
-  baseUrl: `http://127.0.0.1:${process.env.PORT ?? 3000}`,
-  auth: { basic: operator },
-});
+export const client = operatorClient(
+  operator,
+  `http://127.0.0.1:${process.env.PORT ?? 3000}`,
+);
 
 /** One mirror for the channels, the profiles and the team tools, opened on first use. */
 export const mirror = pMemoize(() => SessionMirror.open({ pool, client }));
