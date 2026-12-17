@@ -15,7 +15,7 @@ import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 import { PostgresMailboxStore, type Role, Team } from '@deepagents/team';
 
 import { facts, fixture, settled, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
+import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
 
 const agentName = 'agent';
 
@@ -76,7 +76,7 @@ function cmd(tool: string, input: Record<string, unknown>): string {
   return `CMD ${tool} ${JSON.stringify(input)}`;
 }
 
-/** A team fixture app on two eve processes, with the mirror's leader in the test process. */
+/** A team fixture app on two eve processes, each running the mirror's leader. */
 async function teamApp(
   signal: AbortSignal,
   options: {
@@ -88,17 +88,19 @@ async function teamApp(
   const database = await worldDatabase(signal);
   const env = worldEnv(database.connectionString, options.env);
   const pool = await teamPool(database.connectionString);
-  const app = await buildEveApp(fixture(options.overlay), {
-    env,
-    skipSandboxPrewarm: !options.prewarm,
-    signal,
-  });
+  const app = await buildEveApp(
+    fixture(options.overlay, 'mirror-leader-fixture'),
+    {
+      env,
+      skipSandboxPrewarm: !options.prewarm,
+      signal,
+    },
+  );
   const first = await app.serve(env, signal);
   const second = await app.serve(env, signal);
   const client = eveClient(first.origin);
   const mirror = await openMirror(pool, client);
   const mailbox = await PostgresMailboxStore.open({ pool });
-  const leader = running(mirror);
   return {
     database,
     env,
@@ -110,7 +112,6 @@ async function teamApp(
     mirror,
     mailbox,
     async [Symbol.asyncDispose]() {
-      await leader[Symbol.asyncDispose]();
       await mirror[Symbol.asyncDispose]();
       await second[Symbol.asyncDispose]();
       await first[Symbol.asyncDispose]();
@@ -390,7 +391,6 @@ test("a child's final answer reaches its parent when every eve process is killed
     );
   }
 
-  // The mirror's client reads from the first process's port.
   await using restarted = await team.app
     .command(team.first.port, team.env)
     .start({ ready: { line: /Listening on/ }, signal: t.signal });

@@ -43,6 +43,8 @@ root and the specialist from the mirror's status feed.
 - `agent/instructions/`, `agent/tools/`, `agent/skills/`: the profile's
   instructions, tools and skills, the mail drain and the team tools.
 - `agent/sandbox.ts`: each profile's sessions in its own environment.
+- `agent/instrumentation/mirror.ts`: the mirror's leader in every eve process
+  (`mirrorInstrumentation`).
 - `agent/channels/deepagents.ts`: the chats, on the session routes and wire
   format of `@deepagents/agent/http`.
 - `agent/channels/eve.ts`: eve's session routes, for the mirror's client
@@ -51,7 +53,6 @@ root and the specialist from the mirror's status feed.
 - `world/index.ts`: the Postgres world on its own pool.
 - `setup.ts`: the tables of the mirror, the chats, the mailboxes and the
   regenerate marks.
-- `mirror.ts`: the mirror's leader (`SessionMirror`).
 - `run.ts`: the detach, re-attach and status walkthrough.
 - `scripted/agent/lib/models.ts`: the test's models, copied over
   `agent/lib/models.ts`.
@@ -67,14 +68,13 @@ WORKFLOW_POSTGRES_URL=$DATABASE_URL node node_modules/@workflow/world-postgres/b
 npm run setup --workspace @deepagents/demo-zukhruf-durable-turns
 ```
 
-Build and serve the app, and run the mirror beside it:
+Build and serve the app; every `eve start` process runs the mirror's leader:
 
 ```sh
 export DATABASE_URL=postgres://… WORKFLOW_POSTGRES_DEPLOYMENT_ID=durable-1
 export DURABLE_USER=me DURABLE_PASSWORD=… OPERATOR_PASSWORD=…
 npm run eve:build --workspace @deepagents/demo-zukhruf-durable-turns
 npm run eve:start --workspace @deepagents/demo-zukhruf-durable-turns
-npm run mirror --workspace @deepagents/demo-zukhruf-durable-turns
 ```
 
 Then, with the same environment:

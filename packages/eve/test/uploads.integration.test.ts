@@ -19,7 +19,7 @@ import {
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
 import { credentials, fixture, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
+import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
 
 const UPLOAD_DIRECTORY = '/workspace/uploads';
 const MAX_UPLOAD_BYTES = 4096;
@@ -62,7 +62,7 @@ function basic(user: User) {
 /**
  * A real eve app on the Postgres world with the deepagents channel and its
  * uploads, the sessions' sandboxes in Docker under a namespace of the test's
- * own, and the mirror's leader in this process. Disposal stops the app,
+ * own, and the mirror's leader in the eve process. Disposal stops the app,
  * drops its database and removes the namespace's containers. Its Docker
  * helpers copy `sandbox.integration.test.ts`'s and its app the channel
  * test's `served`.
@@ -101,13 +101,17 @@ async function served(
     };
     const app = resources.use(
       await buildEveApp(
-        fixture('regenerate-fixture', 'channel-fixture', 'uploads-fixture'),
+        fixture(
+          'regenerate-fixture',
+          'channel-fixture',
+          'uploads-fixture',
+          'mirror-leader-fixture',
+        ),
         { env, skipSandboxPrewarm: false, signal },
       ),
     );
     const eve = resources.use(await app.serve(env, signal));
     const mirror = resources.use(await openMirror(pool, eveClient(eve.origin)));
-    resources.use(running(mirror));
     const environment = new DockerSandboxEnvironment({
       namespace,
       container: { Labels },

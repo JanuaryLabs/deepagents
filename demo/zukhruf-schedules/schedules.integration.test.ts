@@ -21,7 +21,7 @@ function script(file: string, env: NodeJS.ProcessEnv) {
   });
 }
 
-/** The demo as its README runs it: the tables set up, the app served by `eve start` with the scripted model, and the mirror beside it. */
+/** The demo as its README runs it: the tables set up, the app served by `eve start` with the scripted model, each of its processes running the mirror's leader. */
 async function served(signal: AbortSignal) {
   const resources = new AsyncDisposableStack();
   try {
@@ -46,12 +46,6 @@ async function served(signal: AbortSignal) {
       ),
     );
     const { origin } = resources.use(await app.serve(env, signal));
-    resources.use(
-      await script('mirror.ts', { ...env, EVE_URL: origin }).start({
-        ready: { line: 'mirror running' },
-        signal,
-      }),
-    );
     const moved = resources.move();
     return {
       origin,

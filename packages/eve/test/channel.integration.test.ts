@@ -27,7 +27,7 @@ import {
 } from '@deepagents/sessions';
 
 import { credentials, facts, fixture, settled, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
+import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
 
 /** The answer the fixture's model streams for "markdown", in five deltas. */
 const markdown = 'Here is **bold** and a [link](https://example.com/docs).';
@@ -39,9 +39,8 @@ function basic(user: 'grace' | 'mallory') {
 
 /**
  * A real eve app on the Postgres world with the deepagents channel, the
- * regenerate strategy, a just-bash sandbox and the mirror's leader in this
- * process. Disposal
- * stops the app and drops its database.
+ * regenerate strategy, a just-bash sandbox and the mirror's leader in the eve
+ * process. Disposal stops the app and drops its database.
  */
 async function served(signal: AbortSignal) {
   const resources = new AsyncDisposableStack();
@@ -58,17 +57,23 @@ async function served(signal: AbortSignal) {
       TEST_PROMPTS_FILE: promptsFile,
     };
     const app = resources.use(
-      await buildEveApp(fixture('regenerate-fixture', 'channel-fixture'), {
-        env,
-        // eve opens only a sandbox its build prepared: the approval tool's just-bash one.
-        skipSandboxPrewarm: false,
-        signal,
-      }),
+      await buildEveApp(
+        fixture(
+          'regenerate-fixture',
+          'channel-fixture',
+          'mirror-leader-fixture',
+        ),
+        {
+          env,
+          // eve opens only a sandbox its build prepared: the approval tool's just-bash one.
+          skipSandboxPrewarm: false,
+          signal,
+        },
+      ),
     );
     const eve = resources.use(await app.serve(env, signal));
     const client = eveClient(eve.origin);
     const mirror = resources.use(await openMirror(pool, client));
-    resources.use(running(mirror));
     const moved = resources.move();
     return {
       origin: eve.origin,

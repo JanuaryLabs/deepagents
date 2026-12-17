@@ -26,6 +26,11 @@ for you with the task and the agent's answer, listed in your `/history`.
 - `agent/lib/model.ts`: Codex `gpt-5.5` on your ChatGPT login.
 - `agent/sandbox.ts`: just-bash with `js-exec`.
 - `agent/schedules/tasks.ts`: the person's tasks.
+- `agent/lib/mirror.ts`: the mirror (`SessionMirror`) and its operator client,
+  shared by the channel and the leader.
+- `agent/instrumentation/mirror.ts`: the mirror's leader in every eve process
+  (`mirrorInstrumentation`), which writes the chats and `/history` from eve's
+  session streams.
 - `agent/channels/deepagents.ts`: the chats, on the session routes and wire
   format of `@deepagents/agent/http`.
 - `agent/channels/eve.ts`: eve's session routes, for the mirror's client
@@ -33,8 +38,6 @@ for you with the task and the agent's answer, listed in your `/history`.
 - `world/index.ts`: the Postgres world on its own pool.
 - `setup.ts`: the tables of the mirror, the chats, the regenerate marks and the
   schedules.
-- `mirror.ts`: the mirror's leader (`SessionMirror`), which writes the chats and
-  `/history` from eve's session streams.
 - `scripted/agent/lib/model.ts`: the test's model, copied over
   `agent/lib/model.ts`.
 
@@ -50,14 +53,13 @@ WORKFLOW_POSTGRES_URL=$DATABASE_URL node node_modules/@workflow/world-postgres/b
 npm run setup --workspace @deepagents/demo-zukhruf-schedules
 ```
 
-Build and serve the app, and run the mirror beside it:
+Build and serve the app; every `eve start` process runs the mirror's leader:
 
 ```sh
 export DATABASE_URL=postgres://… WORKFLOW_POSTGRES_DEPLOYMENT_ID=schedules-1
 export SCHEDULES_USER=me SCHEDULES_PASSWORD=… OPERATOR_PASSWORD=…
 npm run eve:build --workspace @deepagents/demo-zukhruf-schedules
 npm run eve:start --workspace @deepagents/demo-zukhruf-schedules
-npm run mirror --workspace @deepagents/demo-zukhruf-schedules
 ```
 
 Ask for a task in a new chat, then read your history:

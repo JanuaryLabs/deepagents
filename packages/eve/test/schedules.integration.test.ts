@@ -13,7 +13,7 @@ import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import { scheduleDeclaration } from '@deepagents/eve/schedules';
 
 import { credentials, facts, fixture, settled, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
+import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
 
 const tools = {
   create: 'schedule__reminders__create',
@@ -334,7 +334,7 @@ test("a schedule run that targets the deepagents channel starts a chat in its cr
   await using pool = await mirrorPool(db.database.connectionString);
   const env = worldEnv(db.database.connectionString, {});
   await using app = await buildEveApp(
-    fixture('channel-fixture', 'schedules-fixture'),
+    fixture('channel-fixture', 'schedules-fixture', 'mirror-leader-fixture'),
     {
       env,
       // eve opens only a sandbox its build prepared: channel-fixture's just-bash one.
@@ -344,7 +344,6 @@ test("a schedule run that targets the deepagents channel starts a chat in its cr
   );
   await using eve = await app.serve(env, t.signal);
   await using mirror = await openMirror(pool, eveClient(eve.origin));
-  await using _running = running(mirror);
 
   const composer = randomUUID();
   const name = scheduleName(

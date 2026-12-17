@@ -11,7 +11,6 @@
     "setup": "node setup.ts",
     "eve:build": "eve build",
     "eve:start": "eve start",
-    "mirror": "node mirror.ts",
     "test": "node --test --no-warnings durable-turns.integration.test.ts"
   },
   "nx": {

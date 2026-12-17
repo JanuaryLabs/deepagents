@@ -18,7 +18,7 @@ import {
 } from '@deepagents/eve/regenerate';
 
 import { facts, fixture, settled, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
+import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
 
@@ -142,13 +142,12 @@ test("a regenerate answers again in the same session: the model reads the histor
     TEST_PROMPTS_FILE: prompts.path,
   };
   await using app = await buildEveApp(
-    fixture('sandbox-fixture', 'regenerate-fixture'),
+    fixture('sandbox-fixture', 'regenerate-fixture', 'mirror-leader-fixture'),
     { env, skipSandboxPrewarm: false, signal: t.signal },
   );
   await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
-  await using _running = running(mirror);
   const marks = regenerateMarks({ pool });
   const chat = { chatId: 'regenerate-chat', userId: 'grace' };
   const { session } = await client.sessions.create();
@@ -266,15 +265,13 @@ test('a regenerate is refused, marking nothing, before the first turn and while 
     ...worldEnv(database.connectionString, {}),
     TEST_PROMPTS_FILE: prompts.path,
   };
-  await using app = await buildEveApp(fixture('regenerate-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
+  await using app = await buildEveApp(
+    fixture('regenerate-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
   await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
-  await using _running = running(mirror);
   const marks = regenerateMarks({ pool });
   const chat = { chatId: 'refused-chat', userId: 'heidi' };
   const { session } = await client.sessions.create();
@@ -325,15 +322,13 @@ test("a regenerate whose compaction fails hides nothing: the read keeps the supe
     ...worldEnv(database.connectionString, {}),
     TEST_PROMPTS_FILE: prompts.path,
   };
-  await using app = await buildEveApp(fixture('regenerate-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
+  await using app = await buildEveApp(
+    fixture('regenerate-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
   await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
-  await using _running = running(mirror);
   const marks = regenerateMarks({ pool });
   const chat = { chatId: 'failed-compaction-chat', userId: 'ivan' };
   const { session } = await client.sessions.create();

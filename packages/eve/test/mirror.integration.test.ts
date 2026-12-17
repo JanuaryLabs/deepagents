@@ -1,9 +1,7 @@
-import { Command } from '@zukhruf/process';
 import { waitFor } from '@zukhruf/testing/async';
 import { type UIMessage, isTextUIPart } from 'ai';
 import { Client, type ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import pg from 'pg';
 
@@ -25,8 +23,8 @@ import {
   TurnNotFoundError,
 } from '@deepagents/sessions';
 
-import { credentials, fixture, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
+import { fixture, worldEnv } from './eve-app.ts';
+import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
 
 const conversation = { chatId: 'parity-chat', userId: 'parity-user' };
 /** The root agent's name, which the channel gives `register` from eve's `describe()`. */
@@ -89,27 +87,6 @@ function recordedFeed(mirror: SessionMirror) {
   };
 }
 
-/** A mirror host process on its own pool, ready once it runs. */
-function mirrorProcess(
-  connectionString: string,
-  origin: string,
-  signal: AbortSignal,
-) {
-  return new Command(
-    process.execPath,
-    [join(import.meta.dirname, 'mirror-process.ts')],
-    {
-      env: {
-        ...process.env,
-        TEST_MIRROR_URL: connectionString,
-        TEST_EVE_ORIGIN: origin,
-        TEST_EVE_PASSWORD: credentials.password,
-      },
-      clock: globalThis,
-    },
-  ).start({ ready: { line: /mirror running/ }, signal });
-}
-
 /** The data of the session's latest event of `type`, from a fresh full read. */
 async function latest<Type extends string>(
   session: ClientSession,
@@ -132,17 +109,16 @@ function messageText(message: UIMessage): string {
     .join('');
 }
 
-test('the mirror loses and repeats no event when its leader is killed mid-turn and another process takes over', async (t) => {
+test('the mirror loses and repeats no event when the eve process that leads it is killed mid-turn and a restart takes over, its leader starting before the server listens', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('mirror-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
-  const client = eveClient(eve.origin);
+  await using app = await buildEveApp(
+    fixture('mirror-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using first = await app.serve(env, t.signal);
+  const client = eveClient(first.origin);
   await using mirror = await openMirror(pool, client);
   await using feed = recordedFeed(mirror);
   const { events } = feed;
@@ -154,23 +130,16 @@ test('the mirror loses and repeats no event when its leader is killed mid-turn a
     agentName,
   });
 
-  await using first = await mirrorProcess(
-    database.connectionString,
-    eve.origin,
-    t.signal,
-  );
   await session.send('slow one');
   await waitFor(async () => assert.equal(events.length, 1), {
     signal: t.signal,
   });
-  first.signal('SIGKILL');
+  first.signal('SIGKILL', { to: 'group' });
   await first.ended;
 
-  await using _second = await mirrorProcess(
-    database.connectionString,
-    eve.origin,
-    t.signal,
-  );
+  await using _restarted = await app
+    .command(first.port, env)
+    .start({ ready: { line: /Listening on/ }, signal: t.signal });
   await waitFor(async () => assert.equal(events.length, 2), {
     signal: t.signal,
   });
@@ -208,18 +177,16 @@ test('the mirror loses and repeats no event when its leader is killed mid-turn a
 test('the mirror feeds the status sequence the old engine gives for the same scripted turns, and reads them back as a session', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('parity-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture('parity-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using feed = recordedFeed(mirror);
   const { events } = feed;
-  await using _running = running(mirror);
   const { session } = await client.sessions.create();
   await mirror.register({ sessionId: session.id, conversation, agentName });
   const fed = (length: number) =>
@@ -288,18 +255,16 @@ test('the mirror feeds the status sequence the old engine gives for the same scr
 test('a subagent session reports its progress as a child of the root that opened it', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('parity-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture('parity-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using feed = recordedFeed(mirror);
   const { events } = feed;
-  await using _running = running(mirror);
   const root = { chatId: 'tree-chat', userId: 'carol' };
   const { session } = await client.sessions.create();
   await mirror.register({
@@ -408,11 +373,11 @@ test('the mirror stops when a subagent keeps its run data for no time', async (t
     conversation: { chatId: 'chat-3', userId: 'dan' },
     agentName,
   });
-  await using runner = running(mirror);
+  const run = mirror.run(t.signal);
 
   await session.send('delegate');
 
-  const refusal = await runner.run.then(
+  const refusal = await run.then(
     () => assert.fail('the mirror ran on'),
     (error: unknown) => error,
   );
@@ -421,6 +386,38 @@ test('the mirror stops when a subagent keeps its run data for no time', async (t
   assert.deepEqual(
     { sessionId: refusal.sessionId, retention: refusal.retention },
     { sessionId: String(opened.sessionId), retention: '0' },
+  );
+});
+
+test('an eve process whose mirror leader stops on a subagent that keeps its run data for no time ends with exit code 1 and the refusal on stderr', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture(
+      'parity-fixture',
+      'child-retention-fixture',
+      'mirror-leader-fixture',
+    ),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  const { session } = await client.sessions.create();
+  await mirror.register({
+    sessionId: session.id,
+    conversation: { chatId: 'chat-4', userId: 'erin' },
+    agentName,
+  });
+
+  await session.send('delegate');
+
+  const end = await eve.ended;
+  assert.equal(end.exitCode, 1);
+  assert.match(
+    eve.stderrTail(),
+    /RetentionNotDefaultError: Session \S+ runs with retention "0"/,
   );
 });
 
@@ -449,18 +446,16 @@ test('the mirror neither registers nor reads a deleted chat', async (t) => {
 test('the mirror names a session, its agent, its latest turn and each turn by our id, and supersede alone hides nothing while eve compacts nothing', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('parity-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture('parity-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using feed = recordedFeed(mirror);
   const { events } = feed;
-  await using _running = running(mirror);
   const chat = { chatId: 'regen-chat', userId: 'frank' };
   const stranger = { chatId: chat.chatId, userId: 'mallory' };
   const { session } = await client.sessions.create();
@@ -543,18 +538,16 @@ test('the mirror names a session, its agent, its latest turn and each turn by ou
 test('the mirror lists, renames, archives and unarchives a root session with its subagents, announcing each on the feed', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('parity-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture('parity-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using feed = recordedFeed(mirror);
   const { events } = feed;
-  await using _running = running(mirror);
   const root = { chatId: 'listed-chat', userId: 'grace' };
   const stranger = { chatId: root.chatId, userId: 'mallory' };
   const { session } = await client.sessions.create();
@@ -656,18 +649,16 @@ test('the mirror lists, renames, archives and unarchives a root session with its
 test('the mirror deletes a root session with its subagents: their chats go, their ids are refused, and the feed announces each', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('parity-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture('parity-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using feed = recordedFeed(mirror);
   const { events } = feed;
-  await using _running = running(mirror);
   const root = { chatId: 'doomed-chat', userId: 'heidi' };
   const { session } = await client.sessions.create();
   await mirror.register({
@@ -730,18 +721,16 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
 test('the mirror renames and archives a root registered before its first send, and mirroring the send keeps both', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('mirror-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture('mirror-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   await using feed = recordedFeed(mirror);
   const { events } = feed;
-  await using _running = running(mirror);
   const store = await PostgresContextStore.open({ pool });
   const root = { chatId: 'early-chat', userId: 'heidi' };
   const { session } = await client.sessions.create();
@@ -838,13 +827,12 @@ test('subscribe resolves once it listens, so a change committed right after it i
 test('a session read is one snapshot: a turn that settles while the read runs shows in none of it', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('mirror-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture('mirror-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   const chat = { chatId: 'snapshot-chat', userId: 'heidi' };
@@ -854,11 +842,6 @@ test('a session read is one snapshot: a turn that settles while the read runs sh
     conversation: chat,
     agentName,
   });
-  await using _leader = await mirrorProcess(
-    database.connectionString,
-    eve.origin,
-    t.signal,
-  );
   await session.send('slow one');
   await waitFor(
     async () =>
@@ -915,13 +898,12 @@ test('a session read is one snapshot: a turn that settles while the read runs sh
 test('session() is one snapshot: a delete that commits while it runs shows in none of it', async (t) => {
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
-  await using app = await buildEveApp(fixture('mirror-fixture'), {
-    env,
-    skipSandboxPrewarm: true,
-    signal: t.signal,
-  });
-  await using eve = await app.serve(env, t.signal);
   await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(
+    fixture('mirror-fixture', 'mirror-leader-fixture'),
+    { env, skipSandboxPrewarm: true, signal: t.signal },
+  );
+  await using eve = await app.serve(env, t.signal);
   const client = eveClient(eve.origin);
   await using mirror = await openMirror(pool, client);
   const chat = { chatId: 'snapshot-session', userId: 'ivan' };
@@ -931,11 +913,6 @@ test('session() is one snapshot: a delete that commits while it runs shows in no
     conversation: chat,
     agentName,
   });
-  await using _leader = await mirrorProcess(
-    database.connectionString,
-    eve.origin,
-    t.signal,
-  );
   await session.send('hello');
   const before = await waitFor(
     async () => {

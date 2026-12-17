@@ -46,6 +46,9 @@ the mail reaches the root at the start of the person's next turn.
   and the mailboxes.
 - `agent/instructions/`, `agent/tools/`: the profile's instructions and tools,
   the mail drain and the team tools.
+- `agent/instrumentation/mirror.ts`: the mirror's leader in every eve process
+  (`mirrorInstrumentation`), which writes the chats, `/history` and each
+  child's final answer from eve's session streams.
 - `agent/channels/deepagents.ts`: the chats, on the session routes and wire
   format of `@deepagents/agent/http`.
 - `agent/channels/eve.ts`: eve's session routes, for the mirror's client
@@ -54,8 +57,6 @@ the mail reaches the root at the start of the person's next turn.
 - `world/index.ts`: the Postgres world on its own pool.
 - `setup.ts`: the tables of the mirror, the chats, the mailboxes and the
   regenerate marks.
-- `mirror.ts`: the mirror's leader (`SessionMirror`), which writes the chats,
-  `/history` and each child's final answer from eve's session streams.
 - `scripted/agent/lib/models.ts`: the test's models, copied over
   `agent/lib/models.ts`.
 
@@ -69,14 +70,13 @@ WORKFLOW_POSTGRES_URL=$DATABASE_URL node node_modules/@workflow/world-postgres/b
 npm run setup --workspace @deepagents/demo-zukhruf-research-bot
 ```
 
-Build and serve the app, and run the mirror beside it:
+Build and serve the app; every `eve start` process runs the mirror's leader:
 
 ```sh
 export DATABASE_URL=postgres://… WORKFLOW_POSTGRES_DEPLOYMENT_ID=research-1
 export RESEARCH_USER=me RESEARCH_PASSWORD=… OPERATOR_PASSWORD=…
 npm run eve:build --workspace @deepagents/demo-zukhruf-research-bot
 npm run eve:start --workspace @deepagents/demo-zukhruf-research-bot
-npm run mirror --workspace @deepagents/demo-zukhruf-research-bot
 ```
 
 Ask a research question in a new chat, watch its subagents in your history,

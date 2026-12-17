@@ -11,8 +11,9 @@ import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 import { credentials } from './eve-app.ts';
 
 /**
- * How the eve tests host the mirror in the test process, as a host does:
- * the tables applied, the mirror opened, and its leader run until disposal.
+ * How the eve tests reach the mirror from the test process: the tables
+ * applied before an eve app boots, whose processes run the leader
+ * (`mirror-leader-fixture`), and a mirror opened to read and register.
  * Extracted at the third test file that needs them (#8799 step 4b-c).
  */
 
@@ -46,17 +47,4 @@ export function openMirror(pool: pg.Pool, client: Client) {
 
 export function eveClient(origin: string) {
   return operatorClient(credentials, origin);
-}
-
-/** `mirror.run` in this process until disposal. */
-export function running(mirror: SessionMirror) {
-  const stop = new AbortController();
-  const run = mirror.run(stop.signal);
-  return {
-    run,
-    async [Symbol.asyncDispose]() {
-      stop.abort();
-      await run.catch(() => undefined);
-    },
-  };
 }

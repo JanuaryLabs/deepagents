@@ -204,6 +204,7 @@ import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { HttpBasicCredentials } from 'eve/channels/auth';
 import type { EveChannel } from 'eve/channels/eve';
 import type { Client, SessionStreamEvent } from 'eve/client';
+import type { InstrumentationProvider } from 'eve/instrumentation';
 import type pg from 'pg';
 
 import type {
@@ -351,6 +352,10 @@ export function operatorClient(
   operator: HttpBasicCredentials,
   baseUrl: string,
 ): Client;
+/** The mirror's leader in every eve process: the default export of a file under `agent/instrumentation/`. */
+export function mirrorInstrumentation(
+  mirror: () => Promise<SessionMirror>,
+): InstrumentationProvider;
 ```
 
 ```ts
@@ -363,29 +368,22 @@ export const operator = {
 // agent/channels/eve.ts
 export default operatorChannel(operator);
 
-// mirror.ts, run beside every `eve start`: every process runs the mirror and one leads
-const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 4,
-});
-const stopping = new AbortController();
-process.once('SIGTERM', () => stopping.abort());
-try {
-  await using mirror = await SessionMirror.open({
-    pool,
-    client: operatorClient(operator, process.env.EVE_URL ?? ''),
-  });
-  console.log('mirror running');
-  await mirror.run(stopping.signal);
-} finally {
-  await pool.end();
-}
+// agent/lib/mirror.ts: one mirror per process for the channel, the team and the leader
+export const client = operatorClient(
+  operator,
+  `http://127.0.0.1:${process.env.PORT ?? 3000}`,
+);
+export const mirror = pMemoize(() => SessionMirror.open({ pool, client }));
+
+// agent/instrumentation/mirror.ts: every eve process runs the mirror and one leads
+export default mirrorInstrumentation(mirror);
 ```
 
 | Call                                       | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `register(root)`                           | refuses a tombstoned chat id; reads the run's `$retention` and throws `RetentionNotDefaultError` unless it is `"default"`; in one transaction: opens the chat, gives a root's chat sessions' `AgentThread` named `agentName` (a thread already there stays), and inserts the registry row with cursor 0                                                                                                                                                                                                    |
 | `run(signal)`                              | wins leadership through `@zukhruf/mutex`'s `MutexElection` on its Postgres store; follows each open session with `client.sessions.attach(id).stream({ startIndex: cursor })`; per whole line, in one transaction under the term's fencing token: the line's rows keyed `(sessionId, line, index)`, the chat projection (user messages with the `metadata.uploads` the message-id map holds for their delivery, one assistant message per turn, tool parts), the turn statuses, the feed row and the cursor |
+| `mirrorInstrumentation(mirror)`            | eve's `setup`, once per server process before it listens: opens the mirror, so an open that fails stops eve's startup, and starts `run` without awaiting it. `shutdown`, which eve awaits when the process stops: aborts `run` and awaits it. A `run` that rejects (`RetentionNotDefaultError`) prints the error, sets exit code 1 and stops the process through eve's own SIGTERM path, so `eve start` fails as the process does                                                                          |
 | on a root's first user message             | the message becomes the thread's preview                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | on `child.opened`                          | registers the child under its parent, with the same retention check, and opens its chat as a member of the parent's tree                                                                                                                                                                                                                                                                                                                                                                                   |
 | `registerChild(child)`                     | in one transaction, under the tree root's registry row: the retention check, the child's registry row in its parent's tree, its chat (chat id = session id) with its `AgentThread`, and its path in `eve_mirror_team_children` (unique per tree); its lines are followed from line 0                                                                                                                                                                                                                       |
