@@ -4,6 +4,8 @@ Status: accepted by Ezz on 2026-12-16 in the paper review (#8732).
 
 Update 2026-12-17 (#8799 step 4b-a, 13ec83dd): the eve host is the second engine this ADR waited for. As the migration plan rules, it still gets no SessionOperations port: @deepagents/eve's SessionMirror holds its own session verbs, and its delete is a second copy of AgentRuntime's delete saga, recorded as strike 2 (#8856). It never reaches strike 3: step 10 of #8799 deletes the old engine's copy, so there is nothing to extract.
 
+Update 2026-12-17 (owner ruling): there is no step 10. Both engines stay, and Meddit stays on the old one. The delete-saga copy stays at strike 2 and ends only by extraction at a third consumer (#8856). No SessionOperations port now rests on two lasting implementers, each with its own session verbs.
+
 ## Context
 
 Two seams look tempting during the split.

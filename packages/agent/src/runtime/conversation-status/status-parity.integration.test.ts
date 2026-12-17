@@ -40,8 +40,8 @@ const idle = { type: 'idle' } as const;
  * for the same scripted turns (a plain turn, a tool call, an approval that
  * pauses then resumes, a user-input pause, a cancel), one per engine, because
  * eve ADR 0001 forbids either engine importing the other. Mirror every change
- * in both copies and name both files in the commit; plan step 10 deletes this
- * copy with the old engine.
+ * in both copies and name both files in the commit. Both engines stay, so the
+ * copies end only by extraction at a third consumer.
  */
 const statusParity: ConversationStatusEvent[] = [
   { type: 'change', conversation, status: active },

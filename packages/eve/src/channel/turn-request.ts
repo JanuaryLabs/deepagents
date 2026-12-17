@@ -26,7 +26,8 @@ export type TurnRequest =
  * UTF-16 surrogate (22P02) in any string of it, so such a turn is a 400
  * before any write, not a 500 after one (#5942). Copy of the old engine's
  * `holdsUnstorableString` (packages/agent/src/plugins/http/turn-routes.ts),
- * which this package may not import (ADR 0001); both go at step 10.
+ * which this package may not import (ADR 0001). Strike 2: both stay, and the
+ * copy ends only by extraction at a third consumer; mirror a fix in both.
  */
 function holdsUnstorableString(value: unknown): boolean {
   if (typeof value === 'string')
@@ -109,8 +110,9 @@ function approvalAnswers(message: UIMessage): ReturnType<typeof parseAnswers> {
  * SHA-256 of the message's parts as JSON with every object's keys sorted, so
  * a resend's key order does not matter. Copy of the old engine's
  * `AgentControlPlane.#digest` (packages/agent/src/control-plane/agent-control-plane.ts),
- * which this package may not import (ADR 0001); both go at step 10, mirror a
- * fix in both until then.
+ * which this package may not import (ADR 0001). Strike 2: both stay, and the
+ * copy ends only by extraction at a third consumer (#8926); mirror a fix in
+ * both until then.
  */
 export function messageDigest(message: UIMessage): string {
   return hash(

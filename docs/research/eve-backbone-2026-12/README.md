@@ -13,25 +13,26 @@ Self-hosted [eve](https://www.npmjs.com/package/eve) 1.16.0 can be the backbone 
 - Codex's queue-only team answers,
 - everything eve has no seam for at all: subscription providers, the sandbox backends, the AI SDK-shaped UI protocol.
 
-The owner chose not to move at once. The monolith splits first along the engine / gap-layer cut, so the gap layer runs on our engine today and on eve later. Two engines exist only while migrating, never as a permanent engine interface.
+The owner chose not to move at once. The monolith splits first along the engine / gap-layer cut, so the gap layer runs on our engine today and on eve later. Since 2026-12-17 both engines stay: eve is added beside the old engine, and Meddit stays on it. There is still no engine interface between them.
 
 ## Decisions, in order
 
-| Date       | Decision                                                                                                                             | By    |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----- |
-| 2026-11-26 | No Vercel Workflow; pg-boss stays. Its only reason turned out to be "no deploy on Vercel" (2026-12-06), which self-hosted eve meets. | owner |
-| 2026-12-06 | eve is the target backbone; deepagents builds only what eve lacks.                                                                   | owner |
-| 2026-12-16 | Run the live probe (#7360).                                                                                                          | owner |
-| 2026-12-16 | Split the monolith first; plan the split after the probe.                                                                            | owner |
-| 2026-12-16 | Two engines only while migrating (strangler fig, Meddit last).                                                                       | owner |
-| 2026-12-16 | Team behavior on eve (eve's native tasks or the Codex emulation) is decided at migration.                                            | owner |
-| 2026-12-16 | Package names `@deepagents/sessions`, `@deepagents/team`, `@deepagents/providers`; the split runs through subagents, step by step.   | owner |
-| 2026-12-16 | Plan the engine migration onto eve next (#8794).                                                                                     | owner |
-| 2026-12-16 | Team on eve: the Codex emulation (option B).                                                                                         | owner |
-| 2026-12-16 | `@deepagents/agent` keeps its name and later points at the eve host.                                                                 | owner |
-| 2026-12-16 | World run data is kept forever (`WORKFLOW_POSTGRES_DATA_RETENTION_DAYS` unset).                                                      | owner |
-| 2026-12-16 | Context `lib/stream` and `@deepagents/compaction` are kept at the final step.                                                        | owner |
-| 2026-12-16 | factory and finetuning go straight to eve (#8774, #8775 superseded).                                                                 | owner |
+| Date       | Decision                                                                                                                                                                                                                                            | By    |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 2026-11-26 | No Vercel Workflow; pg-boss stays. Its only reason turned out to be "no deploy on Vercel" (2026-12-06), which self-hosted eve meets.                                                                                                                | owner |
+| 2026-12-06 | eve is the target backbone; deepagents builds only what eve lacks.                                                                                                                                                                                  | owner |
+| 2026-12-16 | Run the live probe (#7360).                                                                                                                                                                                                                         | owner |
+| 2026-12-16 | Split the monolith first; plan the split after the probe.                                                                                                                                                                                           | owner |
+| 2026-12-16 | Two engines only while migrating (strangler fig, Meddit last).                                                                                                                                                                                      | owner |
+| 2026-12-16 | Team behavior on eve (eve's native tasks or the Codex emulation) is decided at migration.                                                                                                                                                           | owner |
+| 2026-12-16 | Package names `@deepagents/sessions`, `@deepagents/team`, `@deepagents/providers`; the split runs through subagents, step by step.                                                                                                                  | owner |
+| 2026-12-16 | Plan the engine migration onto eve next (#8794).                                                                                                                                                                                                    | owner |
+| 2026-12-16 | Team on eve: the Codex emulation (option B).                                                                                                                                                                                                        | owner |
+| 2026-12-16 | `@deepagents/agent` keeps its name and later points at the eve host.                                                                                                                                                                                | owner |
+| 2026-12-16 | World run data is kept forever (`WORKFLOW_POSTGRES_DATA_RETENTION_DAYS` unset).                                                                                                                                                                     | owner |
+| 2026-12-16 | Context `lib/stream` and `@deepagents/compaction` are kept at the final step.                                                                                                                                                                       | owner |
+| 2026-12-16 | factory and finetuning go straight to eve (#8774, #8775 superseded).                                                                                                                                                                                | owner |
+| 2026-12-17 | eve is added beside the old engine, which keeps working; Meddit stays on it, and nothing is deleted. Overrules "two engines only while migrating" and "`@deepagents/agent` later points at the eve host": `@deepagents/eve` keeps its name (#8799). | owner |
 
 ## Probe results (eve 1.16.0)
 

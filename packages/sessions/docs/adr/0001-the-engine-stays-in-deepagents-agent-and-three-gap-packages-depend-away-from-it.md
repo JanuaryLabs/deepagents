@@ -2,6 +2,8 @@
 
 Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). Spans `@deepagents/sessions`, `@deepagents/team` and `@deepagents/providers`.
 
+Update 2026-12-17 (owner ruling): eve is added beside our engine, and both stay. Meddit stays on our engine, and nothing is deleted. Two engines are now permanent, still with no engine interface between them.
+
 ## Context
 
 The owner ruled on 2026-12-16 (#8732): split the monolith first. Two engines, ours and eve, exist only while migrating (strangler fig, Meddit last), never behind a permanent engine interface. The team must be able to sit on our engine or on eve's tasks or the Codex emulation; which one is decided at migration.

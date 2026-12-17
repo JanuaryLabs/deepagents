@@ -3,7 +3,7 @@
 > Ruled (#8794, step 0, 2026-12-16): the owner accepted all ten ADRs. Steps 1 and 2 built `/world` and `/sandbox`, and step 3 built `/mirror`, step 4b-a its session operations, step 4b-b `/regenerate`, steps 4b-c, 4b-d and 4b-c3 `/channel`, step 5 `/team`, step 6a `/schedules` (e4fffcc5), step 6b `/instructions` and step 6c `/uploads` (66ff1a9d) (#8799).
 
 - **eve**: Vercel's agent framework (`eve` on npm, 1.16.0). It runs sessions as durable Workflow runs, on a world we host. The owner ruled on 2026-12-06 that eve is the backbone and we fill its gaps (#7360).
-- **Old engine**: `@deepagents/agent` today: the pg-boss turn queue, the executor, approvals, streams, idle stop, storage bundles, the HTTP plugin and the plugins. Step 10 of the plan deletes it.
+- **Old engine**: `@deepagents/agent` today: the pg-boss turn queue, the executor, approvals, streams, idle stop, storage bundles, the HTTP plugin and the plugins. It stays beside eve, and Meddit stays on it (owner, 2026-12-17).
 - **eve host**: this package, `@deepagents/eve`. It holds every adapter between eve and the gap packages. It keeps this name: the old engine stays beside it as `@deepagents/agent` (ADR 0002 update 2026-12-17).
 - **Gap packages**: `@deepagents/sessions`, `@deepagents/team` and `@deepagents/providers`, tagged `scope:gap`. What we keep on any engine. They never import this package or eve (sessions ADR 0001).
 - **Adapter**: one subpath of this package that plugs a gap package or `@deepagents/sandbox` into one eve seam: a world, a sandbox provider, a compaction strategy, a channel, a schedule provider or a dynamic.
@@ -24,4 +24,4 @@
 - **Team profile**: one agent type of the team (`TeamProfile`): its model, instructions, tools, skills, subagents and sandbox, as an old-engine agent declaration was. eve runs every detached session as the app's one agent, so `teamProfiles`' dynamics choose the profile per session from its lineage: a root gets the root profile, a child the one its `declarationName` names (#8947).
 - **Schedule provider**: eve's `ScheduleProvider`: storage, timing and delivery of dynamic schedules. Ours keeps them in Postgres and fires them from any replica that has served a schedule operation since it started; after a full restart, occurrences wait for the next operation (ADR 0010).
 - **Authored schedule**: a file under `agent/schedules/`. eve runs them on whichever processes do not set `EVE_SCHEDULES_DISABLED=1`.
-- **Strangler fig**: the new engine grows beside the old; consumers move one at a time; the old is deleted last.
+- **Strangler fig**: the new engine grows beside the old; consumers move one at a time; the old is deleted last. Superseded 2026-12-17: both engines stay.

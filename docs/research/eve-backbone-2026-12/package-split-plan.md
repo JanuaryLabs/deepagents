@@ -151,7 +151,7 @@ Consumers (probed, grep `from '@deepagents/agent`): Meddit has 21 files and 5 sp
 
 - ENGINE: what eve replaces (queue, executor, streams, admission).
 - GAP LAYER: what we keep on any engine (sessions, team, providers, chat store, UI protocol).
-- Strangler fig: run the new engine beside the old, move consumers one by one, then delete the old. Meddit moves last.
+- Strangler fig: run the new engine beside the old, move consumers one by one, then delete the old. Meddit moves last. (superseded 2026-12-17: both engines stay)
 - Seam / port: an interface a package declares for what it needs from outside, like the `ChatTransport` that `useChat` takes.
 - Transactional outbox: the data row and the queue job are written in one transaction, as `PostgresAgentStorage.admit` does.
 

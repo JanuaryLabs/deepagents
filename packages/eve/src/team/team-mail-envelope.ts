@@ -6,9 +6,9 @@ import type { InterAgentCommunication } from '@deepagents/team';
  * Ledger (#8799, strike 2): the source is
  * `AgentTurnExecutor#renderInterAgentCommunication` in
  * packages/agent/src/runtime/agent-turn-executor.ts; this copy is the same
- * text. ADR 0001 forbids importing the old engine, and plan step 10 deletes
- * the source with it. Mirror every fix in both copies and name both files in
- * the commit.
+ * text. ADR 0001 forbids importing the old engine, and both engines stay, so
+ * this copy ends only by extraction at a third consumer. Mirror every fix in
+ * both copies and name both files in the commit.
  */
 export function renderInterAgentCommunication(
   communication: InterAgentCommunication,

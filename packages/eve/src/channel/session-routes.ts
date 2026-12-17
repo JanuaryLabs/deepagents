@@ -190,8 +190,9 @@ export function sessionRoutes(host: ChannelHost) {
  * The owner event of a feed row for `userId`, or `undefined` for another
  * user's conversation. Copy of the old engine's mapping in
  * packages/agent/src/plugins/http/session-routes.ts, which this package may
- * not import (ADR 0001); the mirror's feed holds no `reset`. Both go at plan
- * step 10; mirror a fix in both until then.
+ * not import (ADR 0001); the mirror's feed holds no `reset`. Strike 2: both
+ * stay, and the copy ends only by extraction at a third consumer; mirror a fix
+ * in both until then.
  */
 function ownerEvent(
   event: ConversationStatusEvent,

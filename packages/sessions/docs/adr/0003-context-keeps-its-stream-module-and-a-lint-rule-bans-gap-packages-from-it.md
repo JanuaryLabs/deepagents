@@ -2,6 +2,8 @@
 
 Status: accepted by Ezz on 2026-12-16 in the paper review (#8732). Spans `@deepagents/sessions`, `@deepagents/team` and `@deepagents/providers`.
 
+Update 2026-12-17 (owner ruling): our engine is never deleted, and eve does not take it over; both stay. The stream stays in `@deepagents/context` for good, and the lint ban stays.
+
 ## Context
 
 `packages/context/src/lib/stream` (the stream stores, `StreamManager`, the polling and Postgres-notify change sources) is engine: eve replaces it. It sits in `@deepagents/context`, which every gap package depends on, and its symbols reach the gap layer through the context barrel. 4 of the 16 gap → engine edges went that way (`session-read.ts:3`, `projector.ts:8`, `agent-residency.ts:1`, `agent-status-projector.ts:4`).

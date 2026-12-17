@@ -41,7 +41,8 @@ const idle = { type: 'idle' } as const;
  * tool call, an approval that pauses then resumes, a user-input pause, a
  * cancel), one per engine, because ADR 0001 forbids either engine importing
  * the other. Mirror every change in both copies and name both files in the
- * commit; plan step 10 deletes the agent copy with the old engine.
+ * commit. Both engines stay, so the copies end only by extraction at a third
+ * consumer.
  */
 const statusParity: ConversationStatusEvent[] = [
   { type: 'change', conversation, status: active },

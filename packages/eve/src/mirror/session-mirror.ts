@@ -716,8 +716,9 @@ export class SessionMirror implements AsyncDisposable {
    * This copy drops the deleting mark, the turn stop, the sandboxes, mail,
    * streams and plugin cleanup, which eve and the channel own, and runs in
    * one transaction, since only the mirror writes our copy. ADR 0001 forbids
-   * importing the old engine, and plan step 10 deletes the source with it.
-   * Mirror every fix in both copies and name both files in the commit.
+   * importing the old engine, and both engines stay, so this copy ends only by
+   * extraction at a third consumer (#8856). Mirror every fix in both copies
+   * and name both files in the commit.
    */
   async delete(conversation: ConversationId): Promise<void> {
     await this.#database.transaction(async (tx) => {
@@ -1156,8 +1157,9 @@ export class SessionMirror implements AsyncDisposable {
    * packages/agent/src/control-plane/agent-status-projector.ts. This copy
    * keys the mail by the line's position instead of the stream id and reads
    * the reply from the line's projected head. ADR 0001 forbids importing the
-   * old engine, and plan step 10 deletes the source with it. Mirror every fix
-   * in both copies and name both files in the commit.
+   * old engine, and both engines stay, so this copy ends only by extraction at
+   * a third consumer (#8856). Mirror every fix in both copies and name both
+   * files in the commit.
    */
   async #deliverFinalAnswer(
     tx: PostgresTransaction,
