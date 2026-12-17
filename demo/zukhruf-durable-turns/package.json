@@ -3,12 +3,46 @@
   "version": "6.2.0",
   "private": true,
   "type": "module",
-  "description": "Runnable showcase for Zukhruf durable independent agents: detach and resume a root turn, spawn a separate specialist chat, and consume its asynchronous FINAL_ANSWER.",
+  "description": "Durable independent agents on self-hosted eve: a root spawns a specialist in its own session and sandbox, waits for its FINAL_ANSWER in the same turn, and a client detaches from the root's stream and re-attaches.",
+  "imports": {
+    "#world": "./world/index.ts"
+  },
+  "scripts": {
+    "setup": "node setup.ts",
+    "eve:build": "eve build",
+    "eve:start": "eve start",
+    "mirror": "node mirror.ts",
+    "test": "node --test --no-warnings durable-turns.integration.test.ts"
+  },
+  "nx": {
+    "targets": {
+      "test": {
+        "dependsOn": [
+          "^build"
+        ]
+      }
+    }
+  },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.137",
-    "@deepagents/agent": "*",
     "@deepagents/context": "*",
+    "@deepagents/eve": "*",
     "@deepagents/sandbox": "*",
-    "just-bash": "^3.6.4"
+    "@deepagents/sessions": "*",
+    "@deepagents/team": "*",
+    "@zukhruf/mutex": "^0.8.652",
+    "@zukhruf/sql": "^0.8.652",
+    "eve": "1.16.0",
+    "p-memoize": "^9.0.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@ai-sdk/provider": "^4.0.42",
+    "@deepagents/eve-testing": "*",
+    "@types/pg": "^8.23.1",
+    "@zukhruf/process": "^0.8.652",
+    "@zukhruf/testing": "^0.8.652",
+    "ai": "^7.1.8",
+    "zod": "^4.6.7"
   }
 }

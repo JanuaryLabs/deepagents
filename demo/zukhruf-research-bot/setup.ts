@@ -9,9 +9,11 @@ import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 import { PostgresMailboxStore } from '@deepagents/team';
 
 /*
- * Ledger (#8799, strike 2): the source is demo/zukhruf-schedules/setup.ts.
- * This copy applies the team's mailboxes in place of the schedules. Mirror
- * every fix in both copies and name both files in the commit.
+ * Ledger (#8799, strike 3, extraction tracked by #9065): the source is
+ * demo/zukhruf-schedules/setup.ts. This copy applies the team's mailboxes in
+ * place of the schedules; demo/zukhruf-durable-turns/setup.ts is identical to
+ * it apart from its ledger. Mirror every fix in all three copies and name them
+ * in the commit.
  */
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
