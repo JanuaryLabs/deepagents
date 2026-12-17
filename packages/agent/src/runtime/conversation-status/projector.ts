@@ -1,14 +1,14 @@
 import { Future, Latch } from '@zukhruf/async';
 import { Mutex } from '@zukhruf/mutex';
 import { MemoryStore } from '@zukhruf/mutex/memory';
+import { type UIMessage, validateUIMessages } from 'ai';
 import { EventEmitter, on } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
 
-import {
-  ContextEngine,
-  type ContextStore,
-  type StreamManager,
-  type StreamStore,
+import type {
+  ContextStore,
+  StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 import {
   type AgentDirectory,
@@ -467,18 +467,7 @@ export async function conversationStatusOf(
   const activity = await parts.queue.getTurnActivity(conversation);
   if (activity === 'running') return decideConversationStatus({ activity });
 
-  // Opening an engine creates its chat, and a deleted chat's last turn
-  // still publishes its status when it settles.
-  const chatExists =
-    (await parts.store.getChat(conversation.chatId)) !== undefined;
-  const messages = chatExists
-    ? await new ContextEngine({
-        store: parts.store,
-        chatId: conversation.chatId,
-        userId: conversation.userId,
-      }).getMessages()
-    : [];
-  const head = messages.at(-1);
+  const head = await chainHead(parts.store, conversation.chatId);
   const thread = await parts.directory.load(conversation);
   const streamId =
     thread?.lastTurnId ?? (head?.role === 'assistant' ? head.id : undefined);
@@ -488,4 +477,27 @@ export async function conversationStatusOf(
     head,
     lastTurn: stream && turnStatusOf[stream.status],
   });
+}
+
+/**
+ * The last message of the chat's active chain, without a turn's empty
+ * assistant placeholder, as ContextEngine.getMessages() ends. Read through
+ * the store, as a status read writes nothing: opening an engine creates its
+ * chat, so a status published while a session delete commits would create
+ * the deleted chat again.
+ */
+async function chainHead(
+  store: ContextStore,
+  chatId: string,
+): Promise<UIMessage | undefined> {
+  const branch = await store.getActiveBranch(chatId);
+  if (!branch?.headMessageId) return undefined;
+  const chain = await store.getMessageChain(branch.headMessageId);
+  for (const { data } of chain.toReversed()) {
+    const [message] = await validateUIMessages({ messages: [data] });
+    if (message.role !== 'assistant' || message.parts.length > 0) {
+      return message;
+    }
+  }
+  return undefined;
 }
