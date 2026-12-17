@@ -394,7 +394,11 @@ const teamToolNames = [
 test("a spawned child runs as its agent type's profile: the worker's model, instructions and tools, not the root's, and spawns only the worker's own subagents", async (t) => {
   await using team = await profileApp(t.signal);
   const { origin } = team.first;
-  const { session } = await rootSession(team.client, team.mirror, 'profiles');
+  const { session, conversation } = await rootSession(
+    team.client,
+    team.mirror,
+    'profiles',
+  );
   const ask = (text: string) => turn(origin, session, text, t.signal);
 
   assert.deepStrictEqual(JSON.parse(await ask('whoami')), {
@@ -414,10 +418,14 @@ test("a spawned child runs as its agent type's profile: the worker's model, inst
         fork_turns: 'none',
       }),
     );
+  // The child's answer may land before a wait's turn starts, which hands it
+  // over as that turn's input and waits for later mail (#9049): the test reads
+  // the mailbox itself.
   const settledChild = async () => {
-    assert.deepStrictEqual(
-      result(await ask(cmd('wait_agent', { timeout_ms: 30_000 }))),
-      { message: 'Wait completed.', timed_out: false },
+    await waitFor(
+      async () =>
+        assert.equal(await team.mailbox.hasPending(conversation), true),
+      { signal: t.signal },
     );
     return finalAnswer(await ask('inbox'));
   };
@@ -461,7 +469,11 @@ test("a spawned child runs as its agent type's profile: the worker's model, inst
 
 test("a spawned child's sandbox lives in its profile's environment: a file the worker writes is in the worker environment and not the root's", async (t) => {
   await using team = await profileApp(t.signal);
-  const { session } = await rootSession(team.client, team.mirror, 'sandbox');
+  const { session, conversation } = await rootSession(
+    team.client,
+    team.mirror,
+    'sandbox',
+  );
   let child: string | undefined;
   try {
     const ask = (text: string) =>
@@ -494,9 +506,12 @@ test("a spawned child's sandbox lives in its profile's environment: a file the w
       },
       { signal: t.signal },
     );
-    assert.deepStrictEqual(
-      result(await ask(cmd('wait_agent', { timeout_ms: 60_000 }))),
-      { message: 'Wait completed.', timed_out: false },
+    // The writer's final answer reaches the root's mailbox once its turn
+    // settles; a wait could miss it as the profile test's would (#9049).
+    await waitFor(
+      async () =>
+        assert.equal(await team.mailbox.hasPending(conversation), true),
+      { signal: t.signal },
     );
 
     const chat = { chatId: child, userId: 'test' };
