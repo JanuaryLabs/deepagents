@@ -96,4 +96,5 @@ export type {
   ToolDenial,
   UnreturnedToolCall,
 } from './facts.ts';
+export { walkSteps } from './steps.ts';
 export type { Listing, MemoryWrites, Store } from './store.ts';

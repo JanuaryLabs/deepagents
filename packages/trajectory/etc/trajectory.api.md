@@ -777,6 +777,12 @@ export interface UserStep extends StepBase {
     source: 'user';
 }
 
+// @public
+export function walkSteps(trajectory: Trajectory): Generator<{
+    trajectoryId: string;
+    step: Step;
+}>;
+
 // (No @packageDocumentation comment for this package)
 
 ```
