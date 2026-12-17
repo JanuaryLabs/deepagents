@@ -73,3 +73,11 @@ As built:
 - A probe: with `defaultTools: false`, a dynamic tool map returning eve's built-in `bash` and `read_file` offers both, and `bash` runs. So a profile lists the built-ins it has, and one without them has none.
 
 `test/team.integration.test.ts` runs it on two eve processes: a `worker` child answers with the worker's model, instructions and tools, not the root's; the worker's nested spawn is refused; and a file the worker writes is in the worker's Docker environment and not the root's. Red: with every session resolved to the root profile, as before #8947, both tests failed.
+
+## Update 2026-12-17 (#9133)
+
+The old engine set every turn's system prompt to the declaration's instructions, then `role(Team#guidance(role))` (`root` for a root thread, `subagent` for a child) and `verbatim(Team#multiAgentModeMessage)`, rendered as one by `XmlRenderer` (`packages/agent/src/runtime/agent-turn-executor.ts`). eve rendered none of it, so its agents had no Codex collaboration guidance and `multiAgentMode: 'proactive'` changed nothing.
+
+`profiles.instructions` now renders that same list, in that order, as one system message: the guidance has the old engine's role (system) and place (after the profile's instructions), and the role comes from the lineage that picks the profile (`ctx.memo(['team-lineage', sessionId])`, now `{ profile, role }`). `teamInstructions` was not the place: it hands mail to the turn as a user message. To render the guidance, `teamProfiles` takes the `team`, and `teamTools` reads it from `profiles.team` instead of taking a second one, so the guidance always names the tools the agents are offered.
+
+`test/team.integration.test.ts`'s profile test compares the root's and a child's system message with `XmlRenderer` over the profile prompt, `Team#guidance` of that role and the proactive mode message of the fixture's team. Red: both read only the profile prompt.

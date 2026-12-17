@@ -11,7 +11,6 @@ import type {
   AgentToolContext,
   PostgresMailboxStore,
   Spawning,
-  Team,
   TeamControl,
 } from '@deepagents/team';
 
@@ -23,7 +22,6 @@ import type { TeamProfiles } from './team-profiles.ts';
 const jsonObject = z.record(z.string(), z.json());
 
 export interface TeamToolsOptions<TOOLS extends ToolSet & Spawning['tools']> {
-  readonly team: Team<TOOLS>;
   /** The `teamChannel` the agent's `channels/` holds. */
   readonly channel: Channel<undefined, TeamChannelTarget>;
   /** A host pool on the mirror's database. Never ended here. */
@@ -32,8 +30,8 @@ export interface TeamToolsOptions<TOOLS extends ToolSet & Spawning['tools']> {
   readonly mirror: () => Promise<SessionMirror>;
   /** On the mirror's schema; opened on each call, as `mirror` is. */
   readonly mailbox: () => Promise<PostgresMailboxStore>;
-  /** The team's agent types: each agent's `spawn_agent` offers its own profile's subagents. */
-  readonly profiles: TeamProfiles;
+  /** The team and its agent types: each agent's `spawn_agent` offers its own profile's subagents. */
+  readonly profiles: TeamProfiles<TOOLS>;
   /** The mirror's schema. Default: `public`. */
   readonly schema?: string;
 }
@@ -48,7 +46,8 @@ export interface TeamToolsOptions<TOOLS extends ToolSet & Spawning['tools']> {
 export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(
   options: TeamToolsOptions<TOOLS>,
 ): DynamicSentinel<DynamicToolResult, DynamicContext> {
-  const collaborations = Object.entries(options.team.tools).map(
+  const { team } = options.profiles;
+  const collaborations = Object.entries(team.tools).map(
     ([name, collaboration]) => {
       const execute = collaboration.execute;
       if (execute === undefined) {
@@ -109,7 +108,7 @@ export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(
                   mailbox: await options.mailbox(),
                   channel: options.channel,
                   tool,
-                  maxConcurrentThreads: options.team.maxConcurrentThreads,
+                  maxConcurrentThreads: team.maxConcurrentThreads,
                   ...(options.schema === undefined
                     ? {}
                     : { schema: options.schema }),

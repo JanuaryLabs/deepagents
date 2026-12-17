@@ -1,3 +1,4 @@
+import type { ToolSet } from 'ai';
 import type { DynamicModelContext, DynamicSentinel } from 'eve';
 import type { DynamicContext } from 'eve/instructions';
 import { type DynamicModelResult, defineDynamic } from 'eve/models';
@@ -17,9 +18,10 @@ import {
   defineDynamic as defineDynamicTools,
 } from 'eve/tools';
 
-import type { ContextFragment } from '@deepagents/context';
+import { type ContextFragment, role, verbatim } from '@deepagents/context';
 import type { StoppableSandboxEnvironment } from '@deepagents/sandbox';
 import { ConversationNotFoundError } from '@deepagents/sessions';
+import type { Role, Spawning, Team } from '@deepagents/team';
 
 import { fragmentInstructions } from '../instructions/index.ts';
 import type { SessionMirror } from '../mirror/index.ts';
@@ -37,7 +39,7 @@ export interface TeamProfile {
   readonly description?: string;
   /** What eve's dynamic `model` returns: a model, or a selection that carries its context window and settings. */
   readonly model: DynamicModelResult;
-  /** Rendered as the system instructions, as `fragmentInstructions` renders them. */
+  /** Rendered as the system instructions, as `fragmentInstructions` renders them, ahead of the team's guidance. */
   readonly instructions: readonly ContextFragment[];
   /** eve tools, eve's own built-ins (`eve/tools/bash`) included when the agent sets `defaultTools: false`. */
   readonly tools?: DynamicToolSet;
@@ -48,7 +50,11 @@ export interface TeamProfile {
   readonly sandbox?: StoppableSandboxEnvironment;
 }
 
-export interface TeamProfilesOptions {
+export interface TeamProfilesOptions<
+  TOOLS extends ToolSet & Spawning['tools'] = Spawning['tools'],
+> {
+  /** The team its agents collaborate in: its tools, guidance and multi-agent mode. */
+  readonly team: Team<TOOLS>;
   /** Opened on a session's first read of its profile, so `eve build` loads the dynamics without a database. */
   readonly mirror: () => Promise<SessionMirror>;
   /** The profile of every root session, and of a session the mirror does not hold. */
@@ -60,19 +66,29 @@ export interface TeamProfilesOptions {
 /** What a dynamic reads to find its session's profile. */
 type ProfileContext = Pick<DynamicModelContext, 'session' | 'memo'>;
 
+/** A session's place in the team, as its lineage in the mirror says. */
+interface Lineage {
+  readonly profile: string;
+  readonly role: Role;
+}
+
 /**
  * The team's agent types as eve dynamics, for the agent's files: `model` for
  * `agent.ts`'s `model` field, `instructions` for an `agent/instructions/`
  * file, `tools` for an `agent/tools/` file and `skills` for an
  * `agent/skills/` file, plus `sandbox(environment)` for `agent/sandbox.ts`.
  */
-export interface TeamProfiles {
+export interface TeamProfiles<
+  TOOLS extends ToolSet & Spawning['tools'] = Spawning['tools'],
+> {
+  readonly team: Team<TOOLS>;
   readonly root: TeamProfile;
   /** The profile named `name`; throws for a name no profile has. */
   get(name: string): TeamProfile;
   /** The session's profile, read once per session from the mirror's lineage. */
   resolve(ctx: ProfileContext): Promise<TeamProfile>;
   readonly model: DynamicSentinel<DynamicModelResult, DynamicModelContext>;
+  /** The profile's instructions, then the team's guidance for the session's role and its multi-agent mode message. */
   readonly instructions: ReturnType<typeof fragmentInstructions>;
   readonly tools: DynamicSentinel<DynamicToolResult, DynamicContext>;
   readonly skills: DynamicSentinel<DynamicSkillResult, DynamicContext>;
@@ -93,8 +109,10 @@ export interface TeamProfiles {
  * Every name is unique and every subagent names a profile, as the old
  * engine's declaration registry required.
  */
-export function teamProfiles(options: TeamProfilesOptions): TeamProfiles {
-  const { root } = options;
+export function teamProfiles<TOOLS extends ToolSet & Spawning['tools']>(
+  options: TeamProfilesOptions<TOOLS>,
+): TeamProfiles<TOOLS> {
+  const { team, root } = options;
   const byName = new Map<string, TeamProfile>();
   for (const profile of [root, ...options.profiles]) {
     if (profile.name.trim() === '') {
@@ -129,34 +147,47 @@ export function teamProfiles(options: TeamProfilesOptions): TeamProfiles {
     return profile;
   }
 
-  /** The session's profile name, as its lineage in the mirror says. */
-  async function lookup(sessionId: string): Promise<string> {
+  async function lookup(sessionId: string): Promise<Lineage> {
+    const rooted: Lineage = { profile: root.name, role: 'root' };
     const mirror = await options.mirror();
     try {
       const thread = await mirror.thread(sessionId);
-      return thread.parentChatId === null ? root.name : thread.declarationName;
+      return thread.parentChatId === null
+        ? rooted
+        : { profile: thread.declarationName, role: 'subagent' };
     } catch (error) {
-      if (error instanceof ConversationNotFoundError) return root.name;
+      if (error instanceof ConversationNotFoundError) return rooted;
       throw error;
     }
   }
 
-  async function resolve(ctx: ProfileContext): Promise<TeamProfile> {
-    return get(
-      await ctx.memo(['team-profile', ctx.session.id], () =>
-        lookup(ctx.session.id),
-      ),
+  function lineage(ctx: ProfileContext): Promise<Lineage> {
+    return ctx.memo(['team-lineage', ctx.session.id], () =>
+      lookup(ctx.session.id),
     );
   }
 
+  async function resolve(ctx: ProfileContext): Promise<TeamProfile> {
+    return get((await lineage(ctx)).profile);
+  }
+
   return {
+    team,
     root,
     get,
     resolve,
     model: defineDynamic(async (ctx) => (await resolve(ctx)).model),
-    instructions: fragmentInstructions(
-      async (ctx) => (await resolve(ctx)).instructions,
-    ),
+    // The old engine's system prompt: the declaration's instructions, the
+    // role's guidance and the mode message, rendered as one.
+    instructions: fragmentInstructions(async (ctx) => {
+      const { profile, role: agentRole } = await lineage(ctx);
+      const guidance = team.guidance(agentRole);
+      return [
+        ...get(profile).instructions,
+        ...(guidance === undefined ? [] : [role(guidance)]),
+        verbatim(team.multiAgentModeMessage),
+      ];
+    }),
     tools: defineDynamicTools(
       async (ctx) => (await resolve(ctx)).tools ?? null,
     ),
@@ -167,7 +198,7 @@ export function teamProfiles(options: TeamProfilesOptions): TeamProfiles {
     sandbox:
       (environment) =>
       async ({ session }) =>
-        environment.open({ profile: await lookup(session.id) }),
+        environment.open({ profile: (await lookup(session.id)).profile }),
   };
 }
 

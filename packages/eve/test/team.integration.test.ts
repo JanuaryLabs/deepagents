@@ -7,11 +7,12 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { XmlRenderer, role, verbatim } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import type { SessionMirror } from '@deepagents/eve/mirror';
 import { SandboxNotFoundError } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
-import { PostgresMailboxStore } from '@deepagents/team';
+import { PostgresMailboxStore, type Role, Team } from '@deepagents/team';
 
 import { facts, fixture, settled, worldEnv } from './eve-app.ts';
 import { eveClient, mirrorPool, openMirror, running } from './mirror-host.ts';
@@ -391,7 +392,26 @@ const teamToolNames = [
   'wait_agent',
 ];
 
-test("a spawned child runs as its agent type's profile: the worker's model, instructions and tools, not the root's, and spawns only the worker's own subagents", async (t) => {
+/**
+ * The system instructions the old engine rendered for a turn: the profile's
+ * instructions, then the team's guidance for the agent's role and its
+ * multi-agent mode message, the team being the fixture's.
+ */
+function systemInstructions(prompt: string, agentRole: Role): string {
+  const team = Team.codex({
+    maxConcurrentThreads: 3,
+    multiAgentMode: 'proactive',
+  });
+  const guidance = team.guidance(agentRole);
+  assert.ok(guidance !== undefined);
+  return new XmlRenderer().render([
+    role(prompt),
+    role(guidance),
+    verbatim(team.multiAgentModeMessage),
+  ]);
+}
+
+test("a spawned child runs as its agent type's profile: the worker's model, instructions, team guidance and tools, not the root's, and spawns only the worker's own subagents", async (t) => {
   await using team = await profileApp(t.signal);
   const { origin } = team.first;
   const { session, conversation } = await rootSession(
@@ -403,7 +423,7 @@ test("a spawned child runs as its agent type's profile: the worker's model, inst
 
   assert.deepStrictEqual(JSON.parse(await ask('whoami')), {
     model: 'root-mock',
-    instructions: ['<role>ROOT-PROMPT</role>'],
+    instructions: [systemInstructions('ROOT-PROMPT', 'root')],
     tools: ['root_only', ...teamToolNames].sort(),
     spawn:
       'Spawn an independent subagent. Available agent types: worker: Does one task.',
@@ -435,7 +455,7 @@ test("a spawned child runs as its agent type's profile: the worker's model, inst
   });
   assert.deepStrictEqual(JSON.parse(await settledChild()), {
     model: 'worker-mock',
-    instructions: ['<role>WORKER-PROMPT</role>'],
+    instructions: [systemInstructions('WORKER-PROMPT', 'subagent')],
     // eve offers its task tools beside bash, which can run as a task.
     tools: [
       'bash',

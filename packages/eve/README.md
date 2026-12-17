@@ -715,7 +715,7 @@ export interface TeamProfile {
   readonly description?: string;
   /** What eve's dynamic `model` returns: a model, or a selection with its context window. */
   readonly model: DynamicModelResult;
-  /** The system instructions, rendered as `fragmentInstructions` renders them. */
+  /** The system instructions, rendered as `fragmentInstructions` renders them, ahead of the team's guidance. */
   readonly instructions: readonly ContextFragment[];
   /** eve tools; eve's built-ins (`eve/tools/bash`) too, when the agent sets `defaultTools: false`. */
   readonly tools?: DynamicToolSet;
@@ -727,12 +727,17 @@ export interface TeamProfile {
 }
 
 /** The team's agent types as eve dynamics; names unique and trimmed, every subagent a known profile, checked here. */
-export function teamProfiles(options: {
+export function teamProfiles<
+  TOOLS extends ToolSet & Spawning['tools'],
+>(options: {
+  /** The team its agents collaborate in: its tools, guidance and multi-agent mode. */
+  readonly team: Team<TOOLS>;
   readonly mirror: () => Promise<SessionMirror>;
   /** The profile of every root session, and of a session the mirror does not hold. */
   readonly root: TeamProfile;
   readonly profiles: readonly TeamProfile[];
 }): {
+  readonly team: Team<TOOLS>;
   readonly root: TeamProfile;
   get(name: string): TeamProfile;
   /** The session's profile, read once per session (`ctx.memo`) from the mirror's lineage. */
@@ -741,7 +746,7 @@ export function teamProfiles(options: {
   ): Promise<TeamProfile>;
   /** For `agent.ts`'s `model` field. */
   readonly model: DynamicSentinel<DynamicModelResult, DynamicModelContext>;
-  /** For an `agent/instructions/` file. */
+  /** For an `agent/instructions/` file: the profile's instructions, the team's guidance for the session's role and its multi-agent mode message, as one system message. */
   readonly instructions: ReturnType<typeof defineDynamic>;
   /** For an `agent/tools/` file: the profile's own tools. */
   readonly tools: DynamicSentinel<DynamicToolResult, DynamicContext>;
@@ -757,12 +762,12 @@ export function teamProfiles(options: {
 
 /** The team's tools as one eve dynamic, for an `agent/tools/` file; `spawn_agent` offers the session's own profile's subagents, and each call runs `eveTeamControl` as the agent of its session. */
 export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(options: {
-  readonly team: Team<TOOLS>;
   readonly channel: Channel<undefined, TeamChannelTarget>;
   readonly pool: pg.Pool;
   readonly mirror: () => Promise<SessionMirror>;
   readonly mailbox: () => Promise<PostgresMailboxStore>;
-  readonly profiles: ReturnType<typeof teamProfiles>;
+  /** The team and its agent types: the tools are `profiles.team`'s. */
+  readonly profiles: ReturnType<typeof teamProfiles<TOOLS>>;
   readonly schema?: string;
 }): DynamicSentinel<DynamicToolResult, DynamicContext>;
 
@@ -773,7 +778,7 @@ export function teamInstructions(options: {
 }): ReturnType<typeof defineDynamic>;
 ```
 
-ADR 0009. eve 1.16.0 runs every detached session as the app's one agent (`create` and `send` take no agent), so a child's agent type is a profile chosen inside it (#8947): each dynamic of `teamProfiles` reads the session's lineage in the mirror once per session, where a spawn registered the child with its type before its first turn. A root session, and a session the mirror does not hold, gets the root profile; a child gets the profile its `declarationName` names. The type is never read from channel metadata, which belongs to the request that triggered a resolve. `teamInstructions` stays the mail drain. An app wires one file per dynamic, sets `defaultTools: false` and keeps no static instructions or tools a profile should not have, since a static one reaches every session:
+ADR 0009. eve 1.16.0 runs every detached session as the app's one agent (`create` and `send` take no agent), so a child's agent type is a profile chosen inside it (#8947): each dynamic of `teamProfiles` reads the session's lineage in the mirror once per session, where a spawn registered the child with its type before its first turn. A root session, and a session the mirror does not hold, gets the root profile; a child gets the profile its `declarationName` names. The type is never read from channel metadata, which belongs to the request that triggered a resolve. `profiles.instructions` renders the old engine's system prompt (2026-12-17, #9133): the profile's instructions, then `Team#guidance` for the session's role (`root` for a root session, `subagent` for a child, from the same lineage) and the team's `multiAgentModeMessage`, in one XML render, so `Team.codex({ multiAgentMode: 'proactive' })` reaches every agent. `teamProfiles` holds the `team`, and `teamTools` takes its tools from `profiles.team`, so the guidance names the tools the agents get. `teamInstructions` stays the mail drain. An app wires one file per dynamic, sets `defaultTools: false` and keeps no static instructions or tools a profile should not have, since a static one reaches every session:
 
 ```ts
 // agent/agent.ts
@@ -783,7 +788,7 @@ export default profiles.instructions;
 // agent/tools/profile.ts
 export default profiles.tools;
 // agent/tools/team.ts
-export default teamTools({ team, channel, pool, mirror, mailbox, profiles });
+export default teamTools({ channel, pool, mirror, mailbox, profiles });
 // agent/sandbox.ts
 export const environment = DeepagentsSandbox.environment({
   environments: profiles.environments,
@@ -904,7 +909,7 @@ One class per next step: every world refusal is fixed the same way, in the deplo
 
 ## Open
 
-The plan's risks R1-R10, tightened by this paper's reading of eve 1.16.0, and the questions this paper found. R1 and R2 are probed and ruled (2026-12-16): see the owner decisions in [the migration README](../../docs/research/eve-migration-2026-12/README.md#owner-decisions). R7 is green (step 5, 58ee466b). Step 6a (e4fffcc5) answered R9 and C2 (ADR 0010's updates), and the owner ruled C1 on 2026-12-17. S2, G1, I1 and U1 are closed as their rows say. The others are open.
+The plan's risks R1-R10, tightened by this paper's reading of eve 1.16.0, and the questions this paper found. R1 and R2 are probed and ruled (2026-12-16): see the owner decisions in [the migration README](../../docs/research/eve-migration-2026-12/README.md#owner-decisions). R7 is green (step 5, 58ee466b). Step 6a (e4fffcc5) answered R9 and C2 (ADR 0010's updates), and the owner ruled C1 on 2026-12-17. S2, G1, I1 and U1 are closed as their rows say. R6 is closed (#8948). The others are open.
 
 | #   | Question                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | The probe that settles it                                                                                                                                            | What each result decides                                                                                                                     |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -913,7 +918,7 @@ The plan's risks R1-R10, tightened by this paper's reading of eve 1.16.0, and th
 | R3  | `experimental.compaction` and `experimental.workflow.retention` carry no compatibility promise.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Step 1's CI boots eve on every eve bump and runs the regenerate and retention tests (ADR 0003).                                                                      | A bump that breaks either fails CI; the bump waits.                                                                                          |
 | R4  | Does eve accept a subpath (`@deepagents/eve/world`) or an absolute path as the world specifier? A relative path is refused (probe-setup, Refusal 2).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `eve build` with `world: '<pkg>/world'` in a scratch app.                                                                                                            | Yes: the hosts' `world/` packages go, and `/world` exports a default factory reading its options from env (ADR 0004 changes). No: they stay. |
 | R5  | Which owner does the provider pass as `SandboxContext.userId`? `ctx.session.auth.initiator` is `SessionAuthContext \| null` (read in `context/keys.d.ts`), and `@deepagents/sandbox` keeps `userId` as the chat's owner, handed to its per-chat callbacks (`customCommands`, `volumes`, a host sandboxer's `policy`; sandbox ADR 0007, #8798).                                                                                                                                                                                                                                                                                                                                              | Log `ctx.session.auth` in a scratch provider's `start()` for a channel session, a schedule session and a spawned child.                                              | Always set: pass `initiator.principalId`. Sometimes null: a ruling on which owner a schedule session or a spawned child passes.              |
-| R6  | Can `prepare` build a template from `ctx.resourcesDirectory()` with `ContainerEngine.buildImage`?                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `eve build` with a scratch provider over `@deepagents/sandbox/docker`. Tracked as #8948.                                                                             | Yes: ADR 0005's `prepare`. No: consumers with workspace or skill files wait, or seed through `ctx.populate` at start.                        |
+| R6  | Closed 2026-12-17 (#8948: c83de33d, 9294ee96): no, `buildImage` cannot run the authored `prepare`; `prepare` builds a template with `SandboxTemplateEnvironment.buildTemplate` (a prepared build sandbox committed to an image), one per environment or team profile, and `start` opens through `withTemplate`. Open from it: #9148 (a crashed builder leaves its key locked).                                                                                                                                                                                                                                                                                                              | `eve build` with a scratch provider over `@deepagents/sandbox/docker`. Tracked as #8948.                                                                             | Yes: ADR 0005's `prepare`. No: consumers with workspace or skill files wait, or seed through `ctx.populate` at start.                        |
 | R7  | Do the team emulation's hooks and inbox hold across two processes, and do the races close?                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Step 5's red tests on two eve processes, one per race in ADR 0009, then green.                                                                                       | Green (58ee466b): option B stands.                                                                                                           |
 | R8  | Can the mirror read `$retention` through the World API rather than the `workflow.workflow_runs` table?                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `world.runs.get(id)` in a scratch script.                                                                                                                            | Yes: the World API. No: a read of the table, pinned by ADR 0003's test.                                                                      |
 | R9  | Closed 2026-12-17 (step 6a, e4fffcc5): yes. `EVE_SCHEDULES_DISABLED` gates only authored schedule tasks (`internal/nitro/routes/schedule-task.js`), and eve runs no clock for a custom provider, so dynamic schedules keep firing (ADR 0010 update). Does `EVE_SCHEDULES_DISABLED=1` (or `--no-schedules`) leave dynamic schedules on a custom provider firing?                                                                                                                                                                                                                                                                                                                             | A scratch app with our provider and the variable set on both of two processes; one occurrence fires once.                                                            | Yes: every replica sets it and runs the same (ADR 0010).                                                                                     |

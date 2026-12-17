@@ -22,8 +22,9 @@ export const mirror = pMemoize(() => SessionMirror.open({ pool, client }));
 
 const mailbox = pMemoize(() => PostgresMailboxStore.open({ pool }));
 
-/** The root may spawn a planner, and a planner its researchers. */
+/** The root may spawn a planner, and a planner its researchers; the root, a planner and its three researchers can all run at once. */
 export const profiles = teamProfiles({
+  team: Team.codex({ maxConcurrentThreads: 5 }),
   mirror,
   root,
   profiles: [planner, researcher],
@@ -32,9 +33,7 @@ export const profiles = teamProfiles({
 /** The channel each planner and researcher chat lives on. */
 export const channel = teamChannel({ mirror });
 
-/** The root, a planner and its three researchers can all run at once. */
 export const tools = teamTools({
-  team: Team.codex({ maxConcurrentThreads: 5 }),
   channel,
   pool,
   mirror,

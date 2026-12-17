@@ -53,6 +53,11 @@ function marker(name: string) {
 
 /** The root may spawn workers; a worker spawns nothing and has bash in its own sandbox. */
 export const profiles = teamProfiles({
+  team: Team.codex({
+    maxConcurrentThreads: 3,
+    multiAgentMode: 'proactive',
+    waitBounds: new WaitBounds({ minMs: 100, defaultMs: 2_000, maxMs: 60_000 }),
+  }),
   mirror,
   root: {
     name: 'agent',
@@ -80,10 +85,6 @@ export const profiles = teamProfiles({
 export const channel = teamChannel({ mirror });
 
 export const tools = teamTools({
-  team: Team.codex({
-    maxConcurrentThreads: 3,
-    waitBounds: new WaitBounds({ minMs: 100, defaultMs: 2_000, maxMs: 60_000 }),
-  }),
   channel,
   pool,
   mirror,

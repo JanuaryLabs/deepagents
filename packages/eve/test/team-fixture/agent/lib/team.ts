@@ -34,8 +34,12 @@ export const channel = teamChannel({ mirror });
 
 const model = { model: mock, modelContextWindowTokens: 64_000 };
 
-/** One scripted model for every agent: the root may spawn workers, a worker nothing. */
+/** One scripted model for every agent in a tree of three: the root and two resident children at most; the root may spawn workers, a worker nothing. */
 export const profiles = teamProfiles({
+  team: Team.codex({
+    maxConcurrentThreads: 3,
+    waitBounds: new WaitBounds({ minMs: 100, defaultMs: 2_000, maxMs: 60_000 }),
+  }),
   mirror,
   root: { name: 'agent', model, instructions: [], subagents: ['worker'] },
   profiles: [
@@ -43,12 +47,7 @@ export const profiles = teamProfiles({
   ],
 });
 
-/** A tree of three: the root and two resident children at most. */
 export const tools = teamTools({
-  team: Team.codex({
-    maxConcurrentThreads: 3,
-    waitBounds: new WaitBounds({ minMs: 100, defaultMs: 2_000, maxMs: 60_000 }),
-  }),
   channel,
   pool,
   mirror,
