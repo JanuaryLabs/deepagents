@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { z } from 'zod';
 
 import {
@@ -73,7 +74,11 @@ function basic(user: User) {
  */
 async function served(
   signal: AbortSignal,
-  options: { readonly mediaTypes?: readonly string[] } = {},
+  options: {
+    readonly mediaTypes?: readonly string[];
+    /** The sessions' sandbox idle window, eve's `idleTimeoutMs`; eve's 5 minutes when omitted. */
+    readonly idleTimeoutMs?: number;
+  } = {},
 ) {
   const resources = new AsyncDisposableStack();
   try {
@@ -95,6 +100,9 @@ async function served(
       ...(options.mediaTypes === undefined
         ? {}
         : { TEST_UPLOAD_MEDIA_TYPES: JSON.stringify(options.mediaTypes) }),
+      ...(options.idleTimeoutMs === undefined
+        ? {}
+        : { TEST_SANDBOX_IDLE_MS: String(options.idleTimeoutMs) }),
     };
     const app = resources.use(
       await builtApp(
@@ -144,6 +152,26 @@ async function served(
           files.set(name, new Uint8Array(bytes));
         }
         return files;
+      },
+      /** Stops the conversation's session sandbox and keeps its files, as eve's idle stop does. */
+      async stop(user: User, chatId: string): Promise<void> {
+        const { sessionId } = await mirror.session({ chatId, userId: user });
+        await environment.stop({ chatId: sessionId, userId: user });
+      },
+      /** The state of the conversation's session sandbox, and when the engine last started it. */
+      async sandbox(user: User, chatId: string) {
+        const { sessionId } = await mirror.session({ chatId, userId: user });
+        const [summary, ...others] = (await chatContainers(namespace)).filter(
+          ({ Labels: labels }) =>
+            labels?.['deepagents.sandbox.chat'] === sessionId,
+        );
+        assert.ok(summary?.Id, `session ${sessionId} must have a sandbox`);
+        assert.deepEqual(others, []);
+        const client = await testbed.client();
+        const found = await client.containers.find(summary.Id);
+        assert.ok(found, `container ${summary.Id} must exist`);
+        const { State } = await found.inspect();
+        return { status: State?.Status, startedAt: State?.StartedAt };
       },
       /** The chat each container of the test's namespace holds, with its state. */
       async containers(): Promise<string[]> {
@@ -240,6 +268,7 @@ function turn(
   origin: string,
   sessionId: string,
   message: Omit<UIMessage, 'id' | 'role'>,
+  trigger: 'submit-message' | 'regenerate-message' = 'submit-message',
 ) {
   return request(origin, `/session/${sessionId}`, {
     method: 'POST',
@@ -247,9 +276,18 @@ function turn(
     body: JSON.stringify({
       sessionId,
       message: { id: randomUUID(), role: 'user', ...message },
-      trigger: 'submit-message',
+      trigger,
     }),
   });
+}
+
+/** The status of each turn the session read lists, in order. */
+async function turnStatuses(origin: string, sessionId: string) {
+  const response = await request(origin, `/session/${sessionId}`);
+  return z
+    .looseObject({ turns: z.array(z.looseObject({ status: z.string() })) })
+    .parse(await response.json())
+    .turns.map((each) => each.status);
 }
 
 /** The texts of the prompt's user messages, each message's parts joined by newlines. */
@@ -834,5 +872,150 @@ test('an archived session refuses POST /session/:sessionId/uploads with 409 sess
   assert.deepEqual(
     (await app.stored('grace', sessionId)).get(posix.basename(after.path)),
     PNG_PIXEL,
+  );
+});
+
+test('a regenerate sends the message again with the uploads reminder it was first sent with, so the regenerated answer reads the same files', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const receipt = await received(
+    await upload(app.origin, sessionId, { filename: 'pixel.png' }),
+  );
+  const message = {
+    parts: [{ type: 'text' as const, text: 'What is in [Image #1]?' }],
+    metadata: { uploads: [receipt] },
+  };
+  const attached = await turn(app.origin, sessionId, message);
+  assert.equal(attached.status, 202, await attached.clone().text());
+  await waitFor(
+    async () =>
+      assert.deepEqual(await turnStatuses(app.origin, sessionId), [
+        'completed',
+      ]),
+    { signal: t.signal },
+  );
+
+  const regenerated = await turn(
+    app.origin,
+    sessionId,
+    message,
+    'regenerate-message',
+  );
+  assert.equal(regenerated.status, 202, await regenerated.clone().text());
+  const [first, second] = await waitFor(
+    async () => {
+      const prompts = await app.prompts();
+      assert.equal(prompts.length, 2);
+      return prompts;
+    },
+    { signal: t.signal },
+  );
+  assert.ok(first && second);
+
+  const reminder = [
+    '<system-reminder>The user attached the files listed below for this turn; read images by path with the read_file tool when needed (convert HEIC and extract video frames with sandbox commands first), and [Image #N], [Video #N], or [Audio #N] in the message refers to the Nth listed file.',
+    `- ${receipt.path} (pixel.png, image/png, ${PNG_PIXEL.byteLength} bytes)</system-reminder>`,
+  ].join('\n');
+  assert.deepEqual(userTexts(first).slice(-2), [
+    reminder,
+    'What is in [Image #1]?',
+  ]);
+  assert.deepEqual(userTexts(second), userTexts(first));
+});
+
+test('an upload and a file read into a session whose sandbox is stopped never start it, and a turn that opens it reads both files', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const first = await received(
+    await upload(app.origin, sessionId, { filename: 'first.png' }),
+  );
+  await app.stored('grace', sessionId);
+  await app.stop('grace', sessionId);
+  const before = await app.sandbox('grace', sessionId);
+
+  const second = await received(
+    await upload(app.origin, sessionId, { filename: 'second.png' }),
+  );
+  const read = await request(app.origin, new URL(first.url).pathname);
+  const readBytes = new Uint8Array(await read.arrayBuffer());
+  const after = await app.sandbox('grace', sessionId);
+
+  assert.equal(before.status, 'exited');
+  assert.deepEqual(after, before);
+  assert.equal(read.status, 200);
+  assert.deepEqual(readBytes, PNG_PIXEL);
+  const stored = await app.stored('grace', sessionId);
+  assert.deepEqual(
+    [...stored.keys()].toSorted(),
+    [first, second].map(({ path }) => posix.basename(path)).toSorted(),
+  );
+  assert.deepEqual(stored.get(posix.basename(second.path)), PNG_PIXEL);
+});
+
+test('an upload while a turn that never uses the sandbox runs leaves the stopped sandbox stopped once the session is idle', async (t) => {
+  const idleTimeoutMs = 1000;
+  await using app = await served(t.signal, { idleTimeoutMs });
+  const sessionId = randomUUID();
+  await received(
+    await upload(app.origin, sessionId, { filename: 'first.png' }),
+  );
+  await app.stored('grace', sessionId);
+  await app.stop('grace', sessionId);
+  const before = await app.sandbox('grace', sessionId);
+
+  const slow = await turn(app.origin, sessionId, {
+    parts: [{ type: 'text', text: 'slow' }],
+  });
+  assert.equal(slow.status, 202, await slow.clone().text());
+  await waitFor(async () => assert.equal((await app.prompts()).length, 1), {
+    signal: t.signal,
+  });
+  await received(
+    await upload(app.origin, sessionId, { filename: 'during.png' }),
+  );
+  const duringTurn = await app.sandbox('grace', sessionId);
+  await waitFor(
+    async () =>
+      assert.deepEqual(await turnStatuses(app.origin, sessionId), [
+        'completed',
+      ]),
+    { signal: t.signal },
+  );
+  await setTimeout(idleTimeoutMs * 3);
+
+  assert.equal(before.status, 'exited');
+  assert.deepEqual(duringTurn, before);
+  assert.deepEqual(await app.sandbox('grace', sessionId), before);
+});
+
+test("uploads to a brand-new session leave its sandbox to eve: the session's prewarm starts it once and its idle stop stops it, and later uploads and reads never start it again", async (t) => {
+  const idleTimeoutMs = 1000;
+  await using app = await served(t.signal, { idleTimeoutMs });
+  const sessionId = randomUUID();
+
+  const first = await received(
+    await upload(app.origin, sessionId, { filename: 'first.png' }),
+  );
+  const idle = await waitFor(
+    async () => {
+      const sandbox = await app.sandbox('grace', sessionId);
+      assert.equal(sandbox.status, 'exited');
+      return sandbox;
+    },
+    { signal: t.signal },
+  );
+  const second = await received(
+    await upload(app.origin, sessionId, { filename: 'second.png' }),
+  );
+  const read = await request(app.origin, new URL(first.url).pathname);
+  const readBytes = new Uint8Array(await read.arrayBuffer());
+  await setTimeout(idleTimeoutMs * 3);
+
+  assert.deepEqual(await app.sandbox('grace', sessionId), idle);
+  assert.equal(read.status, 200);
+  assert.deepEqual(readBytes, PNG_PIXEL);
+  assert.deepEqual(
+    [...(await app.stored('grace', sessionId)).keys()].toSorted(),
+    [first, second].map(({ path }) => posix.basename(path)).toSorted(),
   );
 });

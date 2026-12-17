@@ -3,11 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 
 import { synthesizeReminderMessage } from '@deepagents/context';
-import {
-  type ChatSandbox,
-  type SandboxContext,
-  type SandboxEnvironment,
-  SandboxNotFoundError,
+import type {
+  SandboxContext,
+  SandboxFilesEnvironment,
 } from '@deepagents/sandbox';
 import { type ConversationId, attachedUploads } from '@deepagents/sessions';
 
@@ -56,9 +54,11 @@ export interface UploadsOptions {
   /**
    * The environment `DeepagentsSandbox` runs the agent's sessions in: a
    * conversation's files go to the sandbox of the eve session behind it,
-   * which the session's id names (ADR 0005).
+   * which the session's id names (ADR 0005). The store reaches them through
+   * its `files`, so an upload or a read never starts the sandbox: the next
+   * turn that opens it finds them.
    */
-  readonly environment: SandboxEnvironment;
+  readonly environment: SandboxFilesEnvironment;
   /** Absolute sandbox directory that receives `<userId>/<chatId>/<fileId>` files. */
   readonly directory: string;
   /** The most bytes one upload may hold; `/info` advertises it, so a client refuses a larger file before it uploads. */
@@ -109,9 +109,15 @@ export interface Uploads {
   /** Media types the composer may upload, in the order the host named them. */
   readonly mediaTypes: readonly UploadMediaType[];
   readonly maxBytes: number;
-  /** Stores one file in the conversation's directory of the session's sandbox, which it creates when there is none. */
+  /**
+   * Stores one file in the conversation's directory of the session's
+   * sandbox, which it creates when there is none; never starts it.
+   */
   write(place: UploadPlace, upload: StoredUpload): Promise<WrittenUpload>;
-  /** `undefined` for a file id this store never writes, a missing file, and a session with no sandbox; never creates one. */
+  /**
+   * `undefined` for a file id this store never writes and a missing file.
+   * Never starts the sandbox; a session with none gets one, unstarted.
+   */
   read(place: UploadPlace, fileId: string): Promise<StoredUpload | undefined>;
   /**
    * The reminder that lists, for the model, the files a person's message
@@ -157,13 +163,8 @@ export function uploads(options: UploadsOptions): Uploads {
     async write(place, { data, mediaType }) {
       const fileId = `${randomUUID()}.${extensionByMediaType[mediaType]}`;
       const path = posix.join(scopeFor(directory, place.conversation), fileId);
-      // The sandbox `DeepagentsSandbox` gives the session: its id names it,
-      // and the conversation's person, the session's initiator, owns it.
-      await using sandbox = await environment.open({
-        chatId: place.sessionId,
-        userId: place.conversation.userId,
-      });
-      await sandbox.writeBinaryFile({ path, content: data });
+      await using files = await environment.files(sandboxChat(place));
+      await files.writeBinaryFile({ path, content: data });
       return { fileId, path };
     },
     async read(place, fileId) {
@@ -172,12 +173,8 @@ export function uploads(options: UploadsOptions): Uploads {
         extension === undefined ? undefined : mediaTypeByExtension[extension];
       if (mediaType === undefined) return undefined;
       const path = posix.join(scopeFor(directory, place.conversation), fileId);
-      await using sandbox = await resumed(environment, {
-        chatId: place.sessionId,
-        userId: place.conversation.userId,
-      });
-      if (sandbox === undefined) return undefined;
-      const bytes = await sandbox.readBinaryFile({ path });
+      await using files = await environment.files(sandboxChat(place));
+      const bytes = await files.readBinaryFile({ path });
       if (bytes === null) return undefined;
       return { data: new Uint8Array(bytes), mediaType };
     },
@@ -203,17 +200,12 @@ export function uploads(options: UploadsOptions): Uploads {
   };
 }
 
-/** The chat's existing sandbox; `undefined` when it has none, since a read never creates one. */
-async function resumed(
-  environment: SandboxEnvironment,
-  chat: SandboxContext,
-): Promise<ChatSandbox | undefined> {
-  try {
-    return await environment.resume(chat);
-  } catch (error) {
-    if (error instanceof SandboxNotFoundError) return undefined;
-    throw error;
-  }
+/**
+ * The sandbox `DeepagentsSandbox` gives the place's session: its id names
+ * it, and the conversation's person, the session's initiator, owns it.
+ */
+function sandboxChat(place: UploadPlace): SandboxContext {
+  return { chatId: place.sessionId, userId: place.conversation.userId };
 }
 
 /** How to read the attachments and what their markers mean, for the kinds the host accepts only. */
