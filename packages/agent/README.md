@@ -565,8 +565,6 @@ planner and researcher chats with mailbox-delivered findings),
 managed from the DevTool and launched into fresh root tasks),
 [`demo/zukhruf-group-chat`](../../demo/zukhruf-group-chat) (managed group-chat
 orchestration over a shared transcript),
-[`demo/zukhruf-whatsapp`](../../demo/zukhruf-whatsapp) (manager-free group
-notifications where specialists volunteer public replies),
 [`demo/zukhruf-dynamic-subagents`](../../demo/zukhruf-dynamic-subagents)
 (a code-defined root, plugin-contributed Markdown subagents, and a mounted
 skill discovered at startup).
