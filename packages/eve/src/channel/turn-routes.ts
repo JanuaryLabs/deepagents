@@ -53,11 +53,11 @@ const SESSION_TURN_CANCEL_ROUTE_PATH =
 const CANCEL_WAIT_MS = 10_000;
 
 const sessionParams = validate((payload) => ({
-  sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
+  sessionId: payload.params('sessionId', sessionIdSchema),
 }));
 const turnParams = validate((payload) => ({
-  sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
-  turnId: { select: payload.params.turnId, against: agentTurnIdSchema },
+  sessionId: payload.params('sessionId', sessionIdSchema),
+  turnId: payload.params('turnId', agentTurnIdSchema),
 }));
 
 export function turnRoutes(host: ChannelHost) {
@@ -75,8 +75,8 @@ export function turnRoutes(host: ChannelHost) {
   app.post(
     SESSION_ROUTE_PATH,
     validate('application/json', (payload) => ({
-      body: { select: payload.body, against: turnBodySchema },
-      sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
+      body: payload.body(turnBodySchema),
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const { body, sessionId } = context.var.input;

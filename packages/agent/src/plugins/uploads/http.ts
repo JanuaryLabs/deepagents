@@ -99,14 +99,8 @@ function uploadRoutes(uploads: Uploads, maxBytes: number) {
       },
     }),
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
-      name: {
-        select: payload.headers[UPLOAD_FILENAME_HEADER],
-        against: uploadFilenameSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
+      name: payload.headers(UPLOAD_FILENAME_HEADER, uploadFilenameSchema),
     })),
     async (context) => {
       const { sessionId, name } = context.var.input;
@@ -154,10 +148,7 @@ function uploadRoutes(uploads: Uploads, maxBytes: number) {
     ['GET', 'HEAD'],
     SESSION_UPLOAD_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const { sessionId } = context.var.input;

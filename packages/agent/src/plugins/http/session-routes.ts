@@ -43,10 +43,7 @@ export function sessionRoutes(
   app.get(
     HISTORY_ROUTE_PATH,
     validate((payload) => ({
-      archived: {
-        select: payload.query.archived,
-        against: historyArchivedSchema,
-      },
+      archived: payload.query('archived', historyArchivedSchema),
     })),
     async (context) =>
       context.json(
@@ -64,10 +61,7 @@ export function sessionRoutes(
   app.delete(
     SESSION_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       await runtime.deleteSession({
@@ -81,10 +75,7 @@ export function sessionRoutes(
   app.post(
     SESSION_ARCHIVE_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const conversation = {
@@ -103,10 +94,7 @@ export function sessionRoutes(
   app.post(
     SESSION_UNARCHIVE_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const conversation = {
@@ -128,14 +116,8 @@ export function sessionRoutes(
   app.post(
     SESSION_TITLE_ROUTE_PATH,
     validate('application/json', (payload) => ({
-      body: {
-        select: payload.body,
-        against: titleBodySchema,
-      },
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      body: payload.body(titleBodySchema),
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const { body, sessionId } = context.var.input;

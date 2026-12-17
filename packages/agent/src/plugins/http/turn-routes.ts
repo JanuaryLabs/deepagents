@@ -41,10 +41,7 @@ export function turnRoutes(runtime: HttpRuntime) {
   app.get(
     SESSION_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const { sessionId } = context.var.input;
@@ -63,14 +60,8 @@ export function turnRoutes(runtime: HttpRuntime) {
   app.post(
     SESSION_ROUTE_PATH,
     validate('application/json', (payload) => ({
-      body: {
-        select: payload.body,
-        against: turnBodySchema,
-      },
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      body: payload.body(turnBodySchema),
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const { body, sessionId } = context.var.input;
@@ -118,14 +109,8 @@ export function turnRoutes(runtime: HttpRuntime) {
   app.get(
     SESSION_TURN_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
-      turnId: {
-        select: payload.params.turnId,
-        against: agentTurnIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
+      turnId: payload.params('turnId', agentTurnIdSchema),
     })),
     async (context) => {
       const { sessionId, turnId } = context.var.input;
@@ -146,14 +131,8 @@ export function turnRoutes(runtime: HttpRuntime) {
   app.post(
     SESSION_TURN_CANCEL_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
-      turnId: {
-        select: payload.params.turnId,
-        against: agentTurnIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
+      turnId: payload.params('turnId', agentTurnIdSchema),
     })),
     async (context) => {
       const { sessionId, turnId } = context.var.input;
@@ -176,10 +155,7 @@ export function turnRoutes(runtime: HttpRuntime) {
   app.post(
     SESSION_CANCEL_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const { sessionId } = context.var.input;
@@ -202,10 +178,7 @@ export function turnRoutes(runtime: HttpRuntime) {
   app.get(
     SESSION_STREAM_ROUTE_PATH,
     validate((payload) => ({
-      sessionId: {
-        select: payload.params.sessionId,
-        against: sessionIdSchema,
-      },
+      sessionId: payload.params('sessionId', sessionIdSchema),
     })),
     async (context) => {
       const { sessionId } = context.var.input;

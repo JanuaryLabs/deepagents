@@ -151,11 +151,8 @@ function scheduleRoutes(schedules: Schedules) {
     TASKS_PATH,
     limitBody,
     validate('application/json', (payload) => ({
-      body: { select: payload.body, against: createBodySchema },
-      idempotencyKey: {
-        select: payload.headers['idempotency-key'],
-        against: idempotencyKeySchema,
-      },
+      body: payload.body(createBodySchema),
+      idempotencyKey: payload.headers('idempotency-key', idempotencyKeySchema),
     })),
     async (context) => {
       const { body, idempotencyKey } = context.var.input;
@@ -214,11 +211,8 @@ function scheduleRoutes(schedules: Schedules) {
   app.post(
     `${TASK_PATH}/run`,
     validate((payload) => ({
-      taskId: { select: payload.params.taskId, against: scheduleIdSchema },
-      idempotencyKey: {
-        select: payload.headers['idempotency-key'],
-        against: idempotencyKeySchema,
-      },
+      taskId: payload.params('taskId', scheduleIdSchema),
+      idempotencyKey: payload.headers('idempotency-key', idempotencyKeySchema),
     })),
     async (context) => {
       const { idempotencyKey, taskId } = context.var.input;
@@ -245,8 +239,8 @@ function scheduleRoutes(schedules: Schedules) {
     TASK_PATH,
     limitBody,
     validate('application/json', (payload) => ({
-      body: { select: payload.body, against: updateBodySchema },
-      taskId: { select: payload.params.taskId, against: scheduleIdSchema },
+      body: payload.body(updateBodySchema),
+      taskId: payload.params('taskId', scheduleIdSchema),
     })),
     async (context) => {
       const { body, taskId } = context.var.input;
@@ -323,11 +317,11 @@ function scheduleRoutes(schedules: Schedules) {
 }
 
 const taskIdInput = validate((payload) => ({
-  taskId: { select: payload.params.taskId, against: scheduleIdSchema },
+  taskId: payload.params('taskId', scheduleIdSchema),
 }));
 
 const runIdInput = validate((payload) => ({
-  runId: { select: payload.params.runId, against: scheduleIdSchema },
+  runId: payload.params('runId', scheduleIdSchema),
 }));
 
 function toExecutionConfig(target: ScheduleTarget): ScheduleExecutionConfig {
