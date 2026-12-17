@@ -197,13 +197,11 @@ import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { Client, SessionStreamEvent } from 'eve/client';
 import type pg from 'pg';
 
-import type { PostgresContextStore } from '@deepagents/context';
 import type {
   AgentHistoryItem,
   AgentThread,
   ConversationId,
   ConversationStatusEvent,
-  PostgresDeletedConversationStore,
   SessionRead,
   SessionTurnStatus,
 } from '@deepagents/sessions';
@@ -255,20 +253,17 @@ export function turnActivity(
 ): TurnActivity | undefined;
 
 export interface SessionMirrorOptions {
-  /** A host pool on the world's database: the registry, lines, turns, feed, the leader lock and the runs' retention. Never ended here. */
+  /** A host pool on the world's database: the registry, lines, turns, feed, the chat store, the tombstones, the leader lock and the runs' retention. Never ended here. */
   readonly pool: pg.Pool;
   readonly client: Client;
-  /** On the pool's database: each line's projection commits in the line's transaction. */
-  readonly store: PostgresContextStore;
-  readonly tombstones: PostgresDeletedConversationStore;
-  /** Default: `public`. */
+  /** Of the mirror's tables, the chat store's, the tombstones' and the lock's sequence. Default: `public`. */
   readonly schema?: string;
 }
 
 export class SessionMirror implements AsyncDisposable {
-  /** The mirror's tables; the host applies it with `rows: 'keep'`, with `PostgresStore.install` of `@zukhruf/mutex/postgres`. */
+  /** The mirror's tables; the host applies it with `rows: 'keep'`, with `PostgresContextStore.declaration` and `PostgresDeletedConversationStore.declaration` of the same schema and `PostgresStore.install` of `@zukhruf/mutex/postgres`. */
   static declaration(schema?: string): PostgresDeclaration;
-  /** Checks the schema (no DDL) and opens the mirror. */
+  /** Checks the schema (no DDL) and opens the mirror, its chat store and its tombstones on the pool, in that order. Disposal stops `run` and every subscription; the pool stays open. */
   static open(options: SessionMirrorOptions): Promise<SessionMirror>;
   /** Before the first send: writes the root's `AgentThread` and follows the session's lines from line 0. Throws `ConversationNotFoundError` for a deleted chat id. */
   register(root: {
@@ -515,7 +510,7 @@ export class MessageIdReusedError extends Error {
 // agent/channels/deepagents.ts
 export default deepagentsChannel({
   pool,
-  mirror: async () => SessionMirror.open({ pool, client, store, tombstones }),
+  mirror: () => SessionMirror.open({ pool, client }),
   client,
   marks: regenerateMarks({ pool }),
   auth: [jwtHmac(jwt)],
@@ -944,7 +939,7 @@ The plan's risks R1-R10, tightened by this paper's reading of eve 1.16.0, and th
 | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | zukhruf-simple demo                                                                         | world, sandbox, mirror, channel, regenerate                                                    | 7 (after 4b)                                                       |
 | durable-turns, research-bot, group-chat, self-extending-agent-tree, dynamic-subagents demos | world, sandbox, mirror, channel, regenerate and team                                           | 7 (after 5)                                                        |
-| schedules demo                                                                              | the above and schedules                                                                        | 7 (after 6)                                                        |
+| schedules demo                                                                              | world, mirror, channel, regenerate, schedules (eve's own just-bash sandbox)                    | 7 (moved, e7bc5dbe)                                                |
 | whatsapp demo                                                                               | world, instructions                                                                            | 7 (moved, 27b3ad39)                                                |
 | devtool                                                                                     | mirror (history), eve OTel (traces), schedules                                                 | 8                                                                  |
 | dynamic-subagents, finetuning, factory                                                      | world, channel; finetuning eve's MCP connections, no wrapper; factory uploads                  | 9                                                                  |

@@ -14,7 +14,7 @@ import { z } from 'zod';
 
 import {
   type ChatInfo,
-  type PostgresContextStore,
+  PostgresContextStore,
   PostgresStoreDatabase,
   type PostgresTransaction,
 } from '@deepagents/context';
@@ -31,7 +31,7 @@ import {
   type ConversationStatusEvent,
   type ConversationStatusFacts,
   EmptySessionTitleError,
-  type PostgresDeletedConversationStore,
+  PostgresDeletedConversationStore,
   type SessionRead,
   type SessionTurnStatus,
   TurnNotFoundError,
@@ -118,15 +118,11 @@ const feedRow = z.object({
 });
 
 export interface SessionMirrorOptions {
-  /** A host pool on the world's database: the mirror's tables, its leader lock and the runs' retention. Never ended here. */
+  /** A host pool on the world's database: the mirror's tables, the chat store each session is projected into, the sessions' tombstones, its leader lock and the runs' retention. Never ended here. */
   readonly pool: pg.Pool;
   /** Reads each session's stream, with credentials that reach every session. */
   readonly client: Client;
-  /** The chat store each session is projected into, on the pool's database: the projection commits in each line's transaction. */
-  readonly store: PostgresContextStore;
-  /** Sessions' tombstones, on the pool's database: a deleted chat is neither registered nor projected again. */
-  readonly tombstones: PostgresDeletedConversationStore;
-  /** The schema of the mirror's tables and of the leader lock's sequence. Default: `public`. */
+  /** The schema of the mirror's tables, the chat store's, the tombstones' and the leader lock's sequence. Default: `public`. */
   readonly schema?: string;
 }
 
@@ -196,15 +192,19 @@ export class SessionMirror implements AsyncDisposable {
   readonly #channel: string;
   readonly #closing = new AbortController();
 
-  private constructor(
-    options: SessionMirrorOptions,
-    database: PostgresStoreDatabase,
-    mutex: Mutex,
-  ) {
-    this.#pool = options.pool;
-    this.#client = options.client;
-    this.#store = options.store;
-    this.#tombstones = options.tombstones;
+  private constructor(parts: {
+    readonly pool: pg.Pool;
+    readonly client: Client;
+    readonly store: PostgresContextStore;
+    readonly tombstones: PostgresDeletedConversationStore;
+    readonly database: PostgresStoreDatabase;
+    readonly mutex: Mutex;
+  }) {
+    const { pool, client, store, tombstones, database, mutex } = parts;
+    this.#pool = pool;
+    this.#client = client;
+    this.#store = store;
+    this.#tombstones = tombstones;
     this.#database = database;
     this.#mutex = mutex;
     this.#channel = `eve_mirror_feed:${database.schema}`;
@@ -212,26 +212,45 @@ export class SessionMirror implements AsyncDisposable {
 
   /**
    * The mirror's tables in `schema`. The host applies it with `rows: 'keep'`,
-   * and runs `PostgresStore.install` of `@zukhruf/mutex/postgres` on the same
-   * schema, before the mirror opens.
+   * with `PostgresContextStore.declaration` and
+   * `PostgresDeletedConversationStore.declaration` of the same schema, and runs
+   * `PostgresStore.install` of `@zukhruf/mutex/postgres` on it, before the
+   * mirror opens.
    */
   static declaration(schema = 'public'): PostgresDeclaration {
     return declaration(schema);
   }
 
-  /** Opens the mirror. Throws `SchemaDriftError` when the schema does not hold its tables or the lock's sequence; runs no DDL. */
+  /**
+   * Opens the mirror with its chat store and tombstones on the pool and
+   * schema. Throws `SchemaDriftError` when the schema does not hold the
+   * mirror's tables, the chat store's, the tombstones' or the lock's sequence;
+   * runs no DDL.
+   */
   static async open(options: SessionMirrorOptions): Promise<SessionMirror> {
-    const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(
-      new NodePostgresQueryable(options.pool),
-    );
-    const store = await PostgresStore.open({
-      connect: () => options.pool.connect(),
-      schema: database.schema,
+    const { pool, client } = options;
+    const database = new PostgresStoreDatabase(pool, options.schema);
+    const { schema } = database;
+    await declaration(schema).check(new NodePostgresQueryable(pool));
+    const store = await PostgresContextStore.open({ pool, schema });
+    const tombstones = await PostgresDeletedConversationStore.open({
+      pool,
+      schema,
+    });
+    const lock = await PostgresStore.open({
+      connect: () => pool.connect(),
+      schema,
       heartbeatInterval: 5_000,
       clock: globalThis,
     });
-    return new SessionMirror(options, database, new Mutex(store));
+    return new SessionMirror({
+      pool,
+      client,
+      store,
+      tombstones,
+      database,
+      mutex: new Mutex(lock),
+    });
   }
 
   /**

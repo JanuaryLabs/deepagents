@@ -40,13 +40,8 @@ export async function mirrorPool(connectionString: string) {
   });
 }
 
-export async function openMirror(pool: pg.Pool, client: Client) {
-  return SessionMirror.open({
-    pool,
-    client,
-    store: await PostgresContextStore.open({ pool }),
-    tombstones: await PostgresDeletedConversationStore.open({ pool }),
-  });
+export function openMirror(pool: pg.Pool, client: Client) {
+  return SessionMirror.open({ pool, client });
 }
 
 export function eveClient(origin: string) {

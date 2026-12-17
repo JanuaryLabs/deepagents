@@ -2,11 +2,9 @@ import { httpBasic } from 'eve/channels/auth';
 import { Client } from 'eve/client';
 import pg from 'pg';
 
-import { PostgresContextStore } from '@deepagents/context';
 import { deepagentsChannel } from '@deepagents/eve/channel';
 import { SessionMirror } from '@deepagents/eve/mirror';
 import { regenerateMarks } from '@deepagents/eve/regenerate';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 
 /*
  * Copy (strike 3) of test/channel-fixture/agent/channels/deepagents.ts, which
@@ -32,13 +30,7 @@ const operator = new Client({
 
 export default deepagentsChannel({
   pool,
-  mirror: async () =>
-    SessionMirror.open({
-      pool,
-      client: operator,
-      store: await PostgresContextStore.open({ pool }),
-      tombstones: await PostgresDeletedConversationStore.open({ pool }),
-    }),
+  mirror: () => SessionMirror.open({ pool, client: operator }),
   client: operator,
   marks: regenerateMarks({ pool }),
   auth: [

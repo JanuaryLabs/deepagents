@@ -1,10 +1,8 @@
 import { httpBasic } from 'eve/channels/auth';
 import { Client } from 'eve/client';
 
-import { PostgresContextStore } from '@deepagents/context';
 import { deepagentsChannel } from '@deepagents/eve/channel';
 import { SessionMirror } from '@deepagents/eve/mirror';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 
 import { pool } from '../lib/database.ts';
 import { marks } from '../lib/marks.ts';
@@ -20,13 +18,7 @@ const client = new Client({
 /** The person's chats, on today's session routes; every schedule occurrence starts a new one for its creator. */
 export default deepagentsChannel({
   pool,
-  mirror: async () =>
-    SessionMirror.open({
-      pool,
-      client,
-      store: await PostgresContextStore.open({ pool }),
-      tombstones: await PostgresDeletedConversationStore.open({ pool }),
-    }),
+  mirror: () => SessionMirror.open({ pool, client }),
   client,
   marks,
   auth: [

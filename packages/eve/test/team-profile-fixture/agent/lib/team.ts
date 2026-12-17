@@ -5,11 +5,10 @@ import pMemoize from 'p-memoize';
 import pg from 'pg';
 import { z } from 'zod';
 
-import { PostgresContextStore, role } from '@deepagents/context';
+import { role } from '@deepagents/context';
 import { SessionMirror } from '@deepagents/eve/mirror';
 import { teamChannel, teamProfiles, teamTools } from '@deepagents/eve/team';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 import { PostgresMailboxStore, Team, WaitBounds } from '@deepagents/team';
 
 import { scripted } from './model.ts';
@@ -22,7 +21,7 @@ const pool = new pg.Pool({
   application_name: `eve-team-profile-${env.PORT}`,
 });
 
-const mirror = pMemoize(async () =>
+const mirror = pMemoize(() =>
   SessionMirror.open({
     pool,
     client: new Client({
@@ -31,8 +30,6 @@ const mirror = pMemoize(async () =>
         basic: { username: 'test', password: env.TEST_EVE_PASSWORD ?? '' },
       },
     }),
-    store: await PostgresContextStore.open({ pool }),
-    tombstones: await PostgresDeletedConversationStore.open({ pool }),
   }),
 );
 

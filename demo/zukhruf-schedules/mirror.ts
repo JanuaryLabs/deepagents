@@ -1,9 +1,7 @@
 import { Client } from 'eve/client';
 import pg from 'pg';
 
-import { PostgresContextStore } from '@deepagents/context';
 import { SessionMirror } from '@deepagents/eve/mirror';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 
 import { operator } from './agent/lib/operator.ts';
 
@@ -24,12 +22,7 @@ process.once('SIGINT', () => stopping.abort());
 process.once('SIGTERM', () => stopping.abort());
 
 try {
-  await using mirror = await SessionMirror.open({
-    pool,
-    client,
-    store: await PostgresContextStore.open({ pool }),
-    tombstones: await PostgresDeletedConversationStore.open({ pool }),
-  });
+  await using mirror = await SessionMirror.open({ pool, client });
   console.log('mirror running');
   await mirror.run(stopping.signal);
 } finally {
