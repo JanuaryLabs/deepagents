@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type pg from 'pg';
 import { z } from 'zod';
 
 import { PostgresContextStore } from '@deepagents/context';
@@ -1107,6 +1108,33 @@ async function ownerFeed(
   };
 }
 
+/**
+ * Runs `assertion` on the feed `received`; when it throws, rethrows with the
+ * rows received and `userId`'s rows in the mirror's feed table, in the
+ * (xid, id) order the feed reads them, in the error message, so every reporter
+ * prints them (#8945).
+ */
+async function withFeedEvidence(
+  pool: pg.Pool,
+  userId: string,
+  received: readonly OwnerFeedEvent[],
+  assertion: (received: readonly OwnerFeedEvent[]) => void,
+) {
+  try {
+    assertion(received);
+  } catch (error) {
+    const { rows } = await pool.query(
+      `SELECT xid::text, id::text, event FROM public.eve_mirror_feed
+        WHERE event->'conversation'->>'userId' = $1 ORDER BY xid, id`,
+      [userId],
+    );
+    throw new Error(
+      `${Error.isError(error) ? error.message : String(error)}\nreceived: ${JSON.stringify(received)}\nfeed table: ${JSON.stringify(rows)}`,
+      { cause: error },
+    );
+  }
+}
+
 test('GET /events tells each owner, after ready, of their own sessions only: a rename, an archive, an unarchive, the turn status and a delete', async (t) => {
   await using app = await served(t.signal);
   const sessionId = randomUUID();
@@ -1170,35 +1198,37 @@ test('GET /events tells each owner, after ready, of their own sessions only: a r
   const seen = await graceFeed.until((read) =>
     read.some((event) => event.lifecycle === 'deleted'),
   );
-  assert.deepEqual(
-    seen.filter((event) => event.status === undefined),
-    [
-      { type: 'ready' },
-      {
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        title: 'Renamed',
-      },
-      {
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        lifecycle: 'archived',
-      },
-      {
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        lifecycle: 'unarchived',
-      },
-      {
-        type: 'change',
-        resource: 'conversation',
-        id: sessionId,
-        lifecycle: 'deleted',
-      },
-    ],
+  await withFeedEvidence(app.pool, 'grace', seen, (received) =>
+    assert.deepEqual(
+      received.filter((event) => event.status === undefined),
+      [
+        { type: 'ready' },
+        {
+          type: 'change',
+          resource: 'conversation',
+          id: sessionId,
+          title: 'Renamed',
+        },
+        {
+          type: 'change',
+          resource: 'conversation',
+          id: sessionId,
+          lifecycle: 'archived',
+        },
+        {
+          type: 'change',
+          resource: 'conversation',
+          id: sessionId,
+          lifecycle: 'unarchived',
+        },
+        {
+          type: 'change',
+          resource: 'conversation',
+          id: sessionId,
+          lifecycle: 'deleted',
+        },
+      ],
+    ),
   );
   const statuses = seen
     .slice(
