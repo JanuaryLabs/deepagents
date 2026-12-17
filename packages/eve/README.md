@@ -810,7 +810,7 @@ export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(options: {
   readonly schema?: string;
 }): DynamicSentinel<DynamicToolResult, DynamicContext>;
 
-/** The eve dynamic that hands an agent its queued mail at the start of its next turn, as one user message; an idle agent is never woken. */
+/** The eve dynamic that hands an agent the queue-only mail that reached it before each model call, as one user message at that point of the history (Codex's pending input); mail that lands after the turn's last model call waits for the next turn, and an idle agent is never woken. */
 export function teamInstructions(options: {
   readonly mirror: () => Promise<SessionMirror>;
   readonly mailbox: () => Promise<PostgresMailboxStore>;

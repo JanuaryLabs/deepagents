@@ -10,7 +10,8 @@ import { MockLanguageModelV4 } from 'ai/test';
  * The test's models, copied over `agent/lib/models.ts` before `eve build`.
  * The root answers `Research: <query>` by spawning a planner and `Report` by
  * listing the mail its turn was handed; the planner spawns three researchers,
- * one per angle; each researcher sends its finding to `/root` and answers it
+ * one per angle, and reasons over each mail its model calls are handed while
+ * it runs; each researcher sends its finding to `/root` and answers it
  * to the planner. The researcher stands in for `openai.responses`, so eve
  * offers it OpenAI's hosted `web_search`, and it refuses to run without it.
  */
@@ -53,40 +54,63 @@ function call(
   ];
 }
 
-function texts(prompt: LanguageModelV4Prompt): string[] {
-  return prompt.flatMap((message) =>
-    message.role === 'user'
-      ? [
-          message.content
-            .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-            .join(''),
-        ]
-      : [],
+function text(message: LanguageModelV4Prompt[number]): string {
+  return message.role === 'user'
+    ? message.content
+        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+        .join('')
+    : '';
+}
+
+/**
+ * Whether a user message is queue-only mail the team handed the turn: one or
+ * more envelopes of a type that never starts a turn. A NEW_TASK envelope is a
+ * child's turn input.
+ */
+function isMail(message: LanguageModelV4Prompt[number]): boolean {
+  return (
+    message.role === 'user' &&
+    /^Message Type: (?:MESSAGE|FINAL_ANSWER)\n/.test(text(message))
+  );
+}
+
+/**
+ * Where the turn's input sits: the last user message that is not mail, since
+ * mail joins the history ahead of the input on a turn's first model call and
+ * after the latest tool result on later ones.
+ */
+function inputAt(prompt: LanguageModelV4Prompt): number {
+  return prompt.findLastIndex(
+    (message) => message.role === 'user' && !isMail(message),
   );
 }
 
 /** The turn's input; a NEW_TASK envelope carries its task after `Payload:`. */
 function input(prompt: LanguageModelV4Prompt): string {
-  const text = texts(prompt).at(-1) ?? '';
-  const payload = text.indexOf('Payload:\n');
-  return payload === -1 ? text : text.slice(payload + 'Payload:\n'.length);
+  const at = inputAt(prompt);
+  const asked = at === -1 ? '' : text(prompt[at]);
+  const payload = asked.indexOf('Payload:\n');
+  return payload === -1 ? asked : asked.slice(payload + 'Payload:\n'.length);
 }
 
 /** How many tool results this turn has had. */
 function results(prompt: LanguageModelV4Prompt): number {
-  const turnStart = prompt.findLastIndex((message) => message.role === 'user');
-  return prompt.slice(turnStart).filter((message) => message.role === 'tool')
-    .length;
+  return prompt
+    .slice(inputAt(prompt))
+    .filter((message) => message.role === 'tool').length;
 }
 
-/** Each mail envelope handed to this turn, as `<sender> <type>: <payload>`, sorted. */
+/** Each mail envelope handed to this model call, as `<sender> <type>: <payload>`, sorted. */
 function mail(prompt: LanguageModelV4Prompt): string[] {
-  const turnStart = prompt.findLastIndex(
-    (message) => message.role === 'assistant',
-  );
-  return texts(prompt.slice(turnStart + 1, -1))
-    .flatMap((text) => [
-      ...text.matchAll(
+  const handedFrom =
+    prompt.findLastIndex(
+      (message) => message.role === 'assistant' || message.role === 'tool',
+    ) + 1;
+  return prompt
+    .slice(handedFrom)
+    .filter(isMail)
+    .flatMap((message) => [
+      ...text(message).matchAll(
         /Message Type: (?<type>\w+)\nTask name: .+\nSender: (?<sender>.+)\nPayload:\n(?<payload>.+)/g,
       ),
     ])
@@ -97,8 +121,23 @@ function mail(prompt: LanguageModelV4Prompt): string[] {
     .sort();
 }
 
+/** The model's reasoning over the mail handed to this call, one line per envelope, ahead of its answer. */
+function reading(
+  prompt: LanguageModelV4Prompt,
+  answer: LanguageModelV4StreamPart[],
+): LanguageModelV4StreamPart[] {
+  const handed = mail(prompt);
+  if (handed.length === 0) return answer;
+  return [
+    { type: 'reasoning-start', id: 'reasoning-1' },
+    { type: 'reasoning-delta', id: 'reasoning-1', delta: handed.join('\n') },
+    { type: 'reasoning-end', id: 'reasoning-1' },
+    ...answer,
+  ];
+}
+
 function root({ prompt }: LanguageModelV4CallOptions) {
-  if (prompt.at(-1)?.role === 'tool') {
+  if (results(prompt) > 0) {
     return reply('Planning and research are running in the background.');
   }
   const asked = input(prompt);
@@ -120,14 +159,17 @@ function planner({ prompt }: LanguageModelV4CallOptions) {
   const dispatched = results(prompt);
   if (dispatched < 3) {
     const angle = dispatched + 1;
-    return call(prompt, 'spawn_agent', {
-      agent_type: 'researcher',
-      task_name: `source-${angle}`,
-      message: `Angle ${angle}: ${query}`,
-      fork_turns: 'none',
-    });
+    return reading(
+      prompt,
+      call(prompt, 'spawn_agent', {
+        agent_type: 'researcher',
+        task_name: `source-${angle}`,
+        message: `Angle ${angle}: ${query}`,
+        fork_turns: 'none',
+      }),
+    );
   }
-  return reply(`Dispatched three angles on: ${query}`);
+  return reading(prompt, reply(`Dispatched three angles on: ${query}`));
 }
 
 function researcher({ prompt, tools = [] }: LanguageModelV4CallOptions) {

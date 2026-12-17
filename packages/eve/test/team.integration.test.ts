@@ -144,17 +144,16 @@ test('the Codex verbs run through the team tools on two eve processes: spawn, wa
     ),
     { task_name: '/root/a' },
   );
+  // The child's final answer joins the wait's turn after the tool's result,
+  // so the model answers its `napped` (with `ok`) in that turn.
+  assert.equal(await ask(cmd('wait_agent', { timeout_ms: 30_000 })), 'ok');
   assert.deepEqual(
-    result(await ask(cmd('wait_agent', { timeout_ms: 30_000 }))),
-    {
-      message: 'Wait completed.',
-      timed_out: false,
-    },
+    (await facts(origin, session.id))
+      .filter((fact) => fact.type === 'call.settled')
+      .at(-1)?.data.output,
+    { message: 'Wait completed.', timed_out: false },
   );
-  assert.equal(
-    await ask('inbox'),
-    'Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/a\nPayload:\nnapped',
-  );
+  assert.equal(await ask('inbox'), 'empty');
   assert.deepEqual(result(await ask(cmd('wait_agent', { timeout_ms: 100 }))), {
     message: 'Wait timed out.',
     timed_out: true,
@@ -235,6 +234,68 @@ test('the Codex verbs run through the team tools on two eve processes: spawn, wa
     result(await ask(cmd('interrupt_agent', { target: 'nobody' }))),
     { previous_status: 'not_found' },
   );
+});
+
+test("mail that lands while an agent's turn runs reaches that turn's next model call, as Codex's pending input does: the child reads its parent's message mid-nap, the parent its child's final answer mid-wait, and neither is handed over again", async (t) => {
+  await using team = await teamApp(t.signal);
+  const { origin } = team.first;
+  const { session, conversation } = await rootSession(
+    team.client,
+    team.mirror,
+    'same-turn',
+  );
+  const ask = (text: string) => turn(origin, session, text, t.signal);
+
+  assert.deepEqual(
+    result(
+      await ask(
+        cmd('spawn_agent', {
+          agent_type: 'worker',
+          task_name: 'a',
+          message: 'nap 5000',
+          fork_turns: 'none',
+        }),
+      ),
+    ),
+    { task_name: '/root/a' },
+  );
+  const child = await waitFor(
+    async () => {
+      const members = await team.mirror.members(
+        await team.mirror.thread(session.id),
+      );
+      const a = members.find((member) => member.path.toString() === '/root/a');
+      assert.ok(a);
+      return a.conversation;
+    },
+    { signal: t.signal },
+  );
+  // The child's one call is its nap: past it, the child's turn is running.
+  await waitFor(
+    async () =>
+      assert.ok(
+        (await facts(origin, child.chatId)).some(
+          (fact) => fact.type === 'call.started',
+        ),
+      ),
+    { signal: t.signal, interval: 10 },
+  );
+
+  // The child, still napping, answers the message's `echo echo got it` with
+  // `echo got it`; the parent, still waiting, answers that final answer's
+  // `echo got it` with `got it`.
+  assert.equal(
+    result(
+      await ask(
+        cmd('send_message', { target: 'a', message: 'echo echo got it' }),
+      ),
+    ),
+    '',
+  );
+  assert.equal(await ask(cmd('wait_agent', { timeout_ms: 30_000 })), 'got it');
+  assert.equal(await team.mailbox.hasPending(conversation), false);
+  assert.equal(await team.mailbox.hasPending(child), false);
+  assert.equal(await ask('inbox'), 'empty');
 });
 
 test('a spawned child runs only once its lineage is in the mirror, however long the registration takes (race 1)', async (t) => {

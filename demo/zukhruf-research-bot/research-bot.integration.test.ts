@@ -1,6 +1,6 @@
 import { Command, ExitError } from '@zukhruf/process';
 import { waitFor } from '@zukhruf/testing/async';
-import { type UIMessage, isTextUIPart } from 'ai';
+import { type UIMessage, isReasoningUIPart, isTextUIPart } from 'ai';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { z } from 'zod';
 
+import { PostgresContextStore } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import { PostgresMailboxStore } from '@deepagents/team';
 
@@ -60,10 +61,12 @@ async function served(signal: AbortSignal) {
     });
     resources.defer(() => pool.end());
     const mailbox = await PostgresMailboxStore.open({ pool });
+    const chats = await PostgresContextStore.open({ pool });
     const moved = resources.move();
     return {
       origin,
       mailbox,
+      chats,
       [Symbol.asyncDispose]: () => moved.disposeAsync(),
     };
   } catch (error) {
@@ -107,6 +110,20 @@ async function chat(origin: string, chatId: string) {
     .messages.map((message) => [message.role, text(message)]);
 }
 
+/**
+ * Each line a team child reasoned in its chat, as the mirror holds it; the
+ * person's `GET /session/:chatId` reads root chats only.
+ */
+async function reasoned(store: PostgresContextStore, chatId: string) {
+  return (await store.getMessages(chatId)).flatMap(({ data }) =>
+    z
+      .custom<UIMessage>()
+      .parse(data)
+      .parts.filter(isReasoningUIPart)
+      .flatMap((part) => part.text.split('\n')),
+  );
+}
+
 /** The subagents of the chat as `GET /history` lists them to the person. */
 async function children(origin: string, chatId: string) {
   const response = await fetch(`${origin}/history`, {
@@ -137,7 +154,7 @@ async function send(origin: string, chatId: string, message: string) {
 }
 
 test(
-  "a research query spawns a planner in its own chat, the planner spawns three researchers, each researcher's finding reaches the planner's mailbox and the root, and the root reports the findings on the person's next turn",
+  "a research query spawns a planner in its own chat, the planner spawns three researchers, each researcher's finding reaches the planner once, mid-turn or in its mailbox, and reaches the root, and the root reports the findings on the person's next turn",
   { timeout: 600_000 },
   async (t) => {
     await using app = await served(t.signal);
@@ -181,22 +198,27 @@ test(
 
     const plan = tree.find(({ path }) => path === '/root/plan');
     assert.ok(plan);
-    const plannerMail = await app.mailbox.drain({
+    // A finding that settles before the planner's last model call is handed
+    // to that call, as Codex drains pending input before each sampling
+    // request; one that settles later waits in the mailbox for the planner's
+    // next turn. Either way it reaches the planner once.
+    const handedMidTurn = await reasoned(app.chats, plan.chatId);
+    const leftForNextTurn = await app.mailbox.drain({
       chatId: plan.chatId,
       userId: person.username,
     });
     assert.deepEqual(
-      plannerMail
-        .map(({ type, metadata, content }) => [
-          type,
-          metadata?.authorPath,
-          content,
-        ])
-        .sort(),
       [
-        ['FINAL_ANSWER', '/root/plan/source-1', 'Finding 1: grid storage'],
-        ['FINAL_ANSWER', '/root/plan/source-2', 'Finding 2: grid storage'],
-        ['FINAL_ANSWER', '/root/plan/source-3', 'Finding 3: grid storage'],
+        ...handedMidTurn,
+        ...leftForNextTurn.map(
+          ({ type, metadata, content }) =>
+            `${String(metadata?.authorPath)} ${type}: ${content}`,
+        ),
+      ].sort(),
+      [
+        '/root/plan/source-1 FINAL_ANSWER: Finding 1: grid storage',
+        '/root/plan/source-2 FINAL_ANSWER: Finding 2: grid storage',
+        '/root/plan/source-3 FINAL_ANSWER: Finding 3: grid storage',
       ],
     );
 
