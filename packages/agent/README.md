@@ -557,8 +557,6 @@ The trace then reads: the request's `SERVER` span → `send` (`PRODUCER`) →
 Runnable end-to-end showcases live in
 [`demo/zukhruf-simple`](../../demo/zukhruf-simple) (the smallest complete
 deployable unit),
-[`demo/zukhruf-group-chat`](../../demo/zukhruf-group-chat) (managed group-chat
-orchestration over a shared transcript),
 [`demo/zukhruf-dynamic-subagents`](../../demo/zukhruf-dynamic-subagents)
 (a code-defined root, plugin-contributed Markdown subagents, and a mounted
 skill discovered at startup).

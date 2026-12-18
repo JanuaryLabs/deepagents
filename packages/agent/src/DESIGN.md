@@ -1530,8 +1530,9 @@ the full Node+Postgres and Durable Object platform bundles.
   through the existing `uploadDirectory` option; proven over docker, microsandbox + virtual).
 - `instructions.ts` — `defineInstructions(...fragments) => fragments`.
 - `runtime/plugin/plugin-agents.ts` — snapshots each plugin's immediate Markdown agent files during
-  host initialization. Agent frontmatter accepts `name`, `description`, and a `skills` list;
-  instructions remain the Markdown body.
+  host initialization. Each file is parsed by `@deepagents/context`'s `parseAgentFile` (Claude Code's subagent format:
+  `name`, `description`, a `skills` list, the Markdown body as instructions; other fields ignored,
+  `tools`/`disallowedTools`/`permissionMode` refused; the filename plays no part).
 - `runtime/plugin/agent-skills.ts` — loads and validates plugin-contributed skill directories once
   during host initialization. Each declaration selects skill names explicitly, and the executor
   copies only those skills' directories into that agent's sandbox and prompt. Plugin skills never
