@@ -103,7 +103,7 @@
     "@google-cloud/bigquery": "9.6.1",
     "@zukhruf/async": "^0.8.661",
     "@zukhruf/docker": "^0.8.661",
-    "@zukhruf/errors": "^0.8.661",
+    "@zukhruf/errors": "^0.8.662",
     "@zukhruf/fs": "^0.8.661",
     "@zukhruf/schema-drift": "^0.8.661",
     "@zukhruf/sql": "^0.8.661",
