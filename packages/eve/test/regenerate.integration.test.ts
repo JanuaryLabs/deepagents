@@ -167,7 +167,14 @@ test("a regenerate answers again in the same session: the model reads the histor
     async () => {
       const { latest } = await mirror.session(chat);
       assert.equal(latest?.status, 'completed');
-      assert.equal((await mirror.read(chat)).turns.length, 2);
+      // session() and read() are two snapshots: a read can already hold the
+      // second turn, still running, while latest is the first one.
+      const { turns } = await mirror.read(chat);
+      assert.deepEqual(
+        turns.map((turn) => turn.status),
+        ['completed', 'completed'],
+      );
+      assert.equal(latest?.agentTurnId, turns.at(-1)?.turnId);
       return latest;
     },
     { signal: t.signal },
