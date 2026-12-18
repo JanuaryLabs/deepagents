@@ -497,6 +497,41 @@ describe('SQL policy building blocks', () => {
   });
 });
 
+// Each entry point bundles its own copy of UnreadableSql; a second load of the
+// policy entry stands in for that copy.
+const otherCopy = (): Promise<typeof sqlPolicy> =>
+  import(`${import.meta.resolve('@deepagents/text2sql/policy')}?copy`);
+
+describe('UnreadableSql across copies of the package', () => {
+  it('recognizes an UnreadableSql of another copy', async () => {
+    const copy = await otherCopy();
+
+    const error = new copy.UnreadableSql('unexpected token');
+
+    assert.notStrictEqual(copy.UnreadableSql, sqlPolicy.UnreadableSql);
+    assert.strictEqual(error instanceof sqlPolicy.UnreadableSql, true);
+  });
+
+  it('recognizes an UnreadableSql of another copy rebuilt without its constructor', async () => {
+    const copy = await otherCopy();
+
+    const error: unknown = Reflect.construct(
+      Error,
+      ['unexpected token'],
+      copy.UnreadableSql,
+    );
+
+    assert.strictEqual(error instanceof sqlPolicy.UnreadableSql, true);
+  });
+
+  it('does not recognize a plain Error named UnreadableSql', () => {
+    const error = new Error('unexpected token');
+    error.name = 'UnreadableSql';
+
+    assert.strictEqual(error instanceof sqlPolicy.UnreadableSql, false);
+  });
+});
+
 describe('PostgreSQL typed literals', () => {
   const analyzer = postgres.policy();
   const analyze = (sql: string, allowedEntities: string[] = []) =>
