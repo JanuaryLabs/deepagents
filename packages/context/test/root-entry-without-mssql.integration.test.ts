@@ -1,3 +1,4 @@
+import { notInstalled } from '@zukhruf/testing/preload';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { describe, it } from 'node:test';
@@ -5,31 +6,39 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
-// mssql is an optional peer that @zukhruf/sql loads at a data source's first
-// query (zukhruf sql ADR 0018). The child process resolves `mssql` to a
-// package that does not exist, as on a host that never installed it
-// (without-mssql/hook.ts). Each scenario is a module in without-mssql/, so
-// typecheck and the @zukhruf/nx migrations see the names it imports.
-function runWithoutMssql(scenario: string, signal: AbortSignal) {
+// mssql is an optional peer of @zukhruf/sql. Each test imports one specifier
+// in a child process where `mssql` and its subpaths fail to resolve as on a
+// host that never installed it (`notInstalled` of @zukhruf/testing/preload).
+function importWithoutMssql(specifier: string, signal: AbortSignal) {
   return run(
     process.execPath,
-    ['--import', './without-mssql/hook.ts', `./without-mssql/${scenario}`],
+    [
+      '--import',
+      notInstalled('mssql'),
+      '--input-type=module',
+      '--eval',
+      `await import('${specifier}');`,
+    ],
     { cwd: import.meta.dirname, signal },
   );
 }
 
 describe('@deepagents/context on a host without mssql', () => {
   it('loads the root entry', async (t) => {
-    await runWithoutMssql('root-entry.ts', t.signal);
+    await importWithoutMssql('@deepagents/context', t.signal);
   });
 
   it('loads the ./sqlserver entry', async (t) => {
-    await runWithoutMssql('sqlserver-entry.ts', t.signal);
+    await importWithoutMssql('@deepagents/context/sqlserver', t.signal);
   });
 
-  it('needs mssql at the first query of a SQL Server data source', async (t) => {
-    await assert.rejects(runWithoutMssql('first-query.ts', t.signal), {
-      stderr: /Cannot find package 'mssql-is-not-installed'/,
+  // The control: without it, the tests above would pass if the preload were
+  // not active. That @zukhruf/sql loads mssql only at a data source's first
+  // query is @zukhruf/sql's own claim, tested in zukhruf
+  // packages/sql/src/mssql/driver-load.test.ts.
+  it('the child cannot resolve mssql, so the entries above loaded without it', async (t) => {
+    await assert.rejects(importWithoutMssql('mssql', t.signal), {
+      stderr: /Error: Cannot find package 'mssql' imported from /,
     });
   });
 });
