@@ -1,3 +1,4 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { Mutex } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
@@ -118,7 +119,6 @@ export class PostgresAccountStore {
     const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
     const queryable = new NodePostgresQueryable(options.pool);
     await declaration(schema).apply(queryable, { rows: 'keep' });
-    await PostgresStore.install(queryable, { schema });
   }
 
   /**
@@ -131,14 +131,17 @@ export class PostgresAccountStore {
     const { pool } = options;
     const database = new PostgresStoreDatabase(pool, options.schema);
     await declaration(database.schema).check(new NodePostgresQueryable(pool));
-    const locks = await PostgresStore.open({
-      connect: () => pool.connect(),
-      schema: database.schema,
-      // The mutex documentation's interval: a holder whose session ended
-      // learns it within 5 s; the fence refuses its writes until then.
-      heartbeatInterval: 5_000,
-      clock: globalThis,
-    });
+    const locks = new PostgresStore(
+      new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: database.schema,
+      }),
+      {
+        // The mutex documentation's interval: a holder whose session ended
+        // learns it within 5 s; the fence refuses its writes until then.
+        heartbeatInterval: 5_000,
+        clock: globalThis,
+      },
+    );
     return new PostgresAccountStore(database, new Mutex(locks));
   }
 

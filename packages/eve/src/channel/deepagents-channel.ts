@@ -1,5 +1,7 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { Mutex } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import {
   type Channel,
   DELETE,
@@ -344,12 +346,12 @@ function host(options: DeepagentsChannelOptions): ChannelHost {
   const opened = pMemoize(async () => {
     const [mirror, store] = await Promise.all([
       options.mirror(),
-      PostgresStore.open({
-        connect: () => options.pool.connect(),
-        schema: options.schema ?? 'public',
-        heartbeatInterval: 5_000,
-        clock: globalThis,
-      }),
+      new PostgresStore(
+        new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+          schema: options.schema ?? 'public',
+        }),
+        { heartbeatInterval: 5_000, clock: globalThis },
+      ),
     ]);
     return { mirror, mutex: new Mutex(store) };
   });

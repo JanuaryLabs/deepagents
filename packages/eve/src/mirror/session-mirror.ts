@@ -1,4 +1,5 @@
 import { Backoff } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { LeaderSelector, type Term } from '@zukhruf/election';
 import { Mutex, MutexElection } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
@@ -237,12 +238,10 @@ export class SessionMirror implements AsyncDisposable {
       pool,
       schema,
     });
-    const lock = await PostgresStore.open({
-      connect: () => pool.connect(),
-      schema,
-      heartbeatInterval: 5_000,
-      clock: globalThis,
-    });
+    const lock = new PostgresStore(
+      new PostgresDatabase(new NodePostgresQueryable(pool), { schema }),
+      { heartbeatInterval: 5_000, clock: globalThis },
+    );
     return new SessionMirror({
       pool,
       client,

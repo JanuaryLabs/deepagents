@@ -21,9 +21,9 @@
   "dependencies": {
     "@ai-sdk/provider": "^4.0.42",
     "@workflow/world-postgres": "5.6.3",
-    "@zukhruf/fs": "^0.8.669",
-    "@zukhruf/process": "^0.8.669",
-    "@zukhruf/testing": "^0.8.669",
+    "@zukhruf/fs": "^0.8.672",
+    "@zukhruf/process": "^0.8.672",
+    "@zukhruf/testing": "^0.8.672",
     "ai": "^7.1.8"
   }
 }

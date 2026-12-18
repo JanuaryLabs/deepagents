@@ -1,4 +1,3 @@
-import { PostgresStore } from '@zukhruf/mutex/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pg from 'pg';
 
@@ -28,7 +27,6 @@ try {
   ]) {
     await declaration.apply(queryable, { rows: 'keep' });
   }
-  await PostgresStore.install(queryable);
 } finally {
   await pool.end();
 }

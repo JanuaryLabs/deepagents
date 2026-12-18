@@ -1,4 +1,3 @@
-import { PostgresStore } from '@zukhruf/mutex/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { Client } from 'eve/client';
 import pg from 'pg';
@@ -33,7 +32,6 @@ export async function mirrorPool(connectionString: string) {
   ]) {
     await declaration.apply(queryable, { rows: 'keep' });
   }
-  await PostgresStore.install(queryable);
   return Object.assign(pool, {
     async [Symbol.asyncDispose]() {
       await pool.end();
