@@ -3,17 +3,44 @@
   "version": "6.2.0",
   "private": true,
   "type": "module",
-  "description": "Microsoft-style group chat orchestration composed from Zukhruf agents and a shared Microsandbox host bind mount.",
+  "description": "Microsoft-style group chat orchestration on self-hosted eve: a manager keeps the public transcript in its own sandbox and gives the floor to one participant at a time, sending the whole transcript with each task.",
+  "imports": {
+    "#world": "./world/index.ts"
+  },
   "scripts": {
-    "start": "node run.ts"
+    "setup": "node setup.ts",
+    "eve:build": "eve build",
+    "eve:start": "eve start",
+    "test": "node --test --no-warnings group-chat.integration.test.ts"
+  },
+  "nx": {
+    "targets": {
+      "test": {
+        "dependsOn": [
+          "^build"
+        ]
+      }
+    }
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.137",
-    "@deepagents/agent": "*",
     "@deepagents/context": "*",
-    "@deepagents/devtool": "*",
+    "@deepagents/eve": "*",
     "@deepagents/sandbox": "*",
-    "ai": "^7.1.8",
-    "microsandbox": "^0.7.16"
+    "@deepagents/sessions": "*",
+    "@deepagents/team": "*",
+    "@zukhruf/mutex": "^0.8.652",
+    "@zukhruf/sql": "^0.8.652",
+    "eve": "1.16.0",
+    "p-memoize": "^9.0.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@ai-sdk/provider": "^4.0.42",
+    "@deepagents/eve-testing": "*",
+    "@types/pg": "^8.23.1",
+    "@zukhruf/process": "^0.8.652",
+    "@zukhruf/testing": "^0.8.652",
+    "ai": "^7.1.8"
   }
 }

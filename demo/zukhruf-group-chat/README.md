@@ -1,59 +1,105 @@
 # demo-zukhruf-group-chat
 
-A runnable composition of Microsoft's
+Microsoft's
 [group chat orchestration pattern](https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns#group-chat-orchestration)
-using the existing Zukhruf and sandbox primitives.
+on self-hosted eve: a chat manager moderates one accumulating public
+discussion of a proposal, and three participants speak for the community, the
+environment and the budget.
 
-The root Zukhruf agent is the chat manager. It reads the accumulating public
-transcript, selects exactly one next speaker, waits for that participant's
-durable `FINAL_ANSWER`, and writes the authored contribution back to the
-transcript. Three independent participant chats cover community,
-environmental, and budget perspectives.
+```text
+/root (group-chat-manager)
+  ├─ community
+  ├─ environment
+  └─ budget
+```
 
-All four agents bind mount the same dedicated host directory:
+The shared thread is the manager's transcript:
 
-- The manager has a read-write mount and is the only transcript writer.
-- Participants have read-only mounts and must read the full transcript before
-  contributing.
-- Each run stores its host-visible transcript at
-  `.runtime/<run-id>/transcript.md` and mounts that directory at `/group-chat`
-  inside every microVM.
-- `spawn_agent` and `followup_task` control who gets the floor.
-- `wait_agent` and durable mailbox completion return the contribution to the
-  manager.
-- The manager stops at consensus or after six contributions.
+- The manager keeps it at `/workspace/transcript.md` in its own sandbox and is
+  its only writer.
+- It chooses one next speaker at a time and sends the full current transcript
+  in the `spawn_agent` or `followup_task` message, so a later participant
+  answers the earlier ones' public contributions.
+- Participants have no tools: the task is all they see, and they cannot
+  change the discussion except by speaking.
+- `wait_agent` holds the manager's turn until the participant's
+  `FINAL_ANSWER` reaches its mailbox; the manager appends it to the
+  transcript.
+- The manager stops at consensus or after six contributions and answers with
+  the consensus and the ordered speaker list.
 
-This is group chat rather than supervisor-style delegation because later
-participants respond to the public, authored contributions of earlier
-participants. Their shared context is not limited to private task inputs and
-results held by the root.
+`run.ts` sends the proposal to a new chat, prints the manager's turn to its
+end, and prints every status change of the manager and its participants from
+the mirror's status feed.
+
+## How it maps to eve
+
+- The manager and the participants are team profiles of
+  `@deepagents/eve/team` in one eve agent. The three participants come from
+  one `participant(name, expertise)` function.
+- The manager has `read_file` and `write_file` in a Docker container with no
+  network. A participant names no sandbox, so its session gets a container in
+  the manager's environment, which eve starts with the session and nothing
+  runs in.
+- The person's chats are on the deepagents channel; `run.ts` reads the
+  manager's session with eve's client and the status feed with
+  `SessionMirror.subscribe`.
 
 ## Files
 
-- `agent.ts`, `instructions.ts`, and `sandbox.ts` form the manager declaration;
-  `agent.ts` also installs the run's telemetry plugin.
-- `subagents/participant/` owns the shared parameterized participant
-  declaration, instructions, and read-only sandbox.
-- `stack.ts` opens an `EmbeddedAgentStorage` in the demo directory.
-- `run.ts` composes the runtime, starts its worker, and executes the scenario.
-- `environment.ts` holds run-local paths.
-- `channels/`, `connections/`, `schedules/`, `skills/`, and `tools/` are
-  reserved declaration slots.
+- `agent/agent.ts`: the profile's model, the Postgres world and the regenerate
+  compaction.
+- `agent/lib/manager.ts`, `agent/lib/participant.ts`: each agent type's
+  instructions, tools and sandbox.
+- `agent/lib/models.ts`: each agent type's model.
+- `agent/lib/team.ts`: the profiles, the team channel and tools, the mirror
+  and the mailboxes.
+- `agent/instructions/`, `agent/tools/`: the profile's instructions and tools,
+  the mail drain and the team tools.
+- `agent/sandbox.ts`: each profile's sessions in its environment.
+- `agent/instrumentation/mirror.ts`: the mirror's leader in every eve process
+  (`mirrorInstrumentation`).
+- `agent/channels/deepagents.ts`: the chats, on the session routes and wire
+  format of `@deepagents/agent/http`.
+- `agent/channels/eve.ts`: eve's session routes, for the mirror's client
+  (`operatorChannel`).
+- `agent/channels/team.ts`: the channel each participant's chat lives on.
+- `world/index.ts`: the Postgres world on its own pool.
+- `setup.ts`: the tables of the mirror, the chats, the mailboxes and the
+  regenerate marks.
+- `run.ts`: the park-proposal walkthrough.
+- `scripted/agent/lib/models.ts`: the test's models, copied over
+  `agent/lib/models.ts`.
 
 ## Run
 
-Microsandbox must be installed and available:
+Docker runs the sandboxes. Set `OPENAI_API_KEY`. Bootstrap a Postgres
+database once:
 
 ```sh
-msb --version
+export DATABASE_URL=postgres://…
+WORKFLOW_POSTGRES_URL=$DATABASE_URL node node_modules/@workflow/world-postgres/bin/setup.js
+npm run setup --workspace @deepagents/demo-zukhruf-group-chat
 ```
 
-Then run the park-proposal scenario:
+Build and serve the app; every `eve start` process runs the mirror's leader:
 
 ```sh
-OPENAI_API_KEY=… npm start --workspace @deepagents/demo-zukhruf-group-chat
+export DATABASE_URL=postgres://… WORKFLOW_POSTGRES_DEPLOYMENT_ID=group-chat-1
+export GROUP_CHAT_USER=me GROUP_CHAT_PASSWORD=… OPERATOR_PASSWORD=…
+npm run eve:build --workspace @deepagents/demo-zukhruf-group-chat
+npm run eve:start --workspace @deepagents/demo-zukhruf-group-chat
 ```
 
-The CLI prints both the manager's final consensus and the complete shared
-transcript, including its host path. Runtime transcripts remain under
-`.runtime/` for direct inspection and are excluded from Git.
+Then, with the same environment, run the park proposal or pass your own:
+
+```sh
+node demo/zukhruf-group-chat/run.ts
+```
+
+## Verify
+
+```sh
+nx run @deepagents/demo-zukhruf-group-chat:test
+nx run @deepagents/demo-zukhruf-group-chat:typecheck
+```

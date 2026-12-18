@@ -11,9 +11,10 @@ import { PostgresMailboxStore } from '@deepagents/team';
 /*
  * Ledger (#8799, strike 3, extraction tracked by #9065): the source is
  * demo/zukhruf-research-bot/setup.ts, itself a copy of
- * demo/zukhruf-schedules/setup.ts. This copy is identical to the
- * research-bot's apart from this ledger. Mirror every fix in all three copies
- * and name them in the commit.
+ * demo/zukhruf-schedules/setup.ts. This copy, like
+ * demo/zukhruf-group-chat/setup.ts, is identical to the research-bot's apart
+ * from its ledger. Mirror every fix in all four copies and name them in the
+ * commit.
  */
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
