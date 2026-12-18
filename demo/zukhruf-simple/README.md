@@ -44,8 +44,6 @@ tools websites expose through WebMCP.
 - `setup.ts`: the tables of the mirror, the chats and the regenerate marks.
 - `browser.ts`: the browser service.
 - `run.ts`: sends one message and prints the turn as it streams.
-- `scripted/agent/lib/model.ts`: the test's model, copied over
-  `agent/lib/model.ts`.
 
 ## Run
 
@@ -90,11 +88,6 @@ other websites.
 
 ## Verify
 
-The test needs no model API key. It runs the browser service headless, so it
-needs Chrome stable where chrome-devtools-mcp looks for it, or `CHROME_PATH`
-naming another Chrome or Chromium 160 or newer:
-
 ```sh
-nx run @deepagents/demo-zukhruf-simple:test
 nx run @deepagents/demo-zukhruf-simple:typecheck
 ```

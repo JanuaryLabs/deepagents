@@ -10,19 +10,16 @@
   "exclude": ["dist", ".eve"],
   "references": [
     {
-      "path": "../../packages/context"
+      "path": "../../packages/sessions"
     },
     {
       "path": "../../packages/sandbox"
     },
     {
+      "path": "../../packages/context"
+    },
+    {
       "path": "../../packages/eve"
-    },
-    {
-      "path": "../../packages/eve-testing"
-    },
-    {
-      "path": "../../packages/sessions"
     }
   ]
 }
