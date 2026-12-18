@@ -409,8 +409,9 @@ implementing, but the behavior is fixed:
       packed-plugin verification script to one server.
 - [x] Update this plan, the host README, the Zukhruf design and README, the
       Scheduled Tasks plan foundation, and both demo READMEs.
-- [ ] Browser smoke on the one-server `zukhruf-simple` DevTool (see the
-      continuation record).
+- [x] Browser smoke on the one-server `zukhruf-simple` DevTool: dropped. The
+      demo runs on self-hosted eve since e24fb19b and serves no DevTool; the
+      DevTool returns on eve in #8799 step 8 (#9175).
 
 ### Phase 8 — Definition-bound transport projections (approved, implemented 2026-08-28)
 
