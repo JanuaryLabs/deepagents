@@ -14,14 +14,25 @@ import type {
 } from '../store.ts';
 import { ClaudeCodeAdapter } from './adapter.ts';
 import { ClaudeCodeMemoryFolder } from './memory.ts';
-import { ClaudeCodeSession, placeInChain } from './session.ts';
+import { ClaudeCodeSession } from './session.ts';
 
 /** The segments of one Claude Code session across /clear, and the ids it names whose transcript is gone. */
 export interface ClaudeCodeChain {
   /** Oldest first. */
-  readonly sessions: readonly ClaudeCodeSession[];
+  readonly segments: readonly ClaudeCodeSegment[];
   /** Ids a `derived-from` entry names whose transcript is not in the store. */
   readonly missing: readonly string[];
+}
+
+/**
+ * One segment of a /clear chain: the session and the run it belongs to, which
+ * `read(session, { run })` writes as ATIF `session_id` and
+ * `continued_trajectory_ref` (ADR 0007).
+ */
+export interface ClaudeCodeSegment {
+  readonly session: ClaudeCodeSession;
+  /** `id` is the chain's first session id; `continuedBy` the next segment's transcript, absent on the last. */
+  readonly run: { readonly id: string; readonly continuedBy?: string };
 }
 
 /**
@@ -81,9 +92,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     for (const project of await this.#projects()) {
       for (const name of await listOrEmpty(project)) {
         if (!name.endsWith('.jsonl')) continue;
-        const session = ClaudeCodeSession.fromTranscriptPath(
-          join(project, name),
-        );
+        const session = new ClaudeCodeSession(join(project, name));
         const subagents = session.subagentsPath;
         const subagentTimes = await Promise.all(
           (await listOrEmpty(subagents))
@@ -123,7 +132,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     trajectory: Trajectory,
   ): Promise<MemoryWrites> {
     const folder = new ClaudeCodeMemoryFolder({
-      path: join(dirname(listing.session.transcriptPath), 'memory'),
+      path: listing.session.memoryPath,
     });
     const { events, diagnostics } = folder.activity(trajectory);
     const writes = events.flatMap((event): MemoryWrite[] =>
@@ -159,12 +168,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     listing: Listing<ClaudeCodeSession>,
     trajectory: Trajectory,
   ): Promise<PersistedOutputs> {
-    const { transcriptPath, sessionId } = listing.session;
-    const toolResults = join(
-      dirname(transcriptPath),
-      sessionId,
-      'tool-results',
-    );
+    const toolResults = listing.session.toolResultsPath;
     const outputs: PersistedOutput[] = [];
     const diagnostics: Diagnostic[] = [];
     for (const { trajectoryId, step, call, result } of walkToolCalls(
@@ -198,7 +202,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     if (!isSessionId(sessionId)) return undefined;
     for (const project of await this.#projects()) {
       const path = join(project, `${sessionId}.jsonl`);
-      if (await isFile(path)) return ClaudeCodeSession.fromTranscriptPath(path);
+      if (await isFile(path)) return new ClaudeCodeSession(path);
     }
     return undefined;
   }
@@ -208,8 +212,9 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
    * agent-plugin housekeeping's `apps/personal/skills/housekeeping/src/session.mjs` walks it). It follows every
    * `claude_code_session` a `derived-from` entry names, whatever its `via`,
    * skips ids already in the chain (a resume names its own session), and looks
-   * beside the current transcript before every project. Each segment carries
-   * the chain's first id as its run and the next segment's transcript.
+   * beside the current transcript before every project. Each segment's run
+   * has the chain's first id and the next segment's transcript; a reader
+   * passes it to `read(session, { run })`.
    */
   async chain(session: ClaudeCodeSession): Promise<ClaudeCodeChain> {
     const seen = new Set<string>();
@@ -234,22 +239,22 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
         );
         const segment =
           isSessionId(id) && (await isFile(beside))
-            ? ClaudeCodeSession.fromTranscriptPath(beside)
+            ? new ClaudeCodeSession(beside)
             : await this.session(id);
         queue.push({ id, segment });
       }
     }
 
     const oldestFirst = found.toReversed();
-    const runId = oldestFirst[0]?.sessionId ?? session.sessionId;
+    const id = oldestFirst[0]?.sessionId ?? session.sessionId;
     return {
-      sessions: oldestFirst.map((segment, index) =>
-        ClaudeCodeSession[placeInChain](
-          segment,
-          runId,
-          oldestFirst[index + 1]?.transcriptPath,
-        ),
-      ),
+      segments: oldestFirst.map((segment, index) => {
+        const continuedBy = oldestFirst[index + 1]?.transcriptPath;
+        return {
+          session: segment,
+          run: continuedBy === undefined ? { id } : { id, continuedBy },
+        };
+      }),
       missing,
     };
   }

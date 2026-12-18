@@ -27,8 +27,8 @@ import {
 
 // SubagentStop reads the subagent's own transcript, never the parent's.
 const session = input.agent_transcript_path
-  ? ClaudeCodeSubagent.fromTranscriptPath(input.agent_transcript_path)
-  : ClaudeCodeSession.fromTranscriptPath(input.transcript_path);
+  ? new ClaudeCodeSubagent(input.agent_transcript_path)
+  : new ClaudeCodeSession(input.transcript_path);
 const { trajectory } = await new ClaudeCodeAdapter().read(session, {
   subagents: false,
 });
@@ -86,13 +86,17 @@ const store = new ClaudeCodeStore({
   root: claudeCodeRoot({ ...process.env, HOME: homedir() }),
 });
 const session = await store.session(process.env.CLAUDE_CODE_SESSION_ID);
-const { sessions, missing } = await store.chain(session); // oldest first, linked by derived-from entries
+const { segments, missing } = await store.chain(session); // oldest first, linked by derived-from entries
+const trajectories = await Promise.all(
+  segments.map(({ session, run }) => store.adapter.read(session, { run })),
+);
 ```
 
 `missing` names each id the chain points to whose transcript is no longer in the
-store. Each segment reads as its own trajectory. All segments share one `session_id`
-(the first id of the chain), and each one names the next in
-`continued_trajectory_ref`. See [ADR 0007](./docs/adr/0007-a-clear-chain-is-separate-trajectories-that-share-session-id-and-link-by-continued-trajectory-ref.md).
+store. Each segment reads as its own trajectory. Its `run` places it in the
+chain: read with `{ run }`, all segments share one `session_id` (the first id
+of the chain), and each one names the next in `continued_trajectory_ref`. A
+session read without `run` has its own id as `session_id`. See [ADR 0007](./docs/adr/0007-a-clear-chain-is-separate-trajectories-that-share-session-id-and-link-by-continued-trajectory-ref.md).
 
 ## Mine every session since a date
 
@@ -242,10 +246,10 @@ subagents did to the folder's files, in step order: the session's steps, then
 each subagent's. A Stop hook reads its own session:
 
 ```ts
-const session = ClaudeCodeSession.fromTranscriptPath(input.transcript_path);
+const session = new ClaudeCodeSession(input.transcript_path);
 const { trajectory } = await new ClaudeCodeAdapter().read(session);
 const folder = new ClaudeCodeMemoryFolder({
-  path: join(dirname(input.transcript_path), 'memory'), // projects/<project>/memory
+  path: session.memoryPath, // projects/<project>/memory
 });
 const { events, diagnostics } = folder.activity(trajectory);
 for (const event of events) {
@@ -457,7 +461,10 @@ export interface Prompt { trajectoryId; stepId; form: 'typed' | 'command' | 'bas
 export interface MemoryWrite { trajectoryId; stepId; toolCallId: string; path: string; kind: 'created' | 'updated' | 'edited'; after: string | null; before: string | null }
 export interface PersistedOutput { trajectoryId; stepId; toolCallId: string; text: string } // the full text of a tool output saved outside the transcript
 export interface PersistedOutputs { outputs: readonly PersistedOutput[]; diagnostics: readonly Diagnostic[] }
-export interface ReadOptions { subagents?: boolean } // default true
+export interface ReadOptions {
+  subagents?: boolean; // default true
+  run?: { id: string; continuedBy?: string }; // the /clear-chain run: ATIF session_id and continued_trajectory_ref of the root; without it, the session's own id
+}
 export interface ReadResult { trajectory: Trajectory; diagnostics: Diagnostic[] }
 export interface Diagnostic { code: DiagnosticCode; path: string; line?: number; count?: number; entryType?: string; message: string }
 export type DiagnosticCode =
@@ -494,18 +501,23 @@ export interface ClaudeCodeSessionInfo extends Listing<ClaudeCodeSession> {
   readonly entrypoint: ClaudeCodeEntrypoint | undefined; // the first entrypoint of the same 64 KB: 'sdk-cli' is a headless run
 }
 export interface ClaudeCodeChain {
-  readonly sessions: readonly ClaudeCodeSession[]; // oldest first
+  readonly segments: readonly ClaudeCodeSegment[]; // oldest first
   readonly missing: readonly string[]; // ids the chain names whose transcript is gone
 }
+export interface ClaudeCodeSegment {
+  readonly session: ClaudeCodeSession;
+  readonly run: { readonly id: string; readonly continuedBy?: string }; // the chain's first id; the next segment's transcript, absent on the last
+}
 export class ClaudeCodeSession {
-  static fromTranscriptPath(path: string): ClaudeCodeSession; // a main transcript; touches no disk
+  constructor(transcriptPath: string); // a main transcript; touches no disk; TypeError on a path that is not <session-id>.jsonl
   readonly sessionId: string;
   readonly transcriptPath: string;
-  readonly runId: string; // the chain's first id; its own id when read alone
-  readonly continuedBy: string | undefined; // the next segment's transcript, from chain()
+  readonly subagentsPath: string; // <project>/<id>/subagents
+  readonly toolResultsPath: string; // <project>/<id>/tool-results
+  readonly memoryPath: string; // <project>/memory
 }
 export class ClaudeCodeSubagent {
-  static fromTranscriptPath(path: string): ClaudeCodeSubagent; // <session>/subagents/agent-<id>.jsonl
+  constructor(transcriptPath: string); // <session>/subagents/agent-<id>.jsonl; TypeError on any other path
   readonly agentId: string;
   readonly sessionId: string; // the session that started it
   readonly transcriptPath: string;
@@ -630,10 +642,10 @@ export class SessionReadError extends Error { readonly path: string } // missing
 
 | Call                                         | Underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ClaudeCodeSession.fromTranscriptPath(p)`    | Takes the id from the file name; touches no disk.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `new ClaudeCodeSession(p)`                   | Takes the id from the file name; touches no disk.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ClaudeCodeStore.sessions({ since })`        | Walks `projects/*/*.jsonl` and stats each main transcript and its `<id>/subagents/*.jsonl`. Yields each session whose newest mtime of those is since `since`, newest first, with the first `cwd` of its first 64 KB, as the Agent SDK's `listSessions` reads its head. Subagent files are not sessions.                                                                                                                                                                                    |
 | `ClaudeCodeStore.session(id)`                | Looks for `projects/*/<id>.jsonl`.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `ClaudeCodeStore.chain(s)`                   | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project.                                                                                                                                                                                                                                                     |
+| `ClaudeCodeStore.chain(s)`                   | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project. Gives each segment its run: the chain's first id and the next segment's transcript.                                                                                                                                                                 |
 | `ClaudeCodeStore.memoryFolders()`            | Yields `projects/*/memory` for each project that has that folder.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ClaudeCodeStore.memoryWrites(l, t)`         | Runs `ClaudeCodeMemoryFolder.activity(t)` on `projects/<project>/memory` beside the listing's transcript and keeps its created, updated and edited events; touches no disk.                                                                                                                                                                                                                                                                                                                |
 | `ClaudeCodeStore.persistedOutputs(l, t)`     | Walks the tool calls of the trajectory and its subagents. Takes each result's pointer from `extra.claude_code.tool_use_result.persistedOutputPath`, else from the `<persisted-output>` header (parse-cc 0.2.0's pattern), and reads the file of that name in `projects/<project>/<id>/tool-results/` beside the listing's transcript: a `.json` file's text blocks joined by newlines, any other file as UTF-8. ENOENT is a `missing_persisted_output` diagnostic; any other error throws. |
@@ -733,10 +745,10 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 
 | Consumer                                                                                      | Uses                                                                                                      |
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| agent-plugin `apps/coding/hooks/compile-guard`                                                | `fromTranscriptPath`, `read({ subagents: false })`, agent `tool_calls`                                    |
+| agent-plugin `apps/coding/hooks/compile-guard`                                                | `new ClaudeCodeSession(path)`, `read({ subagents: false })`, agent `tool_calls`                           |
 | agent-plugin `apps/personal/hooks/ezzs-way-of-coding` stop and verification rules             | `read`, user steps by origin, system steps (`stop_hook_summary`), last agent message, subagent transcript |
 | deepagents `experimental/coding-agent-reminders`                                              | `read`, user steps by origin, `hook_additional_context` system steps                                      |
-| agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain`, tool calls with results and `tool_use_result`                                    |
+| agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain` segments read with `{ run }`, tool calls with results and `tool_use_result`       |
 | agent-plugin update-docs evidence                                                             | `sessions({ since })`, typed prompts, agent text and tool calls, `cwd`                                    |
 | agent-plugin `apps/coding/mods/e2e.py` (Python)                                               | the `trajectory read claude-code` bin                                                                     |
 | later: context-compiler sessions connector (#2400), rollover resume (#6075), night-run miners | `sessions({ since })`, `read`                                                                             |

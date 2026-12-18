@@ -96,6 +96,14 @@ export class CodexAdapter implements Adapter<CodexThread> {
     const meta = root.meta;
     const trajectory: Trajectory = {
       ...rootTrajectory,
+      ...(options.run
+        ? {
+            session_id: options.run.id,
+            ...(options.run.continuedBy
+              ? { continued_trajectory_ref: options.run.continuedBy }
+              : {}),
+          }
+        : {}),
       final_metrics: {
         total_prompt_tokens: sum(totals, 'prompt'),
         total_completion_tokens: sum(totals, 'completion'),

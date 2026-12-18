@@ -123,9 +123,9 @@ export class ClaudeCodeAdapter implements Adapter<
       schema_version: ATIF_SCHEMA_VERSION,
       ...(isMain
         ? {
-            session_id: session.runId,
-            ...(session.continuedBy
-              ? { continued_trajectory_ref: session.continuedBy }
+            session_id: options.run?.id ?? session.sessionId,
+            ...(options.run?.continuedBy
+              ? { continued_trajectory_ref: options.run.continuedBy }
               : {}),
           }
         : {
@@ -177,7 +177,7 @@ export class ClaudeCodeAdapter implements Adapter<
     for (const name of names
       .filter((file) => /^agent-.+\.jsonl$/.test(file))
       .toSorted()) {
-      const subagent = ClaudeCodeSubagent.fromTranscriptPath(
+      const subagent = new ClaudeCodeSubagent(
         join(session.subagentsPath, name),
       );
       try {

@@ -25,7 +25,7 @@ test('a missing transcript throws SessionReadError with its path and the ENOENT 
     '7f1c2a90-0000-4000-8000-000000000001.jsonl',
   );
 
-  const session = ClaudeCodeSession.fromTranscriptPath(path);
+  const session = new ClaudeCodeSession(path);
 
   await assert.rejects(
     () => new ClaudeCodeAdapter().read(session),
@@ -49,10 +49,7 @@ test(
 
     try {
       await assert.rejects(
-        () =>
-          new ClaudeCodeAdapter().read(
-            ClaudeCodeSession.fromTranscriptPath(path),
-          ),
+        () => new ClaudeCodeAdapter().read(new ClaudeCodeSession(path)),
         (error: unknown) => {
           assert.ok(error instanceof SessionReadError);
           assert.equal(error.path, path);
@@ -72,8 +69,7 @@ test('a directory where the transcript should be throws SessionReadError with th
   await mkdir(path);
 
   await assert.rejects(
-    () =>
-      new ClaudeCodeAdapter().read(ClaudeCodeSession.fromTranscriptPath(path)),
+    () => new ClaudeCodeAdapter().read(new ClaudeCodeSession(path)),
     (error: unknown) => {
       assert.ok(error instanceof SessionReadError);
       assert.equal(codeOf(error.cause), 'EISDIR');
@@ -103,10 +99,7 @@ void test.each(
       await writeFile(path, content);
 
       await assert.rejects(
-        () =>
-          new ClaudeCodeAdapter().read(
-            ClaudeCodeSession.fromTranscriptPath(path),
-          ),
+        () => new ClaudeCodeAdapter().read(new ClaudeCodeSession(path)),
         (error: unknown) =>
           error instanceof SessionReadError && error.path === path,
       );
@@ -123,7 +116,7 @@ test('a half-written last line is a partial_last_line diagnostic and the steps b
   );
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(
@@ -150,7 +143,7 @@ test('a malformed middle line is an invalid_json_line diagnostic with its line, 
   );
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(
@@ -281,7 +274,7 @@ void test.each(
       await writeFile(path, `${JSON.stringify(entry)}\n`);
 
       const { trajectory } = await new ClaudeCodeAdapter().read(
-        ClaudeCodeSession.fromTranscriptPath(path),
+        new ClaudeCodeSession(path),
       );
 
       const [only, ...rest] = trajectory.steps;
@@ -332,7 +325,7 @@ test('assistant entries of one message become one agent step with its text, reas
   );
 
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   const [, agent, ...rest] = trajectory.steps;
@@ -393,7 +386,7 @@ test('a tool result lands on the step that made the call, with toolUseResult in 
   );
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(diagnostics, []);
@@ -424,7 +417,7 @@ test('a tool result whose call is not in the transcript is an orphan_tool_result
   );
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.equal(trajectory.steps.length, 1);
@@ -475,7 +468,7 @@ void test.each(
       await writeFile(path, `${JSON.stringify(attached(attachment))}\n`);
 
       const { trajectory } = await new ClaudeCodeAdapter().read(
-        ClaudeCodeSession.fromTranscriptPath(path),
+        new ClaudeCodeSession(path),
       );
 
       const [only, ...rest] = trajectory.steps;
@@ -527,7 +520,7 @@ void test.each(
       await writeFile(path, `${JSON.stringify(entry)}\n`);
 
       const { trajectory } = await new ClaudeCodeAdapter().read(
-        ClaudeCodeSession.fromTranscriptPath(path),
+        new ClaudeCodeSession(path),
       );
 
       const [only, ...rest] = trajectory.steps;
@@ -554,7 +547,7 @@ test('bookkeeping entries are no steps and are counted by entry type as unmapped
   );
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.equal(trajectory.steps.length, 1);
@@ -585,7 +578,7 @@ test('an isSidechain row in a main transcript is a sidechain_entry diagnostic, n
   );
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(
@@ -630,7 +623,7 @@ test('derived-from, titles, summaries and PR links go to the trajectory extra', 
   );
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(diagnostics, []);
@@ -662,7 +655,7 @@ test('steps follow file order, so a rewound branch stays next to the branch that
   );
 
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(
@@ -687,7 +680,7 @@ test('every step keeps the keys that join it back to its raw line', async () => 
   );
 
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   const claudeCode = claudeCodeOf(trajectory.steps[0].extra);
@@ -727,7 +720,7 @@ test('a session read alone is ATIF-v1.8 with its own id, the Claude Code version
   );
 
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.equal(trajectory.schema_version, 'ATIF-v1.8');
@@ -767,7 +760,7 @@ test('final_metrics sums the agent steps tokens and counts the steps', async () 
   );
 
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(trajectory.final_metrics, {
@@ -837,7 +830,7 @@ test('a subagent becomes an embedded trajectory that the result of its spawning 
   const { id, main } = await sessionWithSubagent(dir.path, { meta: true });
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(main),
+    new ClaudeCodeSession(main),
   );
 
   assert.deepEqual(diagnostics, []);
@@ -863,7 +856,7 @@ test('reading with subagents false embeds no subagent', async () => {
   const { main } = await sessionWithSubagent(dir.path, { meta: true });
 
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(main),
+    new ClaudeCodeSession(main),
     { subagents: false },
   );
 
@@ -881,7 +874,7 @@ test('a subagent with no meta file is embedded but unlinked, with an unlinked_su
   });
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(main),
+    new ClaudeCodeSession(main),
   );
 
   assert.deepEqual(
@@ -910,7 +903,7 @@ test(
 
     try {
       const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-        ClaudeCodeSession.fromTranscriptPath(main),
+        new ClaudeCodeSession(main),
       );
 
       assert.equal(trajectory.steps.length, 2);
@@ -930,7 +923,7 @@ test('a SubagentStop hook reads the subagent transcript as the root, under its p
   const { id, subagent } = await sessionWithSubagent(dir.path, { meta: true });
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSubagent.fromTranscriptPath(subagent),
+    new ClaudeCodeSubagent(subagent),
   );
 
   assert.deepEqual(diagnostics, []);
@@ -951,7 +944,7 @@ test('building a session from a path touches no disk, so a path that does not ex
     'agent-z9.jsonl',
   );
 
-  const subagent = ClaudeCodeSubagent.fromTranscriptPath(path);
+  const subagent = new ClaudeCodeSubagent(path);
 
   assert.equal(subagent.agentId, 'z9');
   assert.equal(subagent.sessionId, '7f1c2a90-0000-4000-8000-000000000022');
@@ -980,7 +973,7 @@ test('the latest usage of a message becomes its metrics (synthetic: usage that g
   );
 
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   const agent = trajectory.steps[1];
@@ -1023,7 +1016,7 @@ test('parallel calls of one message each get their own result by id, in the orde
   );
 
   const { trajectory, diagnostics } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(diagnostics, []);
@@ -1069,7 +1062,7 @@ test('every summary and every PR link is kept, in file order', async () => {
   );
 
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   const claudeCode = claudeCodeOf(trajectory.extra);
@@ -1086,7 +1079,7 @@ test('building a main session from a path touches no disk, so a missing transcri
     '7f1c2a90-0000-4000-8000-000000000026.jsonl',
   );
 
-  const session = ClaudeCodeSession.fromTranscriptPath(path);
+  const session = new ClaudeCodeSession(path);
 
   assert.equal(session.sessionId, '7f1c2a90-0000-4000-8000-000000000026');
   assert.equal(session.transcriptPath, path);
@@ -1094,6 +1087,95 @@ test('building a main session from a path touches no disk, so a missing transcri
     () => new ClaudeCodeAdapter().read(session),
     (error: unknown) =>
       error instanceof SessionReadError && error.path === path,
+  );
+});
+
+test('a main session path that is not <session-id>.jsonl, or that sits in subagents/, throws TypeError', () => {
+  const root = '/claude';
+
+  assert.throws(() => new ClaudeCodeSession(`${root}/projects/p/x.txt`), {
+    name: 'TypeError',
+    message: `not a Claude Code main transcript (expected <session-id>.jsonl; a subagent file is a ClaudeCodeSubagent): ${root}/projects/p/x.txt`,
+  });
+  assert.throws(
+    () => new ClaudeCodeSession(`${root}/projects/p/s/subagents/agent-a.jsonl`),
+    TypeError,
+  );
+});
+
+test('a subagent path that is not agent-<id>.jsonl inside subagents/ throws TypeError', () => {
+  const root = '/claude';
+
+  assert.throws(
+    () => new ClaudeCodeSubagent(`${root}/projects/p/agent-a.jsonl`),
+    {
+      name: 'TypeError',
+      message: `not a Claude Code subagent transcript (expected <session-id>/subagents/agent-<id>.jsonl): ${root}/projects/p/agent-a.jsonl`,
+    },
+  );
+  assert.throws(
+    () => new ClaudeCodeSubagent(`${root}/projects/p/s/subagents/a.jsonl`),
+    TypeError,
+  );
+});
+
+test('a read with a run takes its id as session_id and its continuedBy as continued_trajectory_ref; its subagents keep the session id', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const { id, main } = await sessionWithSubagent(dir.path, { meta: true });
+  const run = {
+    id: '7f1c2a90-0000-4000-8000-000000000001',
+    continuedBy: join(dir.path, '7f1c2a90-0000-4000-8000-000000000099.jsonl'),
+  };
+
+  const { trajectory } = await new ClaudeCodeAdapter().read(
+    new ClaudeCodeSession(main),
+    { run },
+  );
+
+  assert.deepEqual(
+    [trajectory.session_id, trajectory.continued_trajectory_ref],
+    [run.id, run.continuedBy],
+  );
+  assert.deepEqual(
+    trajectory.subagent_trajectories?.map((sub) => sub.session_id),
+    [id],
+  );
+  assert.deepEqual(
+    trajectory.steps[1].observation?.results[0].subagent_trajectory_ref,
+    [{ trajectory_id: 'agent-a1b2c3', session_id: id }],
+  );
+});
+
+test('a read without a run gives the session its own id and no continued_trajectory_ref', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const { id, main } = await sessionWithSubagent(dir.path, { meta: true });
+
+  const { trajectory } = await new ClaudeCodeAdapter().read(
+    new ClaudeCodeSession(main),
+  );
+
+  assert.deepEqual(
+    [trajectory.session_id, trajectory.continued_trajectory_ref],
+    [id, undefined],
+  );
+});
+
+test('a subagent read ignores a run: it keeps its session id and trajectory id', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const { id, subagent } = await sessionWithSubagent(dir.path, { meta: true });
+
+  const { trajectory } = await new ClaudeCodeAdapter().read(
+    new ClaudeCodeSubagent(subagent),
+    { run: { id: 'another-run', continuedBy: '/next.jsonl' } },
+  );
+
+  assert.deepEqual(
+    [
+      trajectory.session_id,
+      trajectory.trajectory_id,
+      trajectory.continued_trajectory_ref,
+    ],
+    [id, 'agent-a1b2c3', undefined],
   );
 });
 

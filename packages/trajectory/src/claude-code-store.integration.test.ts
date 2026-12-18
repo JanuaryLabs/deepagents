@@ -274,16 +274,20 @@ test('chain() follows derived-from back across projects whatever its via, oldest
 
   const latest = await store.session(C);
   assert.ok(latest);
-  const { sessions, missing } = await store.chain(latest);
+  const { segments, missing } = await store.chain(latest);
 
   assert.deepEqual(missing, []);
   assert.deepEqual(
-    sessions.map((session) => session.transcriptPath),
-    [first, second, third],
+    segments.map(({ session, run }) => [session.transcriptPath, run]),
+    [
+      [first, { id: A, continuedBy: second }],
+      [second, { id: A, continuedBy: third }],
+      [third, { id: A }],
+    ],
   );
   const adapter = new ClaudeCodeAdapter();
   const read = await Promise.all(
-    sessions.map((session) => adapter.read(session)),
+    segments.map(({ session, run }) => adapter.read(session, { run })),
   );
   assert.deepEqual(
     read.map(({ trajectory }) => [
@@ -305,10 +309,10 @@ test('chain() of a session with no derived-from is that session alone', async ()
   const session = await store.session(A);
   assert.ok(session);
 
-  const { sessions, missing } = await store.chain(session);
+  const { segments, missing } = await store.chain(session);
 
   assert.deepEqual(
-    sessions.map((segment) => segment.transcriptPath),
+    segments.map(({ session }) => session.transcriptPath),
     [path],
   );
   assert.deepEqual(missing, []);
@@ -323,10 +327,10 @@ test('chain().missing names each id the chain points to whose transcript is gone
   const session = await store.session(B);
   assert.ok(session);
 
-  const { sessions, missing } = await store.chain(session);
+  const { segments, missing } = await store.chain(session);
 
   assert.deepEqual(
-    sessions.map((segment) => segment.transcriptPath),
+    segments.map(({ session }) => session.transcriptPath),
     [path],
   );
   assert.deepEqual(missing, [A]);
@@ -401,14 +405,14 @@ test('chain() follows every session one derived-from entry names', async () => {
   const latest = await store.session(C);
   assert.ok(latest);
 
-  const { sessions, missing } = await store.chain(latest);
+  const { segments, missing } = await store.chain(latest);
 
   assert.deepEqual(missing, []);
   assert.deepEqual(
-    sessions.map((session) => session.transcriptPath).toSorted(),
+    segments.map(({ session }) => session.transcriptPath).toSorted(),
     [a, b, c].toSorted(),
   );
-  assert.equal(sessions.at(-1)?.transcriptPath, c);
+  assert.equal(segments.at(-1)?.session.transcriptPath, c);
 });
 
 test('chain() takes the transcript beside the current one when two projects hold the same id', async () => {
@@ -421,7 +425,7 @@ test('chain() takes the transcript beside the current one when two projects hold
   assert.ok(latest);
   assert.ok(latest.transcriptPath.includes('-work-two'));
 
-  const { sessions } = await store.chain(latest);
+  const { segments } = await store.chain(latest);
 
-  assert.equal(sessions[0]?.transcriptPath, beside);
+  assert.equal(segments[0]?.session.transcriptPath, beside);
 });

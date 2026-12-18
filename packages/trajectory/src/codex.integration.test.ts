@@ -167,6 +167,47 @@ test('a rollout that names a parent thread groups under it and embeds as a linke
   assert.equal(alone.subagent_trajectories, undefined);
 });
 
+test('a read with a run places the root thread in it, its subagents keep the thread id, and a read without one keeps the thread id', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [...conversation(PARENT), ...spawn(CHILD)],
+    { zst: true },
+  );
+  await rollout(
+    dir.path,
+    'sessions',
+    CHILD,
+    conversation(CHILD, { parent: PARENT, prompt: 'check the docs' }),
+    { zst: true },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+  const run = {
+    id: '01a1c0a0-17fa-7391-bf50-b4ae0fb14900',
+    continuedBy: 'rollout-of-the-next-thread',
+  };
+  const adapter = new CodexAdapter();
+
+  const { trajectory: placed } = await adapter.read(thread, { run });
+  const { trajectory: alone } = await adapter.read(thread);
+
+  assert.deepEqual(
+    [placed.session_id, placed.continued_trajectory_ref],
+    [run.id, run.continuedBy],
+  );
+  assert.deepEqual(
+    placed.subagent_trajectories?.map((sub) => sub.session_id),
+    [PARENT],
+  );
+  assert.deepEqual(
+    [alone.session_id, alone.continued_trajectory_ref],
+    [PARENT, undefined],
+  );
+});
+
 test('a .jsonl.zst rollout that does not decode throws SessionReadError naming it', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const path = await rollout(

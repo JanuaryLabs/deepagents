@@ -101,7 +101,7 @@ async function feedbackSinceHumanTurn(
     );
   }
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(transcriptPath),
+    new ClaudeCodeSession(transcriptPath),
     { subagents: false },
   );
   const feedback: string[] = [];

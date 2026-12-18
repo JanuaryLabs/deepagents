@@ -441,7 +441,7 @@ test('writes that follow one another on disk raise no diagnostic', async () => {
 
 async function activityOf(memory: string, transcript: string) {
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(transcript),
+    new ClaudeCodeSession(transcript),
   );
   return new ClaudeCodeMemoryFolder({ path: memory }).activity(trajectory);
 }

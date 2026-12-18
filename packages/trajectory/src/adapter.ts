@@ -17,6 +17,14 @@ export interface Adapter<Session> {
 export interface ReadOptions {
   /** Read the session's subagents into `subagent_trajectories`. Default true. */
   subagents?: boolean;
+  /**
+   * The run the session is a segment of: the /clear chain a store's `chain()`
+   * walks (ADR 0007). `id` becomes ATIF `session_id`, shared by every segment
+   * of the run, and `continuedBy` becomes `continued_trajectory_ref`, the next
+   * segment. Without it the trajectory's `session_id` is the session's own id.
+   * It places the root trajectory only; embedded subagents keep their own.
+   */
+  run?: { id: string; continuedBy?: string };
 }
 
 export interface ReadResult {

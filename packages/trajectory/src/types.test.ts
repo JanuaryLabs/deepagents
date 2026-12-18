@@ -109,7 +109,7 @@ test('the same port reader reads the Claude Code adapter this package ships', as
 
   const prompts = await typedPrompts(
     new ClaudeCodeAdapter(),
-    ClaudeCodeSession.fromTranscriptPath(path),
+    new ClaudeCodeSession(path),
   );
 
   assert.deepEqual(prompts, ['ship it']);

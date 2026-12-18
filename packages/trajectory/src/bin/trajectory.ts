@@ -29,7 +29,7 @@ async function main(args: string[]): Promise<number> {
 
   let session: ClaudeCodeSession;
   try {
-    session = ClaudeCodeSession.fromTranscriptPath(path);
+    session = new ClaudeCodeSession(path);
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     return fail(`trajectory: ${error.message}`);

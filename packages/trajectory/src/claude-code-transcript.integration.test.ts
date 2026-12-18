@@ -439,7 +439,7 @@ test('a skill loads through the Skill tool, named by the call and linked to it, 
 
 async function read(transcript: string) {
   const { trajectory } = await new ClaudeCodeAdapter().read(
-    ClaudeCodeSession.fromTranscriptPath(transcript),
+    new ClaudeCodeSession(transcript),
   );
   return trajectory;
 }

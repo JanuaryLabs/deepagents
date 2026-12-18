@@ -97,7 +97,7 @@ export function claudeCodeAnswers(trajectory: Trajectory): ClaudeCodeAnswer[];
 // @public
 export interface ClaudeCodeChain {
     readonly missing: readonly string[];
-    readonly sessions: readonly ClaudeCodeSession[];
+    readonly segments: readonly ClaudeCodeSegment[];
 }
 
 // @public
@@ -263,14 +263,23 @@ export function claudeCodeRoot(env: {
 }): string;
 
 // @public
+export interface ClaudeCodeSegment {
+    readonly run: {
+        readonly id: string;
+        readonly continuedBy?: string;
+    };
+    // (undocumented)
+    readonly session: ClaudeCodeSession;
+}
+
+// @public
 export class ClaudeCodeSession {
-    static [placeInChain](session: ClaudeCodeSession, runId: string, continuedBy: string | undefined): ClaudeCodeSession;
-    readonly continuedBy: string | undefined;
-    static fromTranscriptPath(path: string): ClaudeCodeSession;
-    readonly runId: string;
+    constructor(transcriptPath: string);
+    get memoryPath(): string;
     // (undocumented)
     readonly sessionId: string;
     get subagentsPath(): string;
+    get toolResultsPath(): string;
     // (undocumented)
     readonly transcriptPath: string;
 }
@@ -305,9 +314,9 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
 
 // @public
 export class ClaudeCodeSubagent {
+    constructor(transcriptPath: string);
     // (undocumented)
     readonly agentId: string;
-    static fromTranscriptPath(path: string): ClaudeCodeSubagent;
     get metaPath(): string;
     readonly sessionId: string;
     get trajectoryId(): string;
@@ -673,6 +682,10 @@ export interface Prompt extends Located {
 
 // @public (undocumented)
 export interface ReadOptions {
+    run?: {
+        id: string;
+        continuedBy?: string;
+    };
     subagents?: boolean;
 }
 
