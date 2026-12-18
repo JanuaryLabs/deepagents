@@ -141,7 +141,7 @@ Updated from the implementation on 2026-09-22.
   context/mailbox/reminder changes before the compaction preparation callback.
 - [DevTool entry](../../devtool/host/ui/src/routes/chat-compaction.tsx): labels
   new events as estimated input tokens and historical events as message estimates.
-- [demo declaration](../../../demo/zukhruf-simple/agent.ts): token threshold
+- [demo declaration](https://github.com/JanuaryLabs/deepagents/blob/1082fd67/demo/zukhruf-simple/agent.ts) (the old-engine demo; it runs on eve since e24fb19b): token threshold
   24,000; message threshold 40; cache-age trigger; target 16,000; keep four messages.
   A real sandbox/MCP probe observed 11,411 estimated input tokens for a greeting.
 
