@@ -46,7 +46,10 @@ const HEAD_BYTES = 64 * 1024;
 /**
  * A Claude Code store: the folder that holds `projects/`. The root is
  * required, and nothing here reads the home folder, the environment or the
- * clock (ADR 0005).
+ * clock (ADR 0005). `sessions()`, `session()`, `memoryFolders()`, and
+ * `chain()` when it looks a segment up by id, throw the file system's error
+ * (ENOENT, ENOTDIR) when the root holds no `projects/` folder; an empty
+ * `projects/` lists nothing.
  */
 export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
   readonly root: string;
@@ -215,9 +218,10 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     }
   }
 
+  /** The project folders; a root without `projects/` throws the file system's error, so a wrong root never lists as empty. */
   async #projects(): Promise<string[]> {
     const projects = join(this.root, 'projects');
-    const names = await listOrEmpty(projects);
+    const names = await readdir(projects);
     return names.map((name) => join(projects, name));
   }
 }

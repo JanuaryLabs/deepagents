@@ -201,6 +201,7 @@ test('thread(id) finds a thread in sessions/ with the subagent it spawned, and n
 
 test('thread(id) finds an archived thread kept only as .jsonl.zst', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
+  await mkdir(join(dir.path, 'sessions'));
   const archived = await rollout(
     dir.path,
     'archived_sessions',

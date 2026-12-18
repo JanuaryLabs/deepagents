@@ -141,9 +141,13 @@ async function* whatHappened(stores: Store<unknown>[], since: Date) {
 
 The host builds the list once, with the roots it chose:
 `[new ClaudeCodeStore({ root }), new CodexStore({ root })]`. Merge the stores
-newest first by `listing.changed`, the time `since` compares. An agent that
-does not record a fact gives `[]`: Codex records no tool denial, no answered
-dialog and no memory write. Each per-agent reader below keeps every detail its
+newest first by `listing.changed`, the time `since` compares. A root without
+its store's folder (`projects/`, Codex's `sessions/`) throws the file system's
+error (ENOENT, ENOTDIR) from every listing, so a wrong or unmounted root fails
+instead of listing nothing. An empty folder lists nothing, and Codex's
+`archived_sessions/` may be absent: Codex creates it only when it archives a
+thread. An agent that does not record a fact gives `[]`: Codex records no tool
+denial, no answered dialog and no memory write. Each per-agent reader below keeps every detail its
 agent records (`denialKind`, `during`, pasted blocks, …).
 
 `toolCalls` joins each call of the trajectory and its subagents to its result,
@@ -453,7 +457,7 @@ export type DiagnosticCode =
 // Claude Code.
 export function claudeCodeRoot(env: { CLAUDE_CONFIG_DIR?: string; HOME: string }): string; // CLAUDE_CONFIG_DIR when set and not empty, else <HOME>/.claude
 export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
-  constructor(options: { root: string }); // the folder that holds projects/
+  constructor(options: { root: string }); // the folder that holds projects/; listing a root without it throws ENOENT or ENOTDIR
   readonly adapter: ClaudeCodeAdapter;
   sessions(options: { since: Date }): AsyncIterable<ClaudeCodeSessionInfo>;
   memoryWrites(listing: Listing<ClaudeCodeSession>, trajectory: Trajectory): Promise<MemoryWrites>; // writes to projects/<project>/memory beside the transcript
@@ -540,7 +544,7 @@ export class ClaudeCodeAdapter implements Adapter<ClaudeCodeSession | ClaudeCode
 
 // Codex.
 export class CodexStore implements Store<CodexThread> {
-  constructor(options: { root: string }); // the folder that holds sessions/ and archived_sessions/
+  constructor(options: { root: string }); // the folder that holds sessions/ and archived_sessions/; listing a root without sessions/ throws ENOENT or ENOTDIR, archived_sessions/ may be absent
   readonly adapter: CodexAdapter;
   threads(options: { since: Date }): AsyncIterable<CodexThread>;
   sessions(options: { since: Date }): AsyncIterable<Listing<CodexThread>>; // the threads() threads; cwd from session_meta; changed: the newest rollout of the thread and its subagents
@@ -603,7 +607,7 @@ export class SessionReadError extends Error { readonly path: string } // missing
 | Call                                         | Underneath                                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ClaudeCodeSession.fromTranscriptPath(p)`    | Takes the id from the file name; touches no disk.                                                                                                                                                                                                                                                                                                                         |
-| `ClaudeCodeStore.sessions({ since })`        | Walks `projects/*/*.jsonl` and yields each main transcript changed since `since`, newest first, with the first `cwd` of its first 64 KB, as the Agent SDK's `listSessions` reads its head. Subagent files are not sessions.                                                                                                                                               |
+| `ClaudeCodeStore.sessions({ since })`        | Walks `projects/*/*.jsonl` and stats each main transcript and its `<id>/subagents/*.jsonl`. Yields each session whose newest mtime of those is since `since`, newest first, with the first `cwd` of its first 64 KB, as the Agent SDK's `listSessions` reads its head. Subagent files are not sessions.                                                                   |
 | `ClaudeCodeStore.session(id)`                | Looks for `projects/*/<id>.jsonl`.                                                                                                                                                                                                                                                                                                                                        |
 | `ClaudeCodeStore.chain(s)`                   | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project.                                                                                                                                    |
 | `ClaudeCodeStore.memoryFolders()`            | Yields `projects/*/memory` for each project that has that folder.                                                                                                                                                                                                                                                                                                         |

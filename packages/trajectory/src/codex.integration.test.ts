@@ -54,6 +54,38 @@ test('threads({ since }) lists rollouts from sessions and archived_sessions, .js
   assert.deepEqual(listed, [PARENT, ARCHIVED]);
 });
 
+test('listing a Codex store whose root does not exist rejects with ENOENT', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const root = join(dir.path, 'missing');
+
+  const listing = Array.fromAsync(
+    new CodexStore({ root }).threads({
+      since: new Date('2026-01-01T00:00:00Z'),
+    }),
+  );
+
+  await assert.rejects(listing, {
+    code: 'ENOENT',
+    path: join(root, 'sessions'),
+  });
+});
+
+test('a Codex store with sessions and no archived_sessions lists its threads', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  await rollout(dir.path, 'sessions', PARENT, conversation(PARENT), {
+    zst: false,
+  });
+
+  const listed = await Array.fromAsync(
+    new CodexStore({ root: dir.path }).threads({
+      since: new Date('2026-01-01T00:00:00Z'),
+    }),
+    (thread) => thread.threadId,
+  );
+
+  assert.deepEqual(listed, [PARENT]);
+});
+
 test('a Codex thread reads as ATIF-v1.8: the typed prompt is a user step, injected context is a system step, and the call pairs with its output', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   await rollout(dir.path, 'sessions', PARENT, conversation(PARENT), {

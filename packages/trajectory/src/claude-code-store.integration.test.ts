@@ -215,8 +215,40 @@ test(
   },
 );
 
-test('a store whose root holds no projects folder lists nothing', async () => {
+test('listing a store whose root holds no projects folder rejects with ENOENT', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
+
+  const listing = Array.fromAsync(
+    new ClaudeCodeStore({ root: dir.path }).sessions({
+      since: new Date('2026-11-01T00:00:00Z'),
+    }),
+  );
+
+  await assert.rejects(listing, {
+    code: 'ENOENT',
+    path: join(dir.path, 'projects'),
+  });
+});
+
+test('listing a store whose root does not exist rejects with ENOENT', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const root = join(dir.path, 'missing');
+
+  const listing = Array.fromAsync(
+    new ClaudeCodeStore({ root }).sessions({
+      since: new Date('2026-11-01T00:00:00Z'),
+    }),
+  );
+
+  await assert.rejects(listing, {
+    code: 'ENOENT',
+    path: join(root, 'projects'),
+  });
+});
+
+test('a store whose projects folder is empty lists nothing', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  await mkdir(join(dir.path, 'projects'));
 
   const listed = await Array.fromAsync(
     new ClaudeCodeStore({ root: dir.path }).sessions({

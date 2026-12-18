@@ -33,7 +33,10 @@ interface Thread {
 /**
  * A Codex store: the folder that holds `sessions/` and `archived_sessions/`.
  * The root is required, and nothing here reads the home folder, the
- * environment or the clock (ADR 0005).
+ * environment or the clock (ADR 0005). `threads()`, `sessions()` and
+ * `thread()` throw the file system's error (ENOENT, ENOTDIR) when the root
+ * holds no `sessions/` folder; an empty `sessions/` lists nothing, and
+ * `archived_sessions/` may be absent.
  */
 export class CodexStore implements Store<CodexThread> {
   readonly root: string;
@@ -173,13 +176,26 @@ export class CodexStore implements Store<CodexThread> {
     });
   }
 
-  /** Every rollout file in `sessions/` and `archived_sessions/`. */
+  /**
+   * Every rollout file in `sessions/` and `archived_sessions/`. A root without
+   * `sessions/` throws the file system's error; `archived_sessions/` may be
+   * absent, since Codex creates it only when it archives a thread.
+   */
   async #rolloutFiles(): Promise<string[]> {
-    const files: string[] = [];
-    for (const folder of CODEX_ROLLOUT_DIRS) {
-      files.push(...(await rolloutFiles(join(this.root, folder))));
-    }
-    return files;
+    const [sessionsFolder, archivedFolder] = CODEX_ROLLOUT_DIRS;
+    const sessions = join(this.root, sessionsFolder);
+    const archived = join(this.root, archivedFolder);
+    const sessionNames = await readdir(sessions, { recursive: true });
+    const archivedNames = await readdir(archived, { recursive: true }).catch(
+      (error: unknown) => {
+        if (isRecord(error) && error.code === 'ENOENT') return [];
+        throw error;
+      },
+    );
+    return [
+      ...rolloutFiles(sessions, sessionNames),
+      ...rolloutFiles(archived, archivedNames),
+    ];
   }
 }
 
@@ -290,14 +306,8 @@ function rootOf(threadId: string, threads: Map<string, Thread>): string {
   }
 }
 
-async function rolloutFiles(folder: string): Promise<string[]> {
-  let names: string[];
-  try {
-    names = await readdir(folder, { recursive: true });
-  } catch (error) {
-    if (isRecord(error) && error.code === 'ENOENT') return [];
-    throw error;
-  }
+/** The rollout files among a folder's recursive entries, a `.jsonl.zst` dropped when its `.jsonl` is there. */
+function rolloutFiles(folder: string, names: string[]): string[] {
   const rollouts = new Set(
     names.filter((name) => /^rollout-.+\.jsonl(\.zst)?$/.test(basename(name))),
   );
