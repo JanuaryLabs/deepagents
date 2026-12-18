@@ -150,9 +150,6 @@ export type TextFacts = Statements & Relations & Calls & Constructs;
 // @public
 export class UnreadableSql extends Error {
     // (undocumented)
-    static [Symbol.hasInstance](value: unknown): value is UnreadableSql;
-    constructor(message: string, options?: ErrorOptions);
-    // (undocumented)
     readonly name = "UnreadableSql";
 }
 
