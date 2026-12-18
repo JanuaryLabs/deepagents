@@ -1,5 +1,5 @@
 import { Backoff, untilAborted } from '@zukhruf/async';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { retryUntilReady, waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { StreamHarness } from '@zukhruf/testing/streams';

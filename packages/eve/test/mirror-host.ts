@@ -1,5 +1,5 @@
 import { PostgresStore } from '@zukhruf/mutex/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { Client } from 'eve/client';
 import pg from 'pg';
 

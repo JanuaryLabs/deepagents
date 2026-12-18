@@ -1,7 +1,7 @@
 import { Mutex } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 

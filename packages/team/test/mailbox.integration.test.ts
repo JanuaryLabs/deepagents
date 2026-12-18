@@ -1,6 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { open } from '@zukhruf/sqlite-open';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';

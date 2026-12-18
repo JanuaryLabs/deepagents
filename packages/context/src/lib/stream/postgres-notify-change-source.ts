@@ -1,6 +1,6 @@
 import { Lock } from '@zukhruf/async';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { EventEmitter, on } from 'node:events';
 import pMemoize from 'p-memoize';
 import type { Notification, Pool, PoolClient } from 'pg';

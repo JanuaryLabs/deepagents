@@ -1,5 +1,5 @@
 import { Backoff } from '@zukhruf/async';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type {
   ScheduleDelivery,
   ScheduleDeliveryTarget,

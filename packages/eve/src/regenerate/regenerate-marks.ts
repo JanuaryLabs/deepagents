@@ -1,4 +1,4 @@
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pMemoize from 'p-memoize';
 import type pg from 'pg';
 import { z } from 'zod';

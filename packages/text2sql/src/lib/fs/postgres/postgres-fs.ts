@@ -1,5 +1,5 @@
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type {
   BufferEncoding,
   CpOptions,

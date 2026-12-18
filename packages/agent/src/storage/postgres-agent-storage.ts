@@ -1,4 +1,4 @@
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { Pool } from 'pg';
 import type { Db, PgBoss } from 'pg-boss';
 import { z } from 'zod';

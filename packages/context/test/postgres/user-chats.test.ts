@@ -1,5 +1,5 @@
 import { describe, it } from '@zukhruf/parameterized-test';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
 

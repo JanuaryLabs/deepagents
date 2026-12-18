@@ -1,4 +1,4 @@
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { type UIMessage, isTextUIPart } from 'ai';
 import type { ClientSession } from 'eve/client';

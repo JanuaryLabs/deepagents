@@ -1,5 +1,5 @@
 import { PostgresStore } from '@zukhruf/mutex/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pg from 'pg';
 
 import { PostgresContextStore } from '@deepagents/context';

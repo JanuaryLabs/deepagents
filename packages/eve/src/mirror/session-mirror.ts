@@ -3,7 +3,7 @@ import { LeaderSelector, type Term } from '@zukhruf/election';
 import { Mutex, MutexElection } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { type UIMessage, isTextUIPart } from 'ai';
 import type { Client, SessionStreamEvent } from 'eve/client';
 import { once } from 'node:events';

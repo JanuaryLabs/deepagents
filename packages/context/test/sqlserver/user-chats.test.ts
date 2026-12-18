@@ -1,5 +1,5 @@
 import { describe, it } from '@zukhruf/parameterized-test';
-import { SqlServerDataSource } from '@zukhruf/sql/sqlserver';
+import { SqlServerDataSource } from '@zukhruf/sql/mssql';
 import { waitFor } from '@zukhruf/testing/async';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
