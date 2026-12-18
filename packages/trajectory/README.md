@@ -462,7 +462,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
   memoryFolders(): AsyncIterable<{ project: string; folder: ClaudeCodeMemoryFolder }>; // each projects/<project>/memory
 }
 export interface ClaudeCodeSessionInfo extends Listing<ClaudeCodeSession> {
-  // id: the session id; headless: entrypoint 'sdk-cli'; changed: the transcript's mtime
+  // id: the session id; headless: entrypoint 'sdk-cli'; changed: the newest mtime of the main transcript and its subagent transcripts
   readonly cwd: string | undefined; // the first cwd of the transcript's first 64 KB; undefined when none, or unreadable
   readonly entrypoint: ClaudeCodeEntrypoint | undefined; // the first entrypoint of the same 64 KB: 'sdk-cli' is a headless run
 }

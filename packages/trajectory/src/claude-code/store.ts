@@ -20,8 +20,8 @@ export interface ClaudeCodeChain {
 /**
  * A listed session and what its transcript's head records, as the Claude
  * Agent SDK's `listSessions` gives `SDKSessionInfo`. `id` is the session id,
- * `changed` the transcript's mtime, and `headless` is `entrypoint: 'sdk-cli'`
- * (ADR 0013).
+ * `changed` the newest mtime of the main transcript and its subagent
+ * transcripts, and `headless` is `entrypoint: 'sdk-cli'` (ADR 0013).
  */
 export interface ClaudeCodeSessionInfo extends Listing<ClaudeCodeSession> {
   /** The first `cwd` an entry in the transcript's first 64 KB records; undefined when none does or the transcript cannot be read. */
@@ -58,28 +58,39 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
 
   /**
    * Each main transcript (`projects/<project>/<id>.jsonl`) changed at or after
-   * `since`, newest first, with the first `cwd` and `entrypoint` of its first 64 KB (ADR 0008's
-   * amendment). It never reads a whole transcript, and subagent transcripts are
-   * not sessions.
+   * `since`, newest first, with the first `cwd` and `entrypoint` of its first
+   * 64 KB (ADR 0008's amendment). A session changed when its main transcript
+   * or one of its subagent transcripts did. It never reads a whole transcript,
+   * and subagent transcripts are not sessions.
    */
   async *sessions(options: {
     since: Date;
   }): AsyncIterable<ClaudeCodeSessionInfo> {
     const since = options.since.getTime();
-    const found: { path: string; changed: number }[] = [];
+    const found: { session: ClaudeCodeSession; changed: number }[] = [];
     for (const project of await this.#projects()) {
       for (const name of await listOrEmpty(project)) {
         if (!name.endsWith('.jsonl')) continue;
-        const path = join(project, name);
-        const changed = (await stat(path)).mtimeMs;
-        if (changed >= since) found.push({ path, changed });
+        const session = ClaudeCodeSession.fromTranscriptPath(
+          join(project, name),
+        );
+        const subagents = session.subagentsPath;
+        const subagentTimes = await Promise.all(
+          (await listOrEmpty(subagents))
+            .filter((file) => file.endsWith('.jsonl'))
+            .map(async (file) => (await stat(join(subagents, file))).mtimeMs),
+        );
+        const changed = Math.max(
+          (await stat(session.transcriptPath)).mtimeMs,
+          ...subagentTimes,
+        );
+        if (changed >= since) found.push({ session, changed });
       }
     }
-    for (const { path, changed } of found.toSorted(
+    for (const { session, changed } of found.toSorted(
       (a, b) => b.changed - a.changed,
     )) {
-      const session = ClaudeCodeSession.fromTranscriptPath(path);
-      const { cwd, entrypoint } = await head(path);
+      const { cwd, entrypoint } = await head(session.transcriptPath);
       yield {
         session,
         id: session.sessionId,

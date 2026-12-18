@@ -62,7 +62,33 @@ test('sessions({ since }) lists main transcripts changed since the date, newest 
     ({ session }) => session.sessionId,
   );
 
-  assert.deepEqual(listed, [C, B]);
+  assert.deepEqual(listed, [B, C]);
+});
+
+test("sessions({ since }) lists a session whose only change since the date is a subagent transcript, with that transcript's mtime as changed", async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const main = await transcript(dir.path, '-work-one', A);
+  const subagent = join(
+    dir.path,
+    'projects',
+    '-work-one',
+    A,
+    'subagents',
+    'agent-x1.jsonl',
+  );
+  await mkdir(dirname(subagent), { recursive: true });
+  await writeFile(subagent, `${JSON.stringify(typed(A, 'sub'))}\n`);
+  await touch(main, '2026-11-20T00:00:00Z');
+  await touch(subagent, '2026-11-26T12:00:00Z');
+
+  const listed = await Array.fromAsync(
+    new ClaudeCodeStore({ root: dir.path }).sessions({
+      since: new Date('2026-11-24T00:00:00Z'),
+    }),
+    ({ id, changed }) => [id, changed.toISOString()],
+  );
+
+  assert.deepEqual(listed, [[A, '2026-11-26T12:00:00.000Z']]);
 });
 
 test('sessions() gives each session the first cwd its transcript records, as the Agent SDK listSessions does', async () => {
