@@ -1,23 +1,30 @@
-import { TemporaryFiles } from '@zukhruf/fs';
-import { simulateReadableStream } from 'ai';
-import { MockLanguageModelV4 } from 'ai/test';
+import { Command, ExitError } from '@zukhruf/process';
+import { waitFor } from '@zukhruf/testing/async';
+import { type UIMessage, getToolName, isTextUIPart, isToolUIPart } from 'ai';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import test from 'node:test';
+import { z } from 'zod';
 
-import {
-  AgentRuntime,
-  EmbeddedAgentStorage,
-  defineAgent,
-  defineSandbox,
-  defineStack,
-} from '@deepagents/agent';
-import declaration from '@deepagents/demo-zukhruf-simple';
-import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
+import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 
-test('SimpleAgent discovers and executes a website tool through native WebMCP', async () => {
-  await using server = createServer((_request, response) => {
+const person = { username: 'ada', password: 'simple-test' };
+const authorization = `Basic ${Buffer.from(`${person.username}:${person.password}`).toString('base64')}`;
+
+/** A node script of the demo, as its README runs it. */
+function script(file: string, env: NodeJS.ProcessEnv, args: string[] = []) {
+  return new Command(
+    process.execPath,
+    [join(import.meta.dirname, file), ...args],
+    { env, clock: globalThis, name: file },
+  );
+}
+
+/** A page that registers one WebMCP tool, `greet`, which writes and returns its greeting. */
+async function site() {
+  const server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html' });
     response.end(`<!doctype html>
       <title>WebMCP integration</title>
@@ -42,150 +49,133 @@ test('SimpleAgent discovers and executes a website tool through native WebMCP', 
   await once(server, 'listening');
   const address = server.address();
   assert(address && typeof address === 'object');
+  return Object.assign(server, { url: `http://127.0.0.1:${address.port}/` });
+}
 
-  const usage = {
-    inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
-    outputTokens: { total: 1, text: 1, reasoning: 0 },
-  };
-  const calls: string[] = [];
-  const model = new MockLanguageModelV4({
-    doStream: async ({ prompt, tools }) => {
-      assert(
-        tools?.some(
-          (tool) => tool.name === 'mcp__browser__execute_webmcp_tool',
-        ),
-      );
-      assert(
-        tools?.some((tool) => tool.name === 'mcp__browser__take_screenshot'),
-        'tools outside the old six-tool selection are passed directly',
-      );
-      const results = prompt.flatMap((message) =>
-        message.role === 'tool' ? message.content : [],
-      );
-      if (results.length === 3) {
-        assert.match(JSON.stringify(results.at(-1)), /Hello, WebMCP!/);
-        return {
-          stream: simulateReadableStream({
-            chunks: [
-              { type: 'text-start', id: 'text' },
-              { type: 'text-delta', id: 'text', delta: 'Hello, WebMCP!' },
-              { type: 'text-end', id: 'text' },
-              {
-                type: 'finish',
-                finishReason: { unified: 'stop', raw: 'stop' },
-                usage,
-              },
-            ],
-          }),
-        };
-      }
+const announced = /Browser MCP: (?<url>\S+)/;
 
-      let toolName: string;
-      let input: Record<string, unknown>;
-      if (results.length === 0) {
-        toolName = 'mcp__browser__new_page';
-        input = { url: `http://127.0.0.1:${address.port}` };
-      } else {
-        const page = JSON.stringify(results[0]).match(
-          /(\d+): WebMCP integration/,
-        );
-        assert(
-          page,
-          `opening the page returns its real browser page ID: ${JSON.stringify(results[0])}`,
-        );
-        const pageId = Number(page[1]);
-        if (results.length === 1) {
-          toolName = 'mcp__browser__list_webmcp_tools';
-          input = { pageId };
-        } else {
-          const discovery = JSON.stringify(results.at(-1));
-          assert.match(discovery, /greet/);
-          assert.match(discovery, /inputSchema/);
-          toolName = 'mcp__browser__execute_webmcp_tool';
-          input = {
-            pageId,
-            toolName: 'greet',
-            input: JSON.stringify({ name: 'WebMCP' }),
-          };
-        }
-      }
-      calls.push(toolName);
-      return {
-        stream: simulateReadableStream({
-          chunks: [
-            {
-              type: 'tool-call',
-              toolCallId: `call-${results.length}`,
-              toolName,
-              input: JSON.stringify(input),
-            },
-            {
-              type: 'finish',
-              finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
-              usage,
-            },
-          ],
-        }),
-      };
-    },
+/**
+ * `browser.ts` as the README runs it, headless, on a port the system picks.
+ * `CHROME_PATH` names the Chrome it launches when Chrome stable is not where
+ * chrome-devtools-mcp looks for it.
+ */
+async function browser(signal: AbortSignal) {
+  const chrome = process.env.CHROME_PATH;
+  const started = await script(
+    'browser.ts',
+    { ...process.env, BROWSER_PORT: '0' },
+    [
+      '--headless',
+      ...(chrome === undefined ? [] : [`--executablePath=${chrome}`]),
+    ],
+  ).start({ ready: { line: announced }, signal });
+  for await (const line of started.lines()) {
+    const url = announced.exec(line)?.groups?.url;
+    if (url !== undefined) return Object.assign(started, { url });
+  }
+  throw new Error('browser.ts ended its stdout before it announced its URL');
+}
+
+/** The demo as its README runs it: the tables set up, the browser service, and the app served by `eve start` with the scripted model. */
+async function served(signal: AbortSignal) {
+  const resources = new AsyncDisposableStack();
+  try {
+    const database = resources.use(await worldDatabase(signal));
+    const { url } = resources.use(await browser(signal));
+    const env = {
+      ...process.env,
+      DATABASE_URL: database.connectionString,
+      WORKFLOW_POSTGRES_DEPLOYMENT_ID: 'simple-test-1',
+      SIMPLE_USER: person.username,
+      SIMPLE_PASSWORD: person.password,
+      OPERATOR_PASSWORD: 'operator-test',
+      BROWSER_MCP_URL: url,
+    };
+    const setup = await script('setup.ts', env).run({ signal });
+    if (setup.exitCode !== 0) throw new ExitError('setup.ts', setup);
+    const app = resources.use(
+      await buildEveApp(
+        {
+          root: import.meta.dirname,
+          overlays: [join(import.meta.dirname, 'scripted')],
+        },
+        { env, skipSandboxPrewarm: false, signal },
+      ),
+    );
+    const { origin } = resources.use(await app.serve(env, signal));
+    const moved = resources.move();
+    return {
+      origin,
+      [Symbol.asyncDispose]: () => moved.disposeAsync(),
+    };
+  } catch (error) {
+    await resources.disposeAsync();
+    throw error;
+  }
+}
+
+const chatSchema = z.looseObject({ messages: z.array(z.custom<UIMessage>()) });
+
+/** Each message of the chat as `[role, its tools in call order, text]`, as `GET /session/:chatId` reads it to the person. */
+async function chat(origin: string, chatId: string) {
+  const response = await fetch(`${origin}/session/${chatId}`, {
+    headers: { authorization },
   });
+  assert.equal(response.status, 200, await response.clone().text());
+  return chatSchema.parse(await response.json()).messages.map((message) => [
+    message.role,
+    message.parts.filter(isToolUIPart).map(getToolName),
+    message.parts
+      .filter(isTextUIPart)
+      .map((part) => part.text)
+      .join(''),
+  ]);
+}
 
-  await using resources = new AsyncDisposableStack();
-  const warnings: Error[] = [];
-  const onWarning = (warning: Error) => warnings.push(warning);
-  process.on('warning', onWarning);
-  resources.defer(() => {
-    process.off('warning', onWarning);
-  });
-  const directory = resources.use(
-    await new TemporaryFiles().directory('zukhruf-demo-test-'),
-  );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  const storage = resources.use(
-    await EmbeddedAgentStorage.open({ directory: directory.path }),
-  );
-  const browser = declaration.plugins.find(
-    (plugin) => plugin.name === 'browser',
-  );
-  assert.ok(browser);
-  const runtime = new AgentRuntime(
-    defineAgent({
-      ...declaration,
-      model,
-      plugins: [browser],
-      sandbox: defineSandbox(new VirtualSandboxEnvironment()),
-    }),
-  );
-  const stack = defineStack(async () => ({ storage, clock: globalThis }));
-  const host = resources.use(await runtime.initialize(stack));
-  resources.use(await host.work());
-  const { stream } = await host.enqueue(
-    { chatId: 'webmcp', userId: 'test' },
-    {
+async function send(origin: string, chatId: string, message: string) {
+  const response = await fetch(`${origin}/session/${chatId}`, {
+    method: 'POST',
+    headers: { authorization, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: chatId,
       message: {
-        id: 'request',
+        id: crypto.randomUUID(),
         role: 'user',
-        parts: [
-          {
-            type: 'text',
-            text: 'Open the supplied site, discover its WebMCP tools, and greet WebMCP.',
-          },
-        ],
+        parts: [{ type: 'text', text: message }],
       },
       trigger: 'submit-message',
-    },
-  );
-  let text = '';
-  for await (const part of stream) {
-    if (part.type === 'error') assert.fail(part.errorText);
-    if (part.type === 'text-delta') text += part.delta;
-  }
-  assert.equal(text, 'Hello, WebMCP!');
-  assert.deepEqual(calls, [
-    'mcp__browser__new_page',
-    'mcp__browser__list_webmcp_tools',
-    'mcp__browser__execute_webmcp_tool',
-  ]);
-  // The storage reports queue and relay failures as process warnings.
-  assert.deepStrictEqual(warnings, []);
-});
+    }),
+  });
+  assert.equal(response.status, 202, await response.clone().text());
+}
+
+test(
+  "the agent opens a site through the browser connection, discovers its WebMCP tools and runs one, and answers with the site's result",
+  { timeout: 600_000 },
+  async (t) => {
+    await using page = await site();
+    await using app = await served(t.signal);
+    const chatId = crypto.randomUUID();
+    const request = `Open ${page.url}, discover its WebMCP tools, and greet WebMCP.`;
+
+    await send(app.origin, chatId, request);
+
+    await waitFor(
+      async () => {
+        assert.deepEqual(await chat(app.origin, chatId), [
+          ['user', [], request],
+          [
+            'assistant',
+            [
+              'browser__new_page',
+              'browser__list_webmcp_tools',
+              'browser__execute_webmcp_tool',
+            ],
+            'Hello, WebMCP!',
+          ],
+        ]);
+      },
+      { signal: t.signal, interval: 500 },
+    );
+  },
+);

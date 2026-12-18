@@ -3,13 +3,16 @@
   "version": "6.2.0",
   "private": true,
   "type": "module",
-  "description": "Smallest complete Zukhruf agent declaration.",
-  "exports": {
-    ".": "./agent.ts"
+  "description": "The smallest complete agent on self-hosted eve: a Docker sandbox, a skill, image uploads and a browser connection that runs websites' WebMCP tools.",
+  "imports": {
+    "#world": "./world/index.ts"
   },
   "scripts": {
-    "start": "node server.ts",
-    "test": "node --test --no-warnings --test-timeout=60000 webmcp.integration.test.ts"
+    "setup": "node setup.ts",
+    "browser": "node browser.ts",
+    "eve:build": "eve build",
+    "eve:start": "eve start",
+    "test": "node --test --no-warnings webmcp.integration.test.ts"
   },
   "nx": {
     "targets": {
@@ -21,20 +24,26 @@
     }
   },
   "dependencies": {
-    "@ai-sdk/mcp": "2.0.117",
     "@ai-sdk/openai": "^4.0.137",
-    "@deepagents/agent": "*",
-    "@deepagents/compaction": "*",
     "@deepagents/context": "*",
-    "@deepagents/devtool": "*",
+    "@deepagents/eve": "*",
     "@deepagents/sandbox": "*",
-    "@hono/node-server": "^2.1.13",
-    "chrome-devtools-mcp": "1.8.0",
-    "hono": "^5.0.3",
-    "microsandbox": "^0.7.16"
+    "@deepagents/sessions": "*",
+    "@zukhruf/mutex": "^0.8.652",
+    "@zukhruf/sql": "^0.8.652",
+    "chrome-devtools-mcp": "1.17.0",
+    "eve": "1.16.0",
+    "p-memoize": "^9.0.0",
+    "pg": "^8.23.1",
+    "supergateway": "4.5.0"
   },
   "devDependencies": {
+    "@ai-sdk/provider": "^4.0.42",
+    "@deepagents/eve-testing": "*",
+    "@types/pg": "^8.23.1",
+    "@zukhruf/process": "^0.8.652",
+    "@zukhruf/testing": "^0.8.652",
     "ai": "^7.1.8",
-    "just-bash": "^3.6.4"
+    "zod": "^4.6.7"
   }
 }
