@@ -36,9 +36,9 @@
     "@ai-sdk/provider-utils": "^5.0.94",
     "@deepagents/context": "7.16.0",
     "@deepagents/elements": "7.16.0",
-    "@zukhruf/async": "^0.8.652",
-    "@zukhruf/schema-drift": "^0.8.652",
-    "@zukhruf/sql": "^0.8.652",
+    "@zukhruf/async": "^0.8.653",
+    "@zukhruf/schema-drift": "^0.8.653",
+    "@zukhruf/sql": "^0.8.653",
     "ai": "^7.1.8",
     "uuid": "^14.0.1",
     "zod": "^4.6.7"
