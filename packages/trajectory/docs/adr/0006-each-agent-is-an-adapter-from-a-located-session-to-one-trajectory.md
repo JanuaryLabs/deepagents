@@ -1,6 +1,6 @@
 # Each agent is an Adapter from a located session to one trajectory
 
-Status: ruled by Ezz on 2026-11-27 (deepagents #6107). Amended on 2026-11-27 while building: a subagent transcript is its own type, `ClaudeCodeSubagent`, not a `ClaudeCodeSession` with a field that means "not a subagent". `ClaudeCodeSubagent.fromTranscriptPath` takes a SubagentStop hook's `agent_transcript_path`, and `ClaudeCodeAdapter` implements `Adapter<ClaudeCodeSession | ClaudeCodeSubagent>`.
+Status: ruled by Ezz on 2026-11-27 (deepagents #6107). Amended on 2026-11-27 while building: a subagent transcript is its own type, `ClaudeCodeSubagent`, not a `ClaudeCodeSession` with a field that means "not a subagent". `ClaudeCodeSubagent.fromTranscriptPath` takes a SubagentStop hook's `agent_transcript_path`, and `ClaudeCodeAdapter` implements `Adapter<ClaudeCodeSession | ClaudeCodeSubagent>`. Amended on 2026-12-18 (#9279, approved by Ezz): both types are value objects built from their path, `new ClaudeCodeSession(transcriptPath)` and `new ClaudeCodeSubagent(agentTranscriptPath)`, which throw `TypeError` on any other path; `fromTranscriptPath` is gone.
 
 ## Context
 
