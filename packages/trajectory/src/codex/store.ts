@@ -82,6 +82,10 @@ export class CodexStore implements Store<CodexThread> {
   readonly memoryWrites: Store<CodexThread>['memoryWrites'] = () =>
     Promise.resolve({ writes: [], diagnostics: [] });
 
+  /** Always no outputs and no diagnostics: Codex cuts a long tool output inside the rollout and saves no copy elsewhere. */
+  readonly persistedOutputs: Store<CodexThread>['persistedOutputs'] = () =>
+    Promise.resolve({ outputs: [], diagnostics: [] });
+
   async *#roots(
     sinceDate: Date,
   ): AsyncIterable<{ thread: CodexThread; root: Thread; changed: number }> {

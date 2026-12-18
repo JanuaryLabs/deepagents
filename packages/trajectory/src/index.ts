@@ -90,6 +90,7 @@ export type {
   Facts,
   Interrupt,
   MemoryWrite,
+  PersistedOutput,
   Prompt,
   ReturnedToolCall,
   ToolCallFact,
@@ -97,4 +98,9 @@ export type {
   UnreturnedToolCall,
 } from './facts.ts';
 export { walkSteps } from './steps.ts';
-export type { Listing, MemoryWrites, Store } from './store.ts';
+export type {
+  Listing,
+  MemoryWrites,
+  PersistedOutputs,
+  Store,
+} from './store.ts';

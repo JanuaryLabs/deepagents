@@ -1,11 +1,12 @@
 import type { Adapter, Diagnostic } from './adapter.ts';
 import type { Trajectory } from './atif.ts';
-import type { MemoryWrite } from './facts.ts';
+import type { MemoryWrite, PersistedOutput } from './facts.ts';
 
 /**
  * The common store (ADR 0013): every agent's store lists its sessions and
- * reads its memory writes the same way, so a consumer that holds a list of
- * stores names no agent. Each store keeps its own methods beside these.
+ * reads its memory writes and persisted outputs the same way, so a consumer
+ * that holds a list of stores names no agent. Each store keeps its own
+ * methods beside these.
  */
 export interface Store<Session> {
   /** The adapter that reads this store's sessions. */
@@ -21,11 +22,26 @@ export interface Store<Session> {
     listing: Listing<Session>,
     trajectory: Trajectory,
   ): Promise<MemoryWrites>;
+  /**
+   * The full text of each tool output that the agent saved outside its
+   * transcript, which keeps only a preview of it, and the diagnostics of
+   * reading them (ADR 0004); none for an agent that saves no output elsewhere.
+   */
+  persistedOutputs(
+    listing: Listing<Session>,
+    trajectory: Trajectory,
+  ): Promise<PersistedOutputs>;
 }
 
 /** The memory writes of one session, with the diagnostics of reading them. */
 export interface MemoryWrites {
   readonly writes: readonly MemoryWrite[];
+  readonly diagnostics: readonly Diagnostic[];
+}
+
+/** The tool outputs one session saved outside its transcript, with the diagnostics of reading them. */
+export interface PersistedOutputs {
+  readonly outputs: readonly PersistedOutput[];
   readonly diagnostics: readonly Diagnostic[];
 }
 

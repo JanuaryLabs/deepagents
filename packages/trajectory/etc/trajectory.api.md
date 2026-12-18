@@ -294,6 +294,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
         folder: ClaudeCodeMemoryFolder;
     }>;
     memoryWrites(listing: Listing<ClaudeCodeSession>, trajectory: Trajectory): Promise<MemoryWrites>;
+    persistedOutputs(listing: Listing<ClaudeCodeSession>, trajectory: Trajectory): Promise<PersistedOutputs>;
     // (undocumented)
     readonly root: string;
     session(sessionId: string): Promise<ClaudeCodeSession | undefined>;
@@ -425,6 +426,7 @@ export class CodexStore implements Store<CodexThread> {
     readonly adapter: CodexAdapter;
     memories(version: CodexMemoryVersion): CodexMemoryBank;
     readonly memoryWrites: Store<CodexThread>['memoryWrites'];
+    readonly persistedOutputs: Store<CodexThread>['persistedOutputs'];
     // (undocumented)
     readonly root: string;
     sessions(options: {
@@ -536,7 +538,9 @@ export type DiagnosticCode =
 /** A Codex `stage1_outputs` row that does not fit its version's record: a blank summary, a v1 row without its raw memory, a time that is not whole seconds. */
 | 'invalid_memory_row'
 /** A Codex `memory_citation` without its entries list or `rolloutIds`, or with an entry that lacks its path, lines or note. */
-| 'invalid_memory_citation';
+| 'invalid_memory_citation'
+/** The transcript names a saved tool output whose file is gone. */
+| 'missing_persisted_output';
 
 // @public (undocumented)
 export type Extra = Record<string, unknown>;
@@ -644,6 +648,22 @@ export interface ObservationResult {
 }
 
 // @public
+export interface PersistedOutput extends Located {
+    // (undocumented)
+    readonly text: string;
+    // (undocumented)
+    readonly toolCallId: string;
+}
+
+// @public
+export interface PersistedOutputs {
+    // (undocumented)
+    readonly diagnostics: readonly Diagnostic[];
+    // (undocumented)
+    readonly outputs: readonly PersistedOutput[];
+}
+
+// @public
 export interface Prompt extends Located {
     // (undocumented)
     readonly form: 'typed' | 'command' | 'bash';
@@ -695,6 +715,7 @@ export type Step = UserStep | AgentStep | SystemStep;
 export interface Store<Session> {
     readonly adapter: Adapter<Session>;
     memoryWrites(listing: Listing<Session>, trajectory: Trajectory): Promise<MemoryWrites>;
+    persistedOutputs(listing: Listing<Session>, trajectory: Trajectory): Promise<PersistedOutputs>;
     sessions(options: {
         since: Date;
     }): AsyncIterable<Listing<Session>>;

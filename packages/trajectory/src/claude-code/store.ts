@@ -1,10 +1,17 @@
 import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import type { Trajectory } from '../atif.ts';
+import type { Diagnostic } from '../adapter.ts';
+import type { ContentPart, ObservationResult, Trajectory } from '../atif.ts';
 import { SessionReadError } from '../errors.ts';
-import type { MemoryWrite } from '../facts.ts';
-import type { Listing, MemoryWrites, Store } from '../store.ts';
+import type { MemoryWrite, PersistedOutput } from '../facts.ts';
+import { resultText, walkToolCalls } from '../steps.ts';
+import type {
+  Listing,
+  MemoryWrites,
+  PersistedOutputs,
+  Store,
+} from '../store.ts';
 import { ClaudeCodeAdapter } from './adapter.ts';
 import { ClaudeCodeMemoryFolder } from './memory.ts';
 import { ClaudeCodeSession, placeInChain } from './session.ts';
@@ -135,6 +142,55 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
           ],
     );
     return { writes, diagnostics };
+  }
+
+  /**
+   * The full text of each tool output the trajectory and its subagents saved
+   * to `tool-results/`, from the file the result's `toolUseResult.persistedOutputPath`
+   * names, or else its `<persisted-output>` preview header (WebFetch records
+   * no path). The file is found by its name in the main session's own
+   * `projects/<project>/<id>/tool-results/`, a subagent's too, never at the
+   * recorded absolute path, which goes stale when a project folder moves. A
+   * `.json` file holds content blocks, whose text parts are joined; any other
+   * file is UTF-8 text. A file that is gone gives a `missing_persisted_output`
+   * diagnostic; any other read error throws.
+   */
+  async persistedOutputs(
+    listing: Listing<ClaudeCodeSession>,
+    trajectory: Trajectory,
+  ): Promise<PersistedOutputs> {
+    const { transcriptPath, sessionId } = listing.session;
+    const toolResults = join(
+      dirname(transcriptPath),
+      sessionId,
+      'tool-results',
+    );
+    const outputs: PersistedOutput[] = [];
+    const diagnostics: Diagnostic[] = [];
+    for (const { trajectoryId, step, call, result } of walkToolCalls(
+      trajectory,
+    )) {
+      if (result === undefined) continue;
+      const pointer = persistedOutputPath(result);
+      if (pointer === undefined) continue;
+      const path = join(toolResults, basename(pointer));
+      const text = await readPersistedOutput(path);
+      if (text === undefined) {
+        diagnostics.push({
+          code: 'missing_persisted_output',
+          path,
+          message: `the saved output of tool call ${call.tool_call_id} is gone`,
+        });
+        continue;
+      }
+      outputs.push({
+        trajectoryId,
+        stepId: step.step_id,
+        toolCallId: call.tool_call_id,
+        text,
+      });
+    }
+    return { outputs, diagnostics };
   }
 
   /** The session whose transcript a project holds, or undefined when none does. */
@@ -297,6 +353,46 @@ async function head(
     if (typeof entry.entrypoint === 'string') entrypoint ??= entry.entrypoint;
   }
   return { cwd, entrypoint };
+}
+
+/** parse-cc 0.2.0's header of a `<persisted-output>` preview; its second group is the saved file's path. */
+const PERSISTED_OUTPUT_HEADER =
+  /^<persisted-output>\nOutput too large \([^)]+\)\. Full output saved to: ([^\n]+)\n/;
+
+/** The path a result records for its saved output, or undefined when the output is in the transcript whole. */
+function persistedOutputPath(result: ObservationResult): string | undefined {
+  const claudeCode = result.extra?.claude_code;
+  const toolUseResult = isRecord(claudeCode)
+    ? claudeCode.tool_use_result
+    : undefined;
+  if (
+    isRecord(toolUseResult) &&
+    typeof toolUseResult.persistedOutputPath === 'string'
+  ) {
+    return toolUseResult.persistedOutputPath;
+  }
+  return PERSISTED_OUTPUT_HEADER.exec(resultText(result.content))?.[1];
+}
+
+/** A saved output's text, or undefined when its file is gone. */
+async function readPersistedOutput(path: string): Promise<string | undefined> {
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    if (isRecord(error) && error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+  if (!path.endsWith('.json')) return text;
+  const blocks: unknown = JSON.parse(text);
+  if (!Array.isArray(blocks)) return text;
+  return resultText(
+    blocks.flatMap((block): ContentPart[] =>
+      isRecord(block) && block.type === 'text' && typeof block.text === 'string'
+        ? [{ type: 'text', text: block.text }]
+        : [],
+    ),
+  );
 }
 
 /** A folder's entries, or none when the folder does not exist or is not a folder. */

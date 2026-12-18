@@ -575,6 +575,22 @@ test('CodexStore.memoryWrites is empty: no Codex session writes a memory folder'
   assert.deepEqual(writes, []);
 });
 
+test('CodexStore.persistedOutputs is empty: Codex cuts a long output inside the rollout and saves no copy elsewhere', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  await rollout(dir.path, THREAD, [
+    ...meta(THREAD, { cwd: '/work', source: 'cli' }),
+    typedMessage('m-user-1', 'turn-1', 'run the build'),
+  ]);
+  const store = new CodexStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const persisted = await store.persistedOutputs(listing, trajectory);
+
+  assert.deepEqual(persisted, { outputs: [], diagnostics: [] });
+});
+
 test('a consumer that holds a list of stores reads every session newest first, with its facts and memory writes, and names no agent', async () => {
   await using claudeHome = await new TemporaryFiles().directory('trajectory-');
   await using codexHome = await new TemporaryFiles().directory('trajectory-');

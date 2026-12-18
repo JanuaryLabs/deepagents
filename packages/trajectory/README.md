@@ -133,6 +133,8 @@ async function* whatHappened(stores: Store<unknown>[], since: Date) {
         prompts: facts.prompts(trajectory), // form 'typed' | 'command' | 'bash'
         toolCalls: facts.toolCalls(trajectory), // kind 'returned' (result, isError) | 'unreturned'
         memoryWrites: (await store.memoryWrites(listing, trajectory)).writes,
+        persistedOutputs: (await store.persistedOutputs(listing, trajectory))
+          .outputs, // the full text of each output saved outside the transcript
       };
     }
   }
@@ -147,7 +149,7 @@ error (ENOENT, ENOTDIR) from every listing, so a wrong or unmounted root fails
 instead of listing nothing. An empty folder lists nothing, and Codex's
 `archived_sessions/` may be absent: Codex creates it only when it archives a
 thread. An agent that does not record a fact gives `[]`: Codex records no tool
-denial, no answered dialog and no memory write. Each per-agent reader below keeps every detail its
+denial, no answered dialog, no memory write and no persisted output. Each per-agent reader below keeps every detail its
 agent records (`denialKind`, `during`, pasted blocks, …).
 
 `toolCalls` joins each call of the trajectory and its subagents to its result,
@@ -163,7 +165,23 @@ for (const call of facts.toolCalls(trajectory)) {
 ```
 
 A result Claude Code saved to `tool-results/` is its `<persisted-output>`
-preview in `result`.
+preview in `result`, which is what the agent saw. `store.persistedOutputs()`
+gives the full text of each such output; join the two by `toolCallId`:
+
+```ts
+const { outputs, diagnostics } = await store.persistedOutputs(
+  listing,
+  trajectory,
+);
+// outputs: { trajectoryId, stepId, toolCallId, text }[]
+// diagnostics: a missing_persisted_output for each saved output whose file is gone
+```
+
+`ClaudeCodeStore` finds each file by its name in the session's own
+`projects/<project>/<id>/tool-results/` (a subagent's outputs are there too),
+never at the absolute path the transcript records, which goes stale when a
+project folder moves. Codex saves no output elsewhere: it cuts a long output
+inside the rollout.
 
 Over one day of real sessions on 2026-12-04 (218 Claude Code sessions, and 8
 Codex threads over 7 days), each fact count equals its per-agent reader's:
@@ -384,7 +402,7 @@ class GooseAdapter implements Adapter<GooseSession> {
 ```
 
 A `Store<GooseSession>` beside it (`adapter`, `sessions({ since })`,
-`memoryWrites(listing, trajectory)`) lets every loop over `Store[]` read Goose
+`memoryWrites(listing, trajectory)`, `persistedOutputs(listing, trajectory)`) lets every loop over `Store[]` read Goose
 with no change.
 
 ## Read a transcript from another language
@@ -416,6 +434,7 @@ export interface Store<Session> {
   readonly adapter: Adapter<Session>;
   sessions(options: { since: Date }): AsyncIterable<Listing<Session>>; // newest first
   memoryWrites(listing: Listing<Session>, trajectory: Trajectory): Promise<MemoryWrites>; // { writes, diagnostics }; no writes for an agent with no memory folder
+  persistedOutputs(listing: Listing<Session>, trajectory: Trajectory): Promise<PersistedOutputs>; // { outputs, diagnostics }; none for an agent that saves no output elsewhere
 }
 export interface Listing<Session> {
   readonly session: Session;
@@ -436,6 +455,8 @@ export interface ToolDenial { trajectoryId; stepId; toolCallId: string; tool: st
 export interface Answer { trajectoryId; stepId; answers: readonly { question: string; answer: string; notes?: string }[] }
 export interface Prompt { trajectoryId; stepId; form: 'typed' | 'command' | 'bash'; text: string }
 export interface MemoryWrite { trajectoryId; stepId; toolCallId: string; path: string; kind: 'created' | 'updated' | 'edited'; after: string | null; before: string | null }
+export interface PersistedOutput { trajectoryId; stepId; toolCallId: string; text: string } // the full text of a tool output saved outside the transcript
+export interface PersistedOutputs { outputs: readonly PersistedOutput[]; diagnostics: readonly Diagnostic[] }
 export interface ReadOptions { subagents?: boolean } // default true
 export interface ReadResult { trajectory: Trajectory; diagnostics: Diagnostic[] }
 export interface Diagnostic { code: DiagnosticCode; path: string; line?: number; count?: number; entryType?: string; message: string }
@@ -452,7 +473,8 @@ export type DiagnosticCode =
   | 'invalid_memory_field'       // a memory's name or description is missing or empty, or its type is not one of the four
   | 'memory_changed_outside_tools' // a memory write whose before is not the previous write's after
   | 'invalid_memory_row'           // a Codex stage1_outputs row that does not fit its version's record
-  | 'invalid_memory_citation';     // a Codex memory_citation without entries or rolloutIds, or an entry without path, lines or note
+  | 'invalid_memory_citation'      // a Codex memory_citation without entries or rolloutIds, or an entry without path, lines or note
+  | 'missing_persisted_output';    // the transcript names a saved tool output whose file is gone
 
 // Claude Code.
 export function claudeCodeRoot(env: { CLAUDE_CONFIG_DIR?: string; HOME: string }): string; // CLAUDE_CONFIG_DIR when set and not empty, else <HOME>/.claude
@@ -461,6 +483,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
   readonly adapter: ClaudeCodeAdapter;
   sessions(options: { since: Date }): AsyncIterable<ClaudeCodeSessionInfo>;
   memoryWrites(listing: Listing<ClaudeCodeSession>, trajectory: Trajectory): Promise<MemoryWrites>; // writes to projects/<project>/memory beside the transcript
+  persistedOutputs(listing: Listing<ClaudeCodeSession>, trajectory: Trajectory): Promise<PersistedOutputs>; // files of projects/<project>/<id>/tool-results/, found by name
   session(sessionId: string): Promise<ClaudeCodeSession | undefined>;
   chain(session: ClaudeCodeSession): Promise<ClaudeCodeChain>;
   memoryFolders(): AsyncIterable<{ project: string; folder: ClaudeCodeMemoryFolder }>; // each projects/<project>/memory
@@ -549,6 +572,7 @@ export class CodexStore implements Store<CodexThread> {
   threads(options: { since: Date }): AsyncIterable<CodexThread>;
   sessions(options: { since: Date }): AsyncIterable<Listing<CodexThread>>; // the threads() threads; cwd from session_meta; changed: the newest rollout of the thread and its subagents
   memoryWrites(listing: Listing<CodexThread>, trajectory: Trajectory): Promise<MemoryWrites>; // always []
+  persistedOutputs(listing: Listing<CodexThread>, trajectory: Trajectory): Promise<PersistedOutputs>; // always []: Codex cuts a long output inside the rollout
   thread(threadId: string): Promise<CodexThread | undefined>; // sessions/ or archived_sessions/, .jsonl or .jsonl.zst, with its subagents
   memories(version: CodexMemoryVersion): CodexMemoryBank; // memories{,_v2}_1.sqlite and memories{,_v2}/
 }
@@ -604,27 +628,28 @@ export class SessionReadError extends Error { readonly path: string } // missing
 
 ## What each call does underneath
 
-| Call                                         | Underneath                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ClaudeCodeSession.fromTranscriptPath(p)`    | Takes the id from the file name; touches no disk.                                                                                                                                                                                                                                                                                                                         |
-| `ClaudeCodeStore.sessions({ since })`        | Walks `projects/*/*.jsonl` and stats each main transcript and its `<id>/subagents/*.jsonl`. Yields each session whose newest mtime of those is since `since`, newest first, with the first `cwd` of its first 64 KB, as the Agent SDK's `listSessions` reads its head. Subagent files are not sessions.                                                                   |
-| `ClaudeCodeStore.session(id)`                | Looks for `projects/*/<id>.jsonl`.                                                                                                                                                                                                                                                                                                                                        |
-| `ClaudeCodeStore.chain(s)`                   | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project.                                                                                                                                    |
-| `ClaudeCodeStore.memoryFolders()`            | Yields `projects/*/memory` for each project that has that folder.                                                                                                                                                                                                                                                                                                         |
-| `ClaudeCodeStore.memoryWrites(l, t)`         | Runs `ClaudeCodeMemoryFolder.activity(t)` on `projects/<project>/memory` beside the listing's transcript and keeps its created, updated and edited events; touches no disk.                                                                                                                                                                                               |
-| `ClaudeCodeMemoryFolder.read()`              | Reads each `*.md` file directly in the folder (not `team/`, `logs/` or other subfolders), strips a BOM, matches the `---` fences and parses the frontmatter with `yaml`. `MEMORY.md` is the index; other `MEMORY*.md` files are skipped. Read over 86 folders (2,678 memories, 40 diagnostics) in 534 ms on 2026-12-03.                                                   |
-| `ClaudeCodeMemoryFolder.activity(t)`         | Walks the trajectory's steps, then each subagent's, depth first. Reads `Read`, `Write` and `Edit` calls whose `file_path` is in the folder, with their results from `extra.claude_code.tool_use_result`, and `relevant_memories` attachments. Applies an edit's `structuredPatch` to `originalFile`. Over 33 sessions of two projects since 2026-11-26: 34 s, 100 events. |
-| `claudeCodePrompts(t)` and the other readers | Walk the trajectory's steps, then each subagent's. Read `origin` and the fixed tags of user steps, `tool_denial_kind`, `permission_decision` and `tool_use_result` from a result's `extra.claude_code`, and `extra.codex.event_msg` of a Codex system step. No I/O.                                                                                                       |
-| `adapter.facts.*(t)`                         | Calls the agent's own reader (`claudeCodeInterrupts`, `codexPrompts`, …) and keeps the common fields; `[]` for a fact the agent does not record.                                                                                                                                                                                                                          |
-| `ClaudeCodeAdapter.read(s)`                  | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.                                                                           |
-| `CodexStore.threads({ since })`              | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`. Subagents come sorted by thread id.                                                |
-| `CodexStore.sessions({ since })`             | The same walk as `threads()`, yielding each root thread with the `cwd` and `source` of its `session_meta` and the newest mtime among its and its subagents' rollouts.                                                                                                                                                                                                     |
-| `CodexStore.thread(id)`                      | Lists the rollout file names, takes those that carry the id, and reads the `session_meta` only of rollouts whose UUIDv7 id time lies between the thread's id time and the last change of the threads found so far, to find the threads under it. A `.jsonl.zst` beside its `.jsonl` is skipped, as Codex skips it.                                                        |
-| `CodexStore.memories(v)`                     | Builds the bank at `memories_1.sqlite` and `memories/` (v1) or `memories_v2_1.sqlite` and `memories_v2/` (v2); touches no disk.                                                                                                                                                                                                                                           |
-| `CodexMemoryBank.threads()`                  | Opens the database read-only with `@zukhruf/sqlite-open` for one `SELECT` over `stage1_outputs` and closes it; reads times as Unix seconds.                                                                                                                                                                                                                               |
-| `CodexMemoryBank.summary()`, `handbook()`    | Reads `memory_summary.md` or `MEMORY.md` in the folder; undefined when the file is not there.                                                                                                                                                                                                                                                                             |
-| `CodexMemoryBank.citations(t)`               | Reads each rollout of the thread whole (decoding `.zst`), and parses each line that holds `"memory_citation"`: an `item_completed` `AgentMessage` item, or a legacy `agent_message` event.                                                                                                                                                                                |
-| `CodexAdapter.read(t)`                       | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, reads every rollout line itself and maps it by the [mapping table](#codex-rollout-line--atif); a `history_base` chain marks lines a revert replaced, `subagent_history_start_ordinal` marks inherited history.                                                                                                      |
+| Call                                         | Underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ClaudeCodeSession.fromTranscriptPath(p)`    | Takes the id from the file name; touches no disk.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `ClaudeCodeStore.sessions({ since })`        | Walks `projects/*/*.jsonl` and stats each main transcript and its `<id>/subagents/*.jsonl`. Yields each session whose newest mtime of those is since `since`, newest first, with the first `cwd` of its first 64 KB, as the Agent SDK's `listSessions` reads its head. Subagent files are not sessions.                                                                                                                                                                                    |
+| `ClaudeCodeStore.session(id)`                | Looks for `projects/*/<id>.jsonl`.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `ClaudeCodeStore.chain(s)`                   | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project.                                                                                                                                                                                                                                                     |
+| `ClaudeCodeStore.memoryFolders()`            | Yields `projects/*/memory` for each project that has that folder.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `ClaudeCodeStore.memoryWrites(l, t)`         | Runs `ClaudeCodeMemoryFolder.activity(t)` on `projects/<project>/memory` beside the listing's transcript and keeps its created, updated and edited events; touches no disk.                                                                                                                                                                                                                                                                                                                |
+| `ClaudeCodeStore.persistedOutputs(l, t)`     | Walks the tool calls of the trajectory and its subagents. Takes each result's pointer from `extra.claude_code.tool_use_result.persistedOutputPath`, else from the `<persisted-output>` header (parse-cc 0.2.0's pattern), and reads the file of that name in `projects/<project>/<id>/tool-results/` beside the listing's transcript: a `.json` file's text blocks joined by newlines, any other file as UTF-8. ENOENT is a `missing_persisted_output` diagnostic; any other error throws. |
+| `ClaudeCodeMemoryFolder.read()`              | Reads each `*.md` file directly in the folder (not `team/`, `logs/` or other subfolders), strips a BOM, matches the `---` fences and parses the frontmatter with `yaml`. `MEMORY.md` is the index; other `MEMORY*.md` files are skipped. Read over 86 folders (2,678 memories, 40 diagnostics) in 534 ms on 2026-12-03.                                                                                                                                                                    |
+| `ClaudeCodeMemoryFolder.activity(t)`         | Walks the trajectory's steps, then each subagent's, depth first. Reads `Read`, `Write` and `Edit` calls whose `file_path` is in the folder, with their results from `extra.claude_code.tool_use_result`, and `relevant_memories` attachments. Applies an edit's `structuredPatch` to `originalFile`. Over 33 sessions of two projects since 2026-11-26: 34 s, 100 events.                                                                                                                  |
+| `claudeCodePrompts(t)` and the other readers | Walk the trajectory's steps, then each subagent's. Read `origin` and the fixed tags of user steps, `tool_denial_kind`, `permission_decision` and `tool_use_result` from a result's `extra.claude_code`, and `extra.codex.event_msg` of a Codex system step. No I/O.                                                                                                                                                                                                                        |
+| `adapter.facts.*(t)`                         | Calls the agent's own reader (`claudeCodeInterrupts`, `codexPrompts`, …) and keeps the common fields; `[]` for a fact the agent does not record.                                                                                                                                                                                                                                                                                                                                           |
+| `ClaudeCodeAdapter.read(s)`                  | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.                                                                                                                                                                                            |
+| `CodexStore.threads({ since })`              | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`. Subagents come sorted by thread id.                                                                                                                                                                 |
+| `CodexStore.sessions({ since })`             | The same walk as `threads()`, yielding each root thread with the `cwd` and `source` of its `session_meta` and the newest mtime among its and its subagents' rollouts.                                                                                                                                                                                                                                                                                                                      |
+| `CodexStore.thread(id)`                      | Lists the rollout file names, takes those that carry the id, and reads the `session_meta` only of rollouts whose UUIDv7 id time lies between the thread's id time and the last change of the threads found so far, to find the threads under it. A `.jsonl.zst` beside its `.jsonl` is skipped, as Codex skips it.                                                                                                                                                                         |
+| `CodexStore.memories(v)`                     | Builds the bank at `memories_1.sqlite` and `memories/` (v1) or `memories_v2_1.sqlite` and `memories_v2/` (v2); touches no disk.                                                                                                                                                                                                                                                                                                                                                            |
+| `CodexMemoryBank.threads()`                  | Opens the database read-only with `@zukhruf/sqlite-open` for one `SELECT` over `stage1_outputs` and closes it; reads times as Unix seconds.                                                                                                                                                                                                                                                                                                                                                |
+| `CodexMemoryBank.summary()`, `handbook()`    | Reads `memory_summary.md` or `MEMORY.md` in the folder; undefined when the file is not there.                                                                                                                                                                                                                                                                                                                                                                                              |
+| `CodexMemoryBank.citations(t)`               | Reads each rollout of the thread whole (decoding `.zst`), and parses each line that holds `"memory_citation"`: an `item_completed` `AgentMessage` item, or a legacy `agent_message` event.                                                                                                                                                                                                                                                                                                 |
+| `CodexAdapter.read(t)`                       | Decodes `.zst` with `node:zlib` `zstdDecompressSync`, reads every rollout line itself and maps it by the [mapping table](#codex-rollout-line--atif); a `history_base` chain marks lines a revert replaced, `subagent_history_start_ordinal` marks inherited history.                                                                                                                                                                                                                       |
 
 Speed, measured on this Mac on 2026-11-27 (a measurement, not a test: the
 repo's `no-wall-clock-bound` rule forbids timing bounds in tests):

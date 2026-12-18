@@ -71,6 +71,12 @@ export interface MemoryWrite extends Located {
   readonly before: string | null;
 }
 
+/** A tool output the agent saved outside its transcript, in full. */
+export interface PersistedOutput extends Located {
+  readonly toolCallId: string;
+  readonly text: string;
+}
+
 interface ToolCallBase extends Located {
   /** The ISO time of the agent step that made the call; absent when the agent's record gives none. */
   readonly timestamp?: string;
@@ -84,7 +90,8 @@ export interface ReturnedToolCall extends ToolCallBase {
   readonly kind: 'returned';
   /**
    * The result's text as the transcript kept it. For an output Claude Code
-   * saved to `tool-results/`, that is its `<persisted-output>` preview.
+   * saved to `tool-results/`, that is its `<persisted-output>` preview;
+   * `Store.persistedOutputs` gives the full text.
    */
   readonly result: string;
   /** The transcript marks the result failed: Claude Code's `is_error`, Codex's failed event or non-zero exit code. */
