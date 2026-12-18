@@ -3,13 +3,15 @@
   "version": "6.2.0",
   "private": true,
   "type": "module",
-  "description": "Zukhruf coding agent with file-defined specialists and a feature-development skill.",
-  "exports": {
-    ".": "./agent.ts"
+  "description": "A coding agent on self-hosted eve whose specialists are Markdown files and whose feature-development skill only it receives; every agent works in its own container over one mounted repository.",
+  "imports": {
+    "#world": "./world/index.ts"
   },
   "scripts": {
-    "start": "node run.ts",
-    "test": "node --test --no-warnings agent.integration.test.ts"
+    "setup": "node setup.ts",
+    "eve:build": "eve build",
+    "eve:start": "eve start",
+    "test": "node --test --no-warnings dynamic-subagents.integration.test.ts"
   },
   "nx": {
     "targets": {
@@ -22,10 +24,25 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.137",
-    "@deepagents/agent": "*",
     "@deepagents/context": "*",
+    "@deepagents/eve": "*",
     "@deepagents/sandbox": "*",
+    "@deepagents/sessions": "*",
     "@deepagents/team": "*",
-    "ai": "^7.1.8"
+    "@zukhruf/mutex": "^0.8.652",
+    "@zukhruf/sql": "^0.8.652",
+    "eve": "1.16.0",
+    "p-memoize": "^9.0.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@ai-sdk/provider": "^4.0.42",
+    "@deepagents/eve-testing": "*",
+    "@types/pg": "^8.23.1",
+    "@zukhruf/fs": "^0.8.652",
+    "@zukhruf/process": "^0.8.652",
+    "@zukhruf/testing": "^0.8.652",
+    "ai": "^7.1.8",
+    "zod": "^4.6.7"
   }
 }

@@ -6,11 +6,9 @@
     "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["*.ts"],
+  "include": ["**/*.ts"],
+  "exclude": ["dist", ".eve"],
   "references": [
-    {
-      "path": "../../packages/agent"
-    },
     {
       "path": "../../packages/context"
     },
@@ -19,6 +17,15 @@
     },
     {
       "path": "../../packages/team"
+    },
+    {
+      "path": "../../packages/eve"
+    },
+    {
+      "path": "../../packages/eve-testing"
+    },
+    {
+      "path": "../../packages/sessions"
     }
   ]
 }
