@@ -1,6 +1,6 @@
 import { untilAborted } from '@zukhruf/async';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
@@ -10,7 +10,7 @@ import { MssqlFs } from '@deepagents/text2sql/sqlserver';
 const testSqlServer = new SqlServer({ environment: process.env });
 
 async function install(
-  dataSource: SqlServerDataSource,
+  dataSource: MssqlDataSource,
   schema = 'dbo',
 ): Promise<void> {
   await MssqlFs.declaration(schema).apply(dataSource, { rows: 'keep' });
@@ -20,7 +20,7 @@ describe('MssqlFs', () => {
   describe('opening', () => {
     it('creates a root while other file systems open the schema at the same time', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
       const schema = `fs_${crypto.randomUUID().replaceAll('-', '_')}`;
       await install(dataSource, schema);
 
@@ -48,7 +48,7 @@ describe('MssqlFs', () => {
 
     it('adds a root while other file systems add it at the same time', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
       const schema = `fs_${crypto.randomUUID().replaceAll('-', '_')}`;
       await install(dataSource, schema);
       await MssqlFs.open({ queryable: dataSource, schema, root: '/' });
@@ -77,7 +77,7 @@ describe('MssqlFs', () => {
 
     it('lets the next file system open after an open fails on a caller-owned data source', async (t) => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
       const schema = `fs_${crypto.randomUUID().replaceAll('-', '_')}`;
       // Platform setup: a view where the declaration has a table makes the
       // open's check fail; no file-system operation can produce that state.
@@ -105,7 +105,7 @@ describe('MssqlFs', () => {
   describe('large file chunking', () => {
     it('should handle files larger than chunk size', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const chunkSize = 1024;
       await install(dataSource);
@@ -131,7 +131,7 @@ describe('MssqlFs', () => {
   describe('root option', () => {
     it('should prefix paths with root', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       await install(dataSource);
       const fs = await MssqlFs.open({
@@ -153,7 +153,7 @@ describe('MssqlFs', () => {
 
     it('should create root directory structure on initialization', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       await install(dataSource);
       const fs = await MssqlFs.open({
@@ -172,7 +172,7 @@ describe('MssqlFs', () => {
 
     it('should isolate two instances with different roots', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       await install(dataSource);
       const fs1 = await MssqlFs.open({
@@ -195,7 +195,7 @@ describe('MssqlFs', () => {
   describe('schema support', () => {
     it('should create tables in a custom schema', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       await install(dataSource, 'custom_fs_schema');
       const fs = await MssqlFs.open({
@@ -222,7 +222,7 @@ describe('MssqlFs', () => {
 
     it('should create schema in sys.schemas', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       await install(dataSource, 'ddl_created_fs_schema');
       await MssqlFs.open({
@@ -241,7 +241,7 @@ describe('MssqlFs', () => {
 
     it('should handle idempotent initialization', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
       const options = {
         queryable: dataSource,
         root: '/',

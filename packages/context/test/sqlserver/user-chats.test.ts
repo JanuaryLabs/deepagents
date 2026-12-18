@@ -1,5 +1,5 @@
 import { describe, it } from '@zukhruf/parameterized-test';
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { waitFor } from '@zukhruf/testing/async';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
@@ -37,7 +37,7 @@ describe('User Chat Management', () => {
   describe('Listing Chats by User', () => {
     it('should list only chats belonging to specific user', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -85,7 +85,7 @@ describe('User Chat Management', () => {
 
     it('should return empty array for user with no chats', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -102,7 +102,7 @@ describe('User Chat Management', () => {
   describe('Multi-User Conversations', () => {
     it('should isolate conversation history per user', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -139,7 +139,7 @@ describe('User Chat Management', () => {
 
     it('should include userId in ChatInfo when listing', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -160,7 +160,7 @@ describe('User Chat Management', () => {
   describe('Security & Data Integrity', () => {
     it('should handle userId with special characters', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -185,7 +185,7 @@ describe('User Chat Management', () => {
 
     it('should handle userId with unicode characters', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -210,7 +210,7 @@ describe('User Chat Management', () => {
   describe('Edge Cases', () => {
     it('should handle very long userId strings', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -228,7 +228,7 @@ describe('User Chat Management', () => {
 
     it('should handle pagination correctly with userId filter', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -289,7 +289,7 @@ describe('User Chat Management', () => {
     void it.each(users, (userId) =>
       it(`should give ${userId} its own 5 chats when chats for different users are created concurrently`, async () => {
         await using container = await testSqlServer.database();
-        await using dataSource = new SqlServerDataSource(container.config);
+        await using dataSource = new MssqlDataSource(container.config);
 
         const store = await SqlServerContextStore.open(
           await withSqlServerContextTables({
@@ -323,7 +323,7 @@ describe('User Chat Management', () => {
 describe('Message Upsert', () => {
   it('should update FTS index on upsert', async (t) => {
     await using container = await testSqlServer.database();
-    await using dataSource = new SqlServerDataSource(container.config);
+    await using dataSource = new MssqlDataSource(container.config);
 
     const store = await SqlServerContextStore.open(
       await withSqlServerContextTables({

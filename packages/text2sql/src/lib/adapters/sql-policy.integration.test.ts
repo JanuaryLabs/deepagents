@@ -2,7 +2,7 @@
 import type { Dataset } from '@google-cloud/bigquery';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { BigQuery as TestBigQuery } from '@zukhruf/testing/bigquery';
 import { type MysqlDatabase, Mysql as TestMysql } from '@zukhruf/testing/mysql';
 import { Postgres as TestPostgres } from '@zukhruf/testing/postgres';
@@ -418,7 +418,7 @@ function createMysqlScope(
 
 function createSqlServerScope(
   mock: MockTracker,
-  dataSource: SqlServerDataSource,
+  dataSource: MssqlDataSource,
   options: PolicyTestOptions = {},
 ) {
   const executeProbe = mock.fn();
@@ -631,9 +631,7 @@ const adapterCases: AdapterCase[] = [
     setup: async () => {
       await using resources = new AsyncDisposableStack();
       const database = resources.use(await testSqlServer.database());
-      const dataSource = resources.use(
-        new SqlServerDataSource(database.config),
-      );
+      const dataSource = resources.use(new MssqlDataSource(database.config));
       for (const statement of policySqlServerDdl) {
         await dataSource.query(statement, {});
       }

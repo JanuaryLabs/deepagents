@@ -1,4 +1,4 @@
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { SqlServer as TestSqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
@@ -24,7 +24,7 @@ async function relationships(
 ): Promise<z.output<typeof relationshipData>[]> {
   await using database = await testSqlServer.database();
 
-  await using dataSource = new SqlServerDataSource(database.config);
+  await using dataSource = new MssqlDataSource(database.config);
   for (const statement of ddl) {
     await dataSource.query(statement, {});
   }

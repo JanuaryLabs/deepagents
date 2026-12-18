@@ -1,5 +1,5 @@
 import { untilAborted } from '@zukhruf/async';
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
@@ -38,7 +38,7 @@ describe('SQL Server ContextStore Integration', () => {
   describe('Message Operations', () => {
     it('serializes concurrent chat updaters from independent stores', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const first = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -73,7 +73,7 @@ describe('SQL Server ContextStore Integration', () => {
   describe('Search Operations', () => {
     it('should return ranked results', async (t) => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -112,7 +112,7 @@ describe('SQL Server ContextStore Integration', () => {
 
     it('should return snippets', async (t) => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -146,7 +146,7 @@ describe('SQL Server ContextStore Integration', () => {
   describe('Data Source Sharing', () => {
     it('should allow two store instances to share the same data source', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store1 = await SqlServerContextStore.open(
         await withSqlServerContextTables({ queryable: dataSource }),
@@ -173,7 +173,7 @@ describe('SQL Server ContextStore Integration', () => {
   describe('Schema Support', () => {
     it('should create tables in a custom schema', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -205,7 +205,7 @@ describe('SQL Server ContextStore Integration', () => {
 
     it('should isolate two stores with different schemas', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const storeA = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -243,7 +243,7 @@ describe('SQL Server ContextStore Integration', () => {
 
     it('should create schema in sys.schemas', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -262,7 +262,7 @@ describe('SQL Server ContextStore Integration', () => {
 
     it('should handle idempotent initialization', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -283,7 +283,7 @@ describe('SQL Server ContextStore Integration', () => {
 
     it('creates a new schema while other stores create it at the same time', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
       const schema = `open_${crypto.randomUUID().replaceAll('-', '_')}`;
 
       const results = await Promise.allSettled(
@@ -311,7 +311,7 @@ describe('SQL Server ContextStore Integration', () => {
 
     it('lets the next store open after an apply fails on a caller-owned data source', async (t) => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
       const schema = `open_${crypto.randomUUID().replaceAll('-', '_')}`;
       // Platform setup: a view where the declaration creates a table makes
       // the apply fail partway; no store operation can produce that state.

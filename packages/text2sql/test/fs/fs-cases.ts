@@ -1,4 +1,4 @@
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
@@ -52,7 +52,7 @@ export const fsCases: readonly FsCase[] = [
     async open() {
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await sqlServer.database());
-      const dataSource = stack.use(new SqlServerDataSource(database.config));
+      const dataSource = stack.use(new MssqlDataSource(database.config));
       await MssqlFs.declaration().apply(dataSource, { rows: 'keep' });
       const fs = await MssqlFs.open({ queryable: dataSource, root: '/' });
       const owned = stack.move();

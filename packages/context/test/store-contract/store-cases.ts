@@ -1,4 +1,4 @@
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
@@ -117,7 +117,7 @@ export const storeCases: readonly StoreCase[] = [
     async open() {
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await sqlServer.database());
-      const dataSource = stack.use(new SqlServerDataSource(database.config));
+      const dataSource = stack.use(new MssqlDataSource(database.config));
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
           queryable: dataSource,

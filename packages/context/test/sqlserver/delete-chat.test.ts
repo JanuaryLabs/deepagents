@@ -1,4 +1,4 @@
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
@@ -26,7 +26,7 @@ describe('Delete Chat', () => {
   describe('Basic Deletion', () => {
     it('should not affect other chats when deleting one', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -60,7 +60,7 @@ describe('Delete Chat', () => {
   describe('Edge Cases', () => {
     it('should handle chatId with special characters', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -91,7 +91,7 @@ describe('Delete Chat', () => {
 
     it('should handle very long chatId', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -113,7 +113,7 @@ describe('Delete Chat', () => {
   describe('Concurrent Operations', () => {
     it('should handle concurrent deletion of different chats', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
@@ -138,7 +138,7 @@ describe('Delete Chat', () => {
 
     it('should not affect concurrent reads of other chats', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({

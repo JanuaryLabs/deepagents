@@ -1,4 +1,4 @@
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
@@ -26,7 +26,7 @@ describe('Branching', () => {
   describe('Rewind (Forking)', () => {
     it('should update engine branch name after rewind', async () => {
       await using container = await testSqlServer.database();
-      await using dataSource = new SqlServerDataSource(container.config);
+      await using dataSource = new MssqlDataSource(container.config);
 
       const store = await SqlServerContextStore.open(
         await withSqlServerContextTables({
