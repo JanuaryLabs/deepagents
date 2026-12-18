@@ -581,20 +581,40 @@ test('AgentRuntime loads deterministic plugin-scoped agents before startup', asy
   );
 });
 
+test('AgentRuntime loads a Claude Code agent file by its frontmatter name', async () => {
+  await using directory = await new TemporaryFiles().directory(
+    'zukhruf-plugin-agent-claude-code-',
+  );
+  await writeFile(
+    join(directory.path, 'code-review.md'),
+    '---\nname: reviewer\ndescription: Reviewer.\nmodel: sonnet\ncolor: blue\n---\n\nReview.\n',
+  );
+
+  const runtimeSetup = new AgentRuntime(
+    declaration([plugin('engineering', () => ({ agents: [directory.path] }))]),
+  );
+  await using runtime = await runtimeSetup.initialize(stack);
+
+  assert.deepEqual(
+    runtime.info.agents.map(({ name }) => name),
+    ['root', 'engineering:reviewer'],
+  );
+});
+
 test('AgentRuntime rejects malformed and duplicate plugin agent declarations', async () => {
   await using malformed = await new TemporaryFiles().directory(
     'zukhruf-plugin-agent-malformed-',
   );
   await writeFile(
     join(malformed.path, 'reviewer.md'),
-    '---\nname: reviewer\ndescription: Reviewer.\ntools: []\n---\n\nReview.\n',
+    '---\nname: other:reviewer\ndescription: Reviewer.\n---\n\nReview.\n',
   );
   const malformedAgentsRuntime = new AgentRuntime(
     declaration([plugin('engineering', () => ({ agents: [malformed.path] }))]),
   );
   await assert.rejects(
     malformedAgentsRuntime.initialize(stack),
-    /unknown frontmatter field "tools"/,
+    /Invalid agent declaration reviewer\.md: frontmatter name must not contain ":"/,
   );
 
   await using first = await new TemporaryFiles().directory(

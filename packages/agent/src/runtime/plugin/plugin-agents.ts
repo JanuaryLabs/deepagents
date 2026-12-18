@@ -2,7 +2,12 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseFrontmatter, role } from '@deepagents/context';
+import {
+  type AgentFile,
+  AgentFileParseError,
+  parseAgentFile,
+  role,
+} from '@deepagents/context';
 
 import type { AgentDeclaration } from '../../agent.ts';
 import { AgentDeclarationRegistry } from '../../control-plane/agent-declaration-registry.ts';
@@ -131,63 +136,25 @@ export class PluginAgentComposition {
     plugin: string,
     root: AgentDeclaration,
   ): AgentDeclaration {
-    const fileName = basename(file);
-    let parsed: ReturnType<typeof parseFrontmatter>;
+    const content = readFileSync(file, 'utf8');
+    let agent: AgentFile;
     try {
-      parsed = parseFrontmatter(readFileSync(file, 'utf8'));
+      agent = parseAgentFile(content);
     } catch (error) {
-      throw new Error(`Invalid agent declaration ${fileName}`, {
-        cause: error,
-      });
-    }
-
-    const unknownField = Object.keys(parsed.frontmatter).find(
-      (field) =>
-        field !== 'name' && field !== 'description' && field !== 'skills',
-    );
-    if (unknownField) {
+      if (!(error instanceof AgentFileParseError)) throw error;
       throw new Error(
-        `Invalid agent declaration ${fileName}: unknown frontmatter field "${unknownField}"`,
-      );
-    }
-    if (parsed.frontmatter.name.includes(':')) {
-      throw new Error(
-        `Invalid agent declaration ${fileName}: frontmatter name must not contain ":"`,
-      );
-    }
-    if (fileName !== `${parsed.frontmatter.name}.md`) {
-      throw new Error(
-        `Invalid agent declaration ${fileName}: frontmatter name must match the filename`,
-      );
-    }
-    if (!parsed.body) {
-      throw new Error(
-        `Invalid agent declaration ${fileName}: instructions cannot be empty`,
-      );
-    }
-    const skills = parsed.frontmatter.skills;
-    if (
-      skills !== undefined &&
-      (!Array.isArray(skills) ||
-        skills.some((skill) => typeof skill !== 'string' || !skill.trim()))
-    ) {
-      throw new Error(
-        `Invalid agent declaration ${fileName}: frontmatter skills must be a list of non-empty strings`,
-      );
-    }
-    if (skills && new Set(skills).size !== skills.length) {
-      throw new Error(
-        `Invalid agent declaration ${fileName}: frontmatter skills must not contain duplicates`,
+        `Invalid agent declaration ${basename(file)}: ${error.message}`,
+        { cause: error },
       );
     }
 
     return {
-      name: `${plugin}:${parsed.frontmatter.name}`,
-      description: parsed.frontmatter.description,
+      name: `${plugin}:${agent.name}`,
+      description: agent.description,
       model: root.model,
       sandbox: root.sandbox,
-      instructions: [role(parsed.body)],
-      ...(skills ? { skills } : {}),
+      instructions: [role(agent.instructions)],
+      ...(agent.skills ? { skills: agent.skills } : {}),
     };
   }
 }

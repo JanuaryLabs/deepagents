@@ -88,6 +88,23 @@ export function agent<const TOOLS extends ToolSet = Record<never, never>, SANDBO
 // @public (undocumented)
 export type AgentControls<TOOLS extends ToolSet = ToolSet> = Pick<ToolLoopAgentSettings<never, TOOLS>, 'reasoning' | 'maxOutputTokens' | 'timeout' | 'toolCallConcurrency' | 'toolApproval' | 'experimental_toolApprovalSecret'>;
 
+// @public
+export interface AgentFile {
+    // (undocumented)
+    description: string;
+    instructions: string;
+    // (undocumented)
+    name: string;
+    skills?: readonly string[];
+}
+
+// @public
+export class AgentFileParseError extends Error {
+    constructor(message: string, options?: ErrorOptions);
+    // (undocumented)
+    readonly code = "DEEPAGENTS_CONTEXT_AGENT_FILE_INVALID";
+}
+
 // @public (undocumented)
 export type AgentModel = LanguageModelV4;
 
@@ -1002,6 +1019,9 @@ export function once(id: string): WhenPredicate;
 
 // @public (undocumented)
 export function or(...predicates: WhenPredicate[]): AsyncWhenPredicate;
+
+// @public
+export function parseAgentFile(content: string): AgentFile;
 
 // @public
 export interface ParsedSkillMd {

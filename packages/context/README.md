@@ -127,6 +127,29 @@ without persisting new messages into the parent chat. `asAdvisor()` exposes a
 no-input reviewer tool and `usage()` reports successful calls plus token usage
 for that advisor instance.
 
+### Agent files
+
+`parseAgentFile(content)` reads a Markdown agent file in Claude Code's subagent
+format into `{ name, description, skills?, instructions }`, the body being the
+instructions. `name` and `description` are required; a name has at most 256
+characters, does not start with `-` and does not contain `:`, which plugin-scoped
+names reserve. `skills` is a list of skill names, kept distinct. `tools`, `disallowedTools`
+and `permissionMode` are refused, because ignoring them would run the agent with
+more power than its file grants. Other frontmatter fields are ignored, as Claude
+Code ignores them, and the filename plays no part.
+An invalid file throws `AgentFileParseError` (code
+`DEEPAGENTS_CONTEXT_AGENT_FILE_INVALID`). Each host maps the result to its own
+agent type.
+
+```typescript
+import { parseAgentFile, role } from '@deepagents/context';
+
+const reviewer = parseAgentFile(
+  await readFile(new URL('./agents/reviewer.md', import.meta.url), 'utf8'),
+);
+const instructions = [role(reviewer.instructions)];
+```
+
 ## Fragment Builders
 
 ### Domain Fragments

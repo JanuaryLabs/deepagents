@@ -32,6 +32,7 @@
  * @module
  */
 
+export * from './agent-file.ts';
 export * from './fragments.ts';
 export * from './frontmatter.ts';
 export * from './mentions.ts';
