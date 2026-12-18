@@ -165,8 +165,9 @@ function toMessage(row: z.output<typeof messageColumns>): MessageData {
 
 export interface SqlServerStoreOptions {
   /**
-   * Where the store runs its SQL: a `SqlServerDataSource` of
-   * `@zukhruf/sql/sqlserver`, or another implementation of its port. The
+   * Where the store runs its SQL: a `MssqlDataSource` of
+   * `@zukhruf/sql/mssql`, or another implementation of the
+   * `SqlServerQueryable` port of `@zukhruf/sql/sqlserver`. The
    * host owns it and disposes of it.
    */
   queryable: SqlServerQueryable;

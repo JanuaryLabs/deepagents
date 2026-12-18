@@ -153,12 +153,12 @@ creates a pool of its own, which also means a pool from another copy of `pg`
 Enterprise persistence with Microsoft SQL Server.
 
 ```typescript
-import { SqlServerDataSource } from '@zukhruf/sql/mssql';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 
 import { ContextEngine } from '@deepagents/context';
 import { SqlServerContextStore } from '@deepagents/context/sqlserver';
 
-await using dataSource = new SqlServerDataSource({
+await using dataSource = new MssqlDataSource({
   server: 'localhost',
   database: 'mydb',
   user: 'sa',
@@ -190,14 +190,14 @@ const context = new ContextEngine({
 
 **Features:**
 
-- Runs on the host's `SqlServerDataSource`, which owns the connection pool
+- Runs on the host's `MssqlDataSource`, which owns the connection pool
 - Full-text search (when FTS is installed)
 - Falls back to LIKE search if FTS unavailable
 - Enterprise integration
 
 `SqlServerContextStore.declaration(schema)` (default `'dbo'`) is a
 `SqlServerDeclaration` of `@zukhruf/schema-drift`: the schema, its tables and
-indexes, and the ledger. Your code applies it through a `SqlServerDataSource` of
+indexes, and the ledger. Your code applies it through a `MssqlDataSource` of
 `@zukhruf/sql/mssql` (or another `SqlServerQueryable`), the same one it
 passes to `open({ queryable })`. The host owns that data source and disposes of
 it; the store has no `close()`.

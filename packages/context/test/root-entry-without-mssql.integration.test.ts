@@ -43,8 +43,8 @@ describe('@deepagents/context on a host without mssql', () => {
     await assert.rejects(
       runWithoutMssql(
         `
-const { SqlServerDataSource } = await import('@zukhruf/sql/mssql');
-await using source = new SqlServerDataSource({ server: 'localhost' });
+const { MssqlDataSource } = await import('@zukhruf/sql/mssql');
+await using source = new MssqlDataSource({ server: 'localhost' });
 await source.query('SELECT 1', {});
 `,
         t.signal,
