@@ -555,6 +555,41 @@ test('every rollout line becomes a step, feeds one, or is a counted diagnostic: 
   );
 });
 
+test('a response_item message without a role is counted as unmapped_entry under response_item:message', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const path = await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      ...conversation(PARENT),
+      {
+        timestamp: '2026-11-20T10:04:00.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          content: [{ type: 'input_text', text: 'who said this?' }],
+        },
+      },
+    ],
+    { zst: false },
+  );
+  const [thread] = await threads(dir.path);
+  assert.ok(thread);
+
+  const { diagnostics } = await new CodexAdapter().read(thread);
+
+  assert.deepEqual(diagnostics, [
+    {
+      code: 'unmapped_entry',
+      path,
+      entryType: 'response_item:message',
+      count: 1,
+      message: '1 response_item:message lines carry nothing a step holds',
+    },
+  ]);
+});
+
 test('a tool output longer than 256 KB is kept whole, not truncated', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const lines = conversation(PARENT);
@@ -773,89 +808,109 @@ function conversation(
     prompt = 'fix the failing test',
   }: { parent?: string; prompt?: string } = {},
 ) {
-  let ordinal = 0;
-  const line = (type: string, payload: Record<string, unknown>) => ({
+  const turn = { turn_id: `turn-${threadId}` };
+  const entries: [string, Record<string, unknown>][] = [
+    [
+      'session_meta',
+      {
+        session_id: parent ?? threadId,
+        id: threadId,
+        ...(parent
+          ? {
+              parent_thread_id: parent,
+              source: { subagent: { other: 'worker' } },
+            }
+          : { source: 'cli' }),
+        timestamp: '2026-11-20T10:00:00.000Z',
+        cwd: '/work',
+        originator: 'codex_cli_rs',
+        cli_version: '0.167.0',
+        model_provider: 'openai',
+      },
+    ],
+    [
+      'turn_context',
+      {
+        ...turn,
+        cwd: '/work',
+        approval_policy: 'on-request',
+        model: 'gpt-6-astra',
+      },
+    ],
+    [
+      'response_item',
+      {
+        type: 'message',
+        id: `m-ctx-${threadId}`,
+        role: 'user',
+        content: [
+          { type: 'input_text', text: '# AGENTS.md instructions for /work' },
+        ],
+        internal_chat_message_metadata_passthrough: {
+          ...turn,
+          content_item_kinds: ['agents_md.instructions'],
+        },
+      },
+    ],
+    [
+      'response_item',
+      {
+        type: 'message',
+        id: `m-user-${threadId}`,
+        role: 'user',
+        content: [{ type: 'input_text', text: prompt }],
+        internal_chat_message_metadata_passthrough: {
+          ...turn,
+          content_item_kinds: ['user.text'],
+        },
+      },
+    ],
+    [
+      'response_item',
+      {
+        type: 'message',
+        status: 'completed',
+        id: `m-assistant-${threadId}`,
+        role: 'assistant',
+        content: [
+          { type: 'output_text', text: 'Running the tests.', annotations: [] },
+        ],
+        phase: 'commentary',
+        internal_chat_message_metadata_passthrough: {
+          ...turn,
+          content_item_kinds: ['unknown'],
+        },
+      },
+    ],
+    [
+      'response_item',
+      {
+        type: 'custom_tool_call',
+        id: `ct-${threadId}`,
+        status: 'completed',
+        call_id: 'call-exec',
+        name: 'exec',
+        input: 'npm test',
+        internal_chat_message_metadata_passthrough: turn,
+      },
+    ],
+    [
+      'response_item',
+      {
+        type: 'custom_tool_call_output',
+        id: `cto-${threadId}`,
+        call_id: 'call-exec',
+        output: [{ type: 'input_text', text: '1 test failed' }],
+        internal_chat_message_metadata_passthrough: turn,
+      },
+    ],
+  ];
+  return entries.map(([type, payload], ordinal) => ({
     timestamp: `2026-11-20T10:00:${String(ordinal).padStart(2, '0')}.000Z`,
-    ordinal: ordinal++,
+    ordinal,
     type,
     payload,
-  });
-  const turn = { turn_id: `turn-${threadId}` };
-  return [
-    line('session_meta', {
-      session_id: parent ?? threadId,
-      id: threadId,
-      ...(parent
-        ? {
-            parent_thread_id: parent,
-            source: { subagent: { other: 'worker' } },
-          }
-        : { source: 'cli' }),
-      timestamp: '2026-11-20T10:00:00.000Z',
-      cwd: '/work',
-      originator: 'codex_cli_rs',
-      cli_version: '0.167.0',
-      model_provider: 'openai',
-    }),
-    line('turn_context', {
-      ...turn,
-      cwd: '/work',
-      approval_policy: 'on-request',
-      model: 'gpt-6-astra',
-    }),
-    line('response_item', {
-      type: 'message',
-      id: `m-ctx-${threadId}`,
-      role: 'user',
-      content: [
-        { type: 'input_text', text: '# AGENTS.md instructions for /work' },
-      ],
-      internal_chat_message_metadata_passthrough: {
-        ...turn,
-        content_item_kinds: ['agents_md.instructions'],
-      },
-    }),
-    line('response_item', {
-      type: 'message',
-      id: `m-user-${threadId}`,
-      role: 'user',
-      content: [{ type: 'input_text', text: prompt }],
-      internal_chat_message_metadata_passthrough: {
-        ...turn,
-        content_item_kinds: ['user.text'],
-      },
-    }),
-    line('response_item', {
-      type: 'message',
-      status: 'completed',
-      id: `m-assistant-${threadId}`,
-      role: 'assistant',
-      content: [
-        { type: 'output_text', text: 'Running the tests.', annotations: [] },
-      ],
-      phase: 'commentary',
-      internal_chat_message_metadata_passthrough: {
-        ...turn,
-        content_item_kinds: ['unknown'],
-      },
-    }),
-    line('response_item', {
-      type: 'custom_tool_call',
-      id: `ct-${threadId}`,
-      status: 'completed',
-      call_id: 'call-exec',
-      name: 'exec',
-      input: 'npm test',
-      internal_chat_message_metadata_passthrough: turn,
-    }),
-    line('response_item', {
-      type: 'custom_tool_call_output',
-      id: `cto-${threadId}`,
-      call_id: 'call-exec',
-      output: [{ type: 'input_text', text: '1 test failed' }],
-      internal_chat_message_metadata_passthrough: turn,
-    }),
-  ];
+  }));
 }
 
 /** The parent's call that starts a subagent thread, its output, and the event that names the new thread. */

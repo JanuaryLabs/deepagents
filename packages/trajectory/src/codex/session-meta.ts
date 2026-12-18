@@ -49,38 +49,46 @@ export interface SessionMeta {
   historyBase: { rolloutId: string; endOrdinalExclusive: number } | undefined;
   /** Lines before this ordinal are history a subagent inherited from its parent. */
   subagentHistoryStartOrdinal: number | undefined;
+  /** When Codex started the rollout, in UTC: the instant its file name gives in the writer's local time. */
+  timestamp: string | undefined;
 }
 
 /** A `session_meta` payload's fields; a `thread_spawn` source fills the subagent fields older rollouts lack. */
 export function parseSessionMeta(
   payload: Record<string, unknown>,
 ): SessionMeta {
-  const spawn = record(record(record(payload.source)?.subagent)?.thread_spawn);
-  const base = record(payload.history_base);
-  const baseId = text(base?.thread_id);
-  const baseEnd = numberOf(base?.end_ordinal_exclusive);
+  const fields = new MetaObject(payload);
+  const spawn = fields
+    .object('source')
+    .object('subagent')
+    .object('thread_spawn');
+  const base = fields.object('history_base');
+  const baseId = base.text('thread_id');
+  const baseEnd = base.number('end_ordinal_exclusive');
   return {
-    threadId: text(payload.id),
-    sessionId: text(payload.session_id),
+    threadId: fields.text('id'),
+    sessionId: fields.text('session_id'),
     parentThreadId:
-      text(payload.parent_thread_id) ?? text(spawn?.parent_thread_id),
-    forkedFromId: text(payload.forked_from_id),
-    cwd: text(payload.cwd),
-    originator: text(payload.originator),
-    cliVersion: text(payload.cli_version),
+      fields.text('parent_thread_id') ?? spawn.text('parent_thread_id'),
+    forkedFromId: fields.text('forked_from_id'),
+    cwd: fields.text('cwd'),
+    originator: fields.text('originator'),
+    cliVersion: fields.text('cli_version'),
     source: describeSource(payload.source),
-    agentNickname: text(payload.agent_nickname) ?? text(spawn?.agent_nickname),
-    agentRole: text(payload.agent_role) ?? text(spawn?.agent_role),
-    agentPath: text(payload.agent_path) ?? text(spawn?.agent_path),
-    spawnDepth: numberOf(spawn?.depth),
-    gitBranch: text(record(payload.git)?.branch),
+    agentNickname:
+      fields.text('agent_nickname') ?? spawn.text('agent_nickname'),
+    agentRole: fields.text('agent_role') ?? spawn.text('agent_role'),
+    agentPath: fields.text('agent_path') ?? spawn.text('agent_path'),
+    spawnDepth: spawn.number('depth'),
+    gitBranch: fields.object('git').text('branch'),
     historyBase:
       baseId !== undefined && baseEnd !== undefined
         ? { rolloutId: baseId, endOrdinalExclusive: baseEnd }
         : undefined,
-    subagentHistoryStartOrdinal: numberOf(
-      payload.subagent_history_start_ordinal,
+    subagentHistoryStartOrdinal: fields.number(
+      'subagent_history_start_ordinal',
     ),
+    timestamp: fields.text('timestamp'),
   };
 }
 
@@ -112,14 +120,34 @@ function describeSource(source: unknown): string | undefined {
   return detail === undefined ? variant : `${variant}_${detail}`;
 }
 
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
+/** A JSON object of a `session_meta` payload, read field by field; a field that is not an object reads as an empty one. */
+class MetaObject {
+  readonly #fields: Record<string, unknown>;
+
+  constructor(value: unknown) {
+    this.#fields = isRecord(value) ? value : {};
+  }
+
+  /** A non-empty string field. */
+  text(key: string): string | undefined {
+    return text(this.#fields[key]);
+  }
+
+  /** A finite number field. */
+  number(key: string): number | undefined {
+    const value = this.#fields[key];
+    return typeof value === 'number' && Number.isFinite(value)
+      ? value
+      : undefined;
+  }
+
+  object(key: string): MetaObject {
+    return new MetaObject(this.#fields[key]);
+  }
 }
 
-function numberOf(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? value
-    : undefined;
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

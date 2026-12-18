@@ -2,7 +2,7 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
@@ -196,6 +196,42 @@ test('thread(id) finds a thread in sessions/ with the subagent it spawned, and n
   assert.deepEqual(thread.rolloutPaths, [parent]);
   assert.deepEqual(thread.subagents, [
     { threadId: CHILD, rolloutPaths: [child] },
+  ]);
+});
+
+test('thread(id) finds a subagent spawned late in its parent run when Codex named the rollouts in a local time ahead of UTC', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const parentId = '01a1f866-0dfa-7000-8000-000000000001';
+  const childId = '01a1f878-5e74-7000-8000-000000000002';
+  const folder = join(dir.path, 'sessions', '2026', '11', '20');
+  await mkdir(folder, { recursive: true });
+  const parent = join(folder, `rollout-2026-11-20T13-00-00-${parentId}.jsonl`);
+  const child = join(folder, `rollout-2026-11-20T13-20-00-${childId}.jsonl`);
+  const parentMeta = meta(parentId);
+  const childMeta = meta(childId, parentId);
+  await writeFile(
+    parent,
+    `${JSON.stringify({ ...parentMeta, payload: { ...parentMeta.payload, timestamp: '2026-11-20T10:00:00.250Z' } })}\n`,
+  );
+  await writeFile(
+    child,
+    `${JSON.stringify({ ...childMeta, payload: { ...childMeta.payload, timestamp: '2026-11-20T10:20:00.500Z' } })}\n`,
+  );
+  await utimes(
+    child,
+    new Date('2026-11-20T10:25:00Z'),
+    new Date('2026-11-20T10:25:00Z'),
+  );
+  await utimes(
+    parent,
+    new Date('2026-11-20T10:30:00Z'),
+    new Date('2026-11-20T10:30:00Z'),
+  );
+
+  const thread = await new CodexStore({ root: dir.path }).thread(parentId);
+
+  assert.deepEqual(thread?.subagents, [
+    { threadId: childId, rolloutPaths: [child] },
   ]);
 });
 

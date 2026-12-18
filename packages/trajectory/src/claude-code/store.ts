@@ -2,7 +2,7 @@ import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import type { Diagnostic } from '../adapter.ts';
-import type { ContentPart, ObservationResult, Trajectory } from '../atif.ts';
+import type { ObservationResult, Trajectory } from '../atif.ts';
 import { SessionReadError } from '../errors.ts';
 import type { MemoryWrite, PersistedOutput } from '../facts.ts';
 import { resultText, walkToolCalls } from '../steps.ts';
@@ -12,7 +12,7 @@ import type {
   PersistedOutputs,
   Store,
 } from '../store.ts';
-import { ClaudeCodeAdapter } from './adapter.ts';
+import { ClaudeCodeAdapter, textParts } from './adapter.ts';
 import { ClaudeCodeMemoryFolder } from './memory.ts';
 import { ClaudeCodeSession } from './session.ts';
 
@@ -391,13 +391,7 @@ async function readPersistedOutput(path: string): Promise<string | undefined> {
   if (!path.endsWith('.json')) return text;
   const blocks: unknown = JSON.parse(text);
   if (!Array.isArray(blocks)) return text;
-  return resultText(
-    blocks.flatMap((block): ContentPart[] =>
-      isRecord(block) && block.type === 'text' && typeof block.text === 'string'
-        ? [{ type: 'text', text: block.text }]
-        : [],
-    ),
-  );
+  return resultText(textParts(blocks));
 }
 
 /** A folder's entries, or none when the folder does not exist or is not a folder. */

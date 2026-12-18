@@ -34,7 +34,9 @@ test('a Read of a memory that succeeds is a read event of the session trajectory
     ...call('toolu-1', 'Read', { file_path: path }, readResult(path)),
   ]);
 
-  const activity = await activityOf(memory, transcript);
+  const activity = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(activity, {
     events: [
@@ -63,7 +65,9 @@ test('a Read that errors is no event', async () => {
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(events, []);
 });
@@ -81,7 +85,9 @@ test('a Write that creates a memory is a created event whose after is the stampe
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(events, [
     {
@@ -110,7 +116,9 @@ test('a Write that replaces a memory is an updated event whose before is the ori
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(events, [
     {
@@ -138,7 +146,9 @@ test('a staged Write, which the CLI did not write, is no event', async () => {
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(events, []);
 });
@@ -157,7 +167,9 @@ test('a Write that errors is no event', async () => {
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(events, []);
 });
@@ -199,7 +211,9 @@ test('an Edit is an edited event whose after is the original with the patch appl
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(events, [
     {
@@ -235,7 +249,9 @@ test('an Edit whose result kept no original file is an edited event with neither
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(
     events.map((event) =>
@@ -267,7 +283,9 @@ test('an Edit whose patch does not match the original, as when the CLI shows a t
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(
     events.map((event) =>
@@ -302,7 +320,9 @@ test('only a *.md directly inside the folder counts: a sibling folder, a subfold
     ),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(
     events.map((event) => [event.kind, event.path]),
@@ -339,7 +359,9 @@ test("a subagent's events come after the session's and carry the subagent's traj
     JSON.stringify({ agentType: 'Explore', toolUseId: 'toolu-agent' }),
   );
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(
     events.map((event) => [event.trajectoryId, event.stepId, event.kind]),
@@ -375,7 +397,9 @@ test('a relevant_memories attachment is a recalled event for each memory in the 
     }),
   ]);
 
-  const { events } = await activityOf(memory, transcript);
+  const { events } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.deepEqual(events, [
     { kind: 'recalled', path, trajectoryId: SESSION, stepId: 2 },
@@ -402,7 +426,9 @@ test("a write whose before is not the previous write's after is a memory_changed
     ),
   ]);
 
-  const { diagnostics } = await activityOf(memory, transcript);
+  const { diagnostics } = new ClaudeCodeMemoryFolder({ path: memory }).activity(
+    await readTrajectory(transcript),
+  );
 
   assert.equal(diagnostics.length, 1);
   assert.equal(diagnostics[0].code, 'memory_changed_outside_tools');
@@ -430,7 +456,9 @@ test('writes that follow one another on disk raise no diagnostic', async () => {
     ),
   ]);
 
-  const { events, diagnostics } = await activityOf(memory, transcript);
+  const { events, diagnostics } = new ClaudeCodeMemoryFolder({
+    path: memory,
+  }).activity(await readTrajectory(transcript));
 
   assert.deepEqual(
     events.map((event) => event.kind),
@@ -439,11 +467,12 @@ test('writes that follow one another on disk raise no diagnostic', async () => {
   assert.deepEqual(diagnostics, []);
 });
 
-async function activityOf(memory: string, transcript: string) {
+/** The main transcript's trajectory, as ClaudeCodeAdapter reads it. */
+async function readTrajectory(transcript: string) {
   const { trajectory } = await new ClaudeCodeAdapter().read(
     new ClaudeCodeSession(transcript),
   );
-  return new ClaudeCodeMemoryFolder({ path: memory }).activity(trajectory);
+  return trajectory;
 }
 
 /** A main transcript that opens with a typed prompt, then holds the entries given. */

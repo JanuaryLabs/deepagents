@@ -28,6 +28,37 @@ interface Thread {
   source: string | undefined;
   originator: string | undefined;
   cwd: string | undefined;
+  /** Undefined when no rollout of the thread had both a rollout file name and a `session_meta` timestamp. */
+  clock: RolloutClock | undefined;
+}
+
+/**
+ * The clock a thread's writer named its rollouts by. Codex names a rollout
+ * by the local time it started it and writes the same instant in UTC as the
+ * `session_meta` timestamp, so the two give the writer's UTC offset, and
+ * with it the instant of any rollout the same writer named.
+ */
+class RolloutClock {
+  /** When the thread started, in UTC milliseconds, to the second as its name has it. */
+  readonly started: number;
+  readonly #offset: number;
+
+  /** `named` is the rollout file name's time, `started` the `session_meta` timestamp in UTC milliseconds. */
+  constructor(named: string, started: number) {
+    this.started = started - (started % 1000);
+    this.#offset = wallTime(named) - this.started;
+  }
+
+  /** The UTC milliseconds of a rollout file name's time. */
+  instant(named: string): number {
+    return wallTime(named) - this.#offset;
+  }
+}
+
+/** A rollout file name's `YYYY-MM-DDTHH-MM-SS` as if it were UTC. */
+function wallTime(named: string): number {
+  const [date, time] = named.split('T');
+  return Date.parse(`${date}T${time?.replaceAll('-', ':')}Z`);
 }
 
 /**
@@ -90,80 +121,64 @@ export class CodexStore implements Store<CodexThread> {
     sinceDate: Date,
   ): AsyncIterable<{ thread: CodexThread; root: Thread; changed: number }> {
     const since = sinceDate.getTime();
-    const threads = new Map<string, Thread>();
+    const forest = new ThreadForest();
     for (const path of await this.#rolloutFiles()) {
       const changed = (await stat(path)).mtimeMs;
-      if (changed >= since) await add(threads, path, changed);
+      if (changed >= since) await forest.add(path, changed);
     }
-
-    const groups = new Map<string, Thread[]>();
-    for (const thread of threads.values()) {
-      const rootId = rootOf(thread.threadId, threads);
-      groups.set(rootId, [...(groups.get(rootId) ?? []), thread]);
-    }
-    const roots = [...groups].map(([rootId, members]) => ({
-      rootId,
-      members,
-      changed: Math.max(
-        ...members.flatMap((member) => member.rollouts.map((r) => r.changed)),
-      ),
-    }));
-    for (const { rootId, members, changed } of roots.toSorted(
-      (a, b) => b.changed - a.changed,
-    )) {
-      const root = members.find((member) => member.threadId === rootId);
-      if (root) yield { thread: codexThread(root, members), root, changed };
+    for (const { root, members, changed } of forest
+      .trees()
+      .toSorted((a, b) => b.changed - a.changed)) {
+      yield { thread: codexThread(root, members), root, changed };
     }
   }
 
   /**
    * One thread by id, with every thread under it, or undefined when no
    * rollout file names it. Its rollouts are the files whose name carries the
-   * id. A thread under it is created while its parent runs, and Codex thread
-   * ids are UUIDv7, so it reads the `session_meta` only of the rollouts whose
-   * id time lies between the thread's id time and the last change of the
-   * threads found so far, not of every rollout.
+   * id. A thread under it is created while its parent runs, and a rollout's
+   * file name carries the local time it started, so it reads the
+   * `session_meta` only of the rollouts whose name time lies between the
+   * thread's start and the last change of the threads found so far, not of
+   * every rollout. The thread's `session_meta` timestamp, the same start in
+   * UTC, gives the writer's offset; a thread without one finds no thread
+   * under it.
    */
   async thread(threadId: string): Promise<CodexThread | undefined> {
     const files = (await this.#rolloutFiles()).map((path) => ({
       path,
-      threadId: namedThreadId(path),
+      name: parseRolloutFileName(basename(path)),
     }));
-    const threads = new Map<string, Thread>();
-    for (const file of files.filter((file) => file.threadId === threadId)) {
-      await add(threads, file.path, (await stat(file.path)).mtimeMs);
+    const forest = new ThreadForest();
+    for (const file of files.filter(
+      (file) => file.name?.threadId === threadId,
+    )) {
+      await forest.add(file.path, (await stat(file.path)).mtimeMs);
     }
-    const root = threads.get(threadId);
+    const root = forest.get(threadId);
     if (!root) return undefined;
 
-    const from = idTime(threadId);
+    const { clock } = root;
     const unread =
-      from === undefined
+      clock === undefined
         ? []
-        : files.flatMap((file) => {
-            const time = idTime(file.threadId);
-            return file.threadId !== threadId &&
-              time !== undefined &&
-              time >= from
-              ? [{ path: file.path, time }]
-              : [];
+        : files.flatMap(({ path, name }) => {
+            if (!name || name.threadId === threadId) return [];
+            const time = clock.instant(name.timestamp);
+            return time >= clock.started ? [{ path, time }] : [];
           });
-    const members = () =>
-      [...threads.values()].filter((thread) =>
-        descends(thread.threadId, threadId, threads),
-      );
-    let until = lastChange([root]);
+    let until = forest.lastChange(threadId);
     for (;;) {
       const due = unread.filter((file) => file.time <= until);
       for (const file of due) {
         unread.splice(unread.indexOf(file), 1);
-        await add(threads, file.path, (await stat(file.path)).mtimeMs);
+        await forest.add(file.path, (await stat(file.path)).mtimeMs);
       }
-      const next = lastChange(members());
+      const next = forest.lastChange(threadId);
       if (next <= until) break;
       until = next;
     }
-    return codexThread(root, members());
+    return codexThread(root, forest.tree(threadId));
   }
 
   /**
@@ -203,37 +218,104 @@ export class CodexStore implements Store<CodexThread> {
   }
 }
 
-/** Adds one rollout to its thread, from its name and its `session_meta`. */
-async function add(
-  threads: Map<string, Thread>,
-  path: string,
-  changed: number,
-): Promise<void> {
-  const named = parseRolloutFileName(basename(path));
-  const meta = parseSessionMetaLine(await firstLine(path));
-  const threadId = meta?.threadId ?? named?.threadId ?? basename(path);
-  const thread = threads.get(threadId) ?? {
-    threadId,
-    parentId: null,
-    rollouts: [],
-    source: undefined,
-    originator: undefined,
-    cwd: undefined,
-  };
-  thread.source ??= meta?.source;
-  thread.originator ??= meta?.originator;
-  thread.cwd ??= meta?.cwd;
-  thread.rollouts.push({
-    path,
-    rolloutId: named?.rolloutId ?? threadId,
-    timestamp: named?.timestamp ?? '',
-    changed,
-  });
-  thread.parentId ??=
-    meta?.sessionId && meta.sessionId !== threadId
-      ? meta.sessionId
-      : (meta?.parentThreadId ?? null);
-  threads.set(threadId, thread);
+/**
+ * The threads read so far, by id, each under its parent while the parent is
+ * among them, so an orphan is its own root.
+ */
+class ThreadForest {
+  readonly #threads = new Map<string, Thread>();
+
+  /** Adds one rollout to its thread, from its name and its `session_meta`. */
+  async add(path: string, changed: number): Promise<void> {
+    const named = parseRolloutFileName(basename(path));
+    const meta = parseSessionMetaLine(await firstLine(path));
+    const threadId = meta?.threadId ?? named?.threadId ?? basename(path);
+    const thread = this.#threads.get(threadId) ?? {
+      threadId,
+      parentId: null,
+      rollouts: [],
+      source: undefined,
+      originator: undefined,
+      cwd: undefined,
+      clock: undefined,
+    };
+    thread.source ??= meta?.source;
+    thread.originator ??= meta?.originator;
+    thread.cwd ??= meta?.cwd;
+    thread.rollouts.push({
+      path,
+      rolloutId: named?.rolloutId ?? threadId,
+      timestamp: named?.timestamp ?? '',
+      changed,
+    });
+    thread.parentId ??=
+      meta?.sessionId && meta.sessionId !== threadId
+        ? meta.sessionId
+        : (meta?.parentThreadId ?? null);
+    const started = Date.parse(meta?.timestamp ?? '');
+    if (named && !Number.isNaN(started)) {
+      thread.clock ??= new RolloutClock(named.timestamp, started);
+    }
+    this.#threads.set(threadId, thread);
+  }
+
+  get(threadId: string): Thread | undefined {
+    return this.#threads.get(threadId);
+  }
+
+  /** The thread and every thread under it. */
+  tree(threadId: string): Thread[] {
+    return [...this.#threads.values()].filter((thread) =>
+      this.#descends(thread.threadId, threadId),
+    );
+  }
+
+  /** The newest change among the rollouts of the thread and every thread under it. */
+  lastChange(threadId: string): number {
+    return newest(this.tree(threadId));
+  }
+
+  /** Each root with the threads whose root it is, itself included, and their newest change. */
+  trees(): { root: Thread; members: Thread[]; changed: number }[] {
+    const groups = Map.groupBy(this.#threads.values(), (thread) =>
+      this.#root(thread.threadId),
+    );
+    return [...groups].flatMap(([rootId, members]) => {
+      const root = members.find((member) => member.threadId === rootId);
+      return root ? [{ root, members, changed: newest(members) }] : [];
+    });
+  }
+
+  /** Follows parents while they're among the threads, so an orphan is its own root. */
+  #root(threadId: string): string {
+    const seen = new Set([threadId]);
+    let current = threadId;
+    for (;;) {
+      const parentId = this.#threads.get(current)?.parentId;
+      if (!parentId || !this.#threads.has(parentId) || seen.has(parentId))
+        return current;
+      seen.add(parentId);
+      current = parentId;
+    }
+  }
+
+  /** Whether `threadId` is `ancestorId` or under it, following parents among the threads. */
+  #descends(threadId: string, ancestorId: string): boolean {
+    const seen = new Set<string>();
+    let current: string | null | undefined = threadId;
+    while (current && !seen.has(current)) {
+      if (current === ancestorId) return true;
+      seen.add(current);
+      current = this.#threads.get(current)?.parentId;
+    }
+    return false;
+  }
+}
+
+function newest(threads: Thread[]): number {
+  return Math.max(
+    ...threads.flatMap((thread) => thread.rollouts.map((r) => r.changed)),
+  );
 }
 
 function codexThread(root: Thread, members: Thread[]): CodexThread {
@@ -251,39 +333,6 @@ function codexThread(root: Thread, members: Thread[]): CodexThread {
   );
 }
 
-/** Whether `threadId` is `ancestorId` or under it, following parents among the threads read. */
-function descends(
-  threadId: string,
-  ancestorId: string,
-  threads: Map<string, Thread>,
-): boolean {
-  const seen = new Set<string>();
-  let current: string | null | undefined = threadId;
-  while (current && !seen.has(current)) {
-    if (current === ancestorId) return true;
-    seen.add(current);
-    current = threads.get(current)?.parentId;
-  }
-  return false;
-}
-
-function lastChange(threads: Thread[]): number {
-  return Math.max(
-    ...threads.flatMap((thread) => thread.rollouts.map((r) => r.changed)),
-  );
-}
-
-/** The thread id a rollout's file name carries; undefined when the name is not a rollout's. */
-function namedThreadId(path: string): string | undefined {
-  return parseRolloutFileName(basename(path))?.threadId;
-}
-
-/** The Unix milliseconds a UUIDv7 carries in its first 48 bits; undefined for another id. */
-function idTime(id: string | undefined): number | undefined {
-  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(id)) return undefined;
-  return Number.parseInt(id.replaceAll('-', '').slice(0, 12), 16);
-}
-
 /** A thread's original rollout precedes those a revert wrote, each in name-time order. */
 function ordered(thread: Thread): string[] {
   return thread.rollouts
@@ -295,19 +344,6 @@ function ordered(thread: Thread): string[] {
         a.rolloutId.localeCompare(b.rolloutId),
     )
     .map((rollout) => rollout.path);
-}
-
-/** Follows parents while they're among the files, so an orphan is its own root. */
-function rootOf(threadId: string, threads: Map<string, Thread>): string {
-  const seen = new Set([threadId]);
-  let current = threadId;
-  for (;;) {
-    const parentId = threads.get(current)?.parentId;
-    if (!parentId || !threads.has(parentId) || seen.has(parentId))
-      return current;
-    seen.add(parentId);
-    current = parentId;
-  }
 }
 
 /** The rollout files among a folder's recursive entries, a `.jsonl.zst` dropped when its `.jsonl` is there. */

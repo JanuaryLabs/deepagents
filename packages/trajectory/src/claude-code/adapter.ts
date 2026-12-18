@@ -18,6 +18,7 @@ import {
   type Trajectory,
 } from '../atif.ts';
 import { SessionReadError } from '../errors.ts';
+import { resultText } from '../steps.ts';
 import { claudeCodeFacts } from './facts.ts';
 import { ClaudeCodeSession, ClaudeCodeSubagent } from './session.ts';
 
@@ -49,7 +50,7 @@ export class ClaudeCodeAdapter implements Adapter<
     const messages = new Map<string, { step: AgentStep; claudeCode: Entry }>();
     const calls = new Map<string, AgentStep>();
     const meta: Entry = {};
-    const unmapped = new Map<string, number>();
+    const unmapped = new Map<string | undefined, number>();
     let version: string | undefined;
     const isMain = session instanceof ClaudeCodeSession;
     for (const { entry, line } of entries(text, path, diagnostics)) {
@@ -97,18 +98,27 @@ export class ClaudeCodeAdapter implements Adapter<
       } else if (entry.type === 'system') {
         steps.push(systemRowStep(entry, steps.length + 1));
       } else if (!collectSessionEntry(entry, meta)) {
-        const type = stringOr(entry.type) ?? '(no type)';
+        const type = stringOr(entry.type);
         unmapped.set(type, (unmapped.get(type) ?? 0) + 1);
       }
     }
     for (const [entryType, count] of unmapped) {
-      diagnostics.push({
-        code: 'unmapped_entry',
-        path,
-        entryType,
-        count,
-        message: `${count} ${entryType} entries are bookkeeping with no step`,
-      });
+      diagnostics.push(
+        entryType === undefined
+          ? {
+              code: 'unmapped_entry',
+              path,
+              count,
+              message: `${count} entries without a type are bookkeeping with no step`,
+            }
+          : {
+              code: 'unmapped_entry',
+              path,
+              entryType,
+              count,
+              message: `${count} ${entryType} entries are bookkeeping with no step`,
+            },
+      );
     }
 
     const [first, ...rest] = steps;
@@ -243,7 +253,10 @@ export class ClaudeCodeAdapter implements Adapter<
 function personStep(entry: Entry, stepId: number): Step {
   const origin = record(entry.origin)?.kind;
   const isMeta = entry.isMeta === true;
-  const message = textOf(record(entry.message)?.content);
+  const content = record(entry.message)?.content;
+  const message = resultText(
+    typeof content === 'string' ? content : textParts(content),
+  );
   const claudeCode = {
     ...identity(entry),
     ...(typeof origin === 'string' ? { origin } : {}),
@@ -299,7 +312,7 @@ function agentStep(
   const stopReason = stringOr(message.stop_reason);
   if (stopReason) claudeCode.stop_reason = stopReason;
   const usage = record(message.usage);
-  if (usage) step.metrics = metricsOf(usage);
+  if (usage) step.metrics = new Usage(usage).metrics();
 
   for (const block of Array.isArray(message.content) ? message.content : []) {
     const part = record(block);
@@ -328,20 +341,32 @@ function agentStep(
 /** Claude Code's placeholder model for messages it writes itself (meticulous's `SYNTHETIC_MODEL`). */
 const SYNTHETIC_MODEL = '<synthetic>';
 
-function metricsOf(usage: Entry): Metrics {
-  const input = numberOr(usage.input_tokens);
-  const cacheCreation = numberOr(usage.cache_creation_input_tokens);
-  const cacheRead = numberOr(usage.cache_read_input_tokens);
-  return {
-    prompt_tokens: input + cacheCreation + cacheRead,
-    completion_tokens: numberOr(usage.output_tokens),
-    cached_tokens: cacheRead,
-    extra: {
-      input_tokens: input,
-      cache_creation_input_tokens: cacheCreation,
-      cache_read_input_tokens: cacheRead,
-    },
-  };
+/** An assistant message's `usage`: its token counts, a missing one as 0. */
+class Usage {
+  readonly #input: number;
+  readonly #cacheCreation: number;
+  readonly #cacheRead: number;
+  readonly #output: number;
+
+  constructor(usage: Entry) {
+    this.#input = numberOr(usage.input_tokens);
+    this.#cacheCreation = numberOr(usage.cache_creation_input_tokens);
+    this.#cacheRead = numberOr(usage.cache_read_input_tokens);
+    this.#output = numberOr(usage.output_tokens);
+  }
+
+  metrics(): Metrics {
+    return {
+      prompt_tokens: this.#input + this.#cacheCreation + this.#cacheRead,
+      completion_tokens: this.#output,
+      cached_tokens: this.#cacheRead,
+      extra: {
+        input_tokens: this.#input,
+        cache_creation_input_tokens: this.#cacheCreation,
+        cache_read_input_tokens: this.#cacheRead,
+      },
+    };
+  }
 }
 
 function toolResults(entry: Entry): Entry[] {
@@ -384,7 +409,8 @@ function observationResult(entry: Entry, block: Entry): ObservationResult {
   };
 }
 
-function textParts(content: unknown): ContentPart[] {
+/** The text blocks of a Claude Code message or saved tool output, as ATIF text parts. */
+export function textParts(content: unknown): ContentPart[] {
   if (!Array.isArray(content)) return [];
   return content.flatMap((block): ContentPart[] =>
     isRecord(block) && block.type === 'text' && typeof block.text === 'string'
@@ -506,19 +532,6 @@ function identity(entry: Entry): Entry {
   return Object.fromEntries(
     Object.entries(keys).filter(([, value]) => value !== undefined),
   );
-}
-
-/** A message's words: the string itself, or its text blocks joined by newlines. */
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .flatMap((block) =>
-      isRecord(block) && block.type === 'text' && typeof block.text === 'string'
-        ? [block.text]
-        : [],
-    )
-    .join('\n');
 }
 
 function isRecord(value: unknown): value is Entry {

@@ -186,13 +186,45 @@ type Item =
 
 type Positioned = Item & Position;
 
-interface TokenUsage {
-  inputTokens: number;
-  cachedInputTokens: number;
-  cacheWriteInputTokens: number;
-  outputTokens: number;
-  reasoningOutputTokens: number;
-  totalTokens: number;
+/** One model response's token counts, as a `token_usage_record` or a `token_count` event reports them. */
+class TokenUsage {
+  readonly inputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly cacheWriteInputTokens: number;
+  readonly outputTokens: number;
+  readonly reasoningOutputTokens: number;
+  readonly totalTokens: number;
+
+  constructor(counts: {
+    inputTokens: number;
+    cachedInputTokens: number;
+    cacheWriteInputTokens: number;
+    outputTokens: number;
+    reasoningOutputTokens: number;
+    totalTokens: number;
+  }) {
+    this.inputTokens = counts.inputTokens;
+    this.cachedInputTokens = counts.cachedInputTokens;
+    this.cacheWriteInputTokens = counts.cacheWriteInputTokens;
+    this.outputTokens = counts.outputTokens;
+    this.reasoningOutputTokens = counts.reasoningOutputTokens;
+    this.totalTokens = counts.totalTokens;
+  }
+
+  /** Codex reports OpenAI usage: `input_tokens` includes the cached and cache-write tokens, as ATIF's `prompt_tokens` does. */
+  metrics(responseId: string | undefined): Metrics {
+    return {
+      prompt_tokens: this.inputTokens,
+      completion_tokens: this.outputTokens,
+      cached_tokens: this.cachedInputTokens,
+      extra: {
+        cache_creation_input_tokens: this.cacheWriteInputTokens,
+        reasoning_output_tokens: this.reasoningOutputTokens,
+        total_tokens: this.totalTokens,
+        ...(responseId ? { response_id: responseId } : {}),
+      },
+    };
+  }
 }
 
 /** What the event messages of one thread say about calls, read before any step is built. */
@@ -226,25 +258,10 @@ function readThread(
   diagnostics: Diagnostic[],
 ): ThreadRead {
   const cutoffs = revertCutoffs(files);
-  const events: Events = {
-    usageRecordPending: false,
-    lastTokenCountTotal: undefined,
-    failedCallIds: new Set(),
-    durationMsByCallId: new Map(),
-    spawnCallIds: new Map(),
-    spawnAgentCallIds: new Set(),
-  };
-  const facts: ThreadFacts = {
-    meta: undefined,
-    cliVersion: undefined,
-    cwd: undefined,
-    gitBranches: [],
-    malformed: 0,
-  };
+  const reader = new RolloutReader();
+  const { events, facts } = reader;
   const unmapped = new Map<string, number>();
   const items: Positioned[] = [];
-  let synthetic = 0;
-  const syntheticId = () => `codex-item-${++synthetic}`;
 
   for (const file of files) {
     const revertedFrom = cutoffs.get(file.rolloutId);
@@ -293,7 +310,7 @@ function readThread(
         recordSessionMeta(facts, meta);
         continue;
       }
-      const lineItems = itemsOf(line, events, syntheticId, facts);
+      const lineItems = reader.items(line);
       if (lineItems === undefined) {
         const key = unmappedKey(line);
         unmapped.set(key, (unmapped.get(key) ?? 0) + 1);
@@ -317,6 +334,8 @@ function readThread(
 
   const steps = buildSteps(items, events);
   const [first, ...rest] = steps;
+  const leaf = new LeafSteps(steps);
+  const model = leaf.model();
   return {
     ...facts,
     spawnCallIds: events.spawnCallIds,
@@ -328,10 +347,10 @@ function readThread(
           agent: {
             name: 'codex',
             version: facts.cliVersion ?? 'unknown',
-            ...modelOf(steps),
+            ...(model ? { model_name: model } : {}),
           },
           steps: [first, ...rest],
-          final_metrics: leafMetrics(steps),
+          final_metrics: leaf.metrics(),
           extra:
             facts.malformed > 0
               ? { malformed_line_count: facts.malformed }
@@ -385,7 +404,10 @@ function parseLine(raw: string): Line | undefined {
 function unmappedKey(line: Line): string {
   const subtype = text(line.payload.type);
   if (line.type === 'response_item' && subtype === 'message') {
-    return `response_item:message:${text(line.payload.role) ?? '(no role)'}`;
+    const role = text(line.payload.role);
+    return role === undefined
+      ? 'response_item:message'
+      : `response_item:message:${role}`;
   }
   return subtype !== undefined &&
     (line.type === 'response_item' || line.type === 'event_msg')
@@ -393,48 +415,69 @@ function unmappedKey(line: Line): string {
     : line.type;
 }
 
-/** The items one line gives; undefined when the line carries nothing a step holds. */
-function itemsOf(
-  line: Line,
-  events: Events,
-  syntheticId: () => string,
-  facts: ThreadFacts,
-): Item[] | undefined {
-  const { payload } = line;
-  switch (line.type) {
-    case 'turn_context':
-      facts.cwd ??= text(payload.cwd);
-      return [
-        {
-          kind: 'turn-context',
-          model: text(payload.model),
-          effort: text(payload.effort),
-        },
-      ];
-    case 'response_item':
-      return responseItems(payload, syntheticId);
-    case 'event_msg':
-      return eventItems(payload, events);
-    case 'token_usage_record': {
-      events.usageRecordPending = true;
-      const usage = tokenUsage(payload.usage);
-      return usage
-        ? [{ kind: 'usage', usage, responseId: text(payload.response_id) }]
-        : [];
+/** Reads one thread's rollout lines into items, keeping what the lines say about calls and about the thread. */
+class RolloutReader {
+  readonly events: Events = {
+    usageRecordPending: false,
+    lastTokenCountTotal: undefined,
+    failedCallIds: new Set(),
+    durationMsByCallId: new Map(),
+    spawnCallIds: new Map(),
+    spawnAgentCallIds: new Set(),
+  };
+  readonly facts: ThreadFacts = {
+    meta: undefined,
+    cliVersion: undefined,
+    cwd: undefined,
+    gitBranches: [],
+    malformed: 0,
+  };
+  /** How many items so far had no id of their own. */
+  #synthetic = 0;
+
+  /** The items one line gives; undefined when the line carries nothing a step holds. */
+  items(line: Line): Item[] | undefined {
+    const { payload } = line;
+    switch (line.type) {
+      case 'turn_context':
+        this.facts.cwd ??= text(payload.cwd);
+        return [
+          {
+            kind: 'turn-context',
+            model: text(payload.model),
+            effort: text(payload.effort),
+          },
+        ];
+      case 'response_item':
+        return responseItems(payload, () => this.#syntheticId());
+      case 'event_msg':
+        return eventItems(payload, this.events);
+      case 'token_usage_record': {
+        this.events.usageRecordPending = true;
+        const usage = tokenUsage(payload.usage);
+        return usage
+          ? [{ kind: 'usage', usage, responseId: text(payload.response_id) }]
+          : [];
+      }
+      case 'compacted':
+        return [{ kind: 'compaction', summary: plain(payload.message) ?? '' }];
+      case 'inter_agent_communication':
+        return [
+          {
+            kind: 'user',
+            text: plain(payload.content) ?? '',
+            originKind: 'inter_agent_communication',
+            codex: undefined,
+          },
+        ];
+      default:
+        return undefined;
     }
-    case 'compacted':
-      return [{ kind: 'compaction', summary: plain(payload.message) ?? '' }];
-    case 'inter_agent_communication':
-      return [
-        {
-          kind: 'user',
-          text: plain(payload.content) ?? '',
-          originKind: 'inter_agent_communication',
-          codex: undefined,
-        },
-      ];
-    default:
-      return undefined;
+  }
+
+  #syntheticId(): string {
+    this.#synthetic += 1;
+    return `codex-item-${this.#synthetic}`;
   }
 }
 
@@ -713,14 +756,14 @@ function tokenUsage(value: unknown): TokenUsage | undefined {
   if (!usage || inputTokens === undefined || outputTokens === undefined) {
     return undefined;
   }
-  return {
+  return new TokenUsage({
     inputTokens,
     cachedInputTokens: finite(usage.cached_input_tokens) ?? 0,
     cacheWriteInputTokens: finite(usage.cache_write_input_tokens) ?? 0,
     outputTokens,
     reasoningOutputTokens: finite(usage.reasoning_output_tokens) ?? 0,
     totalTokens: finite(usage.total_tokens) ?? inputTokens + outputTokens,
-  };
+  });
 }
 
 const IMAGE_PLACEHOLDER = '[image omitted]';
@@ -912,10 +955,8 @@ function addItem(builder: Builder, item: Positioned): void {
       return;
     case 'usage':
       if (item.copied) return;
-      (builder.open ?? openStep(builder, item)).step.metrics = metricsOf(
-        item.usage,
-        item.responseId,
-      );
+      (builder.open ?? openStep(builder, item)).step.metrics =
+        item.usage.metrics(item.responseId);
       closeStep(builder);
       return;
   }
@@ -1103,21 +1144,6 @@ function elapsedMs(
   return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined;
 }
 
-/** Codex reports OpenAI usage: `input_tokens` includes the cached and cache-write tokens, as ATIF's `prompt_tokens` does. */
-function metricsOf(usage: TokenUsage, responseId: string | undefined): Metrics {
-  return {
-    prompt_tokens: usage.inputTokens,
-    completion_tokens: usage.outputTokens,
-    cached_tokens: usage.cachedInputTokens,
-    extra: {
-      cache_creation_input_tokens: usage.cacheWriteInputTokens,
-      reasoning_output_tokens: usage.reasoningOutputTokens,
-      total_tokens: usage.totalTokens,
-      ...(responseId ? { response_id: responseId } : {}),
-    },
-  };
-}
-
 interface Tokens {
   prompt: number;
   completion: number;
@@ -1147,27 +1173,36 @@ function sum(totals: Tokens[], key: keyof Tokens): number {
   return totals.reduce((total, each) => total + each[key], 0);
 }
 
-function leafMetrics(steps: Step[]): FinalMetrics {
-  const totals = sumTokens(steps);
-  return {
-    total_prompt_tokens: totals.prompt,
-    total_completion_tokens: totals.completion,
-    total_cached_tokens: totals.cached,
-    total_steps: steps.length,
-    extra: { total_cache_creation_tokens: totals.cacheCreation },
-  };
-}
+/** The steps of one thread, as its leaf trajectory holds them. */
+class LeafSteps {
+  readonly #steps: Step[];
 
-/** The model most agent steps name, the first seen on a tie. */
-function modelOf(steps: Step[]): { model_name?: string } {
-  const counts = new Map<string, number>();
-  for (const step of steps) {
-    if (step.source === 'agent' && step.model_name) {
-      counts.set(step.model_name, (counts.get(step.model_name) ?? 0) + 1);
-    }
+  constructor(steps: Step[]) {
+    this.#steps = steps;
   }
-  const [top] = [...counts].toSorted((a, b) => b[1] - a[1]);
-  return top ? { model_name: top[0] } : {};
+
+  /** The model most agent steps name, the first seen on a tie; undefined when no agent step names one. */
+  model(): string | undefined {
+    const counts = new Map<string, number>();
+    for (const step of this.#steps) {
+      if (step.source === 'agent' && step.model_name) {
+        counts.set(step.model_name, (counts.get(step.model_name) ?? 0) + 1);
+      }
+    }
+    const [top] = [...counts].toSorted((a, b) => b[1] - a[1]);
+    return top?.[0];
+  }
+
+  metrics(): FinalMetrics {
+    const totals = sumTokens(this.#steps);
+    return {
+      total_prompt_tokens: totals.prompt,
+      total_completion_tokens: totals.completion,
+      total_cached_tokens: totals.cached,
+      total_steps: this.#steps.length,
+      extra: { total_cache_creation_tokens: totals.cacheCreation },
+    };
+  }
 }
 
 function subagentTrajectory(

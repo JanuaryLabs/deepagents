@@ -191,7 +191,7 @@ function stepActivity(
   folder: string,
 ): ClaudeCodeMemoryActivity[] {
   if (step.source === 'system') {
-    const attachment = record(claudeCodeOf(step.extra)?.attachment);
+    const attachment = record(record(step.extra?.claude_code)?.attachment);
     if (attachment?.type !== 'relevant_memories') return [];
     const memories = Array.isArray(attachment.memories)
       ? attachment.memories
@@ -223,7 +223,7 @@ function callActivity(
   toolCallId: string,
   tool: string,
 ): Unlocated<ClaudeCodeMemoryActivity> | undefined {
-  const claudeCode = claudeCodeOf(observed?.extra);
+  const claudeCode = record(observed?.extra?.claude_code);
   if (claudeCode === undefined || claudeCode.is_error === true) {
     return undefined;
   }
@@ -322,12 +322,6 @@ function changedOutsideTools(
     last.set(event.path, event);
   }
   return diagnostics;
-}
-
-function claudeCodeOf(
-  extra: Record<string, unknown> | null | undefined,
-): Record<string, unknown> | undefined {
-  return record(extra?.claude_code);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

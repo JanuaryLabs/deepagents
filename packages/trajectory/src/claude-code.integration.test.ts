@@ -32,7 +32,8 @@ test('a missing transcript throws SessionReadError with its path and the ENOENT 
     (error: unknown) => {
       assert.ok(error instanceof SessionReadError);
       assert.equal(error.path, path);
-      assert.equal(codeOf(error.cause), 'ENOENT');
+      assert.ok(Error.isError(error.cause) && 'code' in error.cause);
+      assert.equal(error.cause.code, 'ENOENT');
       return true;
     },
   );
@@ -53,7 +54,8 @@ test(
         (error: unknown) => {
           assert.ok(error instanceof SessionReadError);
           assert.equal(error.path, path);
-          assert.equal(codeOf(error.cause), 'EACCES');
+          assert.ok(Error.isError(error.cause) && 'code' in error.cause);
+          assert.equal(error.cause.code, 'EACCES');
           return true;
         },
       );
@@ -72,7 +74,8 @@ test('a directory where the transcript should be throws SessionReadError with th
     () => new ClaudeCodeAdapter().read(new ClaudeCodeSession(path)),
     (error: unknown) => {
       assert.ok(error instanceof SessionReadError);
-      assert.equal(codeOf(error.cause), 'EISDIR');
+      assert.ok(Error.isError(error.cause) && 'code' in error.cause);
+      assert.equal(error.cause.code, 'EISDIR');
       return true;
     },
   );
@@ -279,7 +282,8 @@ void test.each(
 
       const [only, ...rest] = trajectory.steps;
       assert.equal(rest.length, 0);
-      const claudeCode = claudeCodeOf(only.extra);
+      const claudeCode = only.extra?.claude_code;
+      assert.ok(isRecord(claudeCode));
       assert.deepEqual(
         {
           source: only.source,
@@ -351,7 +355,8 @@ test('assistant entries of one message become one agent step with its text, reas
       cache_read_input_tokens: 4000,
     },
   });
-  const claudeCode = claudeCodeOf(agent.extra);
+  const claudeCode = agent.extra?.claude_code;
+  assert.ok(isRecord(claudeCode));
   assert.equal(claudeCode.message_id, 'msg-1');
   assert.equal(claudeCode.request_id, 'req-msg-1');
   assert.equal(claudeCode.stop_reason, 'tool_use');
@@ -398,7 +403,8 @@ test('a tool result lands on the step that made the call, with toolUseResult in 
   assert.equal(results.length, 1);
   assert.equal(results[0].source_call_id, 'toolu-ask');
   assert.equal(results[0].content, 'User answered: ATIF');
-  const claudeCode = claudeCodeOf(results[0].extra);
+  const claudeCode = results[0].extra?.claude_code;
+  assert.ok(isRecord(claudeCode));
   assert.deepEqual(claudeCode.tool_use_result, { questions: [], answers });
   assert.equal(claudeCode.is_error, false);
 });
@@ -475,7 +481,9 @@ void test.each(
       assert.equal(rest.length, 0);
       assert.equal(only.source, 'system');
       assert.equal(only.message, message);
-      assert.deepEqual(claudeCodeOf(only.extra).attachment, attachment);
+      const claudeCode = only.extra?.claude_code;
+      assert.ok(isRecord(claudeCode));
+      assert.deepEqual(claudeCode.attachment, attachment);
     }),
 );
 
@@ -527,7 +535,9 @@ void test.each(
       assert.equal(rest.length, 0);
       assert.equal(only.source, 'system');
       assert.equal(only.message, message);
-      assert.deepEqual(claudeCodeOf(only.extra).system, entry);
+      const claudeCode = only.extra?.claude_code;
+      assert.ok(isRecord(claudeCode));
+      assert.deepEqual(claudeCode.system, entry);
     }),
 );
 
@@ -562,6 +572,30 @@ test('bookkeeping entries are no steps and are counted by entry type as unmapped
       { code: 'unmapped_entry', entryType: 'permission-mode', count: 1 },
     ],
   );
+});
+
+test('an entry without a type is counted as unmapped_entry with no entryType', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const path = join(dir.path, '7f1c2a90-0000-4000-8000-000000000027.jsonl');
+  await writeFile(
+    path,
+    [typed('hello'), { requestId: 'r-1', sessionId: 'x' }]
+      .map((entry) => JSON.stringify(entry))
+      .join('\n') + '\n',
+  );
+
+  const { diagnostics } = await new ClaudeCodeAdapter().read(
+    new ClaudeCodeSession(path),
+  );
+
+  assert.deepEqual(diagnostics, [
+    {
+      code: 'unmapped_entry',
+      path,
+      count: 1,
+      message: '1 entries without a type are bookkeeping with no step',
+    },
+  ]);
 });
 
 test('an isSidechain row in a main transcript is a sidechain_entry diagnostic, not a step', async () => {
@@ -628,7 +662,8 @@ test('derived-from, titles, summaries and PR links go to the trajectory extra', 
 
   assert.deepEqual(diagnostics, []);
   assert.equal(trajectory.steps.length, 1);
-  const claudeCode = claudeCodeOf(trajectory.extra);
+  const claudeCode = trajectory.extra?.claude_code;
+  assert.ok(isRecord(claudeCode));
   assert.deepEqual(claudeCode.derived_from, sessions);
   assert.equal(claudeCode.ai_title, 'Better title');
   assert.equal(claudeCode.custom_title, 'mine');
@@ -661,7 +696,7 @@ test('steps follow file order, so a rewound branch stays next to the branch that
   assert.deepEqual(
     trajectory.steps.map((step) => [
       step.message,
-      claudeCodeOf(step.extra).parent_uuid,
+      record(step.extra?.claude_code)?.parent_uuid,
     ]),
     [
       ['first try', 'u-0'],
@@ -683,7 +718,9 @@ test('every step keeps the keys that join it back to its raw line', async () => 
     new ClaudeCodeSession(path),
   );
 
-  const claudeCode = claudeCodeOf(trajectory.steps[0].extra);
+  const claudeCode = trajectory.steps[0].extra?.claude_code;
+
+  assert.ok(isRecord(claudeCode));
   assert.deepEqual(
     {
       uuid: claudeCode.uuid,
@@ -1030,7 +1067,7 @@ test('parallel calls of one message each get their own result by id, in the orde
     calling.observation?.results.map((result) => [
       result.source_call_id,
       result.content,
-      claudeCodeOf(result.extra).is_error,
+      record(result.extra?.claude_code)?.is_error,
     ]),
     [
       ['toolu-b', 'grep: no such file', true],
@@ -1065,7 +1102,9 @@ test('every summary and every PR link is kept, in file order', async () => {
     new ClaudeCodeSession(path),
   );
 
-  const claudeCode = claudeCodeOf(trajectory.extra);
+  const claudeCode = trajectory.extra?.claude_code;
+
+  assert.ok(isRecord(claudeCode));
   assert.deepEqual(claudeCode.summaries, ['First part', 'Second part']);
   assert.deepEqual(claudeCode.pr_links, links);
 });
@@ -1334,17 +1373,8 @@ function systemRow(row: Record<string, unknown>) {
   };
 }
 
-/** The `extra.claude_code` record of a step, a result or a trajectory. */
-function claudeCodeOf(
-  extra: Record<string, unknown> | null | undefined,
-): Record<string, unknown> {
-  const value = extra?.claude_code;
-  assert.ok(isRecord(value), 'extra.claude_code is a record');
-  return value;
-}
-
-function codeOf(error: unknown): unknown {
-  return isRecord(error) ? error.code : undefined;
+function record(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

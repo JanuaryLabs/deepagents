@@ -45,6 +45,11 @@
         }
       }
     },
+    "lint": {
+      "options": {
+        "max-warnings": 0
+      }
+    },
     "test": {
       "options": {
         "args": "--test-timeout=10000 \"src/**/*.test.ts\""

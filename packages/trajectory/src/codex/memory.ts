@@ -137,9 +137,8 @@ export class CodexMemoryBank {
           });
           continue;
         }
-        const citation = citationOf(entry);
-        if (citation === undefined) continue;
-        const parsed = parseCitation(citation);
+        const parsed = new CitingLine(entry).citations();
+        if (parsed === undefined) continue;
         if (typeof parsed === 'string') {
           diagnostics.push({
             code: 'invalid_memory_citation',
@@ -242,53 +241,68 @@ async function optionalText(path: string): Promise<string | undefined> {
   }
 }
 
-/** The `memory_citation` of an agent message line; undefined for any other line, or a message without one. */
-function citationOf(entry: unknown): unknown {
-  if (!isRecord(entry) || entry.type !== 'event_msg') return undefined;
-  const payload = entry.payload;
-  if (!isRecord(payload)) return undefined;
-  if (payload.type === 'agent_message') {
-    return payload.memory_citation ?? undefined;
-  }
-  if (payload.type === 'item_completed') {
-    const item = payload.item;
-    if (isRecord(item) && item.type === 'AgentMessage') {
-      return item.memory_citation ?? undefined;
-    }
-  }
-  return undefined;
-}
+/** A rollout line that may hold an agent message's `memory_citation`, paginated (`item_completed`) or legacy (`agent_message`). */
+class CitingLine {
+  readonly #entry: unknown;
 
-/** `{ entries: [{ path, lineStart, lineEnd, note }], rolloutIds }` as one citation per entry, or why it is not one. */
-function parseCitation(value: unknown): CodexMemoryCitation[] | string {
-  if (!isRecord(value) || !Array.isArray(value.entries)) {
-    return 'memory_citation has no entries list';
+  constructor(entry: unknown) {
+    this.#entry = entry;
   }
-  const ids = value.rolloutIds;
-  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
-    return 'memory_citation.rolloutIds is not a list of texts';
-  }
-  const threadIds: readonly string[] = ids;
-  const citations: CodexMemoryCitation[] = [];
-  for (const entry of value.entries) {
-    if (
-      !isRecord(entry) ||
-      typeof entry.path !== 'string' ||
-      !isCount(entry.lineStart) ||
-      !isCount(entry.lineEnd) ||
-      typeof entry.note !== 'string'
-    ) {
-      return 'a memory_citation entry lacks path, lineStart, lineEnd or note';
+
+  /**
+   * `{ entries: [{ path, lineStart, lineEnd, note }], rolloutIds }` as one
+   * citation per entry, or why it is not one; undefined for any other line,
+   * or a message without a citation.
+   */
+  citations(): CodexMemoryCitation[] | string | undefined {
+    const value = this.#citation();
+    if (value === undefined) return undefined;
+    if (!isRecord(value) || !Array.isArray(value.entries)) {
+      return 'memory_citation has no entries list';
     }
-    citations.push({
-      path: entry.path,
-      lineStart: entry.lineStart,
-      lineEnd: entry.lineEnd,
-      note: entry.note,
-      threadIds,
-    });
+    const ids = value.rolloutIds;
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+      return 'memory_citation.rolloutIds is not a list of texts';
+    }
+    const threadIds: readonly string[] = ids;
+    const citations: CodexMemoryCitation[] = [];
+    for (const entry of value.entries) {
+      if (
+        !isRecord(entry) ||
+        typeof entry.path !== 'string' ||
+        !isCount(entry.lineStart) ||
+        !isCount(entry.lineEnd) ||
+        typeof entry.note !== 'string'
+      ) {
+        return 'a memory_citation entry lacks path, lineStart, lineEnd or note';
+      }
+      citations.push({
+        path: entry.path,
+        lineStart: entry.lineStart,
+        lineEnd: entry.lineEnd,
+        note: entry.note,
+        threadIds,
+      });
+    }
+    return citations;
   }
-  return citations;
+
+  #citation(): unknown {
+    const entry = this.#entry;
+    if (!isRecord(entry) || entry.type !== 'event_msg') return undefined;
+    const payload = entry.payload;
+    if (!isRecord(payload)) return undefined;
+    if (payload.type === 'agent_message') {
+      return payload.memory_citation ?? undefined;
+    }
+    if (payload.type === 'item_completed') {
+      const item = payload.item;
+      if (isRecord(item) && item.type === 'AgentMessage') {
+        return item.memory_citation ?? undefined;
+      }
+    }
+    return undefined;
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

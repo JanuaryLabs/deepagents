@@ -176,6 +176,32 @@ export default defineConfig(
       ],
     },
   },
+  // @deepagents/trajectory runs every applicable @zukhruf/eslint rule at error,
+  // with no exceptions (owner 2026-12-18, #9279). The five raised rules stay
+  // below error in @zukhruf/eslint's base until each repo redesigns its
+  // findings (zukhruf eslint ADRs 0007, 0018, 0019, 0020). The presets of
+  // every file (nx-project-json, tsconfig, markdown) are not scoped to one
+  // project: zukhruf-eslint-overrides refuses that.
+  {
+    basePath: import.meta.dirname,
+    files: ['packages/trajectory/**'],
+    plugins: { zukhruf },
+    extends: [
+      'zukhruf/diagnostics',
+      'zukhruf/env',
+      'zukhruf/packaged-app',
+      {
+        files: typescript,
+        rules: {
+          'zukhruf/no-of-suffix': 'error',
+          'zukhruf/no-static-method': 'error',
+          'zukhruf/no-mssql': 'error',
+          'zukhruf/no-tedious': 'error',
+          'zukhruf/no-captured-assignment': 'error',
+        },
+      },
+    ],
+  },
   // Context's stream module is engine, which eve replaces, and stays in
   // @deepagents/context only until then (sessions ADR 0003). nx tags forbid a
   // whole project, and the gap packages need the rest of context, so the ban
