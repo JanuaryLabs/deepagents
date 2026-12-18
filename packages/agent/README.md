@@ -554,12 +554,6 @@ const boss = new PgBoss({
 The trace then reads: the request's `SERVER` span → `send` (`PRODUCER`) →
 `process` (`CONSUMER`) → `invoke_agent`.
 
-Runnable end-to-end showcases live in
-[`demo/zukhruf-simple`](../../demo/zukhruf-simple) (the smallest complete
-deployable unit),
-[`demo/zukhruf-dynamic-subagents`](../../demo/zukhruf-dynamic-subagents)
-(a code-defined root, plugin-contributed Markdown subagents, and a mounted
-skill discovered at startup).
 Every `spawn_agent` call chooses all parent turns, no parent turns, or a bounded
 number of recent user-turn boundaries through its required `fork_turns` input.
 Collaboration tools stay on the direct model surface by default; pass

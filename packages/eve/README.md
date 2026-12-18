@@ -988,8 +988,8 @@ The plan's risks R1-R10, tightened by this paper's reading of eve 1.16.0, and th
 
 | Consumer                               | Needs                                                                                           | Moves at plan step                                                 |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| zukhruf-simple demo                    | world, sandbox, mirror, channel, regenerate                                                     | 7 (after 4b)                                                       |
-| dynamic-subagents demo                 | world, sandbox, mirror, channel, regenerate and team                                            | 7 (after 5)                                                        |
+| zukhruf-simple demo                    | world, sandbox, mirror, channel, regenerate, uploads, an MCP connection                         | 7 (moved, e24fb19b)                                                |
+| dynamic-subagents demo                 | world, sandbox, mirror, channel, team (profiles from parseAgentFile), regenerate                | 7 (moved, 54908ce8)                                                |
 | group-chat demo                        | world, sandbox, mirror, channel, team (profiles), regenerate                                    | 7 (moved, dc2efad4)                                                |
 | self-extending-agent-tree demo         | world, sandbox, mirror, channel, team (profiles), regenerate, a dynamic skill catalog           | 7 (moved, 63815deb)                                                |
 | durable-turns demo                     | world, sandbox (a Docker environment per profile), mirror, channel, team (profiles), regenerate | 7 (moved, f81a50f6)                                                |
