@@ -264,7 +264,7 @@ It defaults to `'public'`.
 `PostgresContextStore.declaration(schema)` holds the schema, its tables and
 indexes, and the ledger of `@zukhruf/schema-drift` in the same schema. The host
 applies it, at deploy or at start, through a `NodePostgresQueryable` of
-`@zukhruf/sql/postgres` on its pool:
+`@zukhruf/sql/pg` on its pool:
 
 ```typescript
 await PostgresContextStore.declaration(schema).apply(
@@ -352,7 +352,7 @@ async #useTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
 
 The `SqlServerContextStore` of `@deepagents/context/sqlserver` runs its SQL on
 the host's `SqlServerQueryable` (a `SqlServerDataSource` of
-`@zukhruf/sql/sqlserver`). Its search queries use full-text search when
+`@zukhruf/sql/mssql`). Its search queries use full-text search when
 installed and `LIKE` otherwise.
 
 ### Graceful FTS degradation

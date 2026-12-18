@@ -198,7 +198,7 @@ const context = new ContextEngine({
 `SqlServerContextStore.declaration(schema)` (default `'dbo'`) is a
 `SqlServerDeclaration` of `@zukhruf/schema-drift`: the schema, its tables and
 indexes, and the ledger. Your code applies it through a `SqlServerDataSource` of
-`@zukhruf/sql/sqlserver` (or another `SqlServerQueryable`), the same one it
+`@zukhruf/sql/mssql` (or another `SqlServerQueryable`), the same one it
 passes to `open({ queryable })`. The host owns that data source and disposes of
 it; the store has no `close()`.
 
