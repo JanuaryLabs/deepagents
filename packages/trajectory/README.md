@@ -452,7 +452,9 @@ export interface Facts {
   toolDenials(trajectory: Trajectory): ToolDenial[];
   answers(trajectory: Trajectory): Answer[];
   prompts(trajectory: Trajectory): Prompt[];
+  toolCalls(trajectory: Trajectory): ToolCallFact[]; // each call of the trajectory and its subagents, joined to its result
 }
+export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall; // kind 'returned' (result, isError) | 'unreturned'
 // Each fact names its trajectoryId (a subagent's own id for a subagent) and stepId.
 export type Interrupt = { trajectoryId: string; stepId: number };
 export interface ToolDenial { trajectoryId; stepId; toolCallId: string; tool: string; by: 'hook' | 'permission'; reason: string } // reason: the text the agent read
@@ -546,6 +548,7 @@ export function codexInterrupts(trajectory: Trajectory): { trajectoryId: string;
 export function codexPrompts(trajectory: Trajectory): { form: 'typed'; trajectoryId: string; stepId: number; text: string }[];
 export function claudeCodeLoadedSkills(trajectory: Trajectory): { trajectoryId: string; stepId: number; name: string; skillFile: string; toolCallId?: string }[]; // stepId: the step that holds the body
 export function codexLoadedSkills(trajectory: Trajectory): { trajectoryId: string; stepId: number; name: string; skillFile: string | undefined }[];
+export function walkSteps(trajectory: Trajectory): Generator<{ trajectoryId: string; step: Step }>; // main steps, then each subagent's
 export type CodexTurnAbortReason = 'interrupted' | 'replaced' | 'review_ended' | (string & {});
 export type ClaudeCodeMemoryActivity = // trajectoryId: the step's trajectory_id, or session_id when it has none
   | { kind: 'read'; path: string; trajectoryId: string; stepId: number; toolCallId: string }
@@ -750,5 +753,6 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 | deepagents `experimental/coding-agent-reminders`                                              | `read`, user steps by origin, `hook_additional_context` system steps                                      |
 | agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain` segments read with `{ run }`, tool calls with results and `tool_use_result`       |
 | agent-plugin update-docs evidence                                                             | `sessions({ since })`, typed prompts, agent text and tool calls, `cwd`                                    |
+| agent-backlog `packages/coding-agent-sessions` (elt source, #9067)                            | `sessions({ since })`, `read`, `walkSteps`, `facts.toolCalls`                                             |
 | agent-plugin `apps/coding/mods/e2e.py` (Python)                                               | the `trajectory read claude-code` bin                                                                     |
 | later: context-compiler sessions connector (#2400), rollover resume (#6075), night-run miners | `sessions({ since })`, `read`                                                                             |
