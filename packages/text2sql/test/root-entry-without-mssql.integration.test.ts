@@ -47,7 +47,7 @@ describe('@deepagents/text2sql on a host without mssql', () => {
     await assert.rejects(
       runWithoutMssql(
         `
-const { SqlServerDataSource } = await import('@zukhruf/sql/sqlserver');
+const { SqlServerDataSource } = await import('@zukhruf/sql/mssql');
 await using source = new SqlServerDataSource({ server: 'localhost' });
 await source.query('SELECT 1', {});
 `,

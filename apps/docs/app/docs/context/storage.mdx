@@ -75,7 +75,7 @@ search row an older release wrote its `messages_fts_rowids` entry.
 Production-ready persistence with PostgreSQL.
 
 ```typescript
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pg from 'pg';
 
 import { ContextEngine, PostgresContextStore } from '@deepagents/context';
@@ -153,7 +153,7 @@ creates a pool of its own, which also means a pool from another copy of `pg`
 Enterprise persistence with Microsoft SQL Server.
 
 ```typescript
-import { SqlServerDataSource } from '@zukhruf/sql/sqlserver';
+import { SqlServerDataSource } from '@zukhruf/sql/mssql';
 
 import { ContextEngine } from '@deepagents/context';
 import { SqlServerContextStore } from '@deepagents/context/sqlserver';

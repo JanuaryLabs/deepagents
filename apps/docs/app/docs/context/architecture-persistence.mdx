@@ -232,7 +232,7 @@ returning and runs no DDL.
 
 ```typescript
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 
 class PostgresContextStore extends ContextStore {
   readonly #database: PostgresStoreDatabase;
