@@ -96,7 +96,7 @@
     "@anthropic-ai/sandbox-runtime": "^0.0.83",
     "@daytona/sdk": "2.0.0-alpha.13",
     "@microsoft/mxc-sdk": "^1.1.0",
-    "@zukhruf/parameterized-test": "^0.8.652",
+    "@zukhruf/parameterized-test": "^0.8.653",
     "microsandbox": "^0.7.16"
   },
   "peerDependencies": {

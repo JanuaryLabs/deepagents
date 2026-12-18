@@ -89,7 +89,7 @@
     "@deepagents/eve-testing": "*",
     "@types/pg": "^8.23.1",
     "@zukhruf/fs": "^0.8.652",
-    "@zukhruf/parameterized-test": "^0.8.652",
+    "@zukhruf/parameterized-test": "^0.8.653",
     "@zukhruf/process": "^0.8.652",
     "@zukhruf/testing": "^0.8.652"
   },

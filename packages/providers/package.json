@@ -42,7 +42,7 @@
     "@iarna/toml": "^2.2.5",
     "@opencoredev/loginwithchatgpt-core": "^0.2.0",
     "@zukhruf/async": "^0.8.652",
-    "@zukhruf/keyring": "^0.8.652",
+    "@zukhruf/keyring": "^0.8.653",
     "@zukhruf/model-middleware": "^0.8.652",
     "@zukhruf/mutex": "^0.8.652",
     "@zukhruf/schema-drift": "^0.8.652",
@@ -56,7 +56,7 @@
     "@sinonjs/fake-timers": "^15.4.0",
     "@types/pg": "^8.23.1",
     "@zukhruf/fs": "^0.8.652",
-    "@zukhruf/parameterized-test": "^0.8.652",
+    "@zukhruf/parameterized-test": "^0.8.653",
     "msw": "^3.0.8"
   },
   "peerDependencies": {

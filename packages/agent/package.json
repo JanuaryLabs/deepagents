@@ -114,7 +114,7 @@
     "@opentelemetry/sdk-trace-base": "2.11.0",
     "@sinonjs/fake-timers": "^15.4.0",
     "@types/pg": "^8.23.1",
-    "@zukhruf/parameterized-test": "^0.8.652",
+    "@zukhruf/parameterized-test": "^0.8.653",
     "atomically": "^2.1.1",
     "just-bash": "^3.6.4"
   },

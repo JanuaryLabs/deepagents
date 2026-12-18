@@ -84,7 +84,7 @@
     "@types/pg": "^8.23.1",
     "@zukhruf/docker": "^0.8.652",
     "@zukhruf/fs": "^0.8.652",
-    "@zukhruf/parameterized-test": "^0.8.652",
+    "@zukhruf/parameterized-test": "^0.8.653",
     "just-bash": "^3.6.4",
     "msw": "^3.0.8"
   },

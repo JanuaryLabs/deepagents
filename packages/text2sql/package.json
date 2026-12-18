@@ -127,7 +127,7 @@
     "@deepagents/evals": "7.16.0",
     "@duckdb/node-api": "^2.0.1-r.1",
     "@google-cloud/bigquery": "^9.6.1",
-    "@zukhruf/parameterized-test": "^0.8.652",
+    "@zukhruf/parameterized-test": "^0.8.653",
     "openai": "6.48.0"
   },
   "peerDependencies": {
