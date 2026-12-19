@@ -753,13 +753,13 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 
 ## Who uses what
 
-| Consumer                                                                                      | Uses                                                                                                      |
-| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| agent-plugin `apps/coding/hooks/compile-guard`                                                | `new ClaudeCodeSession(path)`, `read({ subagents: false })`, agent `tool_calls`                           |
-| agent-plugin `apps/personal/hooks/ezzs-way-of-coding` stop and verification rules             | `read`, user steps by origin, system steps (`stop_hook_summary`), last agent message, subagent transcript |
-| deepagents `experimental/coding-agent-reminders`                                              | `read`, user steps by origin, `hook_additional_context` system steps                                      |
-| agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain` segments read with `{ run }`, tool calls with results and `tool_use_result`       |
-| agent-plugin update-docs evidence                                                             | `sessions({ since })`, `sessionInfo` `cwd`, typed prompts, agent text and tool calls                      |
-| agent-backlog `packages/coding-agent-sessions` (elt source, #9067)                            | `sessions({ since })`, `read`, `walkSteps`, `facts.toolCalls`                                             |
-| agent-plugin `apps/coding/mods/e2e.py` (Python)                                               | the `trajectory read claude-code` bin                                                                     |
-| later: context-compiler sessions connector (#2400), rollover resume (#6075), night-run miners | `sessions({ since })`, `read`                                                                             |
+| Consumer                                                                                      | Uses                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| agent-plugin `apps/coding/hooks/compile-guard`                                                | `new ClaudeCodeSession(path)`, `read({ subagents: false })`, agent `tool_calls`                                                                       |
+| agent-plugin `apps/personal/hooks/ezzs-way-of-coding` stop and verification rules             | `read`, user steps by origin, system steps (`stop_hook_summary`), last agent message, subagent transcript                                             |
+| deepagents `experimental/coding-agent-reminders`                                              | `read`, user steps by origin, `hook_additional_context` system steps                                                                                  |
+| agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain` segments read with `{ run }`, `facts.toolCalls` (with `resultTimestamp`), `facts.answers` and `walkSteps` for each call's cwd |
+| agent-plugin update-docs evidence                                                             | `sessions({ since })`, `sessionInfo` `cwd`, typed prompts, agent text and tool calls                                                                  |
+| agent-backlog `packages/coding-agent-sessions` (elt source, #9067)                            | `sessions({ since })`, `read`, `walkSteps`, `facts.toolCalls`                                                                                         |
+| agent-plugin `apps/coding/mods/e2e.py` (Python)                                               | the `trajectory read claude-code` bin                                                                                                                 |
+| later: context-compiler sessions connector (#2400), rollover resume (#6075), night-run miners | `sessions({ since })`, `read`                                                                                                                         |
