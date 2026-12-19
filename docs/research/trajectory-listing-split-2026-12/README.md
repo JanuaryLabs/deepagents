@@ -2,7 +2,7 @@
 
 Verdict: `Store.sessions({ since })` lists only the change index, `{ session, id, changed }`, as ADR 0008 first decided ("listing reads no transcript content"). The summary facts move to a new store fact, `Store.sessionInfo(listing)`, which reads one session: `{ cwd?, headless? }`. A caller asks for the summary only for the sessions it needs. The run chain stays with `ClaudeCodeStore.chain()`: a session's `continuedBy` is recorded in its successor's transcript, not in its own, so it is no fact of one session. Every leader that keeps both jobs splits them the same way.
 
-Status: proposed 2026-12-19, for Ezz's go. Ezz, 2026-12-19: "Split; paper first", and "our design should be composable, extensible and pluggable".
+Status: accepted by Ezz on 2026-12-19 ("Build it"). Ezz, 2026-12-19: "Split; paper first", and "our design should be composable, extensible and pluggable".
 
 Inputs: the research report of 2026-12-19 (leaders, the seven production callers, Codex's store), and a probe of the published 7.122.3 on devbox.
 
