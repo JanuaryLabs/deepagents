@@ -105,11 +105,12 @@ const store = new ClaudeCodeStore({
   root: claudeCodeRoot({ ...process.env, HOME: homedir() }),
 });
 const adapter = new ClaudeCodeAdapter();
-for await (const { session, cwd } of store.sessions({
+for await (const listing of store.sessions({
   since: new Date('2026-11-20'),
 })) {
-  // cwd comes from the transcript's first 64 KB, without a full read
-  const { trajectory, diagnostics } = await adapter.read(session);
+  // the listing is the change index: session, id, changed; it reads no content
+  const { cwd, headless } = await store.sessionInfo(listing); // only when you need them
+  const { trajectory, diagnostics } = await adapter.read(listing.session);
   // …
 }
 ```
@@ -126,7 +127,7 @@ import type { Store } from '@deepagents/trajectory';
 async function* whatHappened(stores: Store<unknown>[], since: Date) {
   for (const store of stores) {
     for await (const listing of store.sessions({ since })) {
-      // listing.id, listing.cwd, listing.headless, listing.changed
+      // listing.id, listing.changed; store.sessionInfo(listing) for cwd and headless
       const { trajectory } = await store.adapter.read(listing.session);
       const { facts } = store.adapter;
       yield {
@@ -410,7 +411,7 @@ class GooseAdapter implements Adapter<GooseSession> {
 ```
 
 A `Store<GooseSession>` beside it (`adapter`, `sessions({ since })`,
-`memoryWrites(listing, trajectory)`, `persistedOutputs(listing, trajectory)`) lets every loop over `Store[]` read Goose
+`sessionInfo(listing)`, `memoryWrites(listing, trajectory)`, `persistedOutputs(listing, trajectory)`) lets every loop over `Store[]` read Goose
 with no change.
 
 ## Read a transcript from another language
@@ -440,16 +441,19 @@ export interface Adapter<Session> {
 // The common contract (ADR 0013).
 export interface Store<Session> {
   readonly adapter: Adapter<Session>;
-  sessions(options: { since: Date }): AsyncIterable<Listing<Session>>; // newest first
+  sessions(options: { since: Date }): AsyncIterable<Listing<Session>>; // newest first; reads no session content
+  sessionInfo(listing: Listing<Session>): Promise<SessionInfo>; // reads one session; throws the file system's error when it is gone or unreadable
   memoryWrites(listing: Listing<Session>, trajectory: Trajectory): Promise<MemoryWrites>; // { writes, diagnostics }; no writes for an agent with no memory folder
   persistedOutputs(listing: Listing<Session>, trajectory: Trajectory): Promise<PersistedOutputs>; // { outputs, diagnostics }; none for an agent that saves no output elsewhere
 }
 export interface Listing<Session> {
   readonly session: Session;
-  readonly id: string;
-  readonly cwd: string | undefined;
-  readonly headless: boolean; // Claude Code entrypoint 'sdk-cli', Codex source 'exec'
+  readonly id: string; // the Claude Code session id, the Codex root thread id
   readonly changed: Date; // the change time since compares
+}
+export interface SessionInfo {
+  readonly cwd?: string; // absent when the session's record names none
+  readonly headless?: boolean; // Claude Code entrypoint 'sdk-cli', Codex source 'exec'; absent when the record does not say how it started
 }
 export interface Facts {
   interrupts(trajectory: Trajectory): Interrupt[];
@@ -494,17 +498,13 @@ export function claudeCodeRoot(env: { CLAUDE_CONFIG_DIR?: string; HOME: string }
 export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
   constructor(options: { root: string }); // the folder that holds projects/; listing a root without it throws ENOENT or ENOTDIR
   readonly adapter: ClaudeCodeAdapter;
-  sessions(options: { since: Date }): AsyncIterable<ClaudeCodeSessionInfo>;
+  sessions(options: { since: Date }): AsyncIterable<Listing<ClaudeCodeSession>>; // changed: the newest mtime of the main transcript and its subagent transcripts
+  sessionInfo(listing: Listing<ClaudeCodeSession>): Promise<SessionInfo>; // the first cwd and entrypoint of the transcript, read line by line
   memoryWrites(listing: Listing<ClaudeCodeSession>, trajectory: Trajectory): Promise<MemoryWrites>; // writes to projects/<project>/memory beside the transcript
   persistedOutputs(listing: Listing<ClaudeCodeSession>, trajectory: Trajectory): Promise<PersistedOutputs>; // files of projects/<project>/<id>/tool-results/, found by name
   session(sessionId: string): Promise<ClaudeCodeSession | undefined>;
   chain(session: ClaudeCodeSession): Promise<ClaudeCodeChain>;
   memoryFolders(): AsyncIterable<{ project: string; folder: ClaudeCodeMemoryFolder }>; // each projects/<project>/memory
-}
-export interface ClaudeCodeSessionInfo extends Listing<ClaudeCodeSession> {
-  // id: the session id; headless: entrypoint 'sdk-cli'; changed: the newest mtime of the main transcript and its subagent transcripts
-  readonly cwd: string | undefined; // the first cwd of the transcript's first 64 KB; undefined when none, or unreadable
-  readonly entrypoint: ClaudeCodeEntrypoint | undefined; // the first entrypoint of the same 64 KB: 'sdk-cli' is a headless run
 }
 export interface ClaudeCodeChain {
   readonly segments: readonly ClaudeCodeSegment[]; // oldest first
@@ -589,7 +589,8 @@ export class CodexStore implements Store<CodexThread> {
   constructor(options: { root: string }); // the folder that holds sessions/ and archived_sessions/; listing a root without sessions/ throws ENOENT or ENOTDIR, archived_sessions/ may be absent
   readonly adapter: CodexAdapter;
   threads(options: { since: Date }): AsyncIterable<CodexThread>;
-  sessions(options: { since: Date }): AsyncIterable<Listing<CodexThread>>; // the threads() threads; cwd from session_meta; changed: the newest rollout of the thread and its subagents
+  sessions(options: { since: Date }): AsyncIterable<Listing<CodexThread>>; // the threads() threads; changed: the newest rollout of the thread and its subagents
+  sessionInfo(listing: Listing<CodexThread>): Promise<SessionInfo>; // cwd and source of the root thread's session_meta
   memoryWrites(listing: Listing<CodexThread>, trajectory: Trajectory): Promise<MemoryWrites>; // always []
   persistedOutputs(listing: Listing<CodexThread>, trajectory: Trajectory): Promise<PersistedOutputs>; // always []: Codex cuts a long output inside the rollout
   thread(threadId: string): Promise<CodexThread | undefined>; // sessions/ or archived_sessions/, .jsonl or .jsonl.zst, with its subagents
@@ -650,7 +651,8 @@ export class SessionReadError extends Error { readonly path: string } // missing
 | Call                                         | Underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `new ClaudeCodeSession(p)`                   | Takes the id from the file name; touches no disk.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `ClaudeCodeStore.sessions({ since })`        | Walks `projects/*/*.jsonl` and stats each main transcript and its `<id>/subagents/*.jsonl`. Yields each session whose newest mtime of those is since `since`, newest first, with the first `cwd` of its first 64 KB, as the Agent SDK's `listSessions` reads its head. Subagent files are not sessions.                                                                                                                                                                                    |
+| `ClaudeCodeStore.sessions({ since })`        | Walks `projects/*/*.jsonl` and stats each main transcript and its `<id>/subagents/*.jsonl`. Yields each session whose newest mtime of those is since `since`, newest first; it reads no transcript content (ADR 0008). Subagent files are not sessions.                                                                                                                                                                                                                                    |
+| `ClaudeCodeStore.sessionInfo(l)`             | Reads the listing's transcript line by line, parsing only lines that name `cwd` or `entrypoint`, and stops once it has the first of each, or at the end. `headless` is `entrypoint === 'sdk-cli'`. A transcript that is gone or unreadable throws the file system's error.                                                                                                                                                                                                                 |
 | `ClaudeCodeStore.session(id)`                | Looks for `projects/*/<id>.jsonl`.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `ClaudeCodeStore.chain(s)`                   | Reads each transcript's `derived-from` entry back to the first segment. It follows every `claude_code_session` it names (any `via`), skips ids already in the chain, looks beside the current transcript first, then in every project. Gives each segment its run: the chain's first id and the next segment's transcript.                                                                                                                                                                 |
 | `ClaudeCodeStore.memoryFolders()`            | Yields `projects/*/memory` for each project that has that folder.                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -662,7 +664,8 @@ export class SessionReadError extends Error { readonly path: string } // missing
 | `adapter.facts.*(t)`                         | Calls the agent's own reader (`claudeCodeInterrupts`, `codexPrompts`, …) and keeps the common fields; `[]` for a fact the agent does not record.                                                                                                                                                                                                                                                                                                                                           |
 | `ClaudeCodeAdapter.read(s)`                  | Reads the transcript whole and splits it into lines (ADR 0008's amendment). It maps every entry by the [mapping table](#claude-code-entry-→-atif), pairs each `tool_use` with its `tool_result` by id, and reads `<id>/subagents/agent-*.jsonl` plus `.meta.json` into `subagent_trajectories`.                                                                                                                                                                                            |
 | `CodexStore.threads({ since })`              | Walks `sessions/` and `archived_sessions/` (`.jsonl`, `.jsonl.zst`), reads each rollout's first line (`session_meta`, decompressing only that far) and groups a subagent thread under its parent: the meta's `session_id` when it differs from the thread id, else `parent_thread_id`. Subagents come sorted by thread id.                                                                                                                                                                 |
-| `CodexStore.sessions({ since })`             | The same walk as `threads()`, yielding each root thread with the `cwd` and `source` of its `session_meta` and the newest mtime among its and its subagents' rollouts.                                                                                                                                                                                                                                                                                                                      |
+| `CodexStore.sessions({ since })`             | The same walk as `threads()`, yielding each root thread with the newest mtime among its and its subagents' rollouts.                                                                                                                                                                                                                                                                                                                                                                       |
+| `CodexStore.sessionInfo(l)`                  | Reads the first line (`session_meta`) of the root thread's original rollout again: its `cwd`, and `headless` for `source: 'exec'`. A rollout that is gone or unreadable throws the file system's error.                                                                                                                                                                                                                                                                                    |
 | `CodexStore.thread(id)`                      | Lists the rollout file names, takes those that carry the id, and reads the `session_meta` only of rollouts whose file-name time lies between the thread's start and the last change of the threads found so far, to find the threads under it; the thread's `session_meta` timestamp, the same start in UTC, turns the writer's local name times into UTC. A `.jsonl.zst` beside its `.jsonl` is skipped, as Codex skips it.                                                               |
 | `CodexStore.memories(v)`                     | Builds the bank at `memories_1.sqlite` and `memories/` (v1) or `memories_v2_1.sqlite` and `memories_v2/` (v2); touches no disk.                                                                                                                                                                                                                                                                                                                                                            |
 | `CodexMemoryBank.threads()`                  | Opens the database read-only with `@zukhruf/sqlite-open` for one `SELECT` over `stage1_outputs` and closes it; reads times as Unix seconds.                                                                                                                                                                                                                                                                                                                                                |
@@ -756,7 +759,7 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 | agent-plugin `apps/personal/hooks/ezzs-way-of-coding` stop and verification rules             | `read`, user steps by origin, system steps (`stop_hook_summary`), last agent message, subagent transcript |
 | deepagents `experimental/coding-agent-reminders`                                              | `read`, user steps by origin, `hook_additional_context` system steps                                      |
 | agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain` segments read with `{ run }`, tool calls with results and `tool_use_result`       |
-| agent-plugin update-docs evidence                                                             | `sessions({ since })`, typed prompts, agent text and tool calls, `cwd`                                    |
+| agent-plugin update-docs evidence                                                             | `sessions({ since })`, `sessionInfo` `cwd`, typed prompts, agent text and tool calls                      |
 | agent-backlog `packages/coding-agent-sessions` (elt source, #9067)                            | `sessions({ since })`, `read`, `walkSteps`, `facts.toolCalls`                                             |
 | agent-plugin `apps/coding/mods/e2e.py` (Python)                                               | the `trajectory read claude-code` bin                                                                     |
 | later: context-compiler sessions connector (#2400), rollover resume (#6075), night-run miners | `sessions({ since })`, `read`                                                                             |

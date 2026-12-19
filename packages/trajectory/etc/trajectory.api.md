@@ -100,9 +100,6 @@ export interface ClaudeCodeChain {
     readonly segments: readonly ClaudeCodeSegment[];
 }
 
-// @public
-export type ClaudeCodeEntrypoint = 'cli' | 'sdk-cli' | 'sdk-ts' | 'sdk-py' | 'claude-vscode' | 'claude-desktop' | (string & {});
-
 // Warning: (ae-forgotten-export) The symbol "ToolDenialBase" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -285,12 +282,6 @@ export class ClaudeCodeSession {
 }
 
 // @public
-export interface ClaudeCodeSessionInfo extends Listing<ClaudeCodeSession> {
-    readonly cwd: string | undefined;
-    readonly entrypoint: ClaudeCodeEntrypoint | undefined;
-}
-
-// @public
 export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     constructor(options: {
         root: string;
@@ -307,9 +298,10 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     // (undocumented)
     readonly root: string;
     session(sessionId: string): Promise<ClaudeCodeSession | undefined>;
+    sessionInfo(listing: Listing<ClaudeCodeSession>): Promise<SessionInfo>;
     sessions(options: {
         since: Date;
-    }): AsyncIterable<ClaudeCodeSessionInfo>;
+    }): AsyncIterable<Listing<ClaudeCodeSession>>;
 }
 
 // @public
@@ -438,6 +430,7 @@ export class CodexStore implements Store<CodexThread> {
     readonly persistedOutputs: Store<CodexThread>['persistedOutputs'];
     // (undocumented)
     readonly root: string;
+    sessionInfo(listing: Listing<CodexThread>): Promise<SessionInfo>;
     sessions(options: {
         since: Date;
     }): AsyncIterable<Listing<CodexThread>>;
@@ -593,8 +586,6 @@ export type Interrupt = Located;
 // @public
 export interface Listing<Session> {
     readonly changed: Date;
-    readonly cwd: string | undefined;
-    readonly headless: boolean;
     readonly id: string;
     // (undocumented)
     readonly session: Session;
@@ -712,6 +703,12 @@ export interface ReturnedToolCall extends ToolCallBase {
 export type SchemaVersion = 'ATIF-v1.0' | 'ATIF-v1.1' | 'ATIF-v1.2' | 'ATIF-v1.3' | 'ATIF-v1.4' | 'ATIF-v1.5' | 'ATIF-v1.6' | 'ATIF-v1.7' | 'ATIF-v1.8';
 
 // @public
+export interface SessionInfo {
+    readonly cwd?: string;
+    readonly headless?: boolean;
+}
+
+// @public
 export class SessionReadError extends Error {
     constructor(path: string, message: string, options?: {
         cause?: unknown;
@@ -730,6 +727,7 @@ export interface Store<Session> {
     readonly adapter: Adapter<Session>;
     memoryWrites(listing: Listing<Session>, trajectory: Trajectory): Promise<MemoryWrites>;
     persistedOutputs(listing: Listing<Session>, trajectory: Trajectory): Promise<PersistedOutputs>;
+    sessionInfo(listing: Listing<Session>): Promise<SessionInfo>;
     sessions(options: {
         since: Date;
     }): AsyncIterable<Listing<Session>>;

@@ -11,8 +11,14 @@ import type { MemoryWrite, PersistedOutput } from './facts.ts';
 export interface Store<Session> {
   /** The adapter that reads this store's sessions. */
   readonly adapter: Adapter<Session>;
-  /** Each session changed at or after `since`, newest first. */
+  /** Each session changed at or after `since`, newest first; it reads no session content. */
   sessions(options: { since: Date }): AsyncIterable<Listing<Session>>;
+  /**
+   * Where one session ran and whether a person was at the keyboard, from
+   * the session's own record. It throws the file system's error when the
+   * session is gone or cannot be read.
+   */
+  sessionInfo(listing: Listing<Session>): Promise<SessionInfo>;
   /**
    * Each write the trajectory made to the session's memory, and the
    * diagnostics of reading them (ADR 0004: nothing dropped without a count);
@@ -45,15 +51,22 @@ export interface PersistedOutputs {
   readonly diagnostics: readonly Diagnostic[];
 }
 
-/** One listed session and what the store knows of it without reading it whole. */
+/** What one session records about where and how it ran. */
+export interface SessionInfo {
+  /** The folder the session ran in; absent when its record names none. */
+  readonly cwd?: string;
+  /**
+   * No person at the keyboard (Claude Code `entrypoint: 'sdk-cli'`, Codex
+   * `source: 'exec'`); absent when the record does not say how it started.
+   */
+  readonly headless?: boolean;
+}
+
+/** A session in a store's change index. */
 export interface Listing<Session> {
   readonly session: Session;
-  /** The session's id: the Claude Code session id, the Codex root thread id. */
+  /** The Claude Code session id, the Codex root thread id. */
   readonly id: string;
-  /** The folder the session ran in; undefined when its head records none. */
-  readonly cwd: string | undefined;
-  /** No person at the keyboard: Claude Code `entrypoint: 'sdk-cli'`, Codex `source: 'exec'`. */
-  readonly headless: boolean;
   /** The change time that `since` compares: the newest file time of the session's files. */
   readonly changed: Date;
 }

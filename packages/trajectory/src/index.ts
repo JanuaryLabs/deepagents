@@ -57,9 +57,7 @@ export {
 export { claudeCodeRoot } from './claude-code/root.ts';
 export {
   type ClaudeCodeChain,
-  type ClaudeCodeEntrypoint,
   type ClaudeCodeSegment,
-  type ClaudeCodeSessionInfo,
   ClaudeCodeStore,
 } from './claude-code/store.ts';
 export { CodexAdapter } from './codex/adapter.ts';
@@ -103,5 +101,6 @@ export type {
   Listing,
   MemoryWrites,
   PersistedOutputs,
+  SessionInfo,
   Store,
 } from './store.ts';

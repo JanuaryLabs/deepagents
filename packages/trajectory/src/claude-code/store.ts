@@ -1,5 +1,7 @@
-import { open, readFile, readdir, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 
 import type { Diagnostic } from '../adapter.ts';
 import type { ObservationResult, Trajectory } from '../atif.ts';
@@ -10,6 +12,7 @@ import type {
   Listing,
   MemoryWrites,
   PersistedOutputs,
+  SessionInfo,
   Store,
 } from '../store.ts';
 import { ClaudeCodeAdapter, textParts } from './adapter.ts';
@@ -36,32 +39,6 @@ export interface ClaudeCodeSegment {
 }
 
 /**
- * A listed session and what its transcript's head records, as the Claude
- * Agent SDK's `listSessions` gives `SDKSessionInfo`. `id` is the session id,
- * `changed` the newest mtime of the main transcript and its subagent
- * transcripts, and `headless` is `entrypoint: 'sdk-cli'` (ADR 0013).
- */
-export interface ClaudeCodeSessionInfo extends Listing<ClaudeCodeSession> {
-  /** The first `cwd` an entry in the transcript's first 64 KB records; undefined when none does or the transcript cannot be read. */
-  readonly cwd: string | undefined;
-  /** How the session ran: the first `entrypoint` in the same 64 KB, read as `cwd` is. `sdk-cli` is a headless run (`claude -p`, the Agent SDK). */
-  readonly entrypoint: ClaudeCodeEntrypoint | undefined;
-}
-
-/** Claude Code's `entrypoint` (CLI 2.1.335). The CLI adds values over time, so any other string can appear. */
-export type ClaudeCodeEntrypoint =
-  | 'cli'
-  | 'sdk-cli'
-  | 'sdk-ts'
-  | 'sdk-py'
-  | 'claude-vscode'
-  | 'claude-desktop'
-  | (string & {});
-
-/** How much of a transcript a listing reads: the Agent SDK's lite read takes the same 64 KB. */
-const HEAD_BYTES = 64 * 1024;
-
-/**
  * A Claude Code store: the folder that holds `projects/`. The root is
  * required, and nothing here reads the home folder, the environment or the
  * clock (ADR 0005). `sessions()`, `session()`, `memoryFolders()`, and
@@ -79,14 +56,13 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
 
   /**
    * Each main transcript (`projects/<project>/<id>.jsonl`) changed at or after
-   * `since`, newest first, with the first `cwd` and `entrypoint` of its first
-   * 64 KB (ADR 0008's amendment). A session changed when its main transcript
-   * or one of its subagent transcripts did. It never reads a whole transcript,
-   * and subagent transcripts are not sessions.
+   * `since`, newest first, from the file times alone: it reads no transcript
+   * content (ADR 0008). A session changed when its main transcript or one of
+   * its subagent transcripts did; subagent transcripts are not sessions.
    */
   async *sessions(options: {
     since: Date;
-  }): AsyncIterable<ClaudeCodeSessionInfo> {
+  }): AsyncIterable<Listing<ClaudeCodeSession>> {
     const since = options.since.getTime();
     const found: { session: ClaudeCodeSession; changed: number }[] = [];
     for (const project of await this.#projects()) {
@@ -109,16 +85,49 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     for (const { session, changed } of found.toSorted(
       (a, b) => b.changed - a.changed,
     )) {
-      const { cwd, entrypoint } = await head(session.transcriptPath);
-      yield {
-        session,
-        id: session.sessionId,
-        cwd,
-        entrypoint,
-        headless: entrypoint === 'sdk-cli',
-        changed: new Date(changed),
-      };
+      yield { session, id: session.sessionId, changed: new Date(changed) };
     }
+  }
+
+  /**
+   * The first `cwd` and the first `entrypoint` the session's main transcript
+   * records, read line by line until it has both or the transcript ends, so
+   * a `cwd` far into the transcript is found. `headless` is `entrypoint:
+   * 'sdk-cli'` (`claude -p`, the Agent SDK); a transcript that records no
+   * entrypoint gives none. A transcript that is gone or cannot be read throws
+   * the file system's error (ENOENT, EACCES).
+   */
+  async sessionInfo(listing: Listing<ClaudeCodeSession>): Promise<SessionInfo> {
+    const file = createReadStream(listing.session.transcriptPath);
+    const lines = createInterface({ input: file, crlfDelay: Infinity });
+    let cwd: string | undefined;
+    let entrypoint: string | undefined;
+    try {
+      for await (const line of lines) {
+        if (!line.includes('"cwd"') && !line.includes('"entrypoint"')) continue;
+        let entry: unknown;
+        try {
+          entry = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!isRecord(entry)) continue;
+        if (typeof entry.cwd === 'string') cwd ??= entry.cwd;
+        if (typeof entry.entrypoint === 'string') {
+          entrypoint ??= entry.entrypoint;
+        }
+        if (cwd !== undefined && entrypoint !== undefined) break;
+      }
+    } finally {
+      lines.close();
+      file.destroy();
+    }
+    return {
+      ...(cwd === undefined ? {} : { cwd }),
+      ...(entrypoint === undefined
+        ? {}
+        : { headless: entrypoint === 'sdk-cli' }),
+    };
   }
 
   /**
@@ -324,40 +333,6 @@ async function derivedFrom(path: string): Promise<string[]> {
     }
   }
   return ids;
-}
-
-/**
- * The first `cwd` and the first `entrypoint` that entries of the transcript's
- * first 64 KB record. A line the limit cuts is not read; a transcript the
- * process cannot open (gone since the listing saw it, or locked) records none.
- */
-async function head(
-  path: string,
-): Promise<Pick<ClaudeCodeSessionInfo, 'cwd' | 'entrypoint'>> {
-  await using file = await open(path).catch((error: unknown) => {
-    const code = isRecord(error) ? error.code : undefined;
-    if (code === 'ENOENT' || code === 'EACCES') return undefined;
-    throw error;
-  });
-  if (file === undefined) return { cwd: undefined, entrypoint: undefined };
-  let cwd: string | undefined;
-  let entrypoint: string | undefined;
-  const bytes = Buffer.alloc(HEAD_BYTES);
-  const { bytesRead } = await file.read(bytes, 0, HEAD_BYTES, 0);
-  for (const line of bytes.toString('utf8', 0, bytesRead).split('\n')) {
-    if (cwd !== undefined && entrypoint !== undefined) break;
-    if (!line.includes('"cwd"') && !line.includes('"entrypoint"')) continue;
-    let entry: unknown;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!isRecord(entry)) continue;
-    if (typeof entry.cwd === 'string') cwd ??= entry.cwd;
-    if (typeof entry.entrypoint === 'string') entrypoint ??= entry.entrypoint;
-  }
-  return { cwd, entrypoint };
 }
 
 /** parse-cc 0.2.0's header of a `<persisted-output>` preview; its second group is the saved file's path. */

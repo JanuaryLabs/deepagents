@@ -97,18 +97,19 @@ export interface SessionInfo {
 
 ## Callers before and after
 
-| Caller                                                                | Reads today                                                           | After                                                                           |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| agent-backlog `coding-agent-sessions-source.ts:89` (every 60 s)       | `id`, `changed`, `session`                                            | Unchanged. The poll becomes a `stat` walk.                                      |
-| agent-backlog `streams/sessions-stream.ts:67-72`                      | `cwd`, `headless` of changed sessions, after a whole read             | `await store.sessionInfo(listing)` once per changed session.                    |
-| agent-backlog `steps-stream.ts`, `tool-calls-stream.ts`, `instant.ts` | `id`                                                                  | Unchanged.                                                                      |
-| agent-backlog `apps/eval/dataset/.../agent-searches.ts:90`            | `session`, `id`                                                       | Unchanged.                                                                      |
-| agent-plugin housekeeping `close-check.mjs:639, :762`                 | `cwd` of the few sessions that name an item, after reading their text | `sessionInfo` for the matched sessions only.                                    |
-| agent-plugin update-docs `consumer-repos.ts:38-44`                    | `cwd` of every session                                                | `sessionInfo` for each entry: the same reads as today, now visible in the code. |
-| agent-plugin update-docs `transcripts.ts:97-101`                      | `cwd` of every session, to filter before reading                      | `sessionInfo` for each entry, then the same filter.                             |
-| agent-plugin memory-curator `eval/freeze.ts:80`                       | `session`                                                             | Unchanged.                                                                      |
+| Caller                                                                                   | Reads today                                                           | After                                                                           |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| agent-backlog `coding-agent-sessions-source.ts:89` (every 60 s)                          | `id`, `changed`, `session`                                            | Unchanged. The poll becomes a `stat` walk.                                      |
+| agent-backlog `streams/sessions-stream.ts:67-72`                                         | `cwd`, `headless` of changed sessions, after a whole read             | `await store.sessionInfo(listing)` once per changed session.                    |
+| agent-backlog `steps-stream.ts`, `tool-calls-stream.ts`, `instant.ts`                    | `id`                                                                  | Unchanged.                                                                      |
+| agent-backlog `apps/eval/dataset/.../agent-searches.ts:90`                               | `session`, `id`                                                       | Unchanged.                                                                      |
+| agent-plugin housekeeping `close-check.mjs:639, :762`                                    | `cwd` of the few sessions that name an item, after reading their text | `sessionInfo` for the matched sessions only.                                    |
+| agent-plugin update-docs `consumer-repos.ts:38-44`                                       | `cwd` of every session                                                | `sessionInfo` for each entry: the same reads as today, now visible in the code. |
+| agent-plugin update-docs `transcripts.ts:97-101`                                         | `cwd` of every session, to filter before reading                      | `sessionInfo` for each entry, then the same filter.                             |
+| agent-plugin memory-curator `eval/freeze.ts:80`                                          | `session`                                                             | Unchanged.                                                                      |
+| neveragain signals `signal-reader.ts:110-115` (found by the record review of this paper) | `cwd`, `!headless` of every listed session, to filter before reading  | `sessionInfo` for each listed session, then the same filter (neveragain #9413). |
 
-Four callers do not change. Two read the summary only for the sessions they read anyway. update-docs makes the summary call that the listing makes today, so its cost does not change.
+Four callers do not change. Two read the summary only for the sessions they read anyway. update-docs and neveragain's signals make the summary call that the listing makes today, so their cost does not change.
 
 ## Codex
 

@@ -2,9 +2,10 @@ import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { pipeline } from 'node:stream';
 import { createZstdDecompress } from 'node:zlib';
 
-import type { Listing, Store } from '../store.ts';
+import type { Listing, SessionInfo, Store } from '../store.ts';
 import { CodexAdapter } from './adapter.ts';
 import { CodexMemoryBank, type CodexMemoryVersion } from './memory.ts';
 import {
@@ -27,7 +28,6 @@ interface Thread {
   rollouts: Rollout[];
   source: string | undefined;
   originator: string | undefined;
-  cwd: string | undefined;
   /** Undefined when no rollout of the thread had both a rollout file name and a `session_meta` timestamp. */
   clock: RolloutClock | undefined;
 }
@@ -91,22 +91,41 @@ export class CodexStore implements Store<CodexThread> {
 
   /**
    * The threads `threads()` lists, as the common listing (ADR 0013): `id` is
-   * the root thread's id, `cwd` its `session_meta` cwd, `headless` its
-   * `source: 'exec'`, and `changed` the newest mtime among the rollouts of
-   * the thread and every thread under it, the time `since` compares.
+   * the root thread's id and `changed` the newest mtime among the rollouts of
+   * the thread and every thread under it, the time `since` compares. It reads
+   * each rollout's first line, as `threads()` does, to group the threads.
    */
   async *sessions(options: {
     since: Date;
   }): AsyncIterable<Listing<CodexThread>> {
-    for await (const { thread, root, changed } of this.#roots(options.since)) {
+    for await (const { thread, changed } of this.#roots(options.since)) {
       yield {
         session: thread,
         id: thread.threadId,
-        cwd: root.cwd,
-        headless: root.source === 'exec',
         changed: new Date(changed),
       };
     }
+  }
+
+  /**
+   * The `cwd` of the root thread's `session_meta`, the first line of its
+   * original rollout, and `headless` for its `source: 'exec'` (`codex exec`,
+   * the SDKs); a meta with no source gives no `headless`, a first line that
+   * is no `session_meta` gives neither. A rollout that is gone or cannot be
+   * read throws the file system's error (ENOENT, EACCES).
+   */
+  async sessionInfo(listing: Listing<CodexThread>): Promise<SessionInfo> {
+    const [original] = listing.session.rolloutPaths;
+    const meta =
+      original === undefined
+        ? undefined
+        : parseSessionMetaLine(await firstLine(original));
+    return {
+      ...(meta?.cwd === undefined ? {} : { cwd: meta.cwd }),
+      ...(meta?.source === undefined
+        ? {}
+        : { headless: meta.source === 'exec' }),
+    };
   }
 
   /** Always no writes and no diagnostics: Codex has no memory folder that a session writes; it builds its memory bank itself (`memories()`, ADR 0011). */
@@ -119,7 +138,7 @@ export class CodexStore implements Store<CodexThread> {
 
   async *#roots(
     sinceDate: Date,
-  ): AsyncIterable<{ thread: CodexThread; root: Thread; changed: number }> {
+  ): AsyncIterable<{ thread: CodexThread; changed: number }> {
     const since = sinceDate.getTime();
     const forest = new ThreadForest();
     for (const path of await this.#rolloutFiles()) {
@@ -129,7 +148,7 @@ export class CodexStore implements Store<CodexThread> {
     for (const { root, members, changed } of forest
       .trees()
       .toSorted((a, b) => b.changed - a.changed)) {
-      yield { thread: codexThread(root, members), root, changed };
+      yield { thread: codexThread(root, members), changed };
     }
   }
 
@@ -228,7 +247,7 @@ class ThreadForest {
   /** Adds one rollout to its thread, from its name and its `session_meta`. */
   async add(path: string, changed: number): Promise<void> {
     const named = parseRolloutFileName(basename(path));
-    const meta = parseSessionMetaLine(await firstLine(path));
+    const meta = parseSessionMetaLine(await listedFirstLine(path));
     const threadId = meta?.threadId ?? named?.threadId ?? basename(path);
     const thread = this.#threads.get(threadId) ?? {
       threadId,
@@ -236,12 +255,10 @@ class ThreadForest {
       rollouts: [],
       source: undefined,
       originator: undefined,
-      cwd: undefined,
       clock: undefined,
     };
     thread.source ??= meta?.source;
     thread.originator ??= meta?.originator;
-    thread.cwd ??= meta?.cwd;
     thread.rollouts.push({
       path,
       rolloutId: named?.rolloutId ?? threadId,
@@ -358,22 +375,48 @@ function rolloutFiles(folder: string, names: string[]): string[] {
     .map((name) => join(folder, name));
 }
 
-/** The first line of a rollout, decompressing a `.zst` only as far as that line; null when it cannot be read. */
+/**
+ * The first line of a rollout, decompressing a `.zst` only as far as that
+ * line; null when the rollout is empty. A rollout that cannot be opened or
+ * decompressed throws.
+ */
 async function firstLine(path: string): Promise<string | null> {
   const file = createReadStream(path);
+  // pipeline() hands an open or decode error to the decompressor, which the
+  // lines below read, and its callback takes the premature close of the stop.
   const input = path.endsWith('.zst')
-    ? file.pipe(createZstdDecompress())
+    ? pipeline(file, createZstdDecompress(), () => {})
     : file;
   const lines = createInterface({ input, crlfDelay: Infinity });
   try {
     for await (const line of lines) return line;
     return null;
-  } catch {
-    return null;
   } finally {
     lines.close();
-    file.destroy();
     input.destroy();
+  }
+}
+
+/**
+ * A rollout's first line as the listing reads it: null when the rollout is
+ * gone since its folder was read, locked, or a `.zst` that does not decode,
+ * so the listing still names its thread by its file name; any other error
+ * throws.
+ */
+async function listedFirstLine(path: string): Promise<string | null> {
+  try {
+    return await firstLine(path);
+  } catch (error) {
+    const code = isRecord(error) ? error.code : undefined;
+    if (
+      code === 'ENOENT' ||
+      code === 'EACCES' ||
+      code === 'Z_BUF_ERROR' ||
+      (typeof code === 'string' && code.startsWith('ZSTD_error_'))
+    ) {
+      return null;
+    }
+    throw error;
   }
 }
 

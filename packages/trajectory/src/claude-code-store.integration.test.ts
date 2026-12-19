@@ -1,7 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { ClaudeCodeAdapter, ClaudeCodeStore } from '@deepagents/trajectory';
@@ -91,32 +91,26 @@ test("sessions({ since }) lists a session whose only change since the date is a 
   assert.deepEqual(listed, [[A, '2026-11-26T12:00:00.000Z']]);
 });
 
-test('sessions() gives each session the first cwd its transcript records, as the Agent SDK listSessions does', async () => {
+test('sessions() reads no transcript content: a transcript that is not JSON is listed with only its session, id and change time', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const path = join(dir.path, 'projects', '-work-one', `${A}.jsonl`);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(
-    path,
-    [
-      { type: 'permission-mode', permissionMode: 'default', sessionId: A },
-      { ...typed(A, 'first'), cwd: '/work/one' },
-      { ...typed(A, 'later'), uuid: 'u-later', cwd: '/work/two' },
-    ]
-      .map((entry) => JSON.stringify(entry))
-      .join('\n') + '\n',
-  );
+  await writeFile(path, 'not json at all\n');
+  await touch(path, '2026-11-26T00:00:00Z');
 
   const listed = await Array.fromAsync(
     new ClaudeCodeStore({ root: dir.path }).sessions({
       since: new Date('2026-11-01T00:00:00Z'),
     }),
-    ({ session, cwd }) => [session.sessionId, cwd],
   );
 
-  assert.deepEqual(listed, [[A, '/work/one']]);
+  assert.deepEqual(
+    listed.map(({ session, ...rest }) => [session.sessionId, rest]),
+    [[A, { id: A, changed: new Date('2026-11-26T00:00:00Z') }]],
+  );
 });
 
-test('sessions() gives each session the first entrypoint its head records, so a headless sdk-cli run is known before its transcript is read', async () => {
+test('sessionInfo() gives the first cwd the transcript records, and headless for a first entrypoint of sdk-cli only', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const write = async (id: string, entrypoint: string, iso: string) => {
     const path = join(dir.path, 'projects', '-work-one', `${id}.jsonl`);
@@ -125,8 +119,13 @@ test('sessions() gives each session the first entrypoint its head records, so a 
       path,
       [
         { type: 'permission-mode', permissionMode: 'default', sessionId: id },
-        { ...typed(id, 'first'), entrypoint },
-        { ...typed(id, 'later'), uuid: 'u-later', entrypoint: 'cli' },
+        { ...typed(id, 'first'), cwd: `/work/${id}`, entrypoint },
+        {
+          ...typed(id, 'later'),
+          uuid: 'u-later',
+          cwd: '/work/later',
+          entrypoint: 'cli',
+        },
       ]
         .map((entry) => JSON.stringify(entry))
         .join('\n') + '\n',
@@ -135,41 +134,20 @@ test('sessions() gives each session the first entrypoint its head records, so a 
   };
   await write(A, 'sdk-cli', '2026-11-27T00:00:00Z');
   await write(B, 'cli', '2026-11-26T00:00:00Z');
+  const store = new ClaudeCodeStore({ root: dir.path });
 
-  const listed = await Array.fromAsync(
-    new ClaudeCodeStore({ root: dir.path }).sessions({
-      since: new Date('2026-11-01T00:00:00Z'),
-    }),
-    ({ session, entrypoint }) => [session.sessionId, entrypoint],
+  const infos = await Array.fromAsync(
+    store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
+    async (listing) => [listing.id, await store.sessionInfo(listing)],
   );
 
-  assert.deepEqual(listed, [
-    [A, 'sdk-cli'],
-    [B, 'cli'],
+  assert.deepEqual(infos, [
+    [A, { cwd: `/work/${A}`, headless: true }],
+    [B, { cwd: `/work/${B}`, headless: false }],
   ]);
 });
 
-test('a cwd behind a 60 KB entry, still inside the first 64 KB, is read', async () => {
-  await using dir = await new TemporaryFiles().directory('trajectory-');
-  await transcript(dir.path, '-work-one', A, [
-    {
-      type: 'file-history-snapshot',
-      messageId: 'm-1',
-      snapshot: { trackedFileBackups: { 'a.ts': 'x'.repeat(60 * 1024) } },
-    },
-  ]);
-
-  const listed = await Array.fromAsync(
-    new ClaudeCodeStore({ root: dir.path }).sessions({
-      since: new Date('2026-11-01T00:00:00Z'),
-    }),
-    ({ session, cwd }) => [session.sessionId, cwd],
-  );
-
-  assert.deepEqual(listed, [[A, '/work']]);
-});
-
-test("a cwd that only an entry past the transcript's first 64 KB records is not read: listing reads heads, never whole transcripts", async () => {
+test("sessionInfo() finds a cwd that only an entry past the transcript's first 64 KB records", async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   await transcript(dir.path, '-work-one', A, [
     {
@@ -178,19 +156,60 @@ test("a cwd that only an entry past the transcript's first 64 KB records is not 
       snapshot: { trackedFileBackups: { 'a.ts': 'x'.repeat(70 * 1024) } },
     },
   ]);
-
-  const listed = await Array.fromAsync(
-    new ClaudeCodeStore({ root: dir.path }).sessions({
-      since: new Date('2026-11-01T00:00:00Z'),
-    }),
-    ({ session, cwd }) => [session.sessionId, cwd],
+  const store = new ClaudeCodeStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(
+    store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
   );
+  assert.ok(listing);
 
-  assert.deepEqual(listed, [[A, undefined]]);
+  const info = await store.sessionInfo(listing);
+
+  assert.deepEqual(info, { cwd: '/work', headless: false });
+});
+
+test('sessionInfo() of a transcript that records no cwd and no entrypoint gives neither, so an unknown launcher is not read as a person', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const path = join(dir.path, 'projects', '-work-one', `${A}.jsonl`);
+  await mkdir(dirname(path), { recursive: true });
+  const bare = Object.fromEntries(
+    Object.entries(typed(A, 'first')).filter(
+      ([key]) => key !== 'cwd' && key !== 'entrypoint',
+    ),
+  );
+  await writeFile(
+    path,
+    [{ type: 'permission-mode', permissionMode: 'default', sessionId: A }, bare]
+      .map((entry) => JSON.stringify(entry))
+      .join('\n') + '\n',
+  );
+  const store = new ClaudeCodeStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(
+    store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
+  );
+  assert.ok(listing);
+
+  const info = await store.sessionInfo(listing);
+
+  assert.deepEqual(info, {});
+});
+
+test('sessionInfo() of a session whose transcript was deleted after its listing rejects with ENOENT', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const path = await transcript(dir.path, '-work-one', A);
+  const store = new ClaudeCodeStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(
+    store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
+  );
+  assert.ok(listing);
+  await rm(path);
+
+  const info = store.sessionInfo(listing);
+
+  await assert.rejects(info, { code: 'ENOENT', path });
 });
 
 test(
-  'a transcript the process cannot read is still listed, with no cwd and no entrypoint',
+  'a transcript the process cannot read is still listed, and its sessionInfo() rejects with EACCES',
   { skip: runsAsRoot },
   async () => {
     await using dir = await new TemporaryFiles().directory('trajectory-');
@@ -199,16 +218,21 @@ test(
     await chmod(locked, 0o000);
 
     try {
+      const store = new ClaudeCodeStore({ root: dir.path });
       const listed = await Array.fromAsync(
-        new ClaudeCodeStore({
-          root: dir.path,
-        }).sessions({
-          since: new Date('2026-11-01T00:00:00Z'),
-        }),
-        ({ session, cwd, entrypoint }) => [session.sessionId, cwd, entrypoint],
+        store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
       );
 
-      assert.deepEqual(listed, [[A, undefined, undefined]]);
+      assert.deepEqual(
+        listed.map(({ id }) => id),
+        [A],
+      );
+      const [listing] = listed;
+      assert.ok(listing);
+      await assert.rejects(store.sessionInfo(listing), {
+        code: 'EACCES',
+        path: locked,
+      });
     } finally {
       await chmod(locked, 0o600);
     }

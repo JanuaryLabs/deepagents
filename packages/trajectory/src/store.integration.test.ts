@@ -1,7 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { mkdir, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import {
@@ -24,7 +24,7 @@ const CHILD = '01a1c0a0-17fa-7391-bf50-b4ae0fb14952';
 const EXEC = '01a1c0a0-17fa-7391-bf50-b4ae0fb14953';
 const SINCE = new Date('2026-01-01T00:00:00Z');
 
-test('ClaudeCodeStore lists each session as a Store listing: its id, first cwd, headless for sdk-cli only, and its transcript mtime as changed, newest first', async () => {
+test('ClaudeCodeStore lists each session as a Store listing, its id and its transcript mtime as changed, newest first, and its sessionInfo gives its cwd and headless for sdk-cli only', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const typing = await transcript(dir.path, '-work-one', SESSION, [
     typed('do the work', { cwd: '/work/one', entrypoint: 'cli' }),
@@ -40,25 +40,27 @@ test('ClaudeCodeStore lists each session as a Store listing: its id, first cwd, 
   await touch(scripted, '2026-12-02T10:00:00.000Z');
   const store: Store<unknown> = new ClaudeCodeStore({ root: dir.path });
 
-  const listings = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listings = await Array.fromAsync(
+    store.sessions({ since: SINCE }),
+    async (listing) => ({
+      listing: withoutSession(listing),
+      info: await store.sessionInfo(listing),
+    }),
+  );
 
-  assert.deepEqual(listings.map(withoutSession), [
+  assert.deepEqual(listings, [
     {
-      id: HEADLESS,
-      cwd: '/work/two',
-      headless: true,
-      changed: new Date('2026-12-02T10:00:00.000Z'),
+      listing: { id: HEADLESS, changed: new Date('2026-12-02T10:00:00.000Z') },
+      info: { cwd: '/work/two', headless: true },
     },
     {
-      id: SESSION,
-      cwd: '/work/one',
-      headless: false,
-      changed: new Date('2026-12-01T10:00:00.000Z'),
+      listing: { id: SESSION, changed: new Date('2026-12-01T10:00:00.000Z') },
+      info: { cwd: '/work/one', headless: false },
     },
   ]);
 });
 
-test('CodexStore lists each root thread as a Store listing: its id, session_meta cwd, headless for exec only, and changed as the newest rollout of the thread and its subagents, which orders the list', async () => {
+test('CodexStore lists each root thread as a Store listing, its id and changed as the newest rollout of the thread and its subagents, which orders the list, and its sessionInfo gives the root session_meta cwd and headless for exec only', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const parent = await rollout(
     dir.path,
@@ -84,22 +86,54 @@ test('CodexStore lists each root thread as a Store listing: its id, session_meta
   await touch(child, '2026-12-03T10:00:00.000Z');
   const store: Store<unknown> = new CodexStore({ root: dir.path });
 
-  const listings = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listings = await Array.fromAsync(
+    store.sessions({ since: SINCE }),
+    async (listing) => ({
+      listing: withoutSession(listing),
+      info: await store.sessionInfo(listing),
+    }),
+  );
 
-  assert.deepEqual(listings.map(withoutSession), [
+  assert.deepEqual(listings, [
     {
-      id: THREAD,
-      cwd: '/work/cli',
-      headless: false,
-      changed: new Date('2026-12-03T10:00:00.000Z'),
+      listing: { id: THREAD, changed: new Date('2026-12-03T10:00:00.000Z') },
+      info: { cwd: '/work/cli', headless: false },
     },
     {
-      id: EXEC,
-      cwd: '/work/exec',
-      headless: true,
-      changed: new Date('2026-12-02T10:00:00.000Z'),
+      listing: { id: EXEC, changed: new Date('2026-12-02T10:00:00.000Z') },
+      info: { cwd: '/work/exec', headless: true },
     },
   ]);
+});
+
+test('CodexStore.sessionInfo of a root thread whose session_meta records no source gives its cwd and no headless', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const [line] = meta(THREAD, { cwd: '/work/old', source: undefined });
+  await rollout(dir.path, THREAD, [line ?? {}]);
+  const store = new CodexStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+
+  const info = await store.sessionInfo(listing);
+
+  assert.deepEqual(info, { cwd: '/work/old' });
+});
+
+test('CodexStore.sessionInfo of a thread whose rollout was deleted after its listing rejects with ENOENT', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const path = await rollout(
+    dir.path,
+    THREAD,
+    meta(THREAD, { cwd: '/work', source: 'cli' }),
+  );
+  const store = new CodexStore({ root: dir.path });
+  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  assert.ok(listing);
+  await rm(path);
+
+  const info = store.sessionInfo(listing);
+
+  await assert.rejects(info, { code: 'ENOENT', path });
 });
 
 test("Claude Code's facts give each interrupt, hook and permission denial with the text the agent read, answer and prompt in types that name no agent", async () => {
@@ -665,13 +699,11 @@ async function summarize(stores: readonly Store<unknown>[], since: Date) {
   return summaries;
 }
 
-function withoutSession<Session>({
-  id,
-  cwd,
-  headless,
-  changed,
-}: Listing<Session>) {
-  return { id, cwd, headless, changed };
+/** Every field of a listing but its session object, so a field a listing gains shows in the assertion. */
+function withoutSession<Session>(listing: Listing<Session>) {
+  return Object.fromEntries(
+    Object.entries(listing).filter(([key]) => key !== 'session'),
+  );
 }
 
 /** Writes a main transcript where Claude Code keeps it: `<root>/projects/<project>/<id>.jsonl`. */
