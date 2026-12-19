@@ -620,7 +620,11 @@ test('a tool output longer than 256 KB is kept whole, not truncated', async () =
   const agent = trajectory.steps.find((step) => step.source === 'agent');
   const [result] = agent?.observation?.results ?? [];
   assert.equal(result?.content, long);
-  assert.deepEqual(result?.extra, { is_error: false, duration_ms: 1000 });
+  assert.deepEqual(result?.extra, {
+    is_error: false,
+    duration_ms: 1000,
+    timestamp: '2026-11-20T10:00:06.000Z',
+  });
 });
 
 test('an output whose call is not in the thread is a system step that keeps its own line flags: inherited history stays copied context', async () => {
@@ -660,7 +664,11 @@ test('an output whose call is not in the thread is a system step that keeps its 
   assert.deepEqual(orphan?.observation?.results, [
     {
       content: 'inherited',
-      extra: { is_error: false, orphan_tool_call_id: 'call-of-the-parent' },
+      extra: {
+        is_error: false,
+        timestamp: '2026-11-20T10:05:00.000Z',
+        orphan_tool_call_id: 'call-of-the-parent',
+      },
     },
   ]);
 });

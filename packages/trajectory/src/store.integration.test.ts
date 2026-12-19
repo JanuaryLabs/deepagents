@@ -273,7 +273,7 @@ test("Codex's facts give each interrupt and typed prompt its readers find, and n
   assert.deepEqual(facts.answers(trajectory), []);
 });
 
-test("Claude Code's toolCalls fact gives each call of the session and its subagents in transcript order, with the result text and error flag, and a call with no result as unreturned", async () => {
+test("Claude Code's toolCalls fact gives each call of the session and its subagents in transcript order, with the result text, error flag and the time its result came back, and a call with no result as unreturned", async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const [unanswered] = call(
     'toolu-4',
@@ -284,6 +284,23 @@ test("Claude Code's toolCalls fact gives each call of the session and its subage
     },
   );
   assert.ok(unanswered);
+  const [refusedCall, refusedResult] = call(
+    'toolu-2',
+    'Bash',
+    { command: 'git add -A' },
+    {
+      text: 'PreToolUse:Bash hook error: Stage only in the command that commits.',
+      toolDenialKind: 'permission-rule',
+    },
+  );
+  assert.ok(refusedCall && refusedResult);
+  const [agentCall, agentResult] = call(
+    'toolu-3',
+    'Agent',
+    { prompt: 'read the docs' },
+    { text: 'The docs name two packages.' },
+  );
+  assert.ok(agentCall && agentResult);
   const main = await transcript(dir.path, '-work', SESSION, [
     typed('do the work'),
     ...call(
@@ -292,21 +309,11 @@ test("Claude Code's toolCalls fact gives each call of the session and its subage
       { command: 'npm test' },
       { text: 'ok 1 - passes' },
     ),
-    ...call(
-      'toolu-2',
-      'Bash',
-      { command: 'git add -A' },
-      {
-        text: 'PreToolUse:Bash hook error: Stage only in the command that commits.',
-        toolDenialKind: 'permission-rule',
-      },
-    ),
-    ...call(
-      'toolu-3',
-      'Agent',
-      { prompt: 'read the docs' },
-      { text: 'The docs name two packages.' },
-    ),
+    refusedCall,
+    // JSON drops an undefined key: this result line has no timestamp.
+    { ...refusedResult, timestamp: undefined },
+    agentCall,
+    { ...agentResult, timestamp: 'not a time' },
     unanswered,
   ]);
   const subagents = join(dirname(main), SESSION, 'subagents');
@@ -336,6 +343,7 @@ test("Claude Code's toolCalls fact gives each call of the session and its subage
   const calls = store.adapter.facts.toolCalls(trajectory);
 
   const at = '2026-12-03T10:00:01.000Z';
+  const returnedAt = '2026-12-03T10:00:02.000Z';
   assert.deepEqual(calls, [
     {
       kind: 'returned',
@@ -347,6 +355,7 @@ test("Claude Code's toolCalls fact gives each call of the session and its subage
       arguments: { command: 'npm test' },
       result: 'ok 1 - passes',
       isError: false,
+      resultTimestamp: returnedAt,
     },
     {
       kind: 'returned',
@@ -390,11 +399,12 @@ test("Claude Code's toolCalls fact gives each call of the session and its subage
       arguments: { file_path: '/work/README.md' },
       result: '# Two packages',
       isError: false,
+      resultTimestamp: returnedAt,
     },
   ]);
 });
 
-test("Codex's toolCalls fact gives each call with its output, failed when the exit code says so, and a call with no output as unreturned", async () => {
+test("Codex's toolCalls fact gives each call with its output, failed when the exit code says so, and the time the output came back, and a call with no output as unreturned", async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const turn = { turn_id: 'turn-1' };
   const functionCall = (callId: string, command: string) => ({
@@ -426,7 +436,11 @@ test("Codex's toolCalls fact gives each call with its output, failed when the ex
     functionCall('call-pass', 'npm test'),
     output('call-pass', 'Process exited with code 0\nOutput:\nok 1'),
     functionCall('call-fail', 'npm run lint'),
-    output('call-fail', 'Process exited with code 1\nOutput:\n1 error'),
+    // JSON drops an undefined key: this output line has no timestamp.
+    {
+      ...output('call-fail', 'Process exited with code 1\nOutput:\n1 error'),
+      timestamp: undefined,
+    },
     functionCall('call-open', 'npm run build'),
   ]);
   const store = new CodexStore({ root: dir.path });
@@ -439,7 +453,13 @@ test("Codex's toolCalls fact gives each call with its output, failed when the ex
   assert.deepEqual(
     calls.map((found) =>
       found.kind === 'returned'
-        ? [found.toolCallId, found.arguments, found.result, found.isError]
+        ? [
+            found.toolCallId,
+            found.arguments,
+            found.result,
+            found.isError,
+            found.resultTimestamp,
+          ]
         : [found.toolCallId, found.arguments],
     ),
     [
@@ -448,12 +468,14 @@ test("Codex's toolCalls fact gives each call with its output, failed when the ex
         { cmd: 'npm test' },
         'Process exited with code 0\nOutput:\nok 1',
         false,
+        '2026-11-20T10:00:03.000Z',
       ],
       [
         'call-fail',
         { cmd: 'npm run lint' },
         'Process exited with code 1\nOutput:\n1 error',
         true,
+        undefined,
       ],
       ['call-open', { cmd: 'npm run build' }],
     ],

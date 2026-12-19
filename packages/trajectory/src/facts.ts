@@ -96,6 +96,12 @@ export interface ReturnedToolCall extends ToolCallBase {
   readonly result: string;
   /** The transcript marks the result failed: Claude Code's `is_error`, Codex's failed event or non-zero exit code. */
   readonly isError: boolean;
+  /**
+   * The ISO time the result came back; absent when the agent's record gives
+   * none. Calls of one step share its `timestamp`, so this orders them by
+   * when each one returned.
+   */
+  readonly resultTimestamp?: string;
 }
 
 /** A tool call with no result in the transcript: the session stopped or ended before it came back. */
@@ -106,14 +112,20 @@ export interface UnreturnedToolCall extends ToolCallBase {
 /** A tool call the agent made, with its result or without one. */
 export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall;
 
+/** What an adapter reads from where it keeps a result's facts in `extra`. */
+interface ResultReading {
+  readonly isError: boolean;
+  readonly timestamp?: string;
+}
+
 /**
  * Each tool call of the trajectory and its subagents, in step order and in
- * call order within a step, joined to its result. `isError` reads where the
- * agent's adapter keeps a result's error flag.
+ * call order within a step, joined to its result. `read` reads where the
+ * agent's adapter keeps a result's error flag and time.
  */
 export function toolCallFacts(
   trajectory: Trajectory,
-  isError: (result: ObservationResult) => boolean,
+  read: (result: ObservationResult) => ResultReading,
 ): ToolCallFact[] {
   return [...walkToolCalls(trajectory)].map(
     ({ trajectoryId, step, call, result }): ToolCallFact => {
@@ -125,14 +137,15 @@ export function toolCallFacts(
         tool: call.function_name,
         arguments: call.arguments,
       };
-      return result === undefined
-        ? { kind: 'unreturned', ...base }
-        : {
-            kind: 'returned',
-            ...base,
-            result: resultText(result.content),
-            isError: isError(result),
-          };
+      if (result === undefined) return { kind: 'unreturned', ...base };
+      const { isError, timestamp } = read(result);
+      return {
+        kind: 'returned',
+        ...base,
+        result: resultText(result.content),
+        isError,
+        ...(timestamp ? { resultTimestamp: timestamp } : {}),
+      };
     },
   );
 }

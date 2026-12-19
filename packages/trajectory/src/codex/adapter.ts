@@ -1074,8 +1074,9 @@ function systemStep(position: Position, message: string, extra: Entry): Step {
 /**
  * A tool output on the step that issued its call, an error when an event
  * failed the call or its header reports a non-zero exit, timed by its exec
- * event or by its call's time. An output with no call is a system step: ATIF
- * lets `source_call_id` name only a call of its own step.
+ * event or by its call's time, and stamped with its own line's time. An output
+ * with no call is a system step: ATIF lets `source_call_id` name only a call of
+ * its own step.
  */
 function attachToolOutput(
   builder: Builder,
@@ -1089,6 +1090,7 @@ function attachToolOutput(
       builder.events.failedCallIds.has(item.callId) ||
       outputLooksFailed(item.content),
     ...(durationMs === undefined ? {} : { duration_ms: durationMs }),
+    ...(item.timestamp ? { timestamp: item.timestamp } : {}),
   };
   const step = builder.stepsByCallId.get(item.callId);
   if (step) {

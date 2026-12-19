@@ -38,10 +38,17 @@ export const claudeCodeFacts: Facts = {
       }),
     ),
   toolCalls: (trajectory) =>
-    toolCallFacts(
-      trajectory,
-      (result) => record(result.extra?.claude_code)?.is_error === true,
-    ),
+    toolCallFacts(trajectory, (result) => {
+      const claudeCode = record(result.extra?.claude_code);
+      const timestamp = claudeCode?.timestamp;
+      return {
+        isError: claudeCode?.is_error === true,
+        ...(typeof timestamp === 'string' &&
+        !Number.isNaN(Date.parse(timestamp))
+          ? { timestamp }
+          : {}),
+      };
+    }),
 };
 
 function record(value: unknown): Record<string, unknown> | undefined {

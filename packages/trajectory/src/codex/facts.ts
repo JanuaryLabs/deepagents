@@ -23,5 +23,11 @@ export const codexFacts: Facts = {
       text,
     })),
   toolCalls: (trajectory) =>
-    toolCallFacts(trajectory, (result) => result.extra?.is_error === true),
+    toolCallFacts(trajectory, (result) => {
+      const timestamp = result.extra?.timestamp;
+      return {
+        isError: result.extra?.is_error === true,
+        ...(typeof timestamp === 'string' ? { timestamp } : {}),
+      };
+    }),
 };

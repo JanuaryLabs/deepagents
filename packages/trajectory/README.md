@@ -135,7 +135,7 @@ async function* whatHappened(stores: Store<unknown>[], since: Date) {
         toolDenials: facts.toolDenials(trajectory), // by 'hook' | 'permission', reason: the text the agent read
         answers: facts.answers(trajectory),
         prompts: facts.prompts(trajectory), // form 'typed' | 'command' | 'bash'
-        toolCalls: facts.toolCalls(trajectory), // kind 'returned' (result, isError) | 'unreturned'
+        toolCalls: facts.toolCalls(trajectory), // kind 'returned' (result, isError, resultTimestamp?) | 'unreturned'
         memoryWrites: (await store.memoryWrites(listing, trajectory)).writes,
         persistedOutputs: (await store.persistedOutputs(listing, trajectory))
           .outputs, // the full text of each output saved outside the transcript
@@ -165,8 +165,12 @@ for (const call of facts.toolCalls(trajectory)) {
   if (call.kind === 'unreturned') continue; // the session stopped before the result
   // call.trajectoryId, call.stepId, call.timestamp, call.tool, call.arguments
   // call.result: the text the transcript kept; call.isError
+  // call.resultTimestamp: when the result came back, absent when the record gives none
 }
 ```
+
+Claude Code writes several calls of one message as one step, so they share
+`timestamp`; `resultTimestamp` orders them by when each result came back.
 
 A result Claude Code saved to `tool-results/` is its `<persisted-output>`
 preview in `result`, which is what the agent saw. `store.persistedOutputs()`
@@ -454,7 +458,7 @@ export interface Facts {
   prompts(trajectory: Trajectory): Prompt[];
   toolCalls(trajectory: Trajectory): ToolCallFact[]; // each call of the trajectory and its subagents, joined to its result
 }
-export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall; // kind 'returned' (result, isError) | 'unreturned'
+export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall; // kind 'returned' (result, isError, resultTimestamp?) | 'unreturned'
 // Each fact names its trajectoryId (a subagent's own id for a subagent) and stepId.
 export type Interrupt = { trajectoryId: string; stepId: number };
 export interface ToolDenial { trajectoryId; stepId; toolCallId: string; tool: string; by: 'hook' | 'permission'; reason: string } // reason: the text the agent read
@@ -694,22 +698,22 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 
 ## Codex rollout line → ATIF
 
-| Line                                                                                                                    | Becomes                                                                                                                                                     |
-| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session_meta` (first per file)                                                                                         | the thread's version, cwd, branch, source, originator and subagent fields; its `subagent_history_start_ordinal` marks the lines before it as copied context |
-| `turn_context`                                                                                                          | ends the agent step; its `model` and `effort` hold for the next agent steps                                                                                 |
-| `response_item` `message` `assistant`, `reasoning`, a tool call                                                         | an agent step (one per model response): message, reasoning, `tool_calls`, `extra.message_ids`, `phases`                                                     |
-| tool call output                                                                                                        | a result on the step that issued the call, `is_error` from the exec events or the output's exit-code header, `duration_ms`; with no call, a system step     |
-| `message` `user` typed (`user.text`, `user.image`)                                                                      | a user step, `extra.codex {role, content_item_kinds}`                                                                                                       |
-| `message` `user` with a kept kind (`multi_agent.*`, `shell.user_command`), `agent_message`, `inter_agent_communication` | a user step with `extra.origin_kind`                                                                                                                        |
-| `message` `user` generated (`user.heartbeat`, …)                                                                        | a system step with `extra.codex`; it ends the agent step as a prompt does                                                                                   |
-| `message` `user` context (AGENTS.md, environment, skills, …), `developer`, `system`                                     | a system step with `extra.codex {role, content_item_kinds}`                                                                                                 |
-| `compacted`                                                                                                             | a user step marked `is_compact_summary`                                                                                                                     |
-| `event_msg` `task_started`, `task_complete`                                                                             | end the agent step                                                                                                                                          |
-| `event_msg` `turn_aborted`                                                                                              | ends the agent step; a system step with `extra.codex.event_msg`                                                                                             |
-| `token_count`, `token_usage_record`                                                                                     | the agent step's `metrics` (one per new total; a usage record wins over its `token_count`)                                                                  |
-| `exec_command_end`, `patch_apply_end`, `item_completed`, `collab_agent_spawn_end`                                       | failure, duration and spawn facts for the results and the subagent links                                                                                    |
-| any other line                                                                                                          | a counted `unmapped_entry` diagnostic; a line that is not JSON with a type and a payload is `invalid_json_line` or `partial_last_line`                      |
+| Line                                                                                                                    | Becomes                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_meta` (first per file)                                                                                         | the thread's version, cwd, branch, source, originator and subagent fields; its `subagent_history_start_ordinal` marks the lines before it as copied context                                   |
+| `turn_context`                                                                                                          | ends the agent step; its `model` and `effort` hold for the next agent steps                                                                                                                   |
+| `response_item` `message` `assistant`, `reasoning`, a tool call                                                         | an agent step (one per model response): message, reasoning, `tool_calls`, `extra.message_ids`, `phases`                                                                                       |
+| tool call output                                                                                                        | a result on the step that issued the call, `is_error` from the exec events or the output's exit-code header, `duration_ms`, `timestamp` (the output line's time); with no call, a system step |
+| `message` `user` typed (`user.text`, `user.image`)                                                                      | a user step, `extra.codex {role, content_item_kinds}`                                                                                                                                         |
+| `message` `user` with a kept kind (`multi_agent.*`, `shell.user_command`), `agent_message`, `inter_agent_communication` | a user step with `extra.origin_kind`                                                                                                                                                          |
+| `message` `user` generated (`user.heartbeat`, …)                                                                        | a system step with `extra.codex`; it ends the agent step as a prompt does                                                                                                                     |
+| `message` `user` context (AGENTS.md, environment, skills, …), `developer`, `system`                                     | a system step with `extra.codex {role, content_item_kinds}`                                                                                                                                   |
+| `compacted`                                                                                                             | a user step marked `is_compact_summary`                                                                                                                                                       |
+| `event_msg` `task_started`, `task_complete`                                                                             | end the agent step                                                                                                                                                                            |
+| `event_msg` `turn_aborted`                                                                                              | ends the agent step; a system step with `extra.codex.event_msg`                                                                                                                               |
+| `token_count`, `token_usage_record`                                                                                     | the agent step's `metrics` (one per new total; a usage record wins over its `token_count`)                                                                                                    |
+| `exec_command_end`, `patch_apply_end`, `item_completed`, `collab_agent_spawn_end`                                       | failure, duration and spawn facts for the results and the subagent links                                                                                                                      |
+| any other line                                                                                                          | a counted `unmapped_entry` diagnostic; a line that is not JSON with a type and a payload is `invalid_json_line` or `partial_last_line`                                                        |
 
 ## Errors
 

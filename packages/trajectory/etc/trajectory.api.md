@@ -705,6 +705,7 @@ export interface ReturnedToolCall extends ToolCallBase {
     // (undocumented)
     readonly kind: 'returned';
     readonly result: string;
+    readonly resultTimestamp?: string;
 }
 
 // @public (undocumented)
