@@ -48,7 +48,7 @@ The SDK keeps the rest: transports and both protocol eras, a server for each req
 
 ## Test plan
 
-[claim-ledger.md](./claim-ledger.md) lists each test, what breaks without it, and its status. The status column says which rows a mutation proof has caught and which are still to do.
+[claim-ledger.md](./claim-ledger.md) lists each test, what breaks without it, and its status. The status column says which rows a mutation proof has caught. After the final proof no row is still to do: R25 (the manifest) has no mutation proof, with the reason in its row, and R26 to R28 are SDK behaviour that the package does not claim.
 
 [dispositions.md](./dispositions.md) lists each finding of the reviews, the mutation proofs and the claim comparison, and what was done with it.
 
