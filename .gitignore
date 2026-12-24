@@ -112,3 +112,4 @@ test-results/
 
 # Node test runner JUnit reports
 test-results.xml
+test-cpu.jsonl
