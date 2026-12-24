@@ -43,9 +43,12 @@ export function createBinaryBridges(
     const { name, binaryPath = name, allowedArgs } = config;
 
     return defineCommand(name, async (args, ctx) => {
-      // Validate args against pattern if specified
       if (allowedArgs) {
-        const invalidIndex = args.findIndex((arg) => !allowedArgs.test(arg));
+        // search() ignores lastIndex, which test() carries from one argument
+        // to the next when the policy has the g or y flag.
+        const invalidIndex = args.findIndex(
+          (arg) => arg.search(allowedArgs) === -1,
+        );
         if (invalidIndex !== -1) {
           return {
             stdout: '',

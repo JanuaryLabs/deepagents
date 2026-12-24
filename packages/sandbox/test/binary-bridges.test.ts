@@ -184,6 +184,101 @@ describe('createBinaryBridges', () => {
         { stdout: 'hello', exitCode: 0 },
       );
     });
+
+    it('refuses an argument that a sticky policy does not match, after one it matches', async () => {
+      const bash = new Bash({
+        fs: new ReadWriteFs({ root: process.cwd() }),
+        customCommands: createBinaryBridges({
+          name: 'echo',
+          allowedArgs: /log(fix)?/y,
+        }),
+      });
+
+      const { stdout, stderr, exitCode } = await bash.exec(
+        'echo logfix --out=log',
+      );
+
+      assert.deepStrictEqual(
+        { stdout, stderr, exitCode },
+        {
+          stdout: '',
+          stderr: "echo: argument '--out=log' not allowed by security policy",
+          exitCode: 1,
+        },
+      );
+    });
+
+    it('refuses an argument that a sticky policy does not match, after a command it allowed', async () => {
+      const bash = new Bash({
+        fs: new ReadWriteFs({ root: process.cwd() }),
+        customCommands: createBinaryBridges({
+          name: 'echo',
+          allowedArgs: /log(fix)?/y,
+        }),
+      });
+
+      const allowed = await bash.exec('echo log');
+      const refused = await bash.exec('echo rm-log');
+
+      assert.deepStrictEqual(
+        [allowed.exitCode, refused.exitCode, refused.stderr],
+        [0, 1, "echo: argument 'rm-log' not allowed by security policy"],
+      );
+    });
+
+    it('allows the same argument in a second command when the policy is global', async () => {
+      const bash = new Bash({
+        fs: new ReadWriteFs({ root: process.cwd() }),
+        customCommands: createBinaryBridges({
+          name: 'echo',
+          allowedArgs: /^hello$/g,
+        }),
+      });
+
+      const first = await bash.exec('echo hello');
+      const second = await bash.exec('echo hello');
+
+      assert.deepStrictEqual([first.exitCode, second.exitCode], [0, 0]);
+    });
+
+    it('matches a sticky policy only at the start of an argument', async () => {
+      const bash = new Bash({
+        fs: new ReadWriteFs({ root: process.cwd() }),
+        customCommands: createBinaryBridges({
+          name: 'echo',
+          allowedArgs: /log/y,
+        }),
+      });
+
+      const { stderr, exitCode } = await bash.exec('echo rm-log');
+
+      assert.deepStrictEqual(
+        { stderr, exitCode },
+        {
+          stderr: "echo: argument 'rm-log' not allowed by security policy",
+          exitCode: 1,
+        },
+      );
+    });
+
+    it("leaves the lastIndex of the caller's policy unchanged", async () => {
+      const policy = /log(fix)?/y;
+      policy.lastIndex = 5;
+      const bash = new Bash({
+        fs: new ReadWriteFs({ root: process.cwd() }),
+        customCommands: createBinaryBridges({
+          name: 'echo',
+          allowedArgs: policy,
+        }),
+      });
+
+      const { exitCode } = await bash.exec('echo log');
+
+      assert.deepStrictEqual(
+        { exitCode, lastIndex: policy.lastIndex },
+        { exitCode: 0, lastIndex: 5 },
+      );
+    });
   });
 });
 

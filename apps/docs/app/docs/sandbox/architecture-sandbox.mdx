@@ -201,7 +201,7 @@ createBinaryBridges({
 // Blocked:  git log --oneline (flags are also tested), git reset --hard
 ```
 
-Each argument is tested individually against the regex. Any non-matching argument returns exit code 1 with a security policy error.
+Each argument is tested individually against the regex. The `g` and `y` flags are safe to use: every test starts at the beginning of the argument, and with `y` the match must begin there. Any non-matching argument returns exit code 1 with a security policy error.
 
 ## Integration pipeline
 
