@@ -33,9 +33,9 @@ export function commandAnswer({
 }: LanguageModelV4CallOptions): ScriptedPart[] | undefined {
   const last = prompt.at(-1);
   if (last?.role === 'tool') {
-    const [output] = last.content.flatMap((part) =>
-      part.type === 'tool-result' ? [part.output] : [],
-    );
+    const output = last.content
+      .flatMap((part) => (part.type === 'tool-result' ? [part.output] : []))
+      .at(0);
     return text(`RESULT ${JSON.stringify(output ?? null)}`);
   }
   const input = latestInput(prompt);

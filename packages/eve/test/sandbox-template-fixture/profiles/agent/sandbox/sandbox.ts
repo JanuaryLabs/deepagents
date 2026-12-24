@@ -1,16 +1,20 @@
 import { defineSandbox } from 'eve/sandbox';
+import { z } from 'zod';
 
 import { DeepagentsSandbox } from '@deepagents/eve/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
 const env = process.env;
+const labels = z.record(z.string(), z.string());
 
 /** A profile's environment, in its own namespace on the same base image. */
 function docker(profile: string) {
   return new DockerSandboxEnvironment({
-    namespace: `${env.TEST_SANDBOX_NAMESPACE}-${profile}`,
+    namespace: `${env.TEST_SANDBOX_NAMESPACE ?? ''}-${profile}`,
     // The test run's labels, so the testbed's reaper removes what a killed run leaves.
-    container: { Labels: JSON.parse(env.TEST_SANDBOX_LABELS ?? '{}') },
+    container: {
+      Labels: labels.parse(JSON.parse(env.TEST_SANDBOX_LABELS ?? '{}')),
+    },
   });
 }
 

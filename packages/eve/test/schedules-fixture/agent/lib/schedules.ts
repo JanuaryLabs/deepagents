@@ -7,7 +7,7 @@ const env = process.env;
 export const pool = new pg.Pool({
   connectionString: env.TEST_WORLD_URL,
   max: 3,
-  application_name: `eve-schedules-${env.PORT}`,
+  application_name: `eve-schedules-${env.PORT ?? ''}`,
 });
 
 export const provider = postgresScheduleProvider({ pool });

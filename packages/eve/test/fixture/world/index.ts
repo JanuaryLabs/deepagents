@@ -7,7 +7,7 @@ const env = process.env;
 const pool = new pg.Pool({
   connectionString: env.TEST_WORLD_URL,
   max: Number(env.TEST_WORLD_POOL_MAX),
-  application_name: `eve-world-${env.PORT}`,
+  application_name: `eve-world-${env.PORT ?? ''}`,
 });
 
 export default function createWorld(): HostWorld {

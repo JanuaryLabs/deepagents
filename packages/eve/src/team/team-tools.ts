@@ -47,7 +47,7 @@ export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(
   options: TeamToolsOptions<TOOLS>,
 ): DynamicSentinel<DynamicToolResult> {
   const { team } = options.profiles;
-  const collaborations = Object.entries(team.tools).map(
+  const collaborations = Object.entries<ToolSet[string]>(team.tools).map(
     ([name, collaboration]) => {
       const execute = collaboration.execute;
       if (execute === undefined) {
@@ -86,7 +86,7 @@ export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(
             async execute(raw, tool) {
               const parsed = await schema.validate?.(raw);
               if (parsed !== undefined && !parsed.success) throw parsed.error;
-              const input = parsed === undefined ? raw : parsed.value;
+              const input: unknown = parsed === undefined ? raw : parsed.value;
               const mirror = await options.mirror();
               const thread = await mirror.thread(tool.session.id);
               const actor: AgentActor = {
@@ -114,12 +114,13 @@ export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(
                     : { schema: options.schema }),
                 }),
               };
-              return execute(input, {
+              const output: unknown = await execute(input, {
                 toolCallId: tool.callId,
                 messages: [...tool.messages],
                 abortSignal: tool.abortSignal,
                 context,
               });
+              return output;
             },
           }),
         ],

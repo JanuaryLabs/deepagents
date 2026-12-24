@@ -318,11 +318,13 @@ export class SessionMirror implements AsyncDisposable {
     return this.#database.transaction(async (tx) => {
       const db = this.#database.bind(tx);
       const store = this.#store.bind(tx);
-      const [parent] = await db.rows(
-        memberRow,
-        `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
-        [child.parentSessionId],
-      );
+      const parent = (
+        await db.rows(
+          memberRow,
+          `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
+          [child.parentSessionId],
+        )
+      ).at(0);
       if (parent === undefined) {
         throw new Error(
           `eve session ${child.parentSessionId} is not registered in the mirror`,
@@ -333,11 +335,13 @@ export class SessionMirror implements AsyncDisposable {
         tx,
       );
       const conversation = { chatId: child.sessionId, userId: root.user_id };
-      const [registered] = await db.rows(
-        memberRow,
-        `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
-        [child.sessionId],
-      );
+      const registered = (
+        await db.rows(
+          memberRow,
+          `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
+          [child.sessionId],
+        )
+      ).at(0);
       if (registered !== undefined) {
         return agentThread(
           conversation,
@@ -353,14 +357,16 @@ export class SessionMirror implements AsyncDisposable {
         (await store.getChat(parent.chat_id))?.metadata,
       );
       const path = parentThread.path.resolve(child.taskName);
-      const [occupied] = await db.rows(
-        z.object({ session_id: z.string() }),
-        `SELECT session_id FROM ${this.#table('team_children')}
+      const occupied = (
+        await db.rows(
+          z.object({ session_id: z.string() }),
+          `SELECT session_id FROM ${this.#table('team_children')}
           WHERE tree_id = $1 AND path = $2`,
-        [root.tree_id, path.toString()],
-      );
+          [root.tree_id, path.toString()],
+        )
+      ).at(0);
       if (occupied !== undefined) {
-        throw new Error(`agent path "${path}" already exists`);
+        throw new Error(`agent path "${path.toString()}" already exists`);
       }
       const [{ resident }] = await db.rows(
         z.object({ resident: z.number() }),
@@ -405,11 +411,13 @@ export class SessionMirror implements AsyncDisposable {
    * session id, for a session the mirror does not hold or a deleted tree.
    */
   async thread(sessionId: string): Promise<AgentThread> {
-    const [member] = await this.#database.rows(
-      memberRow,
-      `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
-      [sessionId],
-    );
+    const member = (
+      await this.#database.rows(
+        memberRow,
+        `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
+        [sessionId],
+      )
+    ).at(0);
     if (member === undefined || (await this.#tombstones.has(member.tree_id))) {
       throw new ConversationNotFoundError(sessionId);
     }
@@ -496,12 +504,14 @@ export class SessionMirror implements AsyncDisposable {
   async session(conversation: ConversationId): Promise<MirroredSession> {
     return this.#snapshot(async (tx) => {
       const session = await this.#member(conversation, tx);
-      const [latest] = await this.#database.bind(tx).rows(
-        mirroredTurnRow,
-        `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
+      const latest = (
+        await this.#database.bind(tx).rows(
+          mirroredTurnRow,
+          `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
           WHERE session_id = $1 ORDER BY line DESC LIMIT 1`,
-        [session.session_id],
-      );
+          [session.session_id],
+        )
+      ).at(0);
       const root = { chatId: session.tree_id, userId: session.user_id };
       const thread = agentThread(
         root,
@@ -528,12 +538,14 @@ export class SessionMirror implements AsyncDisposable {
     messageId: string,
   ): Promise<AdmittedMessage | undefined> {
     const session = await this.#member(conversation);
-    const [row] = await this.#database.rows(
-      admittedRow,
-      `SELECT digest, delivery_id, turn_id FROM ${this.#table('messages')}
+    const row = (
+      await this.#database.rows(
+        admittedRow,
+        `SELECT digest, delivery_id, turn_id FROM ${this.#table('messages')}
         WHERE session_id = $1 AND message_id = $2`,
-      [session.session_id, messageId],
-    );
+        [session.session_id, messageId],
+      )
+    ).at(0);
     if (row === undefined) return undefined;
     return {
       digest: row.digest,
@@ -598,12 +610,14 @@ export class SessionMirror implements AsyncDisposable {
     agentTurnId: string,
   ): Promise<MirroredTurn> {
     const session = await this.#member(conversation);
-    const [turn] = await this.#database.rows(
-      mirroredTurnRow,
-      `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
+    const turn = (
+      await this.#database.rows(
+        mirroredTurnRow,
+        `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
         WHERE session_id = $1 AND agent_turn_id = $2`,
-      [session.session_id, agentTurnId],
-    );
+        [session.session_id, agentTurnId],
+      )
+    ).at(0);
     if (turn === undefined) throw new TurnNotFoundError(agentTurnId);
     return mirroredTurn(turn);
   }
@@ -795,12 +809,14 @@ export class SessionMirror implements AsyncDisposable {
       // The registry row's lock holds off the leader's commit of this
       // session, which reads the mark.
       const root = await this.#root(conversation, tx);
-      const [turn] = await db.rows(
-        mirroredTurnRow,
-        `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
+      const turn = (
+        await db.rows(
+          mirroredTurnRow,
+          `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
           WHERE session_id = $1 AND turn_id = $2`,
-        [root.session_id, turnId],
-      );
+          [root.session_id, turnId],
+        )
+      ).at(0);
       if (turn === undefined) throw new TurnNotFoundError(turnId);
       if (
         (await this.#store
@@ -911,7 +927,7 @@ export class SessionMirror implements AsyncDisposable {
     try {
       let cursor = { xid: startXid, id: '0' };
       while (!stop.aborted) {
-        wake = Promise.withResolvers<void>();
+        wake = Promise.withResolvers();
         const rows = await this.#database.rows(
           feedRow,
           `SELECT id::text AS id, xid::text AS xid, event
@@ -1008,13 +1024,15 @@ export class SessionMirror implements AsyncDisposable {
     await this.#database.transaction(async (tx) => {
       const db = this.#database.bind(tx);
       const store = this.#store.bind(tx);
-      const [session] = await db.rows(
-        fencedRow,
-        `UPDATE ${this.#table('sessions')} SET epoch = $2::numeric
+      const session = (
+        await db.rows(
+          fencedRow,
+          `UPDATE ${this.#table('sessions')} SET epoch = $2::numeric
           WHERE session_id = $1 AND epoch <= $2::numeric
           RETURNING chat_id, user_id, tree_id, parent_session_id, status, superseding`,
-        [sessionId, epoch.toString()],
-      );
+          [sessionId, epoch.toString()],
+        )
+      ).at(0);
       if (session === undefined) throw new StaleTermError(sessionId, epoch);
       if (await this.#tombstones.bind(tx).has(session.tree_id)) {
         await db.query(
@@ -1029,12 +1047,14 @@ export class SessionMirror implements AsyncDisposable {
         conversation,
         sessionId,
         async (deliveryId) => {
-          const [row] = await db.rows(
-            uploadsRow,
-            `SELECT uploads FROM ${this.#table('messages')}
+          const row = (
+            await db.rows(
+              uploadsRow,
+              `SELECT uploads FROM ${this.#table('messages')}
               WHERE session_id = $1 AND delivery_id = $2`,
-            [sessionId, deliveryId],
-          );
+              [sessionId, deliveryId],
+            )
+          ).at(0);
           return row?.uploads ?? undefined;
         },
       );
@@ -1187,16 +1207,22 @@ export class SessionMirror implements AsyncDisposable {
   ): Promise<void> {
     if (settled.outcome === 'cancelled') return;
     const db = this.#database.bind(tx);
-    const [child] = await db.rows(
-      z.object({ path: z.string(), chat_id: z.string(), user_id: z.string() }),
-      `SELECT child.path, parent.chat_id, parent.user_id
+    const child = (
+      await db.rows(
+        z.object({
+          path: z.string(),
+          chat_id: z.string(),
+          user_id: z.string(),
+        }),
+        `SELECT child.path, parent.chat_id, parent.user_id
          FROM ${this.#table('team_children')} child
          JOIN ${this.#table('sessions')} member USING (session_id)
          JOIN ${this.#table('sessions')} parent
            ON parent.session_id = member.parent_session_id
         WHERE child.session_id = $1`,
-      [sessionId],
-    );
+        [sessionId],
+      )
+    ).at(0);
     if (child === undefined) return;
     const recipient = { chatId: child.chat_id, userId: child.user_id };
     const text =
@@ -1207,10 +1233,16 @@ export class SessionMirror implements AsyncDisposable {
             .join('\n')
             .trim()
         : '';
-    const content =
-      settled.outcome === 'failed'
-        ? `Agent failed: ${settled.error || 'unknown error'}`
-        : text || 'Agent completed without a text response.';
+    let content: string;
+    if (settled.outcome === 'failed') {
+      const error =
+        settled.error === undefined || settled.error === ''
+          ? 'unknown error'
+          : settled.error;
+      content = `Agent failed: ${error}`;
+    } else {
+      content = text || 'Agent completed without a text response.';
+    }
     // Opened here, not with the mirror, so a host without a team needs no
     // mailbox tables.
     const mailbox = await PostgresMailboxStore.open({
@@ -1288,15 +1320,16 @@ export class SessionMirror implements AsyncDisposable {
     const db = tx === undefined ? this.#database : this.#database.bind(tx);
     const tombstones =
       tx === undefined ? this.#tombstones : this.#tombstones.bind(tx);
-    const [member] = await db.rows(
-      memberRow,
-      `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
+    const member = (
+      await db.rows(
+        memberRow,
+        `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
         WHERE chat_id = $1`,
-      [conversation.chatId],
-    );
+        [conversation.chatId],
+      )
+    ).at(0);
     if (
-      member === undefined ||
-      member.user_id !== conversation.userId ||
+      member?.user_id !== conversation.userId ||
       (await tombstones.has(member.tree_id))
     ) {
       throw new ConversationNotFoundError(conversation.chatId);
@@ -1591,12 +1624,14 @@ async function refuseRetention(
   database: PostgresStoreDatabase,
   sessionId: string,
 ): Promise<void> {
-  const [run] = await database.rows(
-    retentionRow,
-    `SELECT attributes->>'$retention' AS retention
+  const run = (
+    await database.rows(
+      retentionRow,
+      `SELECT attributes->>'$retention' AS retention
        FROM workflow.workflow_runs WHERE id = $1`,
-    [sessionId],
-  );
+      [sessionId],
+    )
+  ).at(0);
   if (run === undefined) throw new Error(`eve has no run ${sessionId}`);
   if (run.retention !== null && run.retention !== 'default') {
     throw new RetentionNotDefaultError(sessionId, run.retention);

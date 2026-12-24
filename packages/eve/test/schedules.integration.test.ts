@@ -5,7 +5,6 @@ import type { ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { z } from 'zod';
 
@@ -13,8 +12,18 @@ import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import { cmd, result } from '@deepagents/eve-testing/model';
 import { scheduleDeclaration } from '@deepagents/eve/schedules';
 
-import { credentials, facts, fixture, settled, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
+import {
+  credentials,
+  facts,
+  fixture,
+  settled,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
+import {
+  eveClient,
+  mirrorPool,
+  openMirror,
+} from '../src/testing/mirror-host.fixture.ts';
 
 const tools = {
   create: 'schedule__reminders__create',
@@ -72,14 +81,7 @@ async function manage(
 }
 
 function scheduleName(created: unknown): string {
-  assert.ok(
-    typeof created === 'object' &&
-      created !== null &&
-      'name' in created &&
-      typeof created.name === 'string',
-    JSON.stringify(created),
-  );
-  return created.name;
+  return z.object({ name: z.string() }).parse(created).name;
 }
 
 /** A database with the world's and the provider's tables, and the table the fixture records each run in. */
@@ -117,9 +119,9 @@ async function schedulesDatabase(signal: AbortSignal) {
   };
 }
 
-/** Waits past the next minute boundary, so every-minute schedules have had a firing. */
-async function pastNextMinute(): Promise<void> {
-  await delay(60_000 - (Date.now() % 60_000) + 5_000);
+/** The id of the schedule whose clock made `run`, from its execution id `<schedule id>@<instant>`. */
+function firedSchedule(run: Run): string | undefined {
+  return run.execution_id.split('@').at(0);
 }
 
 test('a schedule created through the provider fires on its own clock and on invoke, until it is deleted; without EVE_SCHEDULES_DISABLED the authored schedule runs too', async (t) => {
@@ -168,9 +170,46 @@ test('a schedule created through the provider fires on its own clock and on invo
     deleted: true,
   });
   const before = (await db.runs('dynamic')).length;
-  await pastNextMinute();
-  assert.equal((await db.runs('dynamic')).length, before);
-  assert.ok((await db.runs('static')).length > 0);
+  // Both schedules are due at the next minute, and one transaction makes the
+  // occurrences of every due schedule: once another one has fired and no
+  // occurrence is left to deliver, the deleted one would have run too.
+  await manage(
+    eve.origin,
+    tools.create,
+    { name: 'witness', expression: everyMinute, payload: { task: 'witness' } },
+    t.signal,
+  );
+  const witnessed = await waitFor(
+    async () => {
+      const run = (await db.runs('dynamic')).find(
+        (each) =>
+          each.execution_id.startsWith('pg_') &&
+          firedSchedule(each) !== firedSchedule(fired),
+      );
+      assert.ok(run);
+      return run;
+    },
+    { signal: t.signal, interval: 500 },
+  );
+  await waitFor(
+    async () => {
+      const { rows } = await db.pool.query(
+        'SELECT execution_id FROM public.eve_schedule_occurrences',
+      );
+      assert.deepEqual(rows, []);
+    },
+    { signal: t.signal, interval: 500 },
+  );
+  assert.equal(
+    (await db.runs('dynamic')).filter(
+      (run) => firedSchedule(run) !== firedSchedule(witnessed),
+    ).length,
+    before,
+  );
+  await waitFor(async () => assert.ok((await db.runs('static')).length > 0), {
+    signal: t.signal,
+    interval: 500,
+  });
 });
 
 test("after a SIGKILL of the replica delivering an occurrence, another replica delivers it again into the same session, once it holds eve's delivery target; with EVE_SCHEDULES_DISABLED=1 no replica runs the authored schedule", async (t) => {
@@ -198,7 +237,7 @@ test("after a SIGKILL of the replica delivering an occurrence, another replica d
   );
   const first = await waitFor(
     async () => {
-      const [run] = await db.runs('dynamic');
+      const run = (await db.runs('dynamic')).at(0);
       assert.ok(run);
       return run;
     },
@@ -211,23 +250,27 @@ test("after a SIGKILL of the replica delivering an occurrence, another replica d
     );
 
   // A replica that has served no operation of the collection holds no
-  // delivery target, so it claims nothing, past the holder's lease too.
+  // delivery target, so it claims nothing, even 5 s after the holder's lease ended.
   await using other = await app.serve(base, t.signal);
   holder.signal('SIGKILL', { to: 'group' });
   await holder.ended.catch(() => undefined);
-  await delay(20_000);
+  await waitFor(
+    async () => {
+      const { rows } = await db.pool.query<{ unclaimed: boolean }>(
+        `SELECT lease_until < clock_timestamp() - interval '5 seconds' AS unclaimed
+           FROM public.eve_schedule_occurrences WHERE execution_id = $1`,
+        [first.execution_id],
+      );
+      assert.deepEqual(rows, [{ unclaimed: true }]);
+    },
+    { signal: t.signal, interval: 500 },
+  );
   assert.deepEqual(await deliveries(), [first]);
 
   // Its first operation, which only it can run now, hands it the target.
   const listed = await manage(other.origin, tools.list, {}, t.signal);
-  assert.ok(
-    typeof listed === 'object' && listed !== null && 'data' in listed,
-    JSON.stringify(listed),
-  );
-  assert.deepEqual(
-    Array.isArray(listed.data) && listed.data.map(scheduleName),
-    [name],
-  );
+  const { data } = z.object({ data: z.array(z.unknown()) }).parse(listed);
+  assert.deepEqual(data.map(scheduleName), [name]);
   const again = await waitFor(
     async () => {
       const runs = await deliveries();

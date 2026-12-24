@@ -8,7 +8,6 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { test } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 import { z } from 'zod';
 
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
@@ -18,8 +17,17 @@ import {
 } from '@deepagents/eve/uploads';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
-import { credentials, fixture, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
+import {
+  credentials,
+  fixture,
+  parsePrompts,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
+import {
+  eveClient,
+  mirrorPool,
+  openMirror,
+} from '../src/testing/mirror-host.fixture.ts';
 
 const UPLOAD_DIRECTORY = '/workspace/uploads';
 const MAX_UPLOAD_BYTES = 4096;
@@ -152,12 +160,14 @@ async function served(
       /** The state of the conversation's session sandbox, and when the engine last started it. */
       async sandbox(user: User, chatId: string) {
         const { sessionId } = await mirror.session({ chatId, userId: user });
-        const [summary, ...others] = (await chatContainers(namespace)).filter(
+        const containers = (await chatContainers(namespace)).filter(
           ({ Labels: labels }) =>
             labels?.['deepagents.sandbox.chat'] === sessionId,
         );
-        assert.ok(summary?.Id, `session ${sessionId} must have a sandbox`);
-        assert.deepEqual(others, []);
+        const summary = containers.at(0);
+        assert.ok(summary, `session ${sessionId} must have a sandbox`);
+        assert.ok(summary.Id);
+        assert.deepEqual(containers.slice(1), []);
         const client = await testbed.client();
         const found = await client.containers.find(summary.Id);
         assert.ok(found, `container ${summary.Id} must exist`);
@@ -180,21 +190,33 @@ async function served(
           { signal },
         );
       },
+      /**
+       * Resolves once an idle window that began after every earlier act has
+       * ended: a new session's upload starts its sandbox, and eve's idle stop
+       * then stops it.
+       */
+      async idleWindowEnded(user: User): Promise<void> {
+        const witness = randomUUID();
+        await received(
+          await upload(eve.origin, witness, {
+            filename: 'witness.png',
+            user,
+          }),
+        );
+        await this.idleStopped(user, witness);
+      },
       /** The chat each container of the test's namespace holds, with its state. */
       async containers(): Promise<string[]> {
         return (await chatContainers(namespace))
           .map(
             ({ Labels: labels, State }) =>
-              `${labels?.['deepagents.sandbox.chat']} ${State}`,
+              `${labels?.['deepagents.sandbox.chat'] ?? ''} ${State ?? ''}`,
           )
           .toSorted();
       },
       /** Every prompt the model read, in order. */
       async prompts(): Promise<LanguageModelV4Prompt[]> {
-        return (await readFile(promptsFile, 'utf8'))
-          .split('\n')
-          .filter((line) => line !== '')
-          .map((line) => JSON.parse(line));
+        return parsePrompts(await readFile(promptsFile, 'utf8'));
       },
       async [Symbol.asyncDispose]() {
         await moved.disposeAsync();
@@ -219,7 +241,6 @@ async function chatContainers(namespace: string) {
 async function removeNamespace(namespace: string): Promise<void> {
   const client = await testbed.client();
   for (const { Id } of await chatContainers(namespace)) {
-    if (Id === undefined) continue;
     await (await client.containers.find(Id))?.remove({ force: true });
   }
 }
@@ -336,12 +357,12 @@ test('POST /session/:sessionId/uploads stores each media type in the conversatio
       contentType: 'image/jpeg; charset=binary',
     }),
   );
-  const others: Array<[string, Uint8Array, string, RegExp]> = [
-    ['image/heic', HEIC_HEADER, 'IMG_0001.HEIC', /\.heic$/],
-    ['video/mp4', MP4_HEADER, 'clip.mp4', /\.mp4$/],
-    ['video/quicktime', MP4_HEADER, 'IMG_0002.MOV', /\.mov$/],
-    ['audio/mpeg', MP3_HEADER, 'track.mp3', /\.mp3$/],
-    ['audio/mp4', MP4_HEADER, 'voice.m4a', /\.m4a$/],
+  const others: Array<[string, Uint8Array, string, string]> = [
+    ['image/heic', HEIC_HEADER, 'IMG_0001.HEIC', '.heic'],
+    ['video/mp4', MP4_HEADER, 'clip.mp4', '.mp4'],
+    ['video/quicktime', MP4_HEADER, 'IMG_0002.MOV', '.mov'],
+    ['audio/mpeg', MP3_HEADER, 'track.mp3', '.mp3'],
+    ['audio/mp4', MP4_HEADER, 'voice.m4a', '.m4a'],
   ];
   const receipts: UploadReceipt[] = [];
   for (const [contentType, body, filename] of others) {
@@ -370,19 +391,22 @@ test('POST /session/:sessionId/uploads stores each media type in the conversatio
   assert.equal(jpeg.mediaType, 'image/jpeg');
   assert.match(jpeg.path, /\.jpg$/);
   assert.deepEqual(stored.get(fileId), PNG_PIXEL);
-  for (const [
-    index,
-    [contentType, body, filename, extension],
-  ] of others.entries()) {
-    const each = receipts[index];
-    assert.ok(each);
-    assert.deepEqual(
-      { mediaType: each.mediaType, name: each.name, size: each.size },
-      { mediaType: contentType, name: filename, size: body.byteLength },
-    );
-    assert.match(each.path, extension);
-    assert.deepEqual(stored.get(posix.basename(each.path)), body);
-  }
+  assert.deepEqual(
+    receipts.map(({ mediaType, name, size, path }) => ({
+      mediaType,
+      name,
+      size,
+      extension: posix.extname(path),
+      body: stored.get(posix.basename(path)),
+    })),
+    others.map(([mediaType, body, name, extension]) => ({
+      mediaType,
+      name,
+      size: body.byteLength,
+      extension,
+      body,
+    })),
+  );
 
   const path = new URL(receipt.url).pathname;
   const served200 = await request(app.origin, path);
@@ -423,14 +447,11 @@ test('POST /session/:sessionId/uploads stores each media type in the conversatio
     status: 404,
     code: 'zukhruf/session-not-found',
   });
-  for (const each of [missing, traversal]) {
-    assert.deepEqual(await refused(each), {
-      status: 404,
-      code: 'zukhruf/upload-not-found',
-    });
-  }
+  const notFound = { status: 404, code: 'zukhruf/upload-not-found' };
+  assert.deepEqual(await refused(missing), notFound);
+  assert.deepEqual(await refused(traversal), notFound);
 
-  const clip = receipts[1];
+  const clip = receipts.at(1);
   assert.ok(clip);
   const clipPath = new URL(clip.url).pathname;
   const total = MP4_HEADER.byteLength;
@@ -482,10 +503,10 @@ test('POST /session/:sessionId/uploads stores each media type in the conversatio
     new Uint8Array(await open.arrayBuffer()),
     MP4_HEADER.subarray(20),
   );
-  for (const each of [beyond, multi]) {
-    assert.equal(each.status, 416);
-    assert.equal(each.headers.get('content-range'), `bytes */${total}`);
-  }
+  assert.equal(beyond.status, 416);
+  assert.equal(beyond.headers.get('content-range'), `bytes */${total}`);
+  assert.equal(multi.status, 416);
+  assert.equal(multi.headers.get('content-range'), `bytes */${total}`);
 });
 
 test('POST /session/:sessionId/uploads refuses a missing or malformed file name with 400, an unsupported or malformed media type with 415 and an oversized body with 413, before it starts a session or stores a byte; any Content-Type case and parameters store its essence', async (t) => {
@@ -559,18 +580,14 @@ test('POST /session/:sessionId/uploads refuses a missing or malformed file name 
   const history = await (await request(app.origin, '/history')).json();
   const containers = await app.containers();
 
-  for (const response of [missingName, malformedName]) {
-    assert.deepEqual(await refused(response), {
-      status: 400,
-      code: 'api/validation-failed',
-    });
-  }
-  for (const response of unsupported) {
-    assert.deepEqual(await refused(response), {
-      status: 415,
-      code: 'zukhruf/unsupported-media-type',
-    });
-  }
+  const invalid = { status: 400, code: 'api/validation-failed' };
+  assert.deepEqual(await refused(missingName), invalid);
+  assert.deepEqual(await refused(malformedName), invalid);
+  const refusedType = { status: 415, code: 'zukhruf/unsupported-media-type' };
+  assert.deepEqual(
+    await Promise.all(unsupported.map((response) => refused(response))),
+    [refusedType, refusedType, refusedType],
+  );
   assert.deepEqual(
     malformed,
     malformedTypes.map(() => ({
@@ -578,12 +595,9 @@ test('POST /session/:sessionId/uploads refuses a missing or malformed file name 
       code: 'api/unsupported-media-type',
     })),
   );
-  for (const response of [streamed, declared]) {
-    assert.deepEqual(await refused(response), {
-      status: 413,
-      code: 'api/payload-too-large',
-    });
-  }
+  const tooLarge = { status: 413, code: 'api/payload-too-large' };
+  assert.deepEqual(await refused(streamed), tooLarge);
+  assert.deepEqual(await refused(declared), tooLarge);
   assert.deepEqual(history, []);
   assert.deepEqual(containers, []);
 
@@ -658,7 +672,7 @@ test('receipts under message.metadata.uploads reach the model as a reminder list
     parts: [{ type: 'text', text: 'Thanks' }],
   });
   assert.equal(plain.status, 202, await plain.clone().text());
-  const [first, second] = await waitFor(
+  const asked = await waitFor(
     async () => {
       const prompts = await app.prompts();
       assert.equal(prompts.length, 2);
@@ -666,6 +680,8 @@ test('receipts under message.metadata.uploads reach the model as a reminder list
     },
     { signal: t.signal },
   );
+  const first = asked.at(0);
+  const second = asked.at(1);
   assert.ok(first);
   assert.ok(second);
   const read = await waitFor(
@@ -771,7 +787,7 @@ test('uploads narrowed to the images the model reads advertise only those types,
     metadata: { uploads: [receipt] },
   });
   assert.equal(sent.status, 202, await sent.clone().text());
-  const [prompt] = await waitFor(
+  const asked = await waitFor(
     async () => {
       const prompts = await app.prompts();
       assert.equal(prompts.length, 1);
@@ -779,6 +795,7 @@ test('uploads narrowed to the images the model reads advertise only those types,
     },
     { signal: t.signal },
   );
+  const prompt = asked.at(0);
   assert.ok(prompt);
 
   assert.deepEqual(discovery.capabilities.uploads, {
@@ -938,7 +955,7 @@ test('a regenerate sends the message again with the uploads reminder it was firs
     'regenerate-message',
   );
   assert.equal(regenerated.status, 202, await regenerated.clone().text());
-  const [first, second] = await waitFor(
+  const asked = await waitFor(
     async () => {
       const prompts = await app.prompts();
       assert.equal(prompts.length, 2);
@@ -946,6 +963,8 @@ test('a regenerate sends the message again with the uploads reminder it was firs
     },
     { signal: t.signal },
   );
+  const first = asked.at(0);
+  const second = asked.at(1);
   assert.ok(first);
   assert.ok(second);
 
@@ -988,8 +1007,7 @@ test('an upload and a file read into a session whose sandbox is stopped never st
 });
 
 test('an upload while a turn that never uses the sandbox runs leaves the stopped sandbox stopped once the session is idle', async (t) => {
-  const idleTimeoutMs = 1000;
-  await using app = await served(t.signal, { idleTimeoutMs });
+  await using app = await served(t.signal, { idleTimeoutMs: 1000 });
   const sessionId = randomUUID();
   await received(
     await upload(app.origin, sessionId, { filename: 'first.png' }),
@@ -1014,7 +1032,7 @@ test('an upload while a turn that never uses the sandbox runs leaves the stopped
       ]),
     { signal: t.signal },
   );
-  await setTimeout(idleTimeoutMs * 3);
+  await app.idleWindowEnded('grace');
 
   assert.equal(before.status, 'exited');
   assert.deepEqual(duringTurn, before);
@@ -1022,8 +1040,7 @@ test('an upload while a turn that never uses the sandbox runs leaves the stopped
 });
 
 test("uploads to a brand-new session leave its sandbox to eve: the session's prewarm starts it once and its idle stop stops it, and later uploads and reads never start it again", async (t) => {
-  const idleTimeoutMs = 1000;
-  await using app = await served(t.signal, { idleTimeoutMs });
+  await using app = await served(t.signal, { idleTimeoutMs: 1000 });
   const sessionId = randomUUID();
 
   const first = await received(
@@ -1035,7 +1052,7 @@ test("uploads to a brand-new session leave its sandbox to eve: the session's pre
   );
   const read = await request(app.origin, new URL(first.url).pathname);
   const readBytes = new Uint8Array(await read.arrayBuffer());
-  await setTimeout(idleTimeoutMs * 3);
+  await app.idleWindowEnded('grace');
 
   assert.deepEqual(await app.sandbox('grace', sessionId), idle);
   assert.equal(read.status, 200);

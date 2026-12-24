@@ -24,7 +24,7 @@ export interface TeamChannelOptions {
 
 /** The address of the team child at `path` of tree `treeId`: one session per path. */
 export function teamAddress(treeId: string, path: AgentPath): string {
-  return `${treeId}${path}`;
+  return `${treeId}${path.toString()}`;
 }
 
 /**
@@ -38,7 +38,7 @@ export function teamAddress(treeId: string, path: AgentPath): string {
 export function teamChannel(
   options: TeamChannelOptions,
 ): Channel<undefined, TeamChannelTarget> {
-  return defineChannel<undefined, void, TeamChannelTarget>({
+  return defineChannel<undefined, undefined, TeamChannelTarget>({
     routes: [
       GET('/team/health', async () => new Response(null, { status: 204 })),
     ],

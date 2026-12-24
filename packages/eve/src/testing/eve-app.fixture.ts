@@ -1,7 +1,10 @@
+import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { waitFor } from '@zukhruf/testing/async';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { z } from 'zod';
 
+import { isRecord } from '@deepagents/context';
 import type { EveAppSource } from '@deepagents/eve-testing';
 
 /**
@@ -14,11 +17,14 @@ export const credentials = { username: 'test', password };
 export const auth = `Basic ${Buffer.from(`test:${password}`).toString('base64')}`;
 export const poolMax = 6;
 
-/** `fixture/`, with folders under test/ copied over it in order, each overriding the files it holds. */
+/** The folder of the fixture apps. */
+const apps = join(import.meta.dirname, '../../test');
+
+/** `test/fixture/`, with folders under test/ copied over it in order, each overriding the files it holds. */
 export function fixture(...overlays: string[]): EveAppSource {
   return {
-    root: join(import.meta.dirname, 'fixture'),
-    overlays: overlays.map((overlay) => join(import.meta.dirname, overlay)),
+    root: join(apps, 'fixture'),
+    overlays: overlays.map((overlay) => join(apps, overlay)),
   };
 }
 
@@ -45,20 +51,17 @@ export async function send(origin: string, path: string, message: string) {
     body: JSON.stringify({ message }),
   });
   assert.equal(response.status, 202, await response.clone().text());
-  const body: unknown = await response.json();
-  assert.ok(
-    typeof body === 'object' &&
-      body !== null &&
-      'sessionId' in body &&
-      typeof body.sessionId === 'string',
-  );
-  return { sessionId: body.sessionId };
+  return z.object({ sessionId: z.string() }).parse(await response.json());
 }
 
 export interface Fact {
   readonly type: string;
   readonly data: Record<string, unknown>;
 }
+
+const streamLine = z.looseObject({
+  facts: z.array(z.custom<Fact>(isRecord)).optional(),
+});
 
 /** The facts of a session's stream, in order: each line holds `{ at, facts }` or a progress record. */
 export async function facts(
@@ -73,10 +76,7 @@ export async function facts(
   return (await response.text())
     .split('\n')
     .filter((line) => line.trim() !== '')
-    .flatMap((line) => {
-      const parsed: { facts?: Fact[] } = JSON.parse(line);
-      return parsed.facts ?? [];
-    });
+    .flatMap((line) => streamLine.parse(JSON.parse(line)).facts ?? []);
 }
 
 export const settled = (all: Fact[]) =>
@@ -100,4 +100,14 @@ export async function replies(
   return all
     .filter((fact) => fact.type === 'content.completed')
     .map((fact) => fact.data.value);
+}
+
+const recordedPrompt = z.custom<LanguageModelV4Prompt>(Array.isArray);
+
+/** The prompts a fixture's model appended to its `TEST_PROMPTS_FILE`, one JSON line each, in order. */
+export function parsePrompts(lines: string): LanguageModelV4Prompt[] {
+  return lines
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => recordedPrompt.parse(JSON.parse(line)));
 }

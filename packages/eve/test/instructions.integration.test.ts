@@ -8,7 +8,15 @@ import { test } from 'node:test';
 
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 
-import { facts, fixture, replies, send, settled, worldEnv } from './eve-app.ts';
+import {
+  facts,
+  fixture,
+  parsePrompts,
+  replies,
+  send,
+  settled,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
 
 /**
  * The file the fixture's model appends each prompt it reads to. Copied from
@@ -21,10 +29,7 @@ async function recordedPrompts() {
   return {
     path,
     async read(): Promise<LanguageModelV4Prompt[]> {
-      return (await readFile(path, 'utf8'))
-        .split('\n')
-        .filter((line) => line !== '')
-        .map((line): LanguageModelV4Prompt => JSON.parse(line));
+      return parsePrompts(await readFile(path, 'utf8'));
     },
     async [Symbol.asyncDispose]() {
       await directory[Symbol.asyncDispose]();
@@ -158,14 +163,16 @@ test('fragmentInstructions fails the turn when it is handed a reminder() fragmen
   await using eve = await app.serve(env, t.signal);
 
   const { sessionId } = await send(eve.origin, '/eve/v1/session', 'hello');
-  const [turn] = await waitFor(
-    async () => {
-      const all = settled(await facts(eve.origin, sessionId));
-      assert.equal(all.length, 1);
-      return all;
-    },
-    { signal: t.signal },
-  );
+  const turn = (
+    await waitFor(
+      async () => {
+        const all = settled(await facts(eve.origin, sessionId));
+        assert.equal(all.length, 1);
+        return all;
+      },
+      { signal: t.signal },
+    )
+  ).at(0);
 
   assert.notEqual(turn?.data.outcome, 'completed');
   assert.match(

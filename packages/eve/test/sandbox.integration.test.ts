@@ -10,7 +10,13 @@ import { test } from 'node:test';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
-import { auth, fixture, replies, send, worldEnv } from './eve-app.ts';
+import {
+  auth,
+  fixture,
+  replies,
+  send,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
 
@@ -56,7 +62,6 @@ async function states(namespace: string, chatId: string) {
 async function removeNamespace(namespace: string): Promise<void> {
   const client = await testbed.client();
   for (const { Id } of await chatContainers(namespace)) {
-    if (Id === undefined) continue;
     await (await client.containers.find(Id))?.remove({ force: true });
   }
 }
@@ -168,16 +173,19 @@ test("every new session's sandbox starts from one template that holds the agent'
       }
       return String(reply);
     };
-    const sessions = [await newSession(), await newSession()];
+    const first = await newSession();
+    const second = await newSession();
 
     const runs = (await readFile(prepareLog, 'utf8')).trim().split('\n');
     assert.equal(runs.length, 1, `prepare ran ${runs.length} times`);
     const [run] = runs;
-    for (const reply of sessions) {
-      assert.match(reply, /skill-token-7f3a/);
-      assert.match(reply, /seeded/);
-      assert.match(reply, new RegExp(String(run)));
-    }
+    const prepared = new RegExp(run);
+    assert.match(first, /skill-token-7f3a/);
+    assert.match(first, /seeded/);
+    assert.match(first, prepared);
+    assert.match(second, /skill-token-7f3a/);
+    assert.match(second, /seeded/);
+    assert.match(second, prepared);
     assert.equal(templates.size, 1);
     assert.match([...templates][0] ?? '', /^sandbox-template:/);
   } finally {

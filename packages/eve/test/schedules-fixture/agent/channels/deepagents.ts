@@ -9,7 +9,8 @@ import { regenerateMarks } from '@deepagents/eve/regenerate';
  * Copy (strike 3) of test/channel-fixture/agent/channels/deepagents.ts, which
  * test/uploads-fixture/agent/channels/deepagents.ts copies with uploads: the
  * chats schedule imports the channel it targets from here, and a fixture's
- * imports resolve inside its own folder. Mirror a fix in each file.
+ * imports resolve inside its own folder. Only the source sets `schema`, for
+ * the lock token its test reads. Mirror a fix in each file.
  */
 
 const env = process.env;
@@ -24,7 +25,7 @@ const pool = new pg.Pool({
 /** The operator eve's channel admits to every session and to `/eve/v1/info`. */
 const operator = operatorClient(
   { username: 'test', password },
-  `http://127.0.0.1:${env.PORT}`,
+  `http://127.0.0.1:${env.PORT ?? ''}`,
 );
 
 export default deepagentsChannel({

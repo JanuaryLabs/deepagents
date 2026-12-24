@@ -17,11 +17,12 @@ const pool = new pg.Pool({
 /** The operator eve's channel admits to every session and to `/eve/v1/info`. */
 const operator = operatorClient(
   { username: 'test', password },
-  `http://127.0.0.1:${env.PORT}`,
+  `http://127.0.0.1:${env.PORT ?? ''}`,
 );
 
 export default deepagentsChannel({
   pool,
+  schema: 'channel_lock',
   mirror: () => SessionMirror.open({ pool, client: operator }),
   client: operator,
   marks: regenerateMarks({ pool }),

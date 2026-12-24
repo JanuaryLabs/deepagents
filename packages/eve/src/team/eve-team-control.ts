@@ -74,7 +74,7 @@ export function eveTeamControl(options: EveTeamControlOptions): TeamControl {
     const found = await member(actor, target);
     if (found === undefined) {
       throw new Error(
-        `agent path "${actor.thread.path.resolve(target)}" does not exist in this tree`,
+        `agent path "${actor.thread.path.resolve(target).toString()}" does not exist in this tree`,
       );
     }
     return found;
@@ -147,7 +147,9 @@ export function eveTeamControl(options: EveTeamControlOptions): TeamControl {
         );
       }
       if ((await member(actor, input.taskName)) !== undefined) {
-        throw new Error(`spawn_agent: agent path "${path}" already exists`);
+        throw new Error(
+          `spawn_agent: agent path "${path.toString()}" already exists`,
+        );
       }
       const history =
         input.forkTurns === 'all'
@@ -281,7 +283,12 @@ async function listedStatus(
       };
     }
     case 'failed':
-      return { errored: last.error || 'Agent turn failed.' };
+      return {
+        errored:
+          last.error === undefined || last.error === ''
+            ? 'Agent turn failed.'
+            : last.error,
+      };
     case 'interrupted':
       return 'interrupted';
   }

@@ -1,10 +1,11 @@
 import { httpBasic } from 'eve/channels/auth';
 import pg from 'pg';
+import { z } from 'zod';
 
 import { deepagentsChannel } from '@deepagents/eve/channel';
 import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { regenerateMarks } from '@deepagents/eve/regenerate';
-import { type UploadMediaType, uploads } from '@deepagents/eve/uploads';
+import { UPLOAD_MEDIA_TYPES, uploads } from '@deepagents/eve/uploads';
 
 import { docker } from '../lib/environment.ts';
 
@@ -20,14 +21,17 @@ const pool = new pg.Pool({
 /** The operator eve's channel admits to every session and to `/eve/v1/info`. */
 const operator = operatorClient(
   { username: 'test', password },
-  `http://127.0.0.1:${env.PORT}`,
+  `http://127.0.0.1:${env.PORT ?? ''}`,
 );
 
 /** The media types the test narrows the uploads to, when it names them. */
-const mediaTypes: [UploadMediaType, ...UploadMediaType[]] | undefined =
+const mediaType = z.enum(UPLOAD_MEDIA_TYPES);
+const mediaTypes =
   env.TEST_UPLOAD_MEDIA_TYPES === undefined
     ? undefined
-    : JSON.parse(env.TEST_UPLOAD_MEDIA_TYPES);
+    : z
+        .tuple([mediaType], mediaType)
+        .parse(JSON.parse(env.TEST_UPLOAD_MEDIA_TYPES));
 
 export default deepagentsChannel({
   pool,

@@ -3,7 +3,7 @@ import { defineAgent } from 'eve';
 import { scriptedModel, text } from '@deepagents/eve-testing/model';
 
 const model = scriptedModel({
-  answer: () => text(`reply from port ${process.env.PORT}`),
+  answer: () => text(`reply from port ${process.env.PORT ?? ''}`),
 });
 
 export default defineAgent({

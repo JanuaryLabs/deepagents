@@ -72,15 +72,10 @@ const bannedSettings = [
 /** The 2 `LISTEN` clients world-postgres opens beside the pool, with a copy of its config. */
 const listenClients = 2;
 
-function maxOf(pool: pg.Pool): number {
-  // pg-pool's constructor always sets `options.max` (10 when left out); its types keep it optional.
-  return pool.options.max ?? 10;
-}
-
 /** The connections the given pools hold in one process: each pool's max, plus the world's 2 LISTEN clients. */
 export function connectionBudget(world: pg.Pool, ...others: pg.Pool[]): number {
   return [world, ...others].reduce(
-    (sum, pool) => sum + maxOf(pool),
+    (sum, pool) => sum + pool.options.max,
     listenClients,
   );
 }
@@ -91,7 +86,7 @@ export function createHostWorld(options: HostWorldOptions): HostWorld {
   if (deploymentId === '' || deploymentId === 'latest') {
     throw new WorldBootError({ reason: 'deployment-id', deploymentId });
   }
-  const max = maxOf(pool);
+  const { max } = pool.options;
   if (queueConcurrency > max - 2) {
     throw new WorldBootError({ reason: 'pool', max, queueConcurrency });
   }

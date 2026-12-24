@@ -66,10 +66,7 @@ export async function buildEveApp(
     dirname(dirname(manifest)),
     join(directory.path, 'node_modules'),
   );
-  const { bin }: { bin: { eve: string } } = JSON.parse(
-    await readFile(manifest, 'utf8'),
-  );
-  const eve = join(dirname(manifest), bin.eve);
+  const eve = join(dirname(manifest), eveBin(await readFile(manifest, 'utf8')));
   const build = await eveCommand(
     eve,
     directory.path,
@@ -79,6 +76,23 @@ export async function buildEveApp(
   if (build.exitCode !== 0) throw new ExitError('eve build', build);
   resources.move();
   return new EveApp(directory, eve);
+}
+
+/** The path of the `eve` CLI that eve's `package.json` names, relative to it. */
+function eveBin(manifest: string): string {
+  const parsed: unknown = JSON.parse(manifest);
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'bin' in parsed &&
+    typeof parsed.bin === 'object' &&
+    parsed.bin !== null &&
+    'eve' in parsed.bin &&
+    typeof parsed.bin.eve === 'string'
+  ) {
+    return parsed.bin.eve;
+  }
+  throw new Error("eve's package.json names no `eve` bin");
 }
 
 /** An app that `buildEveApp` built; disposal removes its directory. */

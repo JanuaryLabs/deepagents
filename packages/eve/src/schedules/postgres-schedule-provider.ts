@@ -135,7 +135,7 @@ async function now(client: pg.ClientBase): Promise<Date> {
   const { rows } = await client.query<{ now: Date }>(
     'SELECT clock_timestamp() AS now',
   );
-  const [row] = rows;
+  const row = rows.at(0);
   if (row === undefined) throw new Error('Postgres returned no clock.');
   return row.now;
 }
@@ -180,7 +180,7 @@ async function idempotent<T>(
         'SELECT result FROM public.eve_schedule_operations WHERE operation_id = $1',
         [operationId],
       );
-      const [stored] = rows;
+      const stored = rows.at(0);
       if (stored === undefined)
         throw new Error('The operation result is gone.');
       return stored.result;
@@ -207,7 +207,7 @@ async function setState(
       FOR UPDATE`,
     [context.collection, context.namespace, name],
   );
-  const [row] = rows;
+  const row = rows.at(0);
   if (row === undefined) throw notFound(name);
   const next: Plan | { readonly state: 'inactive' } =
     state === 'inactive'
@@ -227,7 +227,7 @@ async function setState(
       next.state === 'active' ? next.dueAt : null,
     ],
   );
-  const [result] = updated.rows;
+  const result = updated.rows.at(0);
   if (result === undefined) throw notFound(name);
   return record(result);
 }
@@ -480,7 +480,7 @@ export function postgresScheduleProvider(
             next.state === 'active' ? next.dueAt : null,
           ],
         );
-        const [row] = rows;
+        const row = rows.at(0);
         if (row === undefined) {
           throw new Error(
             `Schedule ${JSON.stringify(schedule.name)} already exists.`,
@@ -524,7 +524,7 @@ export function postgresScheduleProvider(
           WHERE collection = $1 AND namespace = $2 AND name = $3`,
         [context.collection, context.namespace, name],
       );
-      const [row] = rows;
+      const row = rows.at(0);
       return row === undefined ? null : record(row);
     },
 
@@ -538,7 +538,7 @@ export function postgresScheduleProvider(
             FOR UPDATE`,
           [context.collection, context.namespace, name],
         );
-        const [row] = rows;
+        const row = rows.at(0);
         if (row === undefined) throw notFound(name);
         // New timing moves an active schedule's next firing; an inactive or
         // completed one keeps its state, so only `enable` starts it again.
@@ -567,7 +567,7 @@ export function postgresScheduleProvider(
             replanned?.state === 'active' ? replanned.dueAt : null,
           ],
         );
-        const [result] = updated.rows;
+        const result = updated.rows.at(0);
         if (result === undefined) throw notFound(name);
         return record(result);
       });

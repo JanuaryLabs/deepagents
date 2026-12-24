@@ -5,18 +5,30 @@ import type { Client, ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import { XmlRenderer, role, verbatim } from '@deepagents/context';
-import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
+import {
+  type ServedEve,
+  buildEveApp,
+  worldDatabase,
+} from '@deepagents/eve-testing';
 import { cmd, result } from '@deepagents/eve-testing/model';
 import type { SessionMirror } from '@deepagents/eve/mirror';
 import { SandboxNotFoundError } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 import { PostgresMailboxStore, type Role, Team } from '@deepagents/team';
 
-import { facts, fixture, settled, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
+import {
+  facts,
+  fixture,
+  settled,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
+import {
+  eveClient,
+  mirrorPool,
+  openMirror,
+} from '../src/testing/mirror-host.fixture.ts';
 
 const agentName = 'agent';
 
@@ -109,6 +121,16 @@ async function teamApp(
       await database[Symbol.asyncDispose]();
     },
   };
+}
+
+/** Kills the eve process at once and resolves when its port refuses connections. */
+async function killed(eve: ServedEve, signal: AbortSignal): Promise<void> {
+  eve.signal('SIGKILL', { to: 'group' });
+  await eve.ended;
+  await waitFor(
+    async () => assert.rejects(fetch(`${eve.origin}/eve/v1/health`), TypeError),
+    { signal },
+  );
 }
 
 test('the Codex verbs run through the team tools on two eve processes: spawn, wait, send, follow up, list, interrupt and the cap', async (t) => {
@@ -296,17 +318,20 @@ test('a spawned child runs only once its lineage is in the mirror, however long 
     team.mirror,
     'race-1',
   );
+  const witness = await rootSession(team.client, team.mirror, 'race-1-witness');
 
   // A child's registration takes its tree's root row: holding it stalls the
-  // spawn between `create` and `send`, long enough for a child that was sent
-  // first to run its whole first turn.
+  // spawn between `create` and `send`, while another session runs a whole
+  // turn of the child's shape, as a child that was sent first would have.
   const holder = await team.pool.connect();
   try {
     await holder.query('BEGIN');
-    await holder.query(
-      'SELECT 1 FROM eve_mirror_sessions WHERE chat_id = $1 FOR UPDATE',
+    const held = await holder.query<{ pid: number }>(
+      'SELECT pg_backend_pid() AS pid FROM eve_mirror_sessions WHERE chat_id = $1 FOR UPDATE',
       [conversation.chatId],
     );
+    const root = held.rows.at(0);
+    assert.ok(root);
     await session.send(
       cmd('spawn_agent', {
         agent_type: 'worker',
@@ -315,7 +340,29 @@ test('a spawned child runs only once its lineage is in the mirror, however long 
         fork_turns: 'none',
       }),
     );
-    await delay(8_000, undefined, { signal: t.signal });
+    // The mirror's leader writes the root's lines to the same row, so the
+    // registration can queue behind the leader and not behind the holder
+    // itself: follow the chain, and count only the team fixture's pool.
+    await waitFor(
+      async () => {
+        const { rows } = await team.pool.query<{ stalled: number }>(
+          `WITH RECURSIVE blocked (pid) AS (
+             SELECT $1::int
+             UNION
+             SELECT waiter.pid FROM pg_stat_activity waiter
+               JOIN blocked ON blocked.pid = ANY (pg_blocking_pids(waiter.pid))
+           )
+           SELECT count(*)::int AS stalled
+             FROM blocked JOIN pg_stat_activity USING (pid)
+            WHERE application_name LIKE 'eve-team-%'
+              AND query LIKE '%eve_mirror_sessions%'`,
+          [root.pid],
+        );
+        assert.deepEqual(rows, [{ stalled: 1 }]);
+      },
+      { signal: t.signal },
+    );
+    await turn(origin, witness.session, cmd('list_agents', {}), t.signal);
     await holder.query('COMMIT');
   } finally {
     holder.release();
@@ -371,19 +418,13 @@ test("a child's final answer reaches its parent when every eve process is killed
       assert.equal(settled(await facts(team.first.origin, child)).length, 1),
     { signal: t.signal, interval: 10 },
   );
-  for (const eve of [team.first, team.second]) {
-    eve.signal('SIGKILL', { to: 'group' });
-    await eve.ended;
-    await waitFor(
-      async () => await assert.rejects(fetch(`${eve.origin}/eve/v1/health`)),
-      { signal: t.signal },
-    );
-  }
+  await killed(team.first, t.signal);
+  await killed(team.second, t.signal);
 
   await using restarted = await team.app
     .command(team.first.port, team.env)
     .start({ ready: { line: /Listening on/ }, signal: t.signal });
-  assert.ok(restarted);
+  assert.match(restarted.readyLine, /Listening on/);
   await waitFor(
     async () => assert.equal(await team.mailbox.hasPending(conversation), true),
     { signal: t.signal },
@@ -425,11 +466,9 @@ async function profileApp(signal: AbortSignal) {
 
 /** The payload of the one FINAL_ANSWER envelope an `inbox` reply holds. */
 function finalAnswer(inbox: string): string {
-  const [, payload] = inbox.split('Payload:\n');
-  assert.ok(
-    inbox.startsWith('Message Type: FINAL_ANSWER') && payload !== undefined,
-    inbox,
-  );
+  assert.ok(inbox.startsWith('Message Type: FINAL_ANSWER'), inbox);
+  const payload = inbox.split('Payload:\n').at(1);
+  if (payload === undefined) assert.fail(inbox);
   return payload;
 }
 

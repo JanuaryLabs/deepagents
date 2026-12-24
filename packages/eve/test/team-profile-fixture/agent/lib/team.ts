@@ -13,11 +13,12 @@ import { PostgresMailboxStore, Team, WaitBounds } from '@deepagents/team';
 import { scripted } from './model.ts';
 
 const env = process.env;
+const labels = z.record(z.string(), z.string());
 
 const pool = new pg.Pool({
   connectionString: env.TEST_WORLD_URL,
   max: 4,
-  application_name: `eve-team-profile-${env.PORT}`,
+  application_name: `eve-team-profile-${env.PORT ?? ''}`,
 });
 
 const mirror = pMemoize(() =>
@@ -25,7 +26,7 @@ const mirror = pMemoize(() =>
     pool,
     client: operatorClient(
       { username: 'test', password: env.TEST_EVE_PASSWORD ?? '' },
-      `http://127.0.0.1:${env.PORT}`,
+      `http://127.0.0.1:${env.PORT ?? ''}`,
     ),
   }),
 );
@@ -35,8 +36,10 @@ const mailbox = pMemoize(async () => PostgresMailboxStore.open({ pool }));
 /** A Docker environment in the test's namespace for `profile`, with the run's labels so the testbed's reaper removes what a killed run leaves. */
 function docker(profile: string) {
   return new DockerSandboxEnvironment({
-    namespace: `${env.TEST_SANDBOX_NAMESPACE}-${profile}`,
-    container: { Labels: JSON.parse(env.TEST_SANDBOX_LABELS ?? '{}') },
+    namespace: `${env.TEST_SANDBOX_NAMESPACE ?? ''}-${profile}`,
+    container: {
+      Labels: labels.parse(JSON.parse(env.TEST_SANDBOX_LABELS ?? '{}')),
+    },
   });
 }
 

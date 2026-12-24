@@ -1,4 +1,3 @@
-import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
 import {
@@ -26,8 +25,19 @@ import {
   ZUKHRUF_TURN_ID_HEADER,
 } from '@deepagents/sessions';
 
-import { credentials, facts, fixture, settled, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
+import {
+  credentials,
+  facts,
+  fixture,
+  parsePrompts,
+  settled,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
+import {
+  eveClient,
+  mirrorPool,
+  openMirror,
+} from '../src/testing/mirror-host.fixture.ts';
 
 /** The answer the fixture's model streams for "markdown", in five deltas. */
 const markdown = 'Here is **bold** and a [link](https://example.com/docs).';
@@ -52,6 +62,9 @@ async function served(signal: AbortSignal) {
     await writeFile(promptsFile, '');
     const database = resources.use(await worldDatabase(signal));
     const pool = resources.use(await mirrorPool(database.connectionString));
+    // channel-fixture's lock has its sequence here, apart from the mirror
+    // leader's in `public`, so only a session lock mints from it.
+    await pool.query('CREATE SCHEMA channel_lock');
     const env = {
       ...worldEnv(database.connectionString, {}),
       TEST_PROMPTS_FILE: promptsFile,
@@ -82,36 +95,37 @@ async function served(signal: AbortSignal) {
       mirror,
       /** The last user text of every prompt the model read, in order. */
       async asked(): Promise<string[]> {
-        return (await readFile(promptsFile, 'utf8'))
-          .split('\n')
-          .filter((line) => line !== '')
-          .map((line) => {
-            const prompt: LanguageModelV4Prompt = JSON.parse(line);
-            return prompt
+        return parsePrompts(await readFile(promptsFile, 'utf8'))
+          .map((prompt) =>
+            prompt
               .filter((message) => message.role === 'user')
               .map((message) =>
                 message.content
                   .flatMap((part) => (part.type === 'text' ? [part.text] : []))
                   .join(''),
-              );
-          })
+              ),
+          )
           .map((texts) => texts.at(-1) ?? '');
       },
       /** Every user text of every prompt the model read. */
       async everAsked(): Promise<string[]> {
-        return (await readFile(promptsFile, 'utf8'))
-          .split('\n')
-          .filter((line) => line !== '')
-          .flatMap((line) => {
-            const prompt: LanguageModelV4Prompt = JSON.parse(line);
-            return prompt.flatMap((message) =>
+        return parsePrompts(await readFile(promptsFile, 'utf8')).flatMap(
+          (prompt) =>
+            prompt.flatMap((message) =>
               message.role === 'user'
                 ? message.content.flatMap((part) =>
                     part.type === 'text' ? [part.text] : [],
                   )
                 : [],
-            );
-          });
+            ),
+        );
+      },
+      /** The last fencing token the channel's session lock minted: one for each time a request took it. */
+      async lastLockToken(): Promise<string | undefined> {
+        const { rows } = await pool.query<{ last_value: string }>(
+          'SELECT last_value FROM channel_lock.zukhruf_mutex_tokens',
+        );
+        return rows.at(0)?.last_value;
       },
       async [Symbol.asyncDispose]() {
         await moved.disposeAsync();
@@ -754,7 +768,9 @@ test('a regenerate through POST /session/:sessionId answers the latest question 
     post(app.origin, sessionId, again, { trigger: 'regenerate-message' }),
     post(app.origin, sessionId, again, { trigger: 'regenerate-message' }),
   ]);
-  const statuses = both.map((response) => response.status).sort();
+  const statuses = both
+    .map((response) => response.status)
+    .toSorted((a, b) => a - b);
   assert.deepEqual(statuses, [202, 409]);
   const [winner] = both.filter((response) => response.status === 202);
   const [loser] = both.filter((response) => response.status === 409);
@@ -846,7 +862,7 @@ test('the session routes list, archive, unarchive, rename and delete a session f
     })
     .parse(await (await get(app.origin, '/info', 'grace')).json());
   const href = (name: string) => {
-    const capability = capabilities[name];
+    const capability = new Map(Object.entries(capabilities)).get(name);
     assert.ok(capability, `capability "${name}" is advertised`);
     return capability.href;
   };
@@ -1560,9 +1576,14 @@ test('archiving a session drops the message queued behind its running turn: its 
     t.signal,
     (status) => status === 'inProgress',
   );
+  const tokenBefore = await app.lastLockToken();
   const queued = post(app.origin, sessionId, userMessage('queued behind'));
-  // The queued POST waits behind the 4 s turn; give it time to reach the channel.
-  await new Promise((resolve) => void setTimeout(resolve, 1_000));
+  // The queued POST finds the 4 s turn running under the session lock, which
+  // the archive then waits for: its token shows that it took the lock.
+  await waitFor(
+    async () => assert.notEqual(await app.lastLockToken(), tokenBefore),
+    { signal: t.signal },
+  );
   const archived = await sessionAction(
     app.origin,
     sessionId,

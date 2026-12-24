@@ -17,8 +17,18 @@ import {
   regenerateMarks,
 } from '@deepagents/eve/regenerate';
 
-import { facts, fixture, settled, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
+import {
+  facts,
+  fixture,
+  parsePrompts,
+  settled,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
+import {
+  eveClient,
+  mirrorPool,
+  openMirror,
+} from '../src/testing/mirror-host.fixture.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
 
@@ -40,7 +50,6 @@ async function sandboxEnv() {
         filters: { label: [`deepagents.sandbox.namespace=${namespace}`] },
       });
       for (const { Id } of containers) {
-        if (Id === undefined) continue;
         await (await client.containers.find(Id))?.remove({ force: true });
       }
     },
@@ -55,10 +64,7 @@ async function recordedPrompts() {
   return {
     path,
     async read(): Promise<LanguageModelV4Prompt[]> {
-      return (await readFile(path, 'utf8'))
-        .split('\n')
-        .filter((line) => line !== '')
-        .map((line): LanguageModelV4Prompt => JSON.parse(line));
+      return parsePrompts(await readFile(path, 'utf8'));
     },
     async [Symbol.asyncDispose]() {
       await directory[Symbol.asyncDispose]();
@@ -174,7 +180,7 @@ test("a regenerate answers again in the same session: the model reads the histor
         turns.map((turn) => turn.status),
         ['completed', 'completed'],
       );
-      assert.equal(latest?.agentTurnId, turns.at(-1)?.turnId);
+      assert.equal(latest.agentTurnId, turns.at(-1)?.turnId);
       return latest;
     },
     { signal: t.signal },
@@ -256,7 +262,7 @@ test("a regenerate answers again in the same session: the model reads the histor
     final.filter((fact) => fact.type === 'interaction.opened').length,
     1,
   );
-  const [beta] = (await prompts.read()).slice(beforeBeta);
+  const beta = (await prompts.read()).at(beforeBeta);
   assert.deepEqual(transcript(beta ?? []), [
     ...transcript(reasked.at(-1) ?? []),
     `assistant: ${after[3]?.[1]}`,
@@ -408,7 +414,7 @@ test("a regenerate whose compaction fails hides nothing: the read keeps the supe
     ),
     ['completed'],
   );
-  const [next] = (await prompts.read()).slice(beforeNext);
+  const next = (await prompts.read()).at(beforeNext);
   const read = await readWhen(['failed', 'completed']);
   assert.deepEqual(transcript(next ?? []), [
     'user: compaction breaks',

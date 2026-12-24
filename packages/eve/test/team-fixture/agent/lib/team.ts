@@ -12,7 +12,7 @@ const env = process.env;
 const pool = new pg.Pool({
   connectionString: env.TEST_WORLD_URL,
   max: 4,
-  application_name: `eve-team-${env.PORT}`,
+  application_name: `eve-team-${env.PORT ?? ''}`,
 });
 
 const mirror = pMemoize(() =>
@@ -20,7 +20,7 @@ const mirror = pMemoize(() =>
     pool,
     client: operatorClient(
       { username: 'test', password: env.TEST_EVE_PASSWORD ?? '' },
-      `http://127.0.0.1:${env.PORT}`,
+      `http://127.0.0.1:${env.PORT ?? ''}`,
     ),
   }),
 );

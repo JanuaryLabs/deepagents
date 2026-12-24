@@ -304,7 +304,7 @@ function opening(
 ): StoppableSandboxEnvironment {
   if (artifact === null) return environment;
   const profile = chat.profile ?? '';
-  const template = artifact.templates[profile];
+  const template = new Map(Object.entries(artifact.templates)).get(profile);
   if (template === undefined) {
     throw new SandboxTemplateNotProvisionedError({
       providerName: 'deepagents',

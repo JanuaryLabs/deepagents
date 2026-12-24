@@ -55,12 +55,14 @@ export class RegenerateMarks {
 
   async superseded(sessionId: string): Promise<SupersededTurn | undefined> {
     await this.#check();
-    const [row] = await this.#database.rows(
-      markRow,
-      `SELECT turn_id FROM ${this.#database.table('eve_regenerate_marks')}
+    const row = (
+      await this.#database.rows(
+        markRow,
+        `SELECT turn_id FROM ${this.#database.table('eve_regenerate_marks')}
         WHERE session_id = $1`,
-      [sessionId],
-    );
+        [sessionId],
+      )
+    ).at(0);
     return row === undefined ? undefined : { turnId: row.turn_id };
   }
 }

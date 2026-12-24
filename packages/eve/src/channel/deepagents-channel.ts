@@ -174,7 +174,7 @@ export function deepagentsChannel(
         {
           cause: {
             code: 'zukhruf/session-turn-stale',
-            detail: `Turn ${error.turnId} is not the latest turn of session ${context.req.param('sessionId')}`,
+            detail: `Turn ${error.turnId} is not the latest turn of session ${context.req.param('sessionId') ?? ''}`,
           },
           error: 'Session turn is stale',
         },
@@ -275,7 +275,7 @@ export function deepagentsChannel(
 
   const handler = (request: Request, args: RouteHandlerArgs) =>
     Promise.resolve(app.fetch(request, { args }));
-  return defineChannel<undefined, void, Record<string, never>>({
+  return defineChannel<undefined, undefined, Record<string, never>>({
     routes: PATHS.flatMap((path) =>
       [GET, HEAD, POST, PUT, PATCH, DELETE].map((method) =>
         method(path, handler),
@@ -344,15 +344,13 @@ function runtimeModel(
 function host(options: DeepagentsChannelOptions): ChannelHost {
   // Once, on the first request; a rejection is not kept, so the next request opens again.
   const opened = pMemoize(async () => {
-    const [mirror, store] = await Promise.all([
-      options.mirror(),
-      new PostgresStore(
-        new PostgresDatabase(new NodePostgresQueryable(options.pool), {
-          schema: options.schema ?? 'public',
-        }),
-        { heartbeatInterval: 5_000, clock: globalThis },
-      ),
-    ]);
+    const mirror = await options.mirror();
+    const store = new PostgresStore(
+      new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+        schema: options.schema ?? 'public',
+      }),
+      { heartbeatInterval: 5_000, clock: globalThis },
+    );
     return { mirror, mutex: new Mutex(store) };
   });
   return {

@@ -10,7 +10,14 @@ import {
   connectionBudget,
 } from '@deepagents/eve/world';
 
-import { facts, fixture, poolMax, send, settled, worldEnv } from './eve-app.ts';
+import {
+  facts,
+  fixture,
+  poolMax,
+  send,
+  settled,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
 
 const build = { env: process.env, skipSandboxPrewarm: true };
 

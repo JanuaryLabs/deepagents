@@ -23,8 +23,12 @@ import {
   TurnNotFoundError,
 } from '@deepagents/sessions';
 
-import { fixture, worldEnv } from './eve-app.ts';
-import { eveClient, mirrorPool, openMirror } from './mirror-host.ts';
+import { fixture, worldEnv } from '../src/testing/eve-app.fixture.ts';
+import {
+  eveClient,
+  mirrorPool,
+  openMirror,
+} from '../src/testing/mirror-host.fixture.ts';
 
 const conversation = { chatId: 'parity-chat', userId: 'parity-user' };
 /** The root agent's name, which the channel gives `register` from eve's `describe()`. */
@@ -88,9 +92,9 @@ function recordedFeed(mirror: SessionMirror) {
 }
 
 /** The data of the session's latest event of `type`, from a fresh full read. */
-async function latest<Type extends string>(
+async function latest(
   session: ClientSession,
-  type: Type,
+  type: string,
 ): Promise<Record<string, unknown>> {
   const events = await Array.fromAsync(
     session.stream({ startIndex: 0, follow: false }),
@@ -430,7 +434,7 @@ test('the mirror neither registers nor reads a deleted chat', async (t) => {
   );
   const tombstones = await PostgresDeletedConversationStore.open({ pool });
   const deleted = { chatId: 'gone-chat', userId: 'erin' };
-  await tombstones.add(deleted.chatId, Date.now());
+  await tombstones.add(deleted.chatId, Date.UTC(2026, 0, 1));
 
   await assert.rejects(
     mirror.register({
@@ -503,13 +507,15 @@ test('the mirror names a session, its agent, its latest turn and each turn by ou
     TurnNotFoundError,
   );
   await assert.rejects(mirror.supersede(chat, 'turn_99'), TurnNotFoundError);
-  for (const call of [
-    () => mirror.session(stranger),
-    () => mirror.turn(stranger, latest.agentTurnId),
-    () => mirror.supersede(stranger, latest.turnId),
-  ]) {
-    await assert.rejects(call, ConversationNotFoundError);
-  }
+  await assert.rejects(mirror.session(stranger), ConversationNotFoundError);
+  await assert.rejects(
+    mirror.turn(stranger, latest.agentTurnId),
+    ConversationNotFoundError,
+  );
+  await assert.rejects(
+    mirror.supersede(stranger, latest.turnId),
+    ConversationNotFoundError,
+  );
 
   // The exchange leaves the read when eve's compaction drops it (the
   // regenerate tests); this agent has no regenerate strategy, so it stays.
@@ -635,15 +641,17 @@ test('the mirror lists, renames, archives and unarchives a root session with its
     { type: 'unarchived', conversation: child },
   ]);
 
-  for (const call of [
-    () => mirror.rename(stranger, 'Mine'),
-    () => mirror.archive(stranger),
-    () => mirror.unarchive(stranger),
-    () => mirror.rename(child, 'A subagent'),
-    () => mirror.archive(child),
-  ]) {
-    await assert.rejects(call, ConversationNotFoundError);
-  }
+  await assert.rejects(
+    mirror.rename(stranger, 'Mine'),
+    ConversationNotFoundError,
+  );
+  await assert.rejects(mirror.archive(stranger), ConversationNotFoundError);
+  await assert.rejects(mirror.unarchive(stranger), ConversationNotFoundError);
+  await assert.rejects(
+    mirror.rename(child, 'A subagent'),
+    ConversationNotFoundError,
+  );
+  await assert.rejects(mirror.archive(child), ConversationNotFoundError);
 });
 
 test('the mirror deletes a root session with its subagents: their chats go, their ids are refused, and the feed announces each', async (t) => {
@@ -693,29 +701,33 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
   ]);
   const store = await PostgresContextStore.open({ pool });
   const tombstones = await PostgresDeletedConversationStore.open({ pool });
-  for (const member of [root, child]) {
-    assert.equal(await store.getChat(member.chatId), undefined);
-    assert.equal(await tombstones.has(member.chatId), true);
-  }
+  assert.equal(await store.getChat(root.chatId), undefined);
+  assert.equal(await tombstones.has(root.chatId), true);
+  assert.equal(await store.getChat(child.chatId), undefined);
+  assert.equal(await tombstones.has(child.chatId), true);
   assert.deepEqual(
     await mirror.history(root.userId, { archived: false, agentName }),
     [],
   );
-  for (const call of [
-    () => mirror.read(root),
-    () => mirror.read(child),
-    () => mirror.session(root),
-    () => mirror.turn(root, turn.agentTurnId),
-    () => mirror.rename(root, 'Gone'),
-    () => mirror.archive(root),
-    () => mirror.unarchive(root),
-    () => mirror.supersede(root, turn.turnId),
-    () => mirror.delete(root),
-    () =>
-      mirror.register({ sessionId: session.id, conversation: root, agentName }),
-  ]) {
-    await assert.rejects(call, ConversationNotFoundError);
-  }
+  await assert.rejects(mirror.read(root), ConversationNotFoundError);
+  await assert.rejects(mirror.read(child), ConversationNotFoundError);
+  await assert.rejects(mirror.session(root), ConversationNotFoundError);
+  await assert.rejects(
+    mirror.turn(root, turn.agentTurnId),
+    ConversationNotFoundError,
+  );
+  await assert.rejects(mirror.rename(root, 'Gone'), ConversationNotFoundError);
+  await assert.rejects(mirror.archive(root), ConversationNotFoundError);
+  await assert.rejects(mirror.unarchive(root), ConversationNotFoundError);
+  await assert.rejects(
+    mirror.supersede(root, turn.turnId),
+    ConversationNotFoundError,
+  );
+  await assert.rejects(mirror.delete(root), ConversationNotFoundError);
+  await assert.rejects(
+    mirror.register({ sessionId: session.id, conversation: root, agentName }),
+    ConversationNotFoundError,
+  );
 });
 
 test('the mirror renames and archives a root registered before its first send, and mirroring the send keeps both', async (t) => {

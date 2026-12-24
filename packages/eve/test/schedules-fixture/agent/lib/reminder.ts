@@ -8,7 +8,7 @@ import { GET, defineChannel } from 'eve/channels';
  */
 export const reminder = defineChannel<
   undefined,
-  void,
+  undefined,
   { readonly address: string }
 >({
   routes: [

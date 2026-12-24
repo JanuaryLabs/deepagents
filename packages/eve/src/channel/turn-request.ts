@@ -55,7 +55,7 @@ export async function turnRequest(
       message: 'Invalid message',
       cause: { code: 'api/validation-failed', detail: result.error.message },
     });
-  const [message] = result.data;
+  const message = result.data.at(0);
   if (message === undefined || message.role === 'system')
     throw new HTTPException(400, {
       message: 'Invalid message',

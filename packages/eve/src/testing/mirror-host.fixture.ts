@@ -7,7 +7,7 @@ import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { regenerateMarksDeclaration } from '@deepagents/eve/regenerate';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 
-import { credentials } from './eve-app.ts';
+import { credentials } from './eve-app.fixture.ts';
 
 /**
  * How the eve tests reach the mirror from the test process: the tables

@@ -4,11 +4,15 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { z } from 'zod';
 
+import { isRecord } from '@deepagents/context';
 import {
   type ChannelMessageMetadata,
   toUIMessageStream,
 } from '@deepagents/eve/channel';
+
+const sessionEvent = z.custom<SessionEvent>(isRecord);
 
 /**
  * Each fixture is one session's whole event stream, read back with
@@ -23,10 +27,12 @@ async function recorded(name: string): Promise<SessionEvent[]> {
   return text
     .trim()
     .split('\n')
-    .map((line): SessionEvent => JSON.parse(line));
+    .map((line) => sessionEvent.parse(JSON.parse(line)));
 }
 
 type ChannelMessage = UIMessage<ChannelMessageMetadata>;
+
+const channelMessage = z.custom<ChannelMessage>(isRecord);
 
 /** The messages a client rebuilds from the stream, as useChat does, each as the wire holds it. */
 async function rebuild(
@@ -43,7 +49,7 @@ async function rebuild(
       message: structuredClone(message),
       terminateOnError: true,
     }),
-    (snapshot): ChannelMessage => JSON.parse(JSON.stringify(snapshot)),
+    (snapshot) => channelMessage.parse(JSON.parse(JSON.stringify(snapshot))),
   );
 }
 
