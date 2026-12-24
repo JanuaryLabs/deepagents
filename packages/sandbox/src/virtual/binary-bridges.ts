@@ -45,11 +45,11 @@ export function createBinaryBridges(
     return defineCommand(name, async (args, ctx) => {
       // Validate args against pattern if specified
       if (allowedArgs) {
-        const invalidArg = args.find((arg) => !allowedArgs.test(arg));
-        if (invalidArg !== undefined && invalidArg !== '') {
+        const invalidIndex = args.findIndex((arg) => !allowedArgs.test(arg));
+        if (invalidIndex !== -1) {
           return {
             stdout: '',
-            stderr: `${name}: argument '${invalidArg}' not allowed by security policy`,
+            stderr: `${name}: argument '${args[invalidIndex]}' not allowed by security policy`,
             exitCode: 1,
           };
         }
@@ -177,7 +177,7 @@ function mapToRealPath(fs: unknown, cwd: string): string | null {
     typeof fs.toRealPath === 'function'
   ) {
     // OverlayFs - use toRealPath for proper path mapping
-    const real: unknown = fs.toRealPath(cwd);
+    const real: unknown = Reflect.apply(fs.toRealPath, fs, [cwd]);
     return typeof real === 'string' ? real : null;
   }
   return null;

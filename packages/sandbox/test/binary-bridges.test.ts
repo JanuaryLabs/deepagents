@@ -1,6 +1,6 @@
+import { describe, it } from '@zukhruf/parameterized-test';
 import { Bash, ReadWriteFs } from 'just-bash';
-import assert from 'node:assert';
-import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
 
 import { createBinaryBridges } from '@deepagents/sandbox/virtual';
 
@@ -60,17 +60,14 @@ describe('createBinaryBridges', () => {
     it('returns array of CustomCommand objects with execute function', () => {
       const bridges = createBinaryBridges('echo');
       const cmd = bridges[0];
-      assert.ok(cmd);
       assert.strictEqual(typeof cmd.name, 'string');
       assert.strictEqual('load' in cmd, false);
-      assert.strictEqual('execute' in cmd, true);
-      if ('execute' in cmd) {
-        assert.strictEqual(typeof cmd.execute, 'function');
-      }
+      assert.ok('execute' in cmd);
+      assert.strictEqual(typeof cmd.execute, 'function');
     });
   });
 
-  describe('argument validation (allowedArgs)', async () => {
+  describe('argument validation (allowedArgs)', () => {
     it('allows args matching the regex', async () => {
       const bash = new Bash({
         fs: new ReadWriteFs({ root: process.cwd() }),
@@ -123,6 +120,69 @@ describe('createBinaryBridges', () => {
       const result = await bash.exec('echo unsafe');
       assert.match(result.stderr, /not allowed by security policy/);
       assert.match(result.stderr, /unsafe/);
+    });
+
+    void it.each(
+      [
+        { command: "echo '' bad", refused: '' },
+        { command: "echo bad ''", refused: 'bad' },
+        { command: "echo ''", refused: '' },
+      ],
+      ({ command, refused }) =>
+        it(`refuses ${command} when the policy matches only hello`, async () => {
+          const bash = new Bash({
+            fs: new ReadWriteFs({ root: process.cwd() }),
+            customCommands: createBinaryBridges({
+              name: 'echo',
+              allowedArgs: /^hello$/,
+            }),
+          });
+
+          const { stdout, stderr, exitCode } = await bash.exec(command);
+
+          assert.deepStrictEqual(
+            { stdout, stderr, exitCode },
+            {
+              stdout: '',
+              stderr: `echo: argument '${refused}' not allowed by security policy`,
+              exitCode: 1,
+            },
+          );
+        }),
+    );
+
+    it('runs an empty argument that the policy matches', async () => {
+      const bash = new Bash({
+        fs: new ReadWriteFs({ root: process.cwd() }),
+        customCommands: createBinaryBridges({
+          name: 'echo',
+          allowedArgs: /^(hello)?$/,
+        }),
+      });
+
+      const { stdout, exitCode } = await bash.exec("echo '' hello");
+
+      assert.deepStrictEqual(
+        { stdout, exitCode },
+        { stdout: ' hello', exitCode: 0 },
+      );
+    });
+
+    it('runs a lone argument that the policy matches', async () => {
+      const bash = new Bash({
+        fs: new ReadWriteFs({ root: process.cwd() }),
+        customCommands: createBinaryBridges({
+          name: 'echo',
+          allowedArgs: /^hello$/,
+        }),
+      });
+
+      const { stdout, exitCode } = await bash.exec('echo hello');
+
+      assert.deepStrictEqual(
+        { stdout, exitCode },
+        { stdout: 'hello', exitCode: 0 },
+      );
     });
   });
 });
@@ -357,7 +417,7 @@ describe('error handling', () => {
 
     // Run node with a file that doesn't exist - produces stderr
     const result = await bash.exec('node nonexistent_file_xyz.js');
-    assert.ok(result.exitCode !== 0);
+    assert.notStrictEqual(result.exitCode, 0);
     assert.ok(result.stderr.length > 0, 'stderr should not be empty');
   });
 
