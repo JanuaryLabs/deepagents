@@ -77,7 +77,6 @@
   },
   "devDependencies": {
     "@zukhruf/fs": "^0.8.674",
-    "daisyui": "^5.6.18",
-    "tsx": "^4.23.1"
+    "daisyui": "^5.6.18"
   }
 }

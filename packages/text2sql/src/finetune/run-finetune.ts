@@ -3,7 +3,7 @@
  * Uses an isolated virtual environment - no global Python pollution.
  *
  * Usage:
- *   npx tsx packages/text2sql/src/finetune/run-finetune.ts [options]
+ *   node packages/text2sql/src/finetune/run-finetune.ts [options]
  *
  * Options:
  *   --epochs <n>        Number of training epochs (default: 3)
@@ -209,7 +209,7 @@ Uses an isolated virtual environment at:
   ${VENV_DIR}
 
 Usage:
-  npx tsx run-finetune.ts [options]
+  node run-finetune.ts [options]
 
 Options:
   -e, --epochs <n>        Number of training epochs (default: 3)
@@ -231,16 +231,16 @@ Prerequisites:
 
 Examples:
   # Train with synthetic data from syntheize.ts
-  npx tsx run-finetune.ts --input training-data.jsonl
+  node run-finetune.ts --input training-data.jsonl
 
   # Quick test with 100 samples
-  npx tsx run-finetune.ts --input training-data.jsonl --max-samples 100 --epochs 1
+  node run-finetune.ts --input training-data.jsonl --max-samples 100 --epochs 1
 
   # Full training with HuggingFace dataset
-  npx tsx run-finetune.ts --use-hf --epochs 3
+  node run-finetune.ts --use-hf --epochs 3
 
   # Custom model and output
-  npx tsx run-finetune.ts --model Qwen/Qwen3-1.7B --output-dir ./my-sql-model
+  node run-finetune.ts --model Qwen/Qwen3-1.7B --output-dir ./my-sql-model
 
 Output:
   The script outputs both HuggingFace and GGUF formats:
