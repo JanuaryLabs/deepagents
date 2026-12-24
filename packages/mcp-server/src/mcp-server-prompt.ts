@@ -8,16 +8,11 @@ import type {
 import type { Answer } from './mcp-answer.ts';
 import type { McpHandlerExtra } from './mcp-handler-extra.ts';
 import { type PrimitiveConfig, describeTo } from './mcp-primitive-config.ts';
-import type { Input, Schema } from './mcp-schema.ts';
+import type { Input, RequiredSchema, Schema } from './mcp-schema.ts';
 import {
   type McpRegistration,
   McpServerPrimitive,
 } from './mcp-server-primitive.ts';
-
-/** Type arguments that name a schema make `argsSchema` required. `PromptConfig` keeps its optional field too, because `A` is inferred from it. */
-type RequiredArgsSchema<A extends Schema> = undefined extends A
-  ? unknown
-  : { argsSchema: A };
 
 /** The SDK does not export its prompt config, so it comes from `registerPrompt`, without the fields the class types itself. */
 type SdkPromptConfig = Omit<
@@ -36,13 +31,14 @@ type PromptConfig<
       args: Input<A>,
       extra: McpHandlerExtra<Admitted>,
     ) => Answer<GetPromptResult>;
-  } & RequiredArgsSchema<A>;
+  } & RequiredSchema<'argsSchema', A>;
 
 /**
  * Binds a handler to the request's context. The SDK gives a handler what its
  * `argsSchema` parsed, but here the schema is a type parameter, for which its
  * callback type stays unresolved. The two signatures say that link, as
- * `handlerFor` in mcp-server-tool.ts does for a tool.
+ * `handlerFor` in mcp-server-tool.ts does for a tool: mirror each change
+ * there, until a third place needs it (backlog #10243).
  */
 function handlerFor<Admitted, A extends Schema>(
   handler: (
@@ -84,9 +80,10 @@ export class McpServerPrompt<
     if (!access(context)) {
       return undefined;
     }
-    const run = handlerFor<Admitted, A>(handler, context);
+    const bound = handlerFor<Admitted, A>(handler, context);
     const config = { ...sdk, description: describeTo(context, description) };
-    return (server) => {
+    return (server, wrap) => {
+      const run = wrap(bound);
       if (argsSchema === undefined) {
         server.registerPrompt(name, config, (mcp) => run(undefined, mcp));
       } else {

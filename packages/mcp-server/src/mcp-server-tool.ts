@@ -9,16 +9,11 @@ import type {
 import type { Answer } from './mcp-answer.ts';
 import type { McpHandlerExtra } from './mcp-handler-extra.ts';
 import { type PrimitiveConfig, describeTo } from './mcp-primitive-config.ts';
-import type { Input, Schema } from './mcp-schema.ts';
+import type { Input, RequiredSchema, Schema } from './mcp-schema.ts';
 import {
   type McpRegistration,
   McpServerPrimitive,
 } from './mcp-server-primitive.ts';
-
-/** Type arguments that name an input schema make `inputSchema` required. `ToolConfig` keeps its optional field too, because `I` is inferred from it. */
-type RequiredInputSchema<I extends Schema> = undefined extends I
-  ? unknown
-  : { inputSchema: I };
 
 /** The SDK does not export its tool config, so it comes from `registerTool`, without the fields the class types itself. */
 type SdkToolConfig = Omit<
@@ -39,13 +34,16 @@ type ToolConfig<
       input: Input<I>,
       extra: McpHandlerExtra<Admitted>,
     ) => Answer<ToolResultFor<O>>;
-  } & RequiredInputSchema<I>;
+  } & RequiredSchema<'inputSchema', I> &
+  RequiredSchema<'outputSchema', O>;
 
 /**
  * Binds a handler to the request's context. The SDK gives a handler what its
  * `inputSchema` parsed and checks the result against its `outputSchema`, but
  * here both schemas are type parameters, for which its callback type stays
- * unresolved. The two signatures say that link.
+ * unresolved. The two signatures say that link. `handlerFor` in
+ * mcp-server-prompt.ts is a copy of this one: mirror each change there, until
+ * a third place needs it (backlog #10243).
  */
 function handlerFor<Admitted, I extends Schema, O extends Schema>(
   handler: (
@@ -88,12 +86,13 @@ export class McpServerTool<
     if (!access(context)) {
       return undefined;
     }
-    const run = handlerFor<Admitted, I, O>(handler, context);
+    const bound = handlerFor<Admitted, I, O>(handler, context);
     const config = {
       ...sdk,
       description: describeTo(context, description),
     };
-    return (server) => {
+    return (server, wrap) => {
+      const run = wrap(bound);
       if (inputSchema === undefined) {
         server.registerTool<StandardSchemaWithJSON>(name, config, (mcp) =>
           run(undefined, mcp),

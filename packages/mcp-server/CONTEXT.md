@@ -13,8 +13,8 @@
 - **Set of primitives** (`McpServerPrimitives`): all the primitives of one server, built once at module scope. It refuses duplicates.
 - **Registration** (`registerAll`): putting on one server the primitives that one request context is admitted to. It happens before the server connects.
 - **Operation** (`McpOperation`): one run of a handler, as an observer is told of it: the kind and the registered name. A call that the SDK answers without the handler is not an operation.
-- **Observer** (`McpObserver`): a function the host gives the set in `observe`. It is called with the operation when a handler is about to run, and returns the function that is called when the handler has settled. It never gets the input, the result or the request context. Nothing it returns or throws reaches the client.
-- **Observer failure** (`McpObserverFailedWarning`): what an observer threw, or what the promise of its end function rejected with. The call goes on without that observer. The package emits the failure as a Node process warning; `cause` is the thrown value, `detail` names the operation.
+- **Observer** (`McpObserver`): a function the host gives the set in `observe`. It is called with the operation when a handler is about to run, and returns the function that is called when the handler has settled. The observer is synchronous; the function it returns may be asynchronous. It never gets the input, the result or the request context. Nothing it returns or throws reaches the client.
+- **Observer failure** (`McpObserverFailedWarning`): what an observer threw, what the promise of its end function rejected with, or an asynchronous observer that a host without types passed. The call goes on without that observer. The package emits the failure as a Node process warning; `cause` is the failure, `detail` names the operation.
 - **Outcome** (`McpOperationEnd['outcome']`): what the handler did. It does not say what the client got.
   - `success`: the handler returned.
   - `tool_error`: a tool's handler returned `isError: true`.

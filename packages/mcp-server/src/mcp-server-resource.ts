@@ -1,6 +1,7 @@
 import type {
   McpServer,
   ReadResourceResult,
+  ServerContext,
 } from '@modelcontextprotocol/server';
 
 import type { Answer } from './mcp-answer.ts';
@@ -51,10 +52,11 @@ export class McpServerResource<
       return undefined;
     }
     const config = { ...sdk, description: describeTo(context, description) };
-    return (server) => {
-      server.registerResource(name, uri, config, (url, mcp) =>
+    return (server, wrap) => {
+      const run = wrap((url: URL, mcp: ServerContext) =>
         handler(url, { context, mcp }),
       );
+      server.registerResource(name, uri, config, run);
     };
   };
 

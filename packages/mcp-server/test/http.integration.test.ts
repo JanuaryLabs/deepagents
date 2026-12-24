@@ -191,19 +191,55 @@ describe('over createMcpHandler', () => {
     assert.deepStrictEqual(refused, { tools: [], ...hint });
   });
 
-  it('keeps a tool with a scopeChallenge in the list and answers its call with HTTP 403 without the scope', async () => {
+  it('keeps a primitive of each kind with a scopeChallenge in its list, and answers its use without the scope with HTTP 403 and no report', async () => {
     await using resources = new AsyncDisposableStack();
-    const closedFor: string[] = [];
+    const ranFor: string[] = [];
+    const reports: string[] = [];
+    const scopeChallenge = requireScopes('tickets:write');
     const closeTicket = new McpServerTool({
       name: 'close_ticket',
       access: signedIn,
-      scopeChallenge: requireScopes('tickets:write'),
+      scopeChallenge,
       handler: (_input, { context }) => {
-        closedFor.push(context.email);
+        ranFor.push(context.email);
         return { content: [{ type: 'text', text: 'closed' }] };
       },
     });
-    const primitives = new McpServerPrimitives([closeTicket]);
+    const explainClosing = new McpServerPrompt({
+      name: 'explain_closing',
+      access: signedIn,
+      scopeChallenge,
+      handler: (_args, { context }) => {
+        ranFor.push(context.email);
+        return { messages: [] };
+      },
+    });
+    const auditLog = new McpServerResource({
+      name: 'audit_log',
+      uri: 'support://audit-log',
+      access: signedIn,
+      scopeChallenge,
+      handler: (_uri, { context }) => {
+        ranFor.push(context.email);
+        return { contents: [] };
+      },
+    });
+    const primitives = new McpServerPrimitives(
+      [closeTicket, explainClosing, auditLog],
+      {
+        observe: {
+          clock: globalThis,
+          observers: [
+            ({ name }) => {
+              reports.push(`${name} start`);
+              return ({ outcome }) => {
+                reports.push(`${name} ${outcome}`);
+              };
+            },
+          ],
+        },
+      },
+    );
     const handler = createMcpHandler(
       ({ authInfo }) => {
         assert.ok(authInfo);
@@ -239,22 +275,61 @@ describe('over createMcpHandler', () => {
     const writer = await signIn('writer@example.test', ['tickets:write']);
 
     const { tools } = await reader.client.listTools();
-    await assert.rejects(reader.client.callTool({ name: 'close_ticket' }), {
-      name: 'InsufficientScopeError',
-    });
+    const { prompts } = await reader.client.listPrompts();
+    const listed = await reader.client.listResources();
+    const listResponses = reader.responses.length;
+    const refusal = { name: 'InsufficientScopeError' };
+    await assert.rejects(
+      reader.client.callTool({ name: 'close_ticket' }),
+      refusal,
+    );
+    await assert.rejects(
+      reader.client.getPrompt({ name: 'explain_closing' }),
+      refusal,
+    );
+    await assert.rejects(
+      reader.client.readResource({ uri: 'support://audit-log' }),
+      refusal,
+    );
+    const reportsOfRefusedCalls = reports.length;
     const closed = await writer.client.callTool({ name: 'close_ticket' });
+    await writer.client.getPrompt({ name: 'explain_closing' });
+    await writer.client.readResource({ uri: 'support://audit-log' });
 
     assert.deepStrictEqual(
       tools.map(({ name }) => name),
       ['close_ticket'],
     );
-    const refusal = reader.responses.at(-1);
-    assert.equal(refusal?.status, 403);
-    assert.match(
-      refusal.headers.get('www-authenticate') ?? '',
-      /insufficient_scope.*tickets:write/,
+    assert.deepStrictEqual(
+      prompts.map(({ name }) => name),
+      ['explain_closing'],
     );
+    assert.deepStrictEqual(
+      listed.resources.map(({ name }) => name),
+      ['audit_log'],
+    );
+    const refusals = reader.responses.slice(listResponses);
+    assert.deepStrictEqual(
+      refusals.map(({ status }) => status),
+      [403, 403, 403],
+    );
+    for (const { headers } of refusals) {
+      assert.match(
+        headers.get('www-authenticate') ?? '',
+        /insufficient_scope.*tickets:write/,
+      );
+    }
+    assert.equal(reportsOfRefusedCalls, 0);
+    assert.deepStrictEqual(reports, [
+      'close_ticket start',
+      'close_ticket success',
+      'explain_closing start',
+      'explain_closing success',
+      'audit_log start',
+      'audit_log success',
+    ]);
     assert.deepStrictEqual(closed.content, [{ type: 'text', text: 'closed' }]);
-    assert.deepStrictEqual(closedFor, ['writer@example.test']);
+    const writerEmail = 'writer@example.test';
+    assert.deepStrictEqual(ranFor, [writerEmail, writerEmail, writerEmail]);
   });
 });

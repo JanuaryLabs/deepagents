@@ -85,14 +85,22 @@ The host gives the set observers, and the package calls them around each handler
 import type { Clock } from '@zukhruf/async';
 
 /** One run of a handler. */
-export type McpOperation = { kind: 'tool' | 'prompt' | 'resource'; name: string };
+export type McpOperation = {
+  readonly kind: 'tool' | 'prompt' | 'resource';
+  readonly name: string;
+};
 
 export type McpOperationEnd =
-  | { outcome: 'success' | 'tool_error' | 'input_required'; durationMs: number }
-  | { outcome: 'error'; error: unknown; durationMs: number };
+  | {
+      readonly outcome: 'success' | 'tool_error' | 'input_required';
+      readonly durationMs: number;
+    }
+  | { readonly outcome: 'error'; readonly error: unknown; readonly durationMs: number };
 
 /** Called when a handler is about to run; the function it returns is called when the handler has settled. */
-export type McpObserver = (operation: McpOperation) => (end: McpOperationEnd) => void;
+export type McpObserver = (
+  operation: McpOperation,
+) => (end: McpOperationEnd) => void | Promise<void>;
 
 /** An observer failed, and the call went on without it. `cause` is what the observer threw. */
 export class McpObserverFailedWarning extends Error {
@@ -111,6 +119,9 @@ new McpServerPrimitives(primitives, {
 - The thrown value is given because it is lost otherwise: the SDK keeps only its message ([mcp.ts](https://github.com/modelcontextprotocol/typescript-sdk/blob/09a097deb995baa66467bf044d21b62c1f9a0eef/packages/server/src/server/mcp.ts#L367)). nitro-mcp-toolkit gives it too. It is the same object that the SDK reads next, so a host must not change it: an observer that set `error.message` changed what the client got, for a tool and for a prompt (probed). Nothing an observer returns or throws reaches the client.
 - The clock is required with `observe`. A library that measures time takes the clock from its caller: `globalThis` in production, a fake clock in a test. The time starts after the observers were told, so it is the handler's alone.
 - A failing observer is contained. The package catches what an observer throws, at the start and at the end, and what the promise of an end function rejects with. The handler runs, and the client gets the handler's own result or error. The other observers still get their start and their end; one that threw at the start gave no end function, so it gets no end. Both leaders with a read-only observer do this: nitro-mcp-toolkit catches and logs it ([observe.ts](https://github.com/nuxt-modules/mcp-toolkit/blob/3b42aad3a795b911f16c7069163c3151b0c64974/packages/nitro-mcp-toolkit/src/runtime/observe.ts#L289)), and mcp-use says "Throwing is logged and does not fail the request" ([server.ts](https://github.com/mcp-use/mcp-use/blob/d514bd712f78d0d6d06e433943a708991141a1ce/libraries/typescript/packages/server/src/server.ts#L1067)).
+- The end function may return a promise, and its type says so, as nitro-mcp-toolkit's `end` does. With `void` alone, a host whose lint has `strict-void-return` could not write an asynchronous end function.
+- The start is synchronous. An `async` observer does not compile, but a host without types can pass one. Its promise is not kept as the end function. The package emits what it rejects with as the warning, or a `TypeError` when it fulfils, and the call goes on. nitro-mcp-toolkit contains its start hook too.
+- All observers of a run get the same operation and the same end. Their fields are `readonly`, so that no observer changes what the next one reads.
 - The failure is not hidden. The package has no logger and writes nothing to the console, so it calls `process.emitWarning` with an `McpObserverFailedWarning`, one for each failure. The class has the form that zukhruf's root ADR 0011 rules for a package warning ("A package warning is an instance of its own class, which the package exports") and that this repo follows, as `ScheduleClockWarning` in `@deepagents/eve` does: it extends `Error` with no shared base, and has its own `name`, a literal `code`, the kind and the name as `detail`, and what the observer threw as `cause`. A host listens with `process.on('warning', …)`.
 - Without `observe`, a handler is wrapped only to pass it `{ context, mcp }`.
 
@@ -151,8 +162,10 @@ All four were probed on the prototype. nitro-mcp-toolkit documents the first lim
 - An observer reports what the handler did, not what the client got. A result that the SDK refuses reads `success`. A handler that asks for input from a client without that capability reads `input_required`, and the client gets an error (probed).
 - One use of a tool that asks the user is two reports, `input_required` and then `success`, on a 2026-07-28 client and on a long-lived 2025-11-25 connection (both probed). The handler runs twice in both. Over stateless HTTP on 2025-11-25 there is `input_required` alone (probed).
 - A call that the client cancels has no outcome of its own. A handler that rejects when the signal aborts reads `error`, and nothing is sent to the client (probed).
-- An observer that fails costs its own report and nothing else. Probed on the prototype with a tool, a prompt and a resource, in memory and on both eras over HTTP: the client got the same bytes as without it, the observers before and after it got one start and one end each, one warning came with the thrown value as its `cause`, and the process went on. It stays in the README's [Open](../../README.md#open) table until the built package shows it.
+- An observer that fails costs its own report and nothing else. The built package's tests show it with a tool, a prompt and a resource, in memory and on both eras over HTTP (`test/observer-failure.integration.test.ts`): the client gets the same bytes as without it, the observers before and after it get one start and one end each, one warning comes with the thrown value as its `cause`, and the process goes on.
+- The warning's message ends with the `message` of an `Error`, without its class name, and with the string form of any other value.
+- An observer can throw a value that `String()` cannot convert, such as `Object.create(null)`. The warning's message then has the text of `util.inspect` with `customInspect: false`, which runs no code of the value, so building the warning does not throw.
 - Without a listener, Node prints each warning to stderr, unless the process runs with `--no-warnings`. An observer that fails on every call gives one warning for every call.
 - The package does not wait for an end function that returns a promise (probed). The client has its answer first, and a later rejection becomes the same warning.
 - An item that the host registers on the server without the package gives no report.
-- With one listener that only counted, a wrap added 0.25 µs to a bare call at the median (the last row under Overhead). The two clock reads were not in that measurement, and the whole package was not timed. That is in the README's [Open](../../README.md#open) table too.
+- With one listener that only counted, a wrap added 0.25 µs to a bare call at the median (the last row under Overhead). The two clock reads were not in that measurement, and the whole package was not timed. That is in the README's [Open](../../README.md#open) table.

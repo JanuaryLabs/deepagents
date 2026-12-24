@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 
 import { McpDuplicatePrimitiveError } from './mcp-duplicate-primitive-error.ts';
+import { type Observe, observed, unobserved } from './mcp-observed-handler.ts';
 import type { McpServerPrimitive } from './mcp-server-primitive.ts';
 import { McpServerResource } from './mcp-server-resource.ts';
 
@@ -14,14 +15,18 @@ import { McpServerResource } from './mcp-server-resource.ts';
  */
 export class McpServerPrimitives<in Context> {
   readonly #primitives: readonly McpServerPrimitive<Context>[];
+  readonly #observe: Observe | undefined;
 
-  constructor(primitives: readonly McpServerPrimitive<Context>[]) {
+  constructor(
+    primitives: readonly McpServerPrimitive<Context>[],
+    { observe }: { observe?: Observe } = {},
+  ) {
     const names = {
       tool: new Set<string>(),
       prompt: new Set<string>(),
       resource: new Set<string>(),
     };
-    const uris = new Set<string>();
+    const resources = new Map<string, { name: string; uri: string }>();
     for (const primitive of primitives) {
       const { kind, name } = primitive;
       if (names[kind].has(name)) {
@@ -29,14 +34,20 @@ export class McpServerPrimitives<in Context> {
       }
       names[kind].add(name);
       if (primitive instanceof McpServerResource) {
-        const uri = new URL(primitive.uri).href;
-        if (uris.has(uri)) {
-          throw new McpDuplicatePrimitiveError({ kind: 'resource', uri });
+        const { uri } = primitive;
+        const { href } = new URL(uri);
+        const first = resources.get(href);
+        if (first !== undefined) {
+          throw new McpDuplicatePrimitiveError({
+            href,
+            resources: [first, { name, uri }],
+          });
         }
-        uris.add(uri);
+        resources.set(href, { name, uri });
       }
     }
     this.#primitives = [...primitives];
+    this.#observe = observe;
   }
 
   /** Registers on this server what this context is admitted to. Call it before the server connects. */
@@ -59,8 +70,13 @@ export class McpServerPrimitives<in Context> {
         admissionsOfKind[0].primitive.registerPlaceholder(server);
       }
     }
-    for (const { register } of admissions) {
-      register?.(server);
+    const observe = this.#observe;
+    for (const { primitive, register } of admissions) {
+      const { kind, name } = primitive;
+      register?.(
+        server,
+        observe === undefined ? unobserved : observed(observe, { kind, name }),
+      );
     }
   }
 }

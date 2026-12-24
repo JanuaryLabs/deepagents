@@ -13,6 +13,8 @@ import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 
 import {
+  type McpObserver,
+  type McpServerPrimitive,
   McpServerPrimitives,
   McpServerPrompt,
   McpServerResource,
@@ -142,10 +144,64 @@ describe('registerAll', () => {
       },
       handler: () => ({ content: [] }),
     });
+    const replyToTicket = new McpServerPrompt({
+      name: 'reply_to_ticket',
+      access: (context: Context): context is Context => {
+        runs.push('reply_to_ticket');
+        return signedIn(context);
+      },
+      description: () => {
+        runs.push('describe reply_to_ticket');
+        return 'Reply to a ticket.';
+      },
+      handler: () => ({ messages: [] }),
+    });
+    const escalate = new McpServerPrompt({
+      name: 'escalate',
+      access: (context: Context): context is StaffContext => {
+        runs.push('escalate');
+        return staff(context);
+      },
+      description: () => {
+        runs.push('describe escalate');
+        return 'Escalate a ticket.';
+      },
+      handler: () => ({ messages: [] }),
+    });
+    const openingHours = new McpServerResource({
+      name: 'opening_hours',
+      uri: 'support://opening-hours',
+      access: (context: Context): context is Context => {
+        runs.push('opening_hours');
+        return signedIn(context);
+      },
+      description: () => {
+        runs.push('describe opening_hours');
+        return 'When support is open.';
+      },
+      handler: () => ({ contents: [] }),
+    });
+    const onCall = new McpServerResource({
+      name: 'on_call',
+      uri: 'support://on-call',
+      access: (context: Context): context is StaffContext => {
+        runs.push('on_call');
+        return staff(context);
+      },
+      description: () => {
+        runs.push('describe on_call');
+        return 'Who is on call.';
+      },
+      handler: () => ({ contents: [] }),
+    });
     const primitives = new McpServerPrimitives([
       listTickets,
       findTicket,
       closeTicket,
+      replyToTicket,
+      escalate,
+      openingHours,
+      onCall,
     ]);
     const server = new McpServer({ name: 'support', version: '1.0.0' });
     const client = new Client({ name: 'host', version: '1.0.0' });
@@ -160,13 +216,25 @@ describe('registerAll', () => {
     await client.connect(clientSide);
     const { tools } = await client.listTools();
     await client.callTool({ name: 'find_ticket' });
+    const { prompts } = await client.listPrompts();
+    await client.getPrompt({ name: 'reply_to_ticket' });
+    const listed = await client.listResources();
+    await client.readResource({ uri: 'support://opening-hours' });
 
     assert.equal(tools.length, 2);
+    assert.equal(prompts.length, 1);
+    assert.equal(listed.resources.length, 1);
     assert.deepStrictEqual(runs.toSorted(), [
       'close_ticket',
       'describe find_ticket',
+      'describe opening_hours',
+      'describe reply_to_ticket',
+      'escalate',
       'find_ticket',
       'list_tickets',
+      'on_call',
+      'opening_hours',
+      'reply_to_ticket',
     ]);
   });
 
@@ -347,7 +415,7 @@ describe('registerAll', () => {
     assert.deepStrictEqual(nothingHeld, {});
   });
 
-  it("serves two sets on one server, and lets the SDK's own error through for a name the server has", async () => {
+  it("serves two sets on one server, reports each run to its own set's observers, and lets the SDK's own error through for a name or a URI the server has", async () => {
     await using resources = new AsyncDisposableStack();
     const tool = (name: string) =>
       new McpServerTool({
@@ -355,11 +423,46 @@ describe('registerAll', () => {
         access: signedIn,
         handler: () => ({ content: [{ type: 'text', text: `ran ${name}` }] }),
       });
+    const prompt = (name: string) =>
+      new McpServerPrompt({
+        name,
+        access: signedIn,
+        handler: () => ({ messages: [] }),
+      });
+    const resource = (name: string, uri: string) =>
+      new McpServerResource({
+        name,
+        uri,
+        access: signedIn,
+        handler: () => ({ contents: [] }),
+      });
+    const observeInto = (reports: string[]) => {
+      const observer: McpObserver =
+        ({ kind, name }) =>
+        ({ outcome }) => {
+          reports.push(`${kind} ${name} ${outcome}`);
+        };
+      return { observe: { clock: globalThis, observers: [observer] } };
+    };
     const agent = { email: 'agent@example.test', staff: true };
-    const tickets = new McpServerPrimitives([tool('find_ticket')]);
-    const invoices = new McpServerPrimitives([tool('find_invoice')]);
-    const ticketsAgain = new McpServerPrimitives([tool('find_ticket')]);
-    const repeatsTheHost = new McpServerPrimitives([tool('ping')]);
+    const ticketReports: string[] = [];
+    const invoiceReports: string[] = [];
+    const tickets = new McpServerPrimitives(
+      [
+        tool('find_ticket'),
+        prompt('explain_ticket'),
+        resource('ticket_help', 'support://tickets'),
+      ],
+      observeInto(ticketReports),
+    );
+    const invoices = new McpServerPrimitives(
+      [
+        tool('find_invoice'),
+        prompt('explain_invoice'),
+        resource('invoice_help', 'support://invoices'),
+      ],
+      observeInto(invoiceReports),
+    );
     const server = new McpServer({ name: 'support', version: '1.0.0' });
     server.registerTool('ping', {}, () => ({
       content: [{ type: 'text', text: 'pong' }],
@@ -370,36 +473,70 @@ describe('registerAll', () => {
 
     tickets.registerAll(server, agent);
     invoices.registerAll(server, agent);
-    assert.throws(
-      () => {
-        ticketsAgain.registerAll(server, agent);
-      },
-      { name: 'Error', message: 'Tool find_ticket is already registered' },
+    const refuses = (
+      repeated: McpServerPrimitive<Context>,
+      message: string,
+    ) => {
+      assert.throws(
+        () => {
+          new McpServerPrimitives([repeated]).registerAll(server, agent);
+        },
+        { name: 'Error', message },
+      );
+    };
+    refuses(tool('find_ticket'), 'Tool find_ticket is already registered');
+    refuses(tool('ping'), 'Tool ping is already registered');
+    refuses(
+      prompt('explain_ticket'),
+      'Prompt explain_ticket is already registered',
     );
-    assert.throws(
-      () => {
-        repeatsTheHost.registerAll(server, agent);
-      },
-      { name: 'Error', message: 'Tool ping is already registered' },
+    refuses(
+      resource('more_help', 'support://tickets'),
+      'Resource support://tickets is already registered',
     );
     await server.connect(serverSide);
     await client.connect(clientSide);
     const { tools } = await client.listTools();
-    const answers = await Promise.all(
-      tools.map(({ name }) => client.callTool({ name })),
-    );
+    const { prompts } = await client.listPrompts();
+    const listed = await client.listResources();
+    const answers: unknown[] = [];
+    for (const { name } of tools) {
+      const { content } = await client.callTool({ name });
+      answers.push(content);
+    }
+    for (const { name } of prompts) {
+      await client.getPrompt({ name });
+    }
+    for (const { uri } of listed.resources) {
+      await client.readResource({ uri });
+    }
 
     assert.deepStrictEqual(
       tools.map(({ name }) => name),
       ['ping', 'find_ticket', 'find_invoice'],
     );
     assert.deepStrictEqual(
-      answers.map(({ content }) => content),
-      [
-        [{ type: 'text', text: 'pong' }],
-        [{ type: 'text', text: 'ran find_ticket' }],
-        [{ type: 'text', text: 'ran find_invoice' }],
-      ],
+      prompts.map(({ name }) => name),
+      ['explain_ticket', 'explain_invoice'],
     );
+    assert.deepStrictEqual(
+      listed.resources.map(({ uri }) => uri),
+      ['support://tickets', 'support://invoices'],
+    );
+    assert.deepStrictEqual(answers, [
+      [{ type: 'text', text: 'pong' }],
+      [{ type: 'text', text: 'ran find_ticket' }],
+      [{ type: 'text', text: 'ran find_invoice' }],
+    ]);
+    assert.deepStrictEqual(ticketReports, [
+      'tool find_ticket success',
+      'prompt explain_ticket success',
+      'resource ticket_help success',
+    ]);
+    assert.deepStrictEqual(invoiceReports, [
+      'tool find_invoice success',
+      'prompt explain_invoice success',
+      'resource invoice_help success',
+    ]);
   });
 });

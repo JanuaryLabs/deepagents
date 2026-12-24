@@ -109,6 +109,7 @@ describe('duplicate primitives', () => {
       ['ui://support/ticket.html', 'ui://support/ticket.html'],
       ['ui://support/ticket.html', 'UI://support/ticket.html'],
       ['https://support.test', 'https://SUPPORT.test:443/'],
+      ['ui://support/old/../ticket.html', 'ui://support/ticket.html'],
     ],
     ([uri, sameUri]) =>
       it(`refuses two resources with the URIs ${uri} and ${sameUri}`, () => {
@@ -130,7 +131,13 @@ describe('duplicate primitives', () => {
           (error) => {
             assert.ok(error instanceof McpDuplicatePrimitiveError);
             assert.match(error.message, /resource/);
-            assert.ok(error.message.includes(new URL(uri).href));
+            for (const part of [
+              `ticket_view (${uri})`,
+              `ticket_page (${sameUri})`,
+              new URL(uri).href,
+            ]) {
+              assert.ok(error.message.includes(part), error.message);
+            }
             return true;
           },
         );

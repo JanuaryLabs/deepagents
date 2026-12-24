@@ -110,13 +110,17 @@ describe('a handler that asks the user', () => {
     ]);
   });
 
-  it('of a prompt and of a resource runs again with the answer', async () => {
+  it('of a prompt and of a resource runs again with the answer and the same input and context', async () => {
     await using resources = new AsyncDisposableStack();
+    const runs: { input: string; email: string; reason: string | undefined }[] =
+      [];
     const explainClosing = new McpServerPrompt({
       name: 'explain_closing',
       access: signedIn,
-      handler: (_args, { mcp }) => {
+      argsSchema: z.object({ id: z.string() }),
+      handler: ({ id }, { context, mcp }) => {
         const reason = reasonGiven(mcp);
+        runs.push({ input: id, email: context.email, reason });
         return reason === undefined
           ? askWhy('Why explain?')
           : {
@@ -130,8 +134,9 @@ describe('a handler that asks the user', () => {
       name: 'audit_log',
       uri: 'support://audit-log',
       access: signedIn,
-      handler: (uri, { mcp }) => {
+      handler: (uri, { context, mcp }) => {
         const reason = reasonGiven(mcp);
+        runs.push({ input: uri.href, email: context.email, reason });
         return reason === undefined
           ? askWhy('Why read the log?')
           : { contents: [{ uri: uri.href, text: reason }] };
@@ -142,17 +147,78 @@ describe('a handler that asks the user', () => {
       new McpServerPrimitives([explainClosing, auditLog]),
     );
 
-    const { messages } = await client.getPrompt({ name: 'explain_closing' });
+    const { messages } = await client.getPrompt({
+      name: 'explain_closing',
+      arguments: { id: '7' },
+    });
     const { contents } = await client.readResource({
       uri: 'support://audit-log',
     });
 
     assert.deepStrictEqual(asked, ['Why explain?', 'Why read the log?']);
+    const email = 'agent@example.test';
+    assert.deepStrictEqual(runs, [
+      { input: '7', email, reason: undefined },
+      { input: '7', email, reason: 'solved' },
+      { input: 'support://audit-log', email, reason: undefined },
+      { input: 'support://audit-log', email, reason: 'solved' },
+    ]);
     assert.deepStrictEqual(messages, [
       { role: 'user', content: { type: 'text', text: 'solved' } },
     ]);
     assert.deepStrictEqual(contents, [
       { uri: 'support://audit-log', text: 'solved' },
+    ]);
+  });
+
+  it('is reported as input_required, and its run after the answer as a second run', async () => {
+    await using resources = new AsyncDisposableStack();
+    const reports: string[] = [];
+    const closeTicket = new McpServerTool({
+      name: 'close_ticket',
+      access: signedIn,
+      handler: (_input, { mcp }) =>
+        reasonGiven(mcp) === undefined ? askWhy('Why?') : { content: [] },
+    });
+    const explainClosing = new McpServerPrompt({
+      name: 'explain_closing',
+      access: signedIn,
+      handler: (_args, { mcp }) =>
+        reasonGiven(mcp) === undefined ? askWhy('Why?') : { messages: [] },
+    });
+    const auditLog = new McpServerResource({
+      name: 'audit_log',
+      uri: 'support://audit-log',
+      access: signedIn,
+      handler: (_uri, { mcp }) =>
+        reasonGiven(mcp) === undefined ? askWhy('Why?') : { contents: [] },
+    });
+    const { client } = await connect(
+      resources,
+      new McpServerPrimitives([closeTicket, explainClosing, auditLog], {
+        observe: {
+          clock: globalThis,
+          observers: [
+            ({ kind }) =>
+              ({ outcome }) => {
+                reports.push(`${kind} ${outcome}`);
+              },
+          ],
+        },
+      }),
+    );
+
+    await client.callTool({ name: 'close_ticket' });
+    await client.getPrompt({ name: 'explain_closing' });
+    await client.readResource({ uri: 'support://audit-log' });
+
+    assert.deepStrictEqual(reports, [
+      'tool input_required',
+      'tool success',
+      'prompt input_required',
+      'prompt success',
+      'resource input_required',
+      'resource success',
     ]);
   });
 });

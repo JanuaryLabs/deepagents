@@ -24,6 +24,21 @@ const findTicket = new McpServerTool({
     content: [{ type: 'text', text: `Ticket ${id} for ${context.email}` }],
   }),
 });
+const moveTicket = new McpServerTool({
+  name: 'move_ticket',
+  access: signedIn,
+  handler: () => ({
+    isError: true,
+    content: [{ type: 'text', text: 'no such queue' }],
+  }),
+});
+const exportTickets = new McpServerTool({
+  name: 'export_tickets',
+  access: signedIn,
+  handler: () => {
+    throw new Error('the database is down');
+  },
+});
 const closeTicket = new McpServerTool({
   name: 'close_ticket',
   access: staff,
@@ -50,10 +65,25 @@ const openingHours = new McpServerResource({
 });
 
 const server = new McpServer({ name: 'support', version: '1.0.0' });
-new McpServerPrimitives([
-  findTicket,
-  closeTicket,
-  replyToTicket,
-  openingHours,
-]).registerAll(server, { email: 'visitor@example.test', staff: false });
+new McpServerPrimitives(
+  [
+    findTicket,
+    moveTicket,
+    exportTickets,
+    closeTicket,
+    replyToTicket,
+    openingHours,
+  ],
+  {
+    observe: {
+      clock: globalThis,
+      observers: [
+        ({ kind, name }) =>
+          ({ outcome }) => {
+            process.stderr.write(`${kind} ${name} ${outcome}\n`);
+          },
+      ],
+    },
+  },
+).registerAll(server, { email: 'visitor@example.test', staff: false });
 await server.connect(new StdioServerTransport());

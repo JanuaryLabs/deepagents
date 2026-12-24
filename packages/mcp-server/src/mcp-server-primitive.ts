@@ -1,7 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 
-/** Puts one admitted primitive on the server of one request. */
-export type McpRegistration = (server: McpServer) => void;
+import type { HandlerWrap } from './mcp-observed-handler.ts';
+
+/** Puts one admitted primitive on the server of one request, with its handler in the wrap. */
+export type McpRegistration = (server: McpServer, wrap: HandlerWrap) => void;
 
 /** A tool, a prompt or a resource as a value, before any server exists. */
 export abstract class McpServerPrimitive<Context> {
