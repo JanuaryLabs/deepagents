@@ -307,8 +307,21 @@ export function verifyObserverDoesNotChangeTheReport(): void {
   const rewrite = (operation: McpOperation, end: McpOperationEnd) => {
     // @ts-expect-error The other observers get the same operation.
     operation.name = 'another_tool';
-    // @ts-expect-error The other observers get the same end.
-    end.durationMs = 0;
+    // @ts-expect-error The other observers get the same operation.
+    operation.kind = 'prompt';
+    if (end.outcome === 'error') {
+      // @ts-expect-error The other observers get the same end.
+      end.error = undefined;
+      // @ts-expect-error The other observers get the same end.
+      end.durationMs = 1;
+      // @ts-expect-error The other observers get the same end.
+      end.outcome = 'error';
+    } else {
+      // @ts-expect-error The other observers get the same end.
+      end.durationMs = 0;
+      // @ts-expect-error The other observers get the same end.
+      end.outcome = 'success';
+    }
   };
   const read = (operation: McpOperation, end: McpOperationEnd) =>
     `${operation.name} ${end.durationMs}`;

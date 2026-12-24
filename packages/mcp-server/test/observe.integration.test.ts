@@ -9,10 +9,12 @@ import { untilAborted } from '@zukhruf/async';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { TestClock } from '@zukhruf/testing/clock';
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
 import { z } from 'zod';
 
 import {
   type McpObserver,
+  McpObserverFailedWarning,
   type McpOperation,
   type McpOperationEnd,
   McpServerPrimitives,
@@ -248,7 +250,12 @@ describe('the report of a handler run', () => {
         observersTook += 100;
       };
     };
-    const { reports, observer } = recorder();
+    const calls: { start: unknown[]; end: unknown[] }[] = [];
+    const observer: McpObserver =
+      (...start) =>
+      (...end) => {
+        calls.push({ start, end });
+      };
     const outage = new Error('the database is down');
     const client = await connect(
       resources,
@@ -279,14 +286,14 @@ describe('the report of a handler run', () => {
     await client.callTool({ name: 'find_ticket', arguments: { id: '7' } });
     await client.callTool({ name: 'close_ticket' });
 
-    assert.deepStrictEqual(reports, [
+    assert.deepStrictEqual(calls, [
       {
-        operation: { kind: 'tool', name: 'find_ticket' },
-        end: { outcome: 'success', durationMs: 250 },
+        start: [{ kind: 'tool', name: 'find_ticket' }],
+        end: [{ outcome: 'success', durationMs: 250 }],
       },
       {
-        operation: { kind: 'tool', name: 'close_ticket' },
-        end: { outcome: 'error', error: outage, durationMs: 40 },
+        start: [{ kind: 'tool', name: 'close_ticket' }],
+        end: [{ outcome: 'error', error: outage, durationMs: 40 }],
       },
     ]);
   });
@@ -383,22 +390,39 @@ describe('the report of a handler run', () => {
     ]);
   });
 
-  it('reaches an asynchronous end function, which the client does not wait for', async (t) => {
+  it('reaches an asynchronous end function, which the client does not wait for and whose success gives no warning', async (t) => {
     await using resources = new AsyncDisposableStack();
+    const warnings: McpObserverFailedWarning[] = [];
+    const collect = (warning: Error) => {
+      if (
+        warning instanceof McpObserverFailedWarning &&
+        warning.detail === 'tool: export_tickets'
+      ) {
+        warnings.push(warning);
+      }
+    };
+    process.on('warning', collect);
+    resources.defer(() => {
+      process.off('warning', collect);
+    });
     const logIsUp = Promise.withResolvers<undefined>();
-    const written = Promise.withResolvers<McpOperationEnd>();
-    const outcomes: string[] = [];
-    const write: McpObserver = () => async (end) => {
+    const ends: McpOperationEnd[] = [];
+    const writes: Promise<void>[] = [];
+    const write = async (end: McpOperationEnd) => {
       await logIsUp.promise;
-      outcomes.push(end.outcome);
-      written.resolve(end);
+      ends.push(end);
+    };
+    const observer: McpObserver = () => async (end) => {
+      const writing = write(end);
+      writes.push(writing);
+      await writing;
     };
     const client = await connect(
       resources,
       new McpServerPrimitives(
         [
           new McpServerTool({
-            name: 'find_ticket',
+            name: 'export_tickets',
             access: signedIn,
             handler: () => ({ content: [{ type: 'text', text: 'handled' }] }),
           }),
@@ -406,20 +430,22 @@ describe('the report of a handler run', () => {
         {
           observe: {
             clock: { performance: { now: () => 0 } },
-            observers: [write],
+            observers: [observer],
           },
         },
       ),
     );
 
-    const answer = await client.callTool({ name: 'find_ticket' });
-    const writtenBeforeTheAnswer = outcomes.length;
+    const answer = await client.callTool({ name: 'export_tickets' });
+    const writtenBeforeTheAnswer = ends.length;
     logIsUp.resolve(undefined);
-    const end = await untilAborted(written.promise, t.signal);
+    await untilAborted(Promise.all(writes), t.signal);
+    await setImmediate();
 
     assert.deepStrictEqual(answer.content, [{ type: 'text', text: 'handled' }]);
     assert.equal(writtenBeforeTheAnswer, 0);
-    assert.deepStrictEqual(end, { outcome: 'success', durationMs: 0 });
+    assert.deepStrictEqual(ends, [{ outcome: 'success', durationMs: 0 }]);
+    assert.deepStrictEqual(warnings, []);
   });
 
   it('is absent for a call that no handler of the set ran for', async () => {
@@ -497,6 +523,16 @@ describe('the report of a handler run', () => {
               return result;
             },
           }),
+          new McpServerResource({
+            name: 'opening_hours',
+            uri: 'support://opening-hours',
+            access: signedIn,
+            handler: () => {
+              const result = { contents: [] };
+              Reflect.deleteProperty(result, 'contents');
+              return result;
+            },
+          }),
         ],
         { observe: { clock: globalThis, observers: [observer] } },
       ),
@@ -506,6 +542,10 @@ describe('the report of a handler run', () => {
     await assert.rejects(client.getPrompt({ name: 'reply_to_ticket' }), {
       message: /Invalid result for prompts\/get/,
     });
+    await assert.rejects(
+      client.readResource({ uri: 'support://opening-hours' }),
+      { message: /Invalid result for resources\/read/ },
+    );
 
     assert.equal(answer.isError, true);
     assert.deepStrictEqual(
@@ -513,6 +553,7 @@ describe('the report of a handler run', () => {
       [
         ['find_ticket', 'success'],
         ['reply_to_ticket', 'success'],
+        ['opening_hours', 'success'],
       ],
     );
   });

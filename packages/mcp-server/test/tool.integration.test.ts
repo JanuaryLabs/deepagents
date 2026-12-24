@@ -86,7 +86,63 @@ describe('a tool', () => {
       id: '7',
       subject: 'The printer is on fire',
     });
+    assert.deepStrictEqual(answer.content, [
+      { type: 'text', text: '{"id":"7","subject":"The printer is on fire"}' },
+    ]);
     assert.notEqual(answer.isError, true);
+  });
+
+  it('does not run for arguments its inputSchema refuses, and its result is refused when its outputSchema does not fit', async () => {
+    await using resources = new AsyncDisposableStack();
+    const ranFor: string[] = [];
+    const reports: string[] = [];
+    const renameTicket = new McpServerTool({
+      name: 'rename_ticket',
+      access: signedIn,
+      inputSchema: z.object({ subject: z.string().max(20) }),
+      outputSchema: z.object({ subject: z.string().min(3) }),
+      handler: ({ subject }) => {
+        ranFor.push(subject);
+        return { structuredContent: { subject } };
+      },
+    });
+    const server = new McpServer({ name: 'support', version: '1.0.0' });
+    const client = new Client({ name: 'host', version: '1.0.0' });
+    resources.defer(() => client.close());
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    new McpServerPrimitives([renameTicket], {
+      observe: {
+        clock: globalThis,
+        observers: [
+          () =>
+            ({ outcome }) => {
+              reports.push(outcome);
+            },
+        ],
+      },
+    }).registerAll(server, agent);
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    const rename = async (subject: string) => {
+      const { isError, content, structuredContent } = await client.callTool({
+        name: 'rename_ticket',
+        arguments: { subject },
+      });
+      return { isError, structuredContent, text: JSON.stringify(content) };
+    };
+
+    const refusedInput = await rename('A printer on fire again');
+    const ranForRefusedInput = ranFor.length;
+    const refusedOutput = await rename('x');
+
+    assert.equal(refusedInput.isError, true);
+    assert.match(refusedInput.text, /Input validation error/);
+    assert.equal(ranForRefusedInput, 0);
+    assert.equal(refusedOutput.isError, true);
+    assert.equal(refusedOutput.structuredContent, undefined);
+    assert.match(refusedOutput.text, /Output validation error/);
+    assert.deepStrictEqual(ranFor, ['x']);
+    assert.deepStrictEqual(reports, ['success']);
   });
 
   it('is described to each caller from the context its rule admitted', async () => {

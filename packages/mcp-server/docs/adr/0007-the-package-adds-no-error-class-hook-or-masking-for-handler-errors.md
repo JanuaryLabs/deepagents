@@ -53,3 +53,5 @@ What reaches the client, probed on SDK 2.6.0:
 - An observer that throws changes nothing for the client: the package catches it and emits a process warning (ADR 0006). An observer that changes the thrown error object does change what the client reads, and the package does not stop it.
 - A handler's error looks the same with this package as on the SDK alone, so the SDK's documentation holds here.
 - The decision is open to a new need, not to a new opinion: for example, a third tool that maps the errors of one library.
+
+Note, 2026-12-24 (#10096): "word for word" is about a thrown `Error`. A thrown value that is not an `Error`, such as a string, reaches the client word for word for a tool only. For a prompt or a resource the SDK answers "Internal error", because there it reads the `message` of an `Error`. The observer still gets the thrown value itself.

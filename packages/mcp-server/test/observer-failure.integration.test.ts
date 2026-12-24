@@ -239,11 +239,14 @@ describe('a failing observer', () => {
     }),
   );
 
-  it('whose start is asynchronous and fulfills is told that it must be synchronous', async (t) => {
-    const warned = Promise.withResolvers<McpObserverFailedWarning>();
+  it('whose start is asynchronous and fulfills gets no end, and one warning that says why', async () => {
+    const warnings: McpObserverFailedWarning[] = [];
     const collect = (emitted: Error) => {
-      if (emitted instanceof McpObserverFailedWarning) {
-        warned.resolve(emitted);
+      if (
+        emitted instanceof McpObserverFailedWarning &&
+        emitted.cause instanceof TypeError
+      ) {
+        warnings.push(emitted);
       }
     };
     using resources = new DisposableStack();
@@ -258,11 +261,20 @@ describe('a failing observer', () => {
       });
     assert.ok(isObserver(asynchronous));
 
-    await answersTo(runs[0], [asynchronous]);
-    const warning = await untilAborted(warned.promise, t.signal);
+    for (const run of runs) {
+      const undisturbed = await answersTo(run, []);
+      const answers = await answersTo(run, [asynchronous]);
+      assert.deepStrictEqual(answers, undisturbed);
+    }
+    await setImmediate();
 
-    assert.ok(warning.cause instanceof TypeError);
-    assert.match(warning.message, /returned a promise/);
+    assert.deepStrictEqual(
+      warnings.map(({ detail }) => detail),
+      runs.map(({ kind }) => `${kind}: find_ticket`),
+    );
+    for (const { message } of warnings) {
+      assert.match(message, /returned a promise/);
+    }
     assert.deepStrictEqual(ends, []);
   });
 
@@ -338,7 +350,7 @@ describe('a failing observer', () => {
   );
 
   void it.each(runs, (run) =>
-    it(`that throws a value with no string form costs only its own report, for a ${run.kind} ${run.connection}`, async (t) => {
+    it(`that throws a value with no string form, or an error whose message cannot be read, costs only its own report, for a ${run.kind} ${run.connection}`, async (t) => {
       const atTheStart: unknown = Object.create(null);
       const atTheEnd: unknown = Object.create(null, {
         [inspect.custom]: {
@@ -347,8 +359,14 @@ describe('a failing observer', () => {
           },
         },
       });
+      const unreadable = Object.defineProperty(new Error(), 'message', {
+        get: () => {
+          throw new Error('the message cannot be read');
+        },
+      });
       using emittedAtTheStart = warningsAbout(atTheStart);
       using emittedAtTheEnd = warningsAbout(atTheEnd);
+      using emittedForUnreadable = warningsAbout(unreadable);
       const { told, earlier, later } = witnesses();
       const failsAtTheStart: McpObserver = () => {
         throw atTheStart;
@@ -356,17 +374,22 @@ describe('a failing observer', () => {
       const failsAtTheEnd: McpObserver = () => () => {
         throw atTheEnd;
       };
+      const throwsAnUnreadableError: McpObserver = () => () => {
+        throw unreadable;
+      };
 
       const undisturbed = await answersTo(run, []);
       const answers = await answersTo(run, [
         earlier,
         failsAtTheStart,
         failsAtTheEnd,
+        throwsAnUnreadableError,
         later,
       ]);
       const warnings = [
         ...(await emittedAtTheStart.settled(t.signal)),
         ...(await emittedAtTheEnd.settled(t.signal)),
+        ...(await emittedForUnreadable.settled(t.signal)),
       ];
 
       assert.deepStrictEqual(answers, undisturbed);
@@ -378,12 +401,16 @@ describe('a failing observer', () => {
       ]);
       assert.deepStrictEqual(
         warnings.map(({ detail }) => detail),
-        [`${run.kind}: find_ticket`, `${run.kind}: find_ticket`],
+        [
+          `${run.kind}: find_ticket`,
+          `${run.kind}: find_ticket`,
+          `${run.kind}: find_ticket`,
+        ],
       );
       for (const { message } of warnings) {
         assert.match(
           message,
-          /^An observer failed, and the call goes on without it: \[Object: null prototype\]/,
+          /^An observer failed, and the call goes on without it: \[(Object: null prototype|object Error)\]/,
         );
       }
     }),

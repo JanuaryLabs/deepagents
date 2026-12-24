@@ -50,6 +50,8 @@ The SDK keeps the rest: transports and both protocol eras, a server for each req
 
 [claim-ledger.md](./claim-ledger.md) lists each test, what breaks without it, and its status. The status column says which rows a mutation proof has caught and which are still to do.
 
+[dispositions.md](./dispositions.md) lists each finding of the reviews, the mutation proofs and the claim comparison, and what was done with it.
+
 ## Not in this repo
 
 The map of the origin (a private repo) and the count of places across private repos are not published here. Their figures are summarised in [ADR 0001 of the package](../../../packages/mcp-server/docs/adr/0001-the-package-is-built-at-strike-two-by-the-owners-ruling-and-no-package-here-calls-it.md).

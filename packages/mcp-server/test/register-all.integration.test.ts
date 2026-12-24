@@ -109,6 +109,68 @@ describe('registerAll', () => {
     }),
   );
 
+  void it.each(
+    (['tool', 'prompt', 'resource'] as const).flatMap((kind) =>
+      (['rule', 'description'] as const).map((failing) => ({ kind, failing })),
+    ),
+    ({ kind, failing }) =>
+      it(`lets the error of the ${failing} of a ${kind} through, and registers nothing`, async () => {
+        await using resources = new AsyncDisposableStack();
+        const failure = new Error('the staff directory is down');
+        const fail = () => {
+          throw failure;
+        };
+        const config = {
+          name: 'broken',
+          access: (context: Context): context is Context =>
+            failing === 'rule' ? fail() : signedIn(context),
+          description: () => (failing === 'description' ? fail() : 'Works.'),
+        };
+        const broken = {
+          tool: () =>
+            new McpServerTool({ ...config, handler: () => ({ content: [] }) }),
+          prompt: () =>
+            new McpServerPrompt({
+              ...config,
+              handler: () => ({ messages: [] }),
+            }),
+          resource: () =>
+            new McpServerResource({
+              ...config,
+              uri: 'support://broken',
+              handler: () => ({ contents: [] }),
+            }),
+        }[kind]();
+        const listTickets = new McpServerTool({
+          name: 'list_tickets',
+          access: signedIn,
+          handler: () => ({ content: [] }),
+        });
+        const primitives = new McpServerPrimitives([listTickets, broken]);
+        const server = new McpServer({ name: 'support', version: '1.0.0' });
+        const client = new Client({ name: 'host', version: '1.0.0' });
+        resources.defer(() => client.close());
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+
+        assert.throws(
+          () => {
+            primitives.registerAll(server, {
+              email: 'agent@example.test',
+              staff: true,
+            });
+          },
+          (error) => {
+            assert.equal(error, failure);
+            return true;
+          },
+        );
+        await server.connect(serverSide);
+        await client.connect(clientSide);
+
+        assert.deepStrictEqual(client.getServerCapabilities(), {});
+      }),
+  );
+
   it('runs each rule and each description function once, for the admitted and the refused, also after the client lists and calls', async () => {
     await using resources = new AsyncDisposableStack();
     const runs: string[] = [];

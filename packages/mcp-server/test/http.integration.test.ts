@@ -4,11 +4,14 @@ import {
 } from '@modelcontextprotocol/client';
 import {
   McpServer,
+  type ServerContext,
   createMcpHandler,
   requireScopes,
 } from '@modelcontextprotocol/server';
+import { untilAborted } from '@zukhruf/async';
 import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { z } from 'zod';
 
 import {
@@ -130,6 +133,155 @@ describe('over createMcpHandler', () => {
     };
     assert.deepStrictEqual(legacy, { revision: '2025-11-25', ...served });
     assert.deepStrictEqual(modern, { revision: '2026-07-28', ...served });
+  });
+
+  void it.each(['2025-11-25', '2026-07-28'], (revision) =>
+    it(`gives a prompt and a resource the SDK's own context as mcp, beside the host's values, on ${revision}`, async () => {
+      await using resources = new AsyncDisposableStack();
+      const authInfo = {
+        token: 'token-of-the-agent',
+        clientId: 'desk',
+        scopes: ['tickets:read'],
+      };
+      const agent = { email: 'agent@example.test' };
+      const runs: { context: Context; mcp: ServerContext }[] = [];
+      const primitives = new McpServerPrimitives([
+        new McpServerPrompt({
+          name: 'reply_to_ticket',
+          access: signedIn,
+          handler: (_args, { context, mcp }) => {
+            runs.push({ context, mcp });
+            return { messages: [] };
+          },
+        }),
+        new McpServerResource({
+          name: 'opening_hours',
+          uri: 'support://opening-hours',
+          access: signedIn,
+          handler: (_uri, { context, mcp }) => {
+            runs.push({ context, mcp });
+            return { contents: [] };
+          },
+        }),
+      ]);
+      const handler = createMcpHandler(
+        () => {
+          const server = new McpServer({ name: 'support', version: '1.0.0' });
+          primitives.registerAll(server, agent);
+          return server;
+        },
+        { legacy: 'stateless', responseMode: 'json' },
+      );
+      resources.defer(() => handler.close());
+      const client = new Client(
+        { name: 'host', version: '1.0.0' },
+        {
+          versionNegotiation: {
+            mode: revision === '2026-07-28' ? { pin: revision } : 'legacy',
+          },
+        },
+      );
+      resources.defer(() => client.close());
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL('http://support.test/mcp'), {
+          fetch: (input, init) =>
+            handler.fetch(new Request(input, init), { authInfo }),
+        }),
+      );
+
+      await client.getPrompt({ name: 'reply_to_ticket' });
+      await client.readResource({ uri: 'support://opening-hours' });
+
+      assert.deepStrictEqual(
+        runs.map(({ mcp }) => mcp.mcpReq.method),
+        ['prompts/get', 'resources/read'],
+      );
+      for (const { context, mcp } of runs) {
+        assert.equal(context, agent);
+        assert.ok(mcp.mcpReq.signal instanceof AbortSignal);
+        assert.deepStrictEqual(mcp.http?.authInfo, authInfo);
+      }
+    }),
+  );
+
+  it('aborts the signal a prompt and a resource hold when a 2026-07-28 client cancels', async (t) => {
+    await using resources = new AsyncDisposableStack();
+    const running = {
+      prompt: Promise.withResolvers<AbortSignal>(),
+      resource: Promise.withResolvers<AbortSignal>(),
+    };
+    const never = Promise.withResolvers<undefined>();
+    const primitives = new McpServerPrimitives([
+      new McpServerPrompt({
+        name: 'reply_to_ticket',
+        access: signedIn,
+        handler: async (_args, { mcp }) => {
+          running.prompt.resolve(mcp.mcpReq.signal);
+          await untilAborted(never.promise, mcp.mcpReq.signal);
+          return { messages: [] };
+        },
+      }),
+      new McpServerResource({
+        name: 'opening_hours',
+        uri: 'support://opening-hours',
+        access: signedIn,
+        handler: async (_uri, { mcp }) => {
+          running.resource.resolve(mcp.mcpReq.signal);
+          await untilAborted(never.promise, mcp.mcpReq.signal);
+          return { contents: [] };
+        },
+      }),
+    ]);
+    const handler = createMcpHandler(
+      () => {
+        const server = new McpServer({ name: 'support', version: '1.0.0' });
+        primitives.registerAll(server, { email: 'agent@example.test' });
+        return server;
+      },
+      { legacy: 'stateless', responseMode: 'json' },
+    );
+    resources.defer(() => handler.close());
+    const client = new Client(
+      { name: 'host', version: '1.0.0' },
+      { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+    );
+    resources.defer(() => client.close());
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('http://support.test/mcp'), {
+        fetch: (input, init) => handler.fetch(new Request(input, init)),
+      }),
+    );
+    const cancellation = new AbortController();
+    const options = { signal: cancellation.signal };
+
+    const cancelled = Promise.all([
+      assert.rejects(
+        client.getPrompt({ name: 'reply_to_ticket' }, options),
+        /the user left/,
+      ),
+      assert.rejects(
+        client.readResource({ uri: 'support://opening-hours' }, options),
+        /the user left/,
+      ),
+    ]);
+    const signals = await untilAborted(
+      Promise.all([running.prompt.promise, running.resource.promise]),
+      t.signal,
+    );
+    const abortedBefore = signals.map(({ aborted }) => aborted);
+    cancellation.abort(new Error('the user left'));
+    await cancelled;
+    for (const signal of signals) {
+      if (!signal.aborted) {
+        await once(signal, 'abort', { signal: t.signal });
+      }
+    }
+
+    assert.deepStrictEqual(abortedBefore, [false, false]);
+    assert.deepStrictEqual(
+      signals.map(({ aborted }) => aborted),
+      [true, true],
+    );
   });
 
   it("leaves the SDK's default cache hint on a list that differs by caller", async () => {

@@ -364,6 +364,8 @@ describe('access', () => {
 
   it('keeps two callers of one set apart while their calls overlap', async (t) => {
     await using resources = new AsyncDisposableStack();
+    const built: string[] = [];
+    const bothBuilt = Promise.withResolvers<undefined>();
     const running: string[] = [];
     const bothRunning = Promise.withResolvers<undefined>();
     const whoami = new McpServerTool({
@@ -385,13 +387,20 @@ describe('access', () => {
     });
     const primitives = new McpServerPrimitives([whoami, closeTicket]);
     const handler = createMcpHandler(
-      ({ authInfo }) => {
+      async ({ authInfo, requestInfo }) => {
         assert.ok(authInfo);
         const server = new McpServer({ name: 'support', version: '1.0.0' });
         primitives.registerAll(server, {
           email: authInfo.clientId,
           staff: authInfo.scopes.includes('staff'),
         });
+        if (requestInfo?.headers.get('mcp-method') === 'tools/call') {
+          built.push(authInfo.clientId);
+          if (built.length === 2) {
+            bothBuilt.resolve(undefined);
+          }
+          await untilAborted(bothBuilt.promise, t.signal);
+        }
         return server;
       },
       { legacy: 'stateless', responseMode: 'json' },
@@ -433,6 +442,10 @@ describe('access', () => {
       agentList.tools.map(({ name }) => name),
       ['whoami', 'close_ticket'],
     );
+    assert.deepStrictEqual(built.toSorted(), [
+      'agent@example.test',
+      'visitor@example.test',
+    ]);
     assert.deepStrictEqual(visitorAnswer.content, [
       { type: 'text', text: 'visitor@example.test' },
     ]);
