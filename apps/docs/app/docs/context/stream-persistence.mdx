@@ -433,7 +433,7 @@ Register the stream, start persisting on the server, and serve `watch()` to any 
 ```typescript
 import { groq } from '@ai-sdk/groq';
 import { open } from '@zukhruf/sqlite-open';
-import { streamText } from 'ai';
+import { streamText, toUIMessageStream } from 'ai';
 
 import {
   PollingChangeSource,
@@ -454,12 +454,12 @@ const manager = new StreamManager({
 async function startGeneration(streamId: string, prompt: string) {
   await manager.register(streamId);
 
-  const { textStream } = streamText({
+  const result = streamText({
     model: groq('gpt-oss-20b'),
     prompt,
   });
 
-  manager.persist(textStream, streamId);
+  manager.persist(toUIMessageStream({ stream: result.stream }), streamId);
 }
 
 function connectClient(streamId: string): ReadableStream {
