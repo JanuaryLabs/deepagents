@@ -7,6 +7,7 @@ import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { untilAborted } from '@zukhruf/async';
 import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { setImmediate } from 'node:timers/promises';
 import { inspect } from 'node:util';
 
@@ -135,9 +136,9 @@ async function answersTo(
   return answers;
 }
 
-/** Collects the observer warnings that match, or all of them, until it is disposed. */
+/** Collects the observer warnings that match, until it is disposed. The tests of this file run at the same time in one process, so each must match its own. */
 function observerWarnings(
-  matches: (warning: McpObserverFailedWarning) => boolean = () => true,
+  matches: (warning: McpObserverFailedWarning) => boolean,
 ) {
   const warnings: McpObserverFailedWarning[] = [];
   const first = Promise.withResolvers<undefined>();
@@ -187,14 +188,17 @@ describe('a failing observer', () => {
   void it.each(runs, (run) =>
     it(`that throws at the start costs only its own report, for a ${run.kind} ${run.connection}`, async (t) => {
       const failure = new Error('the log is down');
-      using emitted = observerWarnings();
+      const call = new AsyncLocalStorage<'observed'>();
+      using emitted = observerWarnings(() => call.getStore() === 'observed');
       const { told, earlier, later } = witnesses();
       const failing: McpObserver = () => {
         throw failure;
       };
 
       const undisturbed = await answersTo(run, []);
-      const answers = await answersTo(run, [earlier, failing, later]);
+      const answers = await call.run('observed', () =>
+        answersTo(run, [earlier, failing, later]),
+      );
       const warnings = await emitted.settled(t.signal);
 
       assert.deepStrictEqual(answers, undisturbed);
@@ -243,21 +247,9 @@ describe('a failing observer', () => {
     }),
   );
 
-  it('whose start is asynchronous and fulfills gets no end, and one warning that says why', async () => {
-    const warnings: McpObserverFailedWarning[] = [];
-    const collect = (emitted: Error) => {
-      if (
-        emitted instanceof McpObserverFailedWarning &&
-        emitted.cause instanceof TypeError
-      ) {
-        warnings.push(emitted);
-      }
-    };
-    using resources = new DisposableStack();
-    process.on('warning', collect);
-    resources.defer(() => {
-      process.off('warning', collect);
-    });
+  it('whose start is asynchronous and fulfills gets no end, and one warning that says why', async (t) => {
+    const call = new AsyncLocalStorage<'observed'>();
+    using emitted = observerWarnings(() => call.getStore() === 'observed');
     const ends: string[] = [];
     const asynchronous: unknown = () =>
       Promise.resolve(() => {
@@ -267,16 +259,19 @@ describe('a failing observer', () => {
 
     for (const run of runs) {
       const undisturbed = await answersTo(run, []);
-      const answers = await answersTo(run, [asynchronous]);
+      const answers: string[] = await call.run('observed', () =>
+        answersTo(run, [asynchronous]),
+      );
       assert.deepStrictEqual(answers, undisturbed);
     }
-    await setImmediate();
+    const warnings = await emitted.settled(t.signal);
 
     assert.deepStrictEqual(
       warnings.map(({ detail }) => detail),
       runs.map(({ kind }) => `${kind}: find_ticket`),
     );
-    for (const { message } of warnings) {
+    for (const { cause, message } of warnings) {
+      assert.ok(cause instanceof TypeError);
       assert.match(message, /returned a promise/);
     }
     assert.deepStrictEqual(ends, []);
