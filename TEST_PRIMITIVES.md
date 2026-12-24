@@ -8,27 +8,27 @@ import path, documented in the package README. Repeated fixture data,
 product-specific harnesses, and infrastructure compositions stay with their
 tests.
 
-| Need                     | Use                                                                  | Important behavior                                                                                                 |
-| ------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Strict assertions        | `node:assert/strict`                                                 | Makes methods such as `equal` and `deepEqual` strict by default.                                                   |
-| Delay                    | `setTimeout` from `node:timers/promises`                             | Alias it to `sleep`; it supports `AbortSignal` and avoids hand-written promises.                                   |
-| Retry an observation     | `waitFor(check, { signal: t.signal })` from `@zukhruf/testing/async` | The check must throw or reject while waiting. It ends at the test's limit, never at one of its own.                |
-| Measure a deadline       | `performance.now()`                                                  | Monotonic elapsed time; do not use it as a timestamp or compare it across processes.                               |
-| Temporary directory      | `new TemporaryFiles().directory(prefix)` from `@zukhruf/fs`          | Use with `await using`; cleanup removes the directory and its contents, with retries for a file that is held open. |
-| Resource cleanup         | `using` / `await using`                                              | Calls `Symbol.dispose` / `Symbol.asyncDispose` in reverse declaration order, including after errors.               |
-| Deferred promise         | `Promise.withResolvers()`                                            | Provides `{ promise, resolve, reject }` without capturing callbacks in a promise constructor.                      |
-| Disposable timeout       | `using timer = globalThis.setTimeout(...)`                           | Node timers implement `Symbol.dispose`, which cancels the timer when its scope exits.                              |
-| Wait for one event       | `once` from `node:events`                                            | Register before triggering the event; it resolves with the emitted arguments.                                      |
-| Current module directory | `import.meta.dirname`                                                | Replaces `fileURLToPath(import.meta.url)` plus `dirname` in Node ESM files.                                        |
-| Current Node executable  | `process.execPath`                                                   | Use when spawning another Node process instead of assuming `node` is on `PATH`.                                    |
-| Non-mutating sort        | `Array.prototype.toSorted()`                                         | Returns a shallow sorted copy; provide `(a, b) => a - b` for numbers.                                              |
-| Promise bound to a test  | `untilAborted(promise, t.signal)` from `@zukhruf/async`              | Rejects with the test's abort reason; it does not cancel the underlying operation.                                 |
+| Need                     | Use                                                                  | Important behavior                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Strict assertions        | `node:assert/strict`                                                 | Makes methods such as `equal` and `deepEqual` strict by default.                                                      |
+| Delay                    | None: a test does not wait a fixed time                              | Wait for a fact, or step a fake clock: see [Waits without a sleep](#waits-without-a-sleep).                           |
+| Retry an observation     | `waitFor(check, { signal: t.signal })` from `@zukhruf/testing/async` | The check must throw or reject while waiting. It ends at the test's limit, never at one of its own.                   |
+| Measure elapsed time     | `performance.now()`                                                  | Monotonic; not a timestamp, not comparable across processes. Assert only a lower bound (`tests/no-wall-clock-bound`). |
+| Temporary directory      | `new TemporaryFiles().directory(prefix)` from `@zukhruf/fs`          | Use with `await using`; cleanup removes the directory and its contents, with retries for a file that is held open.    |
+| Resource cleanup         | `using` / `await using`                                              | Calls `Symbol.dispose` / `Symbol.asyncDispose` in reverse declaration order, including after errors.                  |
+| Deferred promise         | `Promise.withResolvers()`                                            | Provides `{ promise, resolve, reject }` without capturing callbacks in a promise constructor.                         |
+| Disposable timeout       | `using timer = globalThis.setTimeout(...)`                           | Only for a callback that ends something, such as a hung child. Leaving the scope cancels the timer.                   |
+| Wait for one event       | `once` from `node:events`                                            | Register before triggering the event; it resolves with the emitted arguments.                                         |
+| Current module directory | `import.meta.dirname`                                                | Replaces `fileURLToPath(import.meta.url)` plus `dirname` in Node ESM files.                                           |
+| Current Node executable  | `process.execPath`                                                   | Use when spawning another Node process instead of assuming `node` is on `PATH`.                                       |
+| Non-mutating sort        | `Array.prototype.toSorted()`                                         | Returns a shallow sorted copy; provide `(a, b) => a - b` for numbers.                                                 |
+| Promise bound to a test  | `untilAborted(promise, t.signal)` from `@zukhruf/async`              | Rejects with the test's abort reason; it does not cancel the underlying operation.                                    |
 
 ## Established patterns
 
 A wait in a test ends at the test's own limit, `t.signal`, never at a number of
 its own, so a hanging test fails at the runner's per-test limit. The
-`zukhruf/no-own-wait-limit` lint rule reports `t.waitFor`, a wait that takes no
+`tests/no-own-wait-limit` lint rule reports `t.waitFor`, a wait that takes no
 signal, and an `AbortSignal.timeout` whose reason the test does not read.
 
 Wait for a fact that only a read shows with `waitFor` from
@@ -43,7 +43,7 @@ last error of the check as its `cause`.
 
 `retryUntilReady` from `@zukhruf/testing/async` is for readiness where no test
 context exists, such as applying a store's declaration while its server starts. It retries a
-probe on p-retry's options; the `zukhruf/no-assert-in-retry-until-ready` lint
+probe on p-retry's options; the `tests/no-assert-in-retry-until-ready` lint
 rule refuses a probe that polls an assertion, which belongs in `waitFor`:
 
 ```ts
@@ -76,8 +76,55 @@ await untilAborted(workerFinished, t.signal);
 
 If an operation accepts a signal, pass it `t.signal` so the operation itself is
 cancelled. A test whose subject is the abort keeps its own signal and asserts
-its reason. Keep races where a timeout means success or returns a fallback value
-local, because they have different semantics.
+its reason. Do not race a promise against a timer, also not to show that the
+promise is still pending: `tests/no-timer-race` or `tests/no-sleep` reports it.
+Use the second way below.
+
+### Waits without a sleep
+
+A fixed wait is slow when it is long, fails on a busy machine when it is short,
+and never proves what it waits for. `tests/no-sleep` reports it, also inside a
+helper, so never hide a sleep in one. Take the first way that fits:
+
+1. Await an event that the code publishes, or a promise that the test opens, such
+   as a `Latch` from `@zukhruf/async`. A fake that must be slow waits on that
+   promise.
+2. To see that nothing more happens, `await clock.tick(0)` of a `TestClock` from
+   `@zukhruf/testing/clock`. It returns when the promise work of this process has
+   run; it does not see a file, a socket or another process.
+3. When the code waits on time, give it a `TestClock` as its clock input and step
+   it with `clock.tick(ms)`.
+4. For a fact that nothing pushes, `waitFor(check, { signal: t.signal })` from
+   `@zukhruf/testing/async`.
+
+"Nothing happened" proves nothing unless a fact shows that the thing could have
+happened. Here the close has reached the cleanup that the test holds, so a close
+that did not await the cleanup would have settled:
+
+```ts
+let closed = false;
+const closing = session.close().then(() => {
+  closed = true;
+});
+await untilAborted(cleanupStarted.wait(), t.signal);
+await using clock = new TestClock(t, Date.UTC(2026, 0, 1));
+await clock.tick(0);
+const closedBeforeCleanup = closed;
+cleanupHeld.open();
+await closing;
+assert.equal(closedBeforeCleanup, false);
+```
+
+A test that asserts a lower bound on a measured duration needs real time to pass:
+measure it with `performance.now()` and wait with `waitFor`, as the slow tool of
+`packages/agent/src/plugins/mcp/mcp.integration.test.ts` does for 300 ms:
+
+```ts
+const called = performance.now();
+await waitFor(() => assert.ok(performance.now() - called >= 300), {
+  signal: t.signal,
+});
+```
 
 ## Streams
 
