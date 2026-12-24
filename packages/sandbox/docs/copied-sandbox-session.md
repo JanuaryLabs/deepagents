@@ -7,7 +7,9 @@ binary calls, the process control (a kill that runs once, a kill on abort, a
 end, the base directory join, and `createByteReadable`, which splits one
 interleaved process output into stdout and stderr (Microsandbox, Daytona and
 Docker's `engineProcess`; Apple uses it to drain its two pipes). Each was
-extracted at its third copy (2026-11-18, #4215, #4623).
+extracted at its third copy (2026-11-18, #4215, #4623). The three also share
+`commandTimeoutIfSet` through `src/session.ts` since 2026-12-25 (6d66bda5): it
+says when a `commandTimeout` counts as set, which is any number but 0 and NaN.
 
 The released-sandbox operation guard, `guardSession`, was extracted at its
 third place (#5132 S2 step 7, #5372): the chat handle (`chatSandboxHandle`),

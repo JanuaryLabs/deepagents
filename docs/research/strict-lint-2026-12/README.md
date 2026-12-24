@@ -6,12 +6,13 @@
 
 ## Conclusion
 
-- The repo had 3,959 lint errors under `@zukhruf/eslint` 0.8.755 when it was measured on 2026-12-24. `packages/mcp-server` was not measured. Since pass 1 (commit 7110f5d8) it has about 2,655, of which 625 are in `packages/text2sql`.
+- **Now (2026-12-25, `npx eslint .` at 952f22f4, still 0.8.755):** 658 errors in 1,456 files, all of them in `packages/text2sql`, which is not edited (decision 2). Every other folder has 0, `packages/mcp-server` included. The 213 warnings: `zukhruf/no-static-method` 82, `zukhruf/no-of-suffix` 73, `no-unused-vars` 58.
+- The repo had 3,959 lint errors when it was measured on 2026-12-24, without `packages/mcp-server`. Pass 1 (commit 7110f5d8) left about 2,655, of which 625 were in `packages/text2sql`; that folder's 658 now include the two rules that pass 2 raised from warn to error.
 - Autofix alone leaves 3,577, the same count as the pre-push gate, file by file.
-- A codemod before autofix leaves 2,488 errors on the strict scale, plus 68 type errors in 22 files. The strict scale counts `no-explicit-any` and `no-non-null-assertion` as errors; today they are warnings.
+- A codemod before autofix leaves 2,488 errors on the strict scale, plus 68 type errors in 22 files. The strict scale counts `no-explicit-any` and `no-non-null-assertion` as errors. They were warnings until pass 2 (commit 89bec4dd, 2026-12-25); since then the plain lint is the strict scale.
 - The codemod must run first. Autofix turns `void worker;` into `worker;`, which `no-unused-expressions` then reports 319 times.
-- The remainder by project: context 538, agent 453, text2sql 391, genai 236, sandbox 164, eve 144, providers 127, input 107, trajectory 90, evals 79, the rest 159.
-- The root lint covers every project, so it stays red until every folder is clean.
+- The remainder by project that the measurement predicted for pass 3 (2026-12-24): context 538, agent 453, text2sql 391, genai 236, sandbox 164, eve 144, providers 127, input 107, trajectory 90, evals 79, the rest 159. Since 2026-12-25 each of them is at 0, except text2sql.
+- The root lint covers every project, so it stays red until every folder is clean. Since 2026-12-25 only `packages/text2sql` keeps it red.
 - The presets have no project-by-project adoption: `lint:overrides` compares each rule's severity and options, and keeps no list of projects that may lag.
 - The counts of the measurement were taken in memory, before any file changed, and fixing one finding can reveal another. Pass 1 is applied since: after it, the tests of agent, context, react-genai, sandbox and eve ran, and the pass had caused three failures, all from one `void`, which is repaired.
 
@@ -21,12 +22,26 @@
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 2026-12-24 | 1. The push waits for the lint. The owner: "push later and see if codemod can fix those lint errors quickly and fix the rest agenticly".                                                                                                               |
 | 2026-12-24 | 2. `packages/text2sql` is not edited, also not for lint. The owner: "no. let it fail there". Its findings keep the root lint red after all else is clean: 391 is the count after the codemod and autofix; untouched, it has 625 errors before autofix. |
+| 2026-12-25 | 3. No test target runs between the slices: one final graph runs them all after the last one. The owner: "Keep tests to the end."                                                                                                                       |
 
 ## Plan
 
 1. **Done on 2026-12-25 (commit 7110f5d8), on some 250 files: codemod, then autofix, then Prettier**, on everything except `packages/text2sql` and `packages/mcp-server`. Fix the type errors in the same slice. The script to start from is `codemod2.mjs` in [codemod.md](./codemod.md).
-2. **The two rules at warn and the test helpers.** The helper files move with each project in step 3; the two lines go when every project is clean. Delete the two lines in `eslint.config.mjs` that set `no-explicit-any` and `no-non-null-assertion` to warn. Move the 19 helper files out of the `test/` folders, where Node runs every file as a test; the new folder must stay out of `tsconfig.lib` and the published package. The move clears 86 errors (an estimate, not tried).
-3. **Agents by project, largest first.** Each project ends with 0 errors in its folder, and its typecheck and tests pass.
+2. **Done on 2026-12-25 (commit 89bec4dd): the two rules at warn.** The two lines in `eslint.config.mjs` that set `no-explicit-any` and `no-non-null-assertion` to warn are gone. The test helpers moved with their projects in step 3, out of `test/`, where Node runs every file as a test, to `src/testing/*.fixture.ts`, which `tsconfig.lib` leaves out of the build. The helpers of `packages/text2sql` stay where they are.
+3. **Lint done on 2026-12-25, tests still to run: agents by project.** Each scope below was committed with 0 errors at its last commit, on static gates only: ESLint, the type check without emit, and Prettier. Their tests wait for the one final graph (decision 3), so no test has proven these commits yet.
+
+| Scope                                                                                                                    | Commits            |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| trajectory                                                                                                               | 71a26c62           |
+| providers                                                                                                                | 550618f6           |
+| eve, eve-testing                                                                                                         | 30a15b29           |
+| sandbox                                                                                                                  | 6d66bda5           |
+| react/input, react/formatters                                                                                            | a60c144f, ad89098a |
+| agent                                                                                                                    | 925e8183, a3af686e |
+| evals                                                                                                                    | 9c214842, 066bf09b |
+| context                                                                                                                  | 8c12c273, 952f22f4 |
+| react/genai                                                                                                              | 50fb0159           |
+| the rest: devtool, team, sessions, experimental, elements, compaction, the demos, `tools`, `.claude/skills`, `apps/docs` | 2e3c8484           |
 
 The report numbers its passes differently: its passes 1 and 2 are both in step 1 here.
 
@@ -35,10 +50,16 @@ The report numbers its passes differently: its passes 1 and 2 are both in step 1
 - **Guards that lint calls unnecessary.** `noUncheckedIndexedAccess` is off, so `const [entry] = rows` has a type without `undefined`, and lint says that `if (!entry)` is always false. The guard is real: do not delete it. About 445 of the 838 findings of this kind exist only because the flag is off. Turning the flag on raises the type errors from 132 to 1,237 (measured on the first codemod version).
 - **`=== false` in the approval code.** Autofix turns `part.approved === false` into `!part.approved`, so a missing value would count as denied. Read all 13 fixes of `no-unnecessary-boolean-literal-compare`.
 - **Autofix breaks type narrowing in assertions.** `assert.ok(x?.type === 'a')` becomes `assert.strictEqual(x?.type, 'a')`, which no longer narrows `x`. Autofix alone makes 57 type errors in 14 files.
+- **`if (n)` on a number is not `n > 0`.** It is also true for a negative number and false for NaN: the sandbox slice first changed what a negative `commandTimeout` means.
+- **A checking read on a queue makes a poison row.** One malformed row of the embedded turn outbox then blocked every drain and every reopen; check at the write instead.
+- **A statement prepared once dies on a reopened database.** The SQLite stores prepare through `node:sqlite`'s tag store on each call.
+- **A test split to dodge a time limit proves less.** The 20-round residency test is one test again.
+- **A limit moved into a script is the same limit.** Six demos had moved their 600 s from the test option into `scripts.test`; that script is gone, and the inferred target gives 300 s.
+- **A rule satisfied by a form it does not see is still a finding.** `Array.from(list.entries(), …)` hides an index key from `no-array-index-key` at eight places (zukhruf #10385).
 
 ## Reports
 
-| Report                             | What it answers                                                                                                         | State                                                                  |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [measurement.md](./measurement.md) | How many findings are there, by rule and by project, what do autofix and a codemod remove, and what is left for agents? | Holds as of 2026-12-24. It was written before the text2sql ruling (2). |
-| [codemod.md](./codemod.md)         | Which scripts made the measurement?                                                                                     | Prototypes, run for measurement only.                                  |
+| Report                             | What it answers                                                                                                         | State                                                                                   |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [measurement.md](./measurement.md) | How many findings are there, by rule and by project, what do autofix and a codemod remove, and what is left for agents? | Holds as of 2026-12-24, before any pass. It was written before the text2sql ruling (2). |
+| [codemod.md](./codemod.md)         | Which scripts made the measurement?                                                                                     | Prototypes, run for measurement only.                                                   |
