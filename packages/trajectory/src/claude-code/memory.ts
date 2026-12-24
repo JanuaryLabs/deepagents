@@ -344,7 +344,7 @@ function parseMemory(
   }
   let frontmatter: unknown;
   try {
-    frontmatter = YAML.parse(fence[1] ?? '');
+    frontmatter = YAML.parse(fence.at(1) ?? '');
   } catch (error) {
     return {
       code: 'invalid_memory_frontmatter',

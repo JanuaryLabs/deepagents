@@ -59,13 +59,13 @@ class GooseAdapter implements Adapter<GooseSession> {
       source: 'user',
       message: prompt,
     }));
-    const [first, ...rest] = steps;
+    const first = steps.at(0);
     assert.ok(first);
     const trajectory: Trajectory = {
       schema_version: ATIF_SCHEMA_VERSION,
       session_id: session.id,
       agent: { name: this.agent, version: '1.0.0' },
-      steps: [first, ...rest],
+      steps: [first, ...steps.slice(1)],
     };
     return { trajectory, diagnostics: [] };
   }

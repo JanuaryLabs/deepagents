@@ -197,7 +197,7 @@ test('MEMORY.md is the index, never a memory, and other MEMORY*.md files are nei
   );
   assert.deepEqual(read.diagnostics, []);
   assert.equal(read.index?.path, indexPath);
-  assert.equal(read.index?.text, index);
+  assert.equal(read.index.text, index);
 });
 
 test('a folder with no MEMORY.md has no index', async () => {

@@ -32,7 +32,7 @@ test('session(id) finds the transcript in whichever project holds it', async () 
   const session = await new ClaudeCodeStore({ root: dir.path }).session(B);
 
   assert.equal(session?.sessionId, B);
-  assert.equal(session?.transcriptPath, path);
+  assert.equal(session.transcriptPath, path);
 });
 
 test('sessions({ since }) lists main transcripts changed since the date, newest first, with no subagent files', async () => {
@@ -157,9 +157,11 @@ test("sessionInfo() finds a cwd that only an entry past the transcript's first 6
     },
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(
-    store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
-  );
+  const listing = (
+    await Array.fromAsync(
+      store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
+    )
+  ).at(0);
   assert.ok(listing);
 
   const info = await store.sessionInfo(listing);
@@ -183,9 +185,11 @@ test('sessionInfo() of a transcript that records no cwd and no entrypoint gives 
       .join('\n') + '\n',
   );
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(
-    store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
-  );
+  const listing = (
+    await Array.fromAsync(
+      store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
+    )
+  ).at(0);
   assert.ok(listing);
 
   const info = await store.sessionInfo(listing);
@@ -197,9 +201,11 @@ test('sessionInfo() of a session whose transcript was deleted after its listing 
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const path = await transcript(dir.path, '-work-one', A);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(
-    store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
-  );
+  const listing = (
+    await Array.fromAsync(
+      store.sessions({ since: new Date('2026-11-01T00:00:00Z') }),
+    )
+  ).at(0);
   assert.ok(listing);
   await rm(path);
 
@@ -227,7 +233,7 @@ test(
         listed.map(({ id }) => id),
         [A],
       );
-      const [listing] = listed;
+      const listing = listed.at(0);
       assert.ok(listing);
       await assert.rejects(store.sessionInfo(listing), {
         code: 'EACCES',

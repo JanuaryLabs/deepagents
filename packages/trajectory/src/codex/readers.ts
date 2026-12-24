@@ -94,14 +94,15 @@ export function codexLoadedSkills(trajectory: Trajectory): CodexLoadedSkill[] {
   return [...walkSteps(trajectory)].flatMap(({ trajectoryId, step }) => {
     if (step.source !== 'system' || typeof step.message !== 'string') return [];
     if (record(step.extra?.codex)?.role !== 'user') return [];
-    const [, name, skillFile] = SKILL_MESSAGE.exec(step.message) ?? [];
+    const match = SKILL_MESSAGE.exec(step.message);
+    const name = match?.at(1);
     if (name === undefined) return [];
     return [
       {
         trajectoryId,
         stepId: step.step_id,
         name: name.trim(),
-        skillFile: skillFile?.trim(),
+        skillFile: match?.at(2)?.trim(),
       },
     ];
   });

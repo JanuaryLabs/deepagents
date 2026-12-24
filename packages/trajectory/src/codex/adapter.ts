@@ -338,7 +338,7 @@ function readThread(
   }
 
   const steps = buildSteps(items, events);
-  const [first, ...rest] = steps;
+  const first = steps.at(0);
   const leaf = new LeafSteps(steps);
   const model = leaf.model();
   return {
@@ -358,7 +358,7 @@ function readThread(
               ? { model_name: model }
               : {}),
           },
-          steps: [first, ...rest],
+          steps: [first, ...steps.slice(1)],
           final_metrics: leaf.metrics(),
           extra:
             facts.malformed > 0
@@ -1227,7 +1227,7 @@ class LeafSteps {
         counts.set(step.model_name, (counts.get(step.model_name) ?? 0) + 1);
       }
     }
-    const [top] = [...counts].toSorted((a, b) => b[1] - a[1]);
+    const top = [...counts].toSorted((a, b) => b[1] - a[1]).at(0);
     return top?.[0];
   }
 

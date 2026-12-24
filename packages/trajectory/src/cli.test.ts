@@ -72,21 +72,23 @@ test('a transcript prints its trajectory and its bad line diagnostic as one JSON
   );
 
   const lines = stdout.split('\n');
-  const output = JSON.parse(lines[0]);
+  const output = record(JSON.parse(lines[0]));
+  const printed = record(output.trajectory);
+  const firstStep = record(list(printed.steps)[0]);
   assert.deepEqual(
     {
       code,
       stderr,
       afterJson: lines.slice(1),
       keys: Object.keys(output),
-      sessionId: output.trajectory.session_id,
+      sessionId: printed.session_id,
       firstStep: {
-        source: output.trajectory.steps[0].source,
-        message: output.trajectory.steps[0].message,
+        source: firstStep.source,
+        message: firstStep.message,
       },
-      diagnostics: output.diagnostics.map(
-        ({ code, line }: { code: string; line: number }) => ({ code, line }),
-      ),
+      diagnostics: list(output.diagnostics)
+        .map(record)
+        .map(({ code, line }) => ({ code, line })),
     },
     {
       code: 0,
@@ -105,8 +107,12 @@ async function trajectory(...args: string[]) {
   const manifestPath = fileURLToPath(
     import.meta.resolve('@deepagents/trajectory/package.json'),
   );
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  const bin = join(dirname(manifestPath), manifest.bin.trajectory);
+  const manifest = record(JSON.parse(await readFile(manifestPath, 'utf8')));
+  const binPath = record(manifest.bin).trajectory;
+  if (typeof binPath !== 'string') {
+    throw new TypeError(`${manifestPath} names no trajectory bin`);
+  }
+  const bin = join(dirname(manifestPath), binPath);
   const { promise, resolve } = Promise.withResolvers<{
     code: number | string | null | undefined;
     stdout: string;
@@ -116,6 +122,26 @@ async function trajectory(...args: string[]) {
     resolve({ code: error ? error.code : 0, stdout, stderr }),
   );
   return promise;
+}
+
+/** A parsed JSON value that must be an object. */
+function record(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) {
+    throw new TypeError(`not a JSON object: ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+/** A parsed JSON value that must be an array. */
+function list(value: unknown): unknown[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError(`not a JSON array: ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** A prompt the user typed, as Claude Code 2.1.332 writes it. */

@@ -258,7 +258,7 @@ export class ClaudeCodeStore implements Store<ClaudeCodeSession> {
     const id = oldestFirst[0]?.sessionId ?? session.sessionId;
     return {
       segments: oldestFirst.map((segment, index) => {
-        const continuedBy = oldestFirst[index + 1]?.transcriptPath;
+        const continuedBy = oldestFirst.at(index + 1)?.transcriptPath;
         return {
           session: segment,
           run: continuedBy === undefined ? { id } : { id, continuedBy },

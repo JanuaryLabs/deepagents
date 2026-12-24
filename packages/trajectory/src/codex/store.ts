@@ -58,7 +58,7 @@ class RolloutClock {
 /** A rollout file name's `YYYY-MM-DDTHH-MM-SS` as if it were UTC. */
 function wallTime(named: string): number {
   const [date, time] = named.split('T');
-  return Date.parse(`${date}T${time?.replaceAll('-', ':')}Z`);
+  return Date.parse(`${date}T${time.replaceAll('-', ':')}Z`);
 }
 
 /**
@@ -115,7 +115,7 @@ export class CodexStore implements Store<CodexThread> {
    * read throws the file system's error (ENOENT, EACCES).
    */
   async sessionInfo(listing: Listing<CodexThread>): Promise<SessionInfo> {
-    const [original] = listing.session.rolloutPaths;
+    const original = listing.session.rolloutPaths.at(0);
     const meta =
       original === undefined
         ? undefined

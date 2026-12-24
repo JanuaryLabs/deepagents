@@ -47,7 +47,7 @@ export class ClaudeCodeAdapter implements Adapter<
 
     const diagnostics: Diagnostic[] = [];
     const steps: Step[] = [];
-    const messages = new Map<string, { step: AgentStep; claudeCode: Entry }>();
+    const messages = new Map<string, AssistantMessage>();
     const calls = new Map<string, AgentStep>();
     const meta: Entry = {};
     const unmapped = new Map<string | undefined, number>();
@@ -121,7 +121,7 @@ export class ClaudeCodeAdapter implements Adapter<
       );
     }
 
-    const [first, ...rest] = steps;
+    const first = steps.at(0);
     if (!first) {
       throw new SessionReadError(path, 'the transcript holds no step');
     }
@@ -150,7 +150,7 @@ export class ClaudeCodeAdapter implements Adapter<
           ? { model_name: model }
           : {}),
       },
-      steps: [first, ...rest],
+      steps: [first, ...steps.slice(1)],
       final_metrics: finalMetrics(steps),
       ...(Object.keys(meta).length > 0 ? { extra: { claude_code: meta } } : {}),
     };
@@ -287,6 +287,12 @@ function personStep(entry: Entry, stepId: number): Step {
   };
 }
 
+/** The step the entries of one assistant message merge into; its message is always text. */
+interface AssistantMessage {
+  step: AgentStep & { message: string };
+  claudeCode: Entry;
+}
+
 /**
  * Claude Code writes each content block of one assistant message as its own
  * entry, repeating the message id and its usage. They merge into one agent
@@ -296,7 +302,7 @@ function personStep(entry: Entry, stepId: number): Step {
  */
 function agentStep(
   entry: Entry,
-  messages: Map<string, { step: AgentStep; claudeCode: Entry }>,
+  messages: Map<string, AssistantMessage>,
   nextStepId: number,
 ): AgentStep {
   const message = record(entry.message) ?? {};
@@ -333,9 +339,7 @@ function agentStep(
     const part = record(block);
     if (part?.type === 'text' && typeof part.text === 'string') {
       step.message =
-        step.message === ''
-          ? part.text
-          : `${String(step.message)}\n${part.text}`;
+        step.message === '' ? part.text : `${step.message}\n${part.text}`;
     } else if (part?.type === 'thinking' && typeof part.thinking === 'string') {
       step.reasoning_content =
         step.reasoning_content == null
@@ -483,12 +487,16 @@ function collectSessionEntry(entry: Entry, meta: Entry): boolean {
       return true;
     case 'summary':
       if (typeof entry.summary === 'string') {
-        const summaries = Array.isArray(meta.summaries) ? meta.summaries : [];
+        const summaries: unknown[] = Array.isArray(meta.summaries)
+          ? meta.summaries
+          : [];
         meta.summaries = [...summaries, entry.summary];
       }
       return true;
     case 'pr-link': {
-      const links = Array.isArray(meta.pr_links) ? meta.pr_links : [];
+      const links: unknown[] = Array.isArray(meta.pr_links)
+        ? meta.pr_links
+        : [];
       meta.pr_links = [...links, entry];
       return true;
     }

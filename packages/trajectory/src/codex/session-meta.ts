@@ -22,10 +22,10 @@ export interface RolloutFileName {
 export function parseRolloutFileName(
   name: string,
 ): RolloutFileName | undefined {
-  const [, timestamp, threadId, rolloutId] =
-    ROLLOUT_FILE_NAME.exec(name.replace(/\.zst$/, '')) ?? [];
+  const match = ROLLOUT_FILE_NAME.exec(name.replace(/\.zst$/, '')) ?? [];
+  const [, timestamp, threadId] = match;
   if (!timestamp || !threadId) return undefined;
-  return { timestamp, threadId, rolloutId: rolloutId ?? threadId };
+  return { timestamp, threadId, rolloutId: match.at(3) ?? threadId };
 }
 
 /** The fields of a rollout's `session_meta` that the store and the adapter read. */
@@ -113,10 +113,11 @@ export function parseSessionMetaLine(
 function describeSource(source: unknown): string | undefined {
   const plain = text(source);
   if (plain !== undefined) return plain;
-  const [variant, value] = Object.entries(record(source) ?? {})[0] ?? [];
-  if (variant === undefined) return undefined;
+  const tagged = Object.entries(record(source) ?? {}).at(0);
+  if (tagged === undefined) return undefined;
+  const [variant, value] = tagged;
   const detail =
-    typeof value === 'string' ? value : Object.keys(record(value) ?? {})[0];
+    typeof value === 'string' ? value : Object.keys(record(value) ?? {}).at(0);
   return detail === undefined ? variant : `${variant}_${detail}`;
 }
 

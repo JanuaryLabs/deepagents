@@ -91,7 +91,7 @@ test('a Codex thread reads as ATIF-v1.8: the typed prompt is a user step, inject
   await rollout(dir.path, 'sessions', PARENT, conversation(PARENT), {
     zst: true,
   });
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { trajectory } = await new CodexAdapter().read(thread);
@@ -142,9 +142,10 @@ test('a rollout that names a parent thread groups under it and embeds as a linke
   );
 
   const { trajectory } = await new CodexAdapter().read(listed[0]);
-  const [embedded, ...others] = trajectory.subagent_trajectories ?? [];
-  assert.equal(others.length, 0);
-  assert.ok(embedded?.trajectory_id);
+  const subagents = trajectory.subagent_trajectories ?? [];
+  const embedded = subagents.at(0);
+  assert.equal(subagents.length, 1);
+  assert.equal(embedded?.trajectory_id, `agent-${CHILD}`);
   assert.deepEqual(
     embedded.steps
       .filter((step) => step.source === 'user')
@@ -183,7 +184,7 @@ test('a read with a run places the root thread in it, its subagents keep the thr
     conversation(CHILD, { parent: PARENT, prompt: 'check the docs' }),
     { zst: true },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
   const run = {
     id: '01a1c0a0-17fa-7391-bf50-b4ae0fb14900',
@@ -217,7 +218,7 @@ test('a .jsonl.zst rollout that does not decode throws SessionReadError naming i
     conversation(PARENT),
     { zst: true },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
   await writeFile(path, Buffer.from('not zstd at all'));
 
@@ -315,7 +316,7 @@ test('an interrupted Codex turn is a system step at its place in the thread and 
     ],
     { zst: false },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { trajectory } = await new CodexAdapter().read(thread);
@@ -366,7 +367,7 @@ test('a Codex turn interrupted before its prompt was recorded reads as one inter
   await rollout(dir.path, 'sessions', CHILD, abortedOnly(CHILD, PARENT), {
     zst: false,
   });
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { trajectory } = await new CodexAdapter().read(thread);
@@ -469,7 +470,7 @@ test('a user message is a user step only when Codex marks it typed (user.text); 
     ],
     { zst: false },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { trajectory } = await new CodexAdapter().read(thread);
@@ -520,7 +521,7 @@ test('every rollout line becomes a step, feeds one, or is a counted diagnostic: 
   );
   const text = await readFile(path, 'utf8');
   await writeFile(path, `${text}{"type":"event_msg","payload":{"ty\n`);
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { diagnostics } = await new CodexAdapter().read(thread);
@@ -574,7 +575,7 @@ test('a response_item message without a role is counted as unmapped_entry under 
     ],
     { zst: false },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { diagnostics } = await new CodexAdapter().read(thread);
@@ -612,15 +613,15 @@ test('a tool output longer than 256 KB is kept whole, not truncated', async () =
     ),
     { zst: false },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { trajectory } = await new CodexAdapter().read(thread);
 
   const agent = trajectory.steps.find((step) => step.source === 'agent');
-  const [result] = agent?.observation?.results ?? [];
+  const result = agent?.observation?.results.at(0);
   assert.equal(result?.content, long);
-  assert.deepEqual(result?.extra, {
+  assert.deepEqual(result.extra, {
     is_error: false,
     duration_ms: 1000,
     timestamp: '2026-11-20T10:00:06.000Z',
@@ -654,14 +655,14 @@ test('an output whose call is not in the thread is a system step that keeps its 
     ],
     { zst: false },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { trajectory } = await new CodexAdapter().read(thread);
 
   const orphan = trajectory.steps.find((step) => step.source === 'system');
   assert.equal(orphan?.is_copied_context, true);
-  assert.deepEqual(orphan?.observation?.results, [
+  assert.deepEqual(orphan.observation?.results, [
     {
       content: 'inherited',
       extra: {
@@ -711,7 +712,7 @@ test('codexPrompts lists only what the user typed: not a heartbeat, a subagent n
     ],
     { zst: false },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { trajectory } = await new CodexAdapter().read(thread);
@@ -723,7 +724,7 @@ test('codexPrompts lists only what the user typed: not a heartbeat, a subagent n
       { form: 'typed', text: 'now run the linter' },
     ],
   );
-  const [first] = codexPrompts(trajectory);
+  const first = codexPrompts(trajectory).at(0);
   assert.equal(
     trajectory.steps.find((step) => step.step_id === first?.stepId)?.message,
     'fix the failing test',
@@ -762,7 +763,7 @@ test('a skill Codex injects when the user names it is a loaded skill with the na
     ],
     { zst: false },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
 
   const { trajectory } = await new CodexAdapter().read(thread);
@@ -992,7 +993,7 @@ test('a Codex turn the user stopped or replaced is an interrupt fact, and a revi
     ],
     { zst: false },
   );
-  const [thread] = await threads(dir.path);
+  const thread = (await threads(dir.path)).at(0);
   assert.ok(thread);
   const adapter = new CodexAdapter();
   const { trajectory } = await adapter.read(thread);

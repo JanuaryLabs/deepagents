@@ -335,8 +335,8 @@ test('assistant entries of one message become one agent step with its text, reas
     new ClaudeCodeSession(path),
   );
 
-  const [, agent, ...rest] = trajectory.steps;
-  assert.equal(rest.length, 0);
+  const agent = trajectory.steps.at(1);
+  assert.equal(trajectory.steps.length, 2);
   assert.strictEqual(agent?.source, 'agent');
   assert.equal(agent.message, 'Listing them now.');
   assert.equal(agent.reasoning_content, 'I should run ls.');
@@ -874,12 +874,13 @@ test('a subagent becomes an embedded trajectory that the result of its spawning 
   );
 
   assert.deepEqual(diagnostics, []);
-  const [embedded, ...others] = trajectory.subagent_trajectories ?? [];
-  assert.equal(others.length, 0);
+  const subagents = trajectory.subagent_trajectories ?? [];
+  const embedded = subagents.at(0);
+  assert.equal(subagents.length, 1);
   assert.equal(embedded?.trajectory_id, 'agent-a1b2c3');
-  assert.equal(embedded?.session_id, id);
+  assert.equal(embedded.session_id, id);
   assert.deepEqual(
-    embedded?.steps.map((step) => [step.source, step.message]),
+    embedded.steps.map((step) => [step.source, step.message]),
     [
       ['user', 'map the repo'],
       ['agent', 'The repo has two packages.'],

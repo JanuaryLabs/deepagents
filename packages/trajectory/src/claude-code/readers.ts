@@ -294,10 +294,10 @@ export function claudeCodePrompts(trajectory: Trajectory): ClaudeCodePrompt[] {
       const located = { trajectoryId, stepId: step.step_id };
       const message = step.message;
       const bash = /^\s*<bash-input>([\s\S]*?)<\/bash-input>/.exec(message);
-      if (bash) return [{ form: 'bash', ...located, text: bash[1] ?? '' }];
+      if (bash) return [{ form: 'bash', ...located, text: bash.at(1) ?? '' }];
       const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(message);
       if (name && /^\s*<command-(?:name|message)>/.test(message)) {
-        const command = name[1] ?? '';
+        const command = name.at(1) ?? '';
         const args =
           /<command-args>([\s\S]*?)<\/command-args>/.exec(message)?.[1] ?? '';
         return [

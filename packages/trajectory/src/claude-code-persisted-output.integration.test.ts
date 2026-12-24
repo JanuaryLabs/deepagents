@@ -29,7 +29,9 @@ test('ClaudeCodeStore.persistedOutputs gives the full text of the .txt file a re
     toolResult('toolu-small', 'ok', { stdout: 'ok' }),
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -68,7 +70,9 @@ test('ClaudeCodeStore.persistedOutputs finds the file through the preview header
     }),
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -110,7 +114,9 @@ test("ClaudeCodeStore.persistedOutputs reads the session's own tool-results/ whe
     }),
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -152,7 +158,9 @@ test('ClaudeCodeStore.persistedOutputs gives the text parts of a .json file of c
     }),
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -215,7 +223,9 @@ test("ClaudeCodeStore.persistedOutputs reads a subagent's saved output from the 
     JSON.stringify({ agentType: 'Explore', toolUseId: 'toolu-agent' }),
   );
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -248,7 +258,9 @@ test('ClaudeCodeStore.persistedOutputs gives no output and one missing_persisted
     }),
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 

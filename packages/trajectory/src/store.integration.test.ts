@@ -108,10 +108,12 @@ test('CodexStore lists each root thread as a Store listing, its id and changed a
 
 test('CodexStore.sessionInfo of a root thread whose session_meta records no source gives its cwd and no headless', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
-  const [line] = meta(THREAD, { cwd: '/work/old', source: undefined });
+  const line = meta(THREAD, { cwd: '/work/old', source: undefined }).at(0);
   await rollout(dir.path, THREAD, [line ?? {}]);
   const store = new CodexStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
 
   const info = await store.sessionInfo(listing);
@@ -127,7 +129,9 @@ test('CodexStore.sessionInfo of a thread whose rollout was deleted after its lis
     meta(THREAD, { cwd: '/work', source: 'cli' }),
   );
   const store = new CodexStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   await rm(path);
 
@@ -197,7 +201,9 @@ test("Claude Code's facts give each interrupt, hook and permission denial with t
     }),
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -277,7 +283,9 @@ test("Codex's facts give each interrupt and typed prompt its readers find, and n
     typedMessage('m-user-2', 'turn-2', 'use the other file'),
   ]);
   const store = new CodexStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -309,16 +317,16 @@ test("Codex's facts give each interrupt and typed prompt its readers find, and n
 
 test("Claude Code's toolCalls fact gives each call of the session and its subagents in transcript order, with the result text, error flag and the time its result came back, and a call with no result as unreturned", async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
-  const [unanswered] = call(
+  const unanswered = call(
     'toolu-4',
     'Bash',
     { command: 'sleep 600' },
     {
       text: '',
     },
-  );
+  ).at(0);
   assert.ok(unanswered);
-  const [refusedCall, refusedResult] = call(
+  const refused = call(
     'toolu-2',
     'Bash',
     { command: 'git add -A' },
@@ -327,14 +335,18 @@ test("Claude Code's toolCalls fact gives each call of the session and its subage
       toolDenialKind: 'permission-rule',
     },
   );
+  const refusedCall = refused.at(0);
+  const refusedResult = refused.at(1);
   assert.ok(refusedCall);
   assert.ok(refusedResult);
-  const [agentCall, agentResult] = call(
+  const agent = call(
     'toolu-3',
     'Agent',
     { prompt: 'read the docs' },
     { text: 'The docs name two packages.' },
   );
+  const agentCall = agent.at(0);
+  const agentResult = agent.at(1);
   assert.ok(agentCall);
   assert.ok(agentResult);
   const main = await transcript(dir.path, '-work', SESSION, [
@@ -372,7 +384,9 @@ test("Claude Code's toolCalls fact gives each call of the session and its subage
     JSON.stringify({ agentType: 'Explore', toolUseId: 'toolu-3' }),
   );
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -480,7 +494,9 @@ test("Codex's toolCalls fact gives each call with its output, failed when the ex
     functionCall('call-open', 'npm run build'),
   ]);
   const store = new CodexStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -589,7 +605,9 @@ test("ClaudeCodeStore.memoryWrites gives each Write and Edit to the project's me
     ),
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -624,7 +642,9 @@ test('CodexStore.memoryWrites is empty: no Codex session writes a memory folder'
     typedMessage('m-user-1', 'turn-1', 'remember tabs'),
   ]);
   const store = new CodexStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -640,7 +660,9 @@ test('CodexStore.persistedOutputs is empty: Codex cuts a long output inside the 
     typedMessage('m-user-1', 'turn-1', 'run the build'),
   ]);
   const store = new CodexStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 
@@ -934,7 +956,9 @@ test('ClaudeCodeStore.memoryWrites keeps the diagnostic of a memory file that ch
     ),
   ]);
   const store = new ClaudeCodeStore({ root: dir.path });
-  const [listing] = await Array.fromAsync(store.sessions({ since: SINCE }));
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
   assert.ok(listing);
   const { trajectory } = await store.adapter.read(listing.session);
 

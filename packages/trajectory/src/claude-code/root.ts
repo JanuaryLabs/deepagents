@@ -12,5 +12,6 @@ export function claudeCodeRoot(env: {
   readonly CLAUDE_CONFIG_DIR?: string;
   readonly HOME: string;
 }): string {
-  return env.CLAUDE_CONFIG_DIR || join(env.HOME, '.claude');
+  const configured = env.CLAUDE_CONFIG_DIR ?? '';
+  return configured === '' ? join(env.HOME, '.claude') : configured;
 }

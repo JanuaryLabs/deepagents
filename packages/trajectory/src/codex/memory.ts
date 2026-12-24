@@ -206,7 +206,7 @@ export class CodexMemoryBank {
     const base: CodexThreadMemoryBase = {
       threadId,
       rolloutSummary: summary,
-      slug: slug || undefined,
+      slug: slug === null || slug === '' ? undefined : slug,
       sourceUpdatedAt,
       generatedAt,
       usageCount,
