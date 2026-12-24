@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import OpenAI from 'openai';
 import pMemoize from 'p-memoize';
 
@@ -31,8 +32,30 @@ export interface JudgeConfig {
   client?: JudgeClient;
 }
 
+function jsonText(value: unknown): string | undefined {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `inspect` covers what JSON cannot hold, such as a circular object. */
+function expectedText(expected: unknown): string {
+  if (expected == null) return '';
+  if (typeof expected === 'string') return expected;
+  if (
+    typeof expected === 'number' ||
+    typeof expected === 'boolean' ||
+    typeof expected === 'bigint'
+  ) {
+    return String(expected);
+  }
+  return jsonText(expected) ?? inspect(expected, { depth: 10 });
+}
+
 export const exactMatch: Scorer = async ({ output, expected }) => {
-  const exp = expected == null ? '' : String(expected);
+  const exp = expectedText(expected);
   if (output === exp) return { score: 1.0 };
   return {
     score: 0.0,
@@ -41,7 +64,7 @@ export const exactMatch: Scorer = async ({ output, expected }) => {
 };
 
 export const includes: Scorer = async ({ output, expected }) => {
-  const exp = expected == null ? '' : String(expected);
+  const exp = expectedText(expected);
   if (output.includes(exp)) return { score: 1.0 };
   return {
     score: 0.0,
@@ -86,7 +109,7 @@ function reasonFromMetadata(
 }
 
 export const levenshtein: Scorer = async ({ output, expected }) => {
-  const exp = expected == null ? '' : String(expected);
+  const exp = expectedText(expected);
   return { score: levenshteinSimilarity(output, exp) };
 };
 

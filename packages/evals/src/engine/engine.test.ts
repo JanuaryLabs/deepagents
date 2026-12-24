@@ -93,6 +93,47 @@ describe('runEval', () => {
     assert.strictEqual(summary.failCount, 1);
   });
 
+  it('records the content of a thrown object that JSON cannot hold', async () => {
+    const store = openStore(open(':memory:'));
+    const emitter = new EvalEmitter();
+    const errors: string[] = [];
+    const reasons: Array<string | undefined> = [];
+    let runId = '';
+    emitter.on('run:start', (data) => {
+      runId = data.runId;
+    });
+    emitter.on('case:error', (data) => void errors.push(data.error));
+    emitter.on(
+      'case:scored',
+      (data) => void reasons.push(data.scores['exact'].reason),
+    );
+    const thrown: Record<string, unknown> = { code: 'quota' };
+    thrown.self = thrown;
+    const failingTask = () => {
+      const { promise, reject } = Promise.withResolvers<TaskResult>();
+      reject(thrown);
+      return promise;
+    };
+
+    await runEval({
+      name: 'circular-error-test',
+      model: 'test-model',
+      dataset: dataset<Item>([{ input: 'q', expected: 'a' }]),
+      task: failingTask,
+      scorers: { exact: exactMatch },
+      store,
+      emitter,
+    });
+
+    const text = "<ref *1> { code: 'quota', self: [Circular *1] }";
+    assert.deepStrictEqual(errors, [text]);
+    assert.deepStrictEqual(reasons, [`Task failed: ${text}`]);
+    assert.deepStrictEqual(
+      store.getCases(runId).map((row) => row.error),
+      [JSON.stringify({ message: text })],
+    );
+  });
+
   it('concurrency limit is respected', async (t) => {
     const store = openStore(open(':memory:'));
     const items = Array.from({ length: 6 }, (_, i) => ({

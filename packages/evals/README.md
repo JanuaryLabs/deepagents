@@ -140,6 +140,10 @@ import {
 | `levenshtein`    | Normalized edit distance similarity |
 | `jsonMatch`      | Deep JSON structural equality       |
 
+`exactMatch`, `includes` and `levenshtein` compare the output with the text of
+`expected`. For an object or an array, that text is its `JSON.stringify` form, so
+spacing and key order count. Use `jsonMatch` to ignore them.
+
 ### LLM-Based Scorers
 
 ```typescript

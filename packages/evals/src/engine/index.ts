@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { inspect } from 'node:util';
 
 import type { Scorer, ScorerResult } from '../scorers/index.ts';
 import type {
@@ -81,6 +82,9 @@ interface WrappedResult {
   error?: unknown;
 }
 
+/** Deep enough to keep a nested error code, bounded so a socket graph is not printed whole. */
+const inspectOptions = { depth: 10 };
+
 function errorMessage(err: unknown): string {
   if (Error.isError(err)) {
     return `${err.name}: ${err.message}`;
@@ -90,7 +94,7 @@ function errorMessage(err: unknown): string {
   try {
     return JSON.stringify(err);
   } catch {
-    return String(err);
+    return inspect(err, inspectOptions);
   }
 }
 
@@ -113,7 +117,7 @@ function serializeError(err: unknown): string {
   try {
     return JSON.stringify(err);
   } catch {
-    return JSON.stringify({ message: String(err) });
+    return JSON.stringify({ message: inspect(err, inspectOptions) });
   }
 }
 
