@@ -48,7 +48,7 @@ The SDK keeps the rest: transports and both protocol eras, a server for each req
 
 ## Test plan
 
-[claim-ledger.md](./claim-ledger.md) lists each test, what breaks without it, and its status. Every row is still to do.
+[claim-ledger.md](./claim-ledger.md) lists each test, what breaks without it, and its status. The status column says which rows a mutation proof has caught and which are still to do.
 
 ## Not in this repo
 
