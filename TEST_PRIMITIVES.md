@@ -332,7 +332,7 @@ Do not clean up a server while other tests are using it. The next acquisition
 creates a replacement. Image tags are part of the configuration; explicitly
 clean up to pick up a newer image behind the same tag.
 
-Use `nx run <project>:test --args="path/to/file.test.ts"` for a focused test.
+Use `npx nx run <project>:test -- path/to/file.test.ts` for a focused test.
 `await using server = await postgres.start()` creates a dedicated container;
 disposing that handle stops its container. For other services, use a `Docker`
 instance's `serve(options)` (a dedicated server) or `reuse(options)` (a shared
@@ -385,11 +385,11 @@ precedence over the context, as the Docker CLI does. These defaults apply only t
 targets and leave the Docker CLI's globally selected context unchanged.
 
 ```sh
-nx run @deepagents/context:test
+npx nx run @deepagents/context:test
 # Use the engine of DOCKER_HOST (devbox's local engine), as CI does:
-DOCKER_CONTEXT=default nx run @deepagents/context:test
+DOCKER_CONTEXT=default npx nx run @deepagents/context:test
 # Docker test projects run beside each other and beside other tasks:
-nx run-many -t test --projects=@deepagents/context,@deepagents/text2sql,@deepagents/agent
+npx nx run-many -t test --projects=@deepagents/context,@deepagents/text2sql,@deepagents/agent
 ```
 
 Docker test projects get the same `@zukhruf/nx/test` command as every other
@@ -406,17 +406,20 @@ shared by every run of the machine replaces that default (zukhruf #6828). On
 `limerence-dokploy` on 2026-10-30, the context tests passed in parallel (1568 of
 1568, 1 skipped) in 19.6 minutes, with no SSH error and at most 34 SSH processes. With `--test-concurrency=1`, the same tests took more than 73 minutes.
 
-`--args` replaces the test selection; include every file or glob you want to run.
-To change flags and select multiple globs, start the value with a flag:
+Files or globs after `--` replace the test selection, so include every one you
+want to run. A Node flag alone keeps the selection:
 
 ```sh
-nx run @deepagents/context:test \
-  --args='--test-timeout=600000 "src/**/*.test.ts" "test/**/*.test.ts"'
+npx nx run @deepagents/context:test -- --test-timeout=600000
+npx nx run @deepagents/context:test -- --test-timeout=600000 "test/postgres/**/*.test.ts"
 ```
 
-Nx removes the first and last quotes when the value starts with a quote, so
-`--args='"src/**/*.test.ts" "test/**/*.test.ts"'` runs no tests. A
-single case can still start multiple containers, and separate Nx invocations can
+A second shell reads the words after `--`: a `$`, a backtick or a backslash in a
+`--test-name-pattern` changes the pattern, and a run where no test matches still
+exits 0. [Running tests](./AGENTS.md#running-tests) in `AGENTS.md` has the safe
+form, the check of the output, and the three projects that need `--args`.
+
+A single case can still start multiple containers, and separate Nx invocations can
 overlap.
 
 `Docker`, `Postgres`, `Mysql`, and `SqlServer` support local Unix sockets and SSH
