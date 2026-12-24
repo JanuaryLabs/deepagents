@@ -29,10 +29,6 @@ jobs:
       id-token: write
     # The release restores the npm cache but never writes one.
     cache-mode: read
-    env:
-      # Nx runs as many tasks at once as the runner has processors (#6729): every
-      # nx call here reads NX_PARALLEL, which wins over nx.json.
-      NX_PARALLEL: 100%
     steps:
       # The tags come with the history: Nx counts the commits since the newest
       # release tag that the pushed commit holds. The job pushes nothing, so the

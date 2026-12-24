@@ -81,7 +81,8 @@
       }
     },
     "@zukhruf/nx/format",
-    "@zukhruf/nx/api-report"
+    "@zukhruf/nx/api-report",
+    "@zukhruf/nx/dataset"
   ],
   "workspaceLayout": {
     "appsDir": "apps",
