@@ -52,7 +52,7 @@ const context: AgentToolContext = {
 
 ## The seam, on paper
 
-The six method signatures `AgentControlPlane` implements (`packages/agent/src/control-plane/agent-control-plane.ts:229-422`); the actor type settled in step 4 (Open, below):
+The six method signatures `AgentControlPlane` implements (`packages/agent/src/control-plane/agent-control-plane.ts:231-425`); the actor type settled in step 4 (Open, below):
 
 ```ts
 export interface TeamControl {
@@ -90,7 +90,7 @@ What reads which field of the actor (grep `actor\.` over `src/*.ts` and `agent-c
 | Reader                           | Reads                                                                                                                                                     |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | the team tools (`src/**`)        | `actor.declaration.subagents[].name` and `.description`, for `spawn_agent`'s description (`spawn-agent.ts:42`); every other tool passes the actor through |
-| the engine (`AgentControlPlane`) | `actor.thread`, `actor.turn.streamId`, `actor.declaration.name` and a subagent's `name` (`agent-control-plane.ts:229-244`)                                |
+| the engine (`AgentControlPlane`) | `actor.thread`, `actor.turn.streamId`, `actor.declaration.name` and a subagent's `name` (`agent-control-plane.ts:231-246`)                                |
 
 ## Imports
 
@@ -120,7 +120,7 @@ One import, `@deepagents/team`. No subpath: `pg` is a type-only import of the Po
 | `AgentHistoryForker`, `ForkTurns`                                                         | `agent-history-forker.ts`, `fork-turns.ts`                                  |
 | `AgentThreadLimitError`                                                                   | `agent-thread-limit-error.ts`                                               |
 
-What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `MessageIdReusedError` and `StaleTurnError` (only the engine's enqueue throws them, `agent-control-plane.ts:139`, `:206`, and only the HTTP turn routes map them), `MailboxCoordinator`, `AgentResidency`, `AgentStatusProjector`, `AgentDeclarationRegistry`, and every test that drives `AgentRuntime` (`multi-agent`, `spawn-agent`, `fork-turns`, `mailbox.defects`, `mailbox.postgres-stack`, `mailbox.runtime`). The tests that moved with the code are `test/mailbox.integration.test.ts`, `test/mailbox.existing-file.integration.test.ts` and `test/mailbox.postgres-transaction.integration.test.ts`; they import only mailbox names and `@deepagents/context`.
+What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `MessageIdReusedError` and `StaleTurnError` (only the engine's enqueue throws them, `agent-control-plane.ts:139`, `:208`, and only the HTTP turn routes map them), `MailboxCoordinator`, `AgentResidency`, `AgentStatusProjector`, `AgentDeclarationRegistry`, and every test that drives `AgentRuntime` (`multi-agent`, `spawn-agent`, `fork-turns`, `mailbox.defects`, `mailbox.postgres-stack`, `mailbox.runtime`). The tests that moved with the code are `test/mailbox.integration.test.ts`, `test/mailbox.existing-file.integration.test.ts` and `test/mailbox.postgres-transaction.integration.test.ts`; they import only mailbox names and `@deepagents/context`.
 
 ## Errors
 
@@ -128,7 +128,7 @@ What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `Messa
 | ----------------------- | ------------------------------------ | -------------------- |
 | `AgentThreadLimitError` | the team's concurrency limit is full | wait or retry later  |
 
-The engine throws it (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:144`, `approval-controller.ts:204`) and imports the class from here.
+The engine throws it (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:144`, `approval-controller.ts:220`) and imports the class from here.
 
 ## Dependencies
 
