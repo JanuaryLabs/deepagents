@@ -25,7 +25,8 @@ Checked on 2026-11-26 against `ai@7.0.183` ([vercel/ai@0411a13d](https://github.
   - token estimation;
   - the Codex-style agent control plane;
   - subscription providers that deploy;
-  - the headless composer.
+  - the headless composer;
+  - the MCP server primitives as values, with an access rule and handler-run reports (X36).
 
 ## Verdicts
 
