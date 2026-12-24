@@ -136,15 +136,19 @@ Place trailers at end of body after blank line. See `references/commit_examples.
 
 ## Breaking Changes
 
-For incompatible API/behavior changes, use `!` after scope OR `BREAKING CHANGE:` footer:
+For incompatible API/behavior changes, use `feat(<scope>):` with a paragraph `Removed and changed for consumers:` in the body:
 
 ```
-feat(api)!: change response format to JSON:API
+feat(api): change response format to JSON:API
 
-BREAKING CHANGE: Response envelope changed from `{ data }` to `{ data: { type, id, attributes } }`.
+Removed and changed for consumers: Response envelope changed from `{ data }` to `{ data: { type, id, attributes } }`.
+
+Consumers: meddit#8123, elt#8124
 ```
 
-Triggers major version bump in semantic-release.
+The release is a minor version. The `commit-msg` hook (`NoBreakingChange` in `.husky/commit-msg.ts`) refuses `!` before the colon and `BREAKING CHANGE:` in the body.
+
+When the commit changes the API report (`etc/*.api.md`) of a published package, the same hook (`ConsumerItems`) asks for the `Consumers:` trailer: file an `agent-backlog` item in each repo that uses the change and name each one as `<repo>#<id>`, or write `Consumers: none` when no repo uses it.
 
 ## Merge Commits (PR Closure)
 

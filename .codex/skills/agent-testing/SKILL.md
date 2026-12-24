@@ -18,7 +18,7 @@ Use AI SDK v7's public test surface as the source of truth. Inspect the installe
 
 - Reproduce a bug live against the real API before writing the regression test.
 - Prefer integration tests that exercise the complete agent flow.
-- Run tests with `nx run <project>:test`; use `node --test --no-warnings path/to/file.test.ts` only for the narrow reproduction or filtered test.
+- Run tests with `npx nx run <project>:test`; for a narrow reproduction or a filtered test, add the files and flags after `--`: `npx nx run <project>:test -- test/file.test.ts --test-name-pattern=<name>`. File paths are relative to the project root.
 - Run type checks with `nx run <project>:typecheck`, never raw `tsc`.
 - Import the package under test by its package specifier, not a relative source path.
 - Use `node:assert` and group related observations in `assert.deepStrictEqual` when that makes the failure easier to read.

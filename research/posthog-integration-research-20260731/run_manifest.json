@@ -17,7 +17,6 @@
     "evidence": "evidence.jsonl",
     "claims": "claims.jsonl",
     "report": "report.md",
-    "html": "report.html",
     "pdf": "/Users/ezzabuzaid/Desktop/January/deepagents/output/pdf/posthog-sql-integration-research.pdf"
   },
   "continuation": null

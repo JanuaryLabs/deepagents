@@ -26,18 +26,29 @@
 ### Running tests
 
 ```sh
-node --test --no-warnings --test-timeout=60000 path/to/package/test/file.test.ts
+npx nx run <project>:test -- --test-timeout=60000 test/file.test.ts
+npx nx run <project>:test -- test/file.test.ts '--test-name-pattern=two words'
 ```
 
 - The `@zukhruf/nx/test` plugin in `nx.json` infers `test` targets from `*.test.*`
   files outside Vitest projects. The default per-test timeout is 300 seconds;
-  `nx.json` enables module mocks and builds before tests. Pass
-  `--args="--test-timeout=<ms> path/to/file.test.ts"` to override the timeout and
-  test selection. Paths are relative to the project root. Compaction and
-  devtool-history override the timeout to 10 seconds.
-- **Always pass `--test-timeout=<ms>` to direct `node --test` runs.** Prefer Nx for
-  dependency-aware builds. Database classes share servers without runner setup;
-  servers persist until explicit cleanup. See [TEST_PRIMITIVES.md](./TEST_PRIMITIVES.md).
+  `nx.json` enables module mocks and builds before tests.
+- **Put test files and Node flags after `--`.** File paths are relative to the project root, and a
+  named file replaces the project's test selection. Quote a word once, as above: a space and a `|`
+  arrive whole, but a second shell reads a `$`, a backtick and a backslash. The pattern is a regular
+  expression, so write `.` for each of those: `'--test-name-pattern=costs .5 now'`.
+- **After a filtered run, find the test's own name in the output.** A file where no test matches
+  still counts as one passed test, under its path, and the run exits 0. `suites 0` in the summary
+  means that no test ran.
+- Compaction, devtool-history and trajectory set their own `args` (a timeout of 10 seconds and all
+  of `src`), which Nx adds after your words, so a file or a `--test-timeout` after `--` has no
+  effect there. Only for these, replace them: `--args='--test-timeout=60000 src/file.test.ts'`. Nx
+  pastes `--args` into the shell command as it is: a space splits a word and a `|` starts a pipe.
+- **Do not run a project's tests with a bare `node --test`.** The target builds the project and
+  its dependencies first, and the shell guard of the `coding` plugin refuses the bare form
+  (`apps/coding/hooks/shell-guard/shell-traps.ts` in the agent-plugin repo). Database classes
+  share servers without runner setup; servers persist until explicit cleanup. See
+  [TEST_PRIMITIVES.md](./TEST_PRIMITIVES.md).
 - **Tests use devbox's local Docker engine.** `DOCKER_HOST` points at devbox's own socket, and `@zukhruf/docker` ignores `DOCKER_CONTEXT` while `DOCKER_HOST` is set (zukhruf `packages/docker/src/context-store.ts`), so no command needs a context pin, and a context set elsewhere, such as `limerence-dokploy` (Meddit's production host), cannot move the tests there.
 - `nx run <project>:typecheck` runs only `tsc --build`: no ESLint and no Prettier. Before committing, run
   `npx eslint <files>` and `npx prettier --check <files>` on what you changed, test files included. The

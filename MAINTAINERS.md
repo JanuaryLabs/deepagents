@@ -9,7 +9,7 @@ Releases need no command. Each push to `main` starts the [Release workflow](.git
 3. zukhruf's `release-tag` action makes the tag `release/x.x.x` on the pushed commit through the GitHub API.
 4. The packages are published to npm with provenance. A version that is already on npm is skipped.
 
-A push with no `fix:`, `feat:`, `refactor:` or breaking commit since the last release changes nothing. The versions in the `package.json` files on `main` stay at 7.16.0, the last release that committed them: npm and the release tags hold the versions (`npm view @deepagents/<package> version`).
+A push with no `fix:`, `feat:`, `refactor:` or `perf:` commit since the last release changes nothing. The versions in the `package.json` files on `main` stay at 7.16.0, the last release that committed them: npm and the release tags hold the versions (`npm view @deepagents/<package> version`).
 
 To release, merge or push conventional commits to `main`, then check the [Actions tab](../../actions) and [npm](https://www.npmjs.com/org/deepagents).
 
@@ -17,13 +17,15 @@ To release, merge or push conventional commits to `main`, then check the [Action
 
 Versions are determined automatically from commit messages using [Conventional Commits](https://www.conventionalcommits.org/):
 
-| Commit Type               | Version Bump                    |
-| ------------------------- | ------------------------------- |
-| `fix:`                    | Patch                           |
-| `feat:`                   | Minor                           |
-| `BREAKING CHANGE:` or `!` | Major                           |
-| `refactor:`               | Patch                           |
-| `chore:`                  | No bump (hidden from changelog) |
+| Commit Type | Version Bump                    |
+| ----------- | ------------------------------- |
+| `fix:`      | Patch                           |
+| `feat:`     | Minor                           |
+| `refactor:` | Patch                           |
+| `perf:`     | Patch                           |
+| `chore:`    | No bump (hidden from changelog) |
+
+A breaking change goes out as `feat(<scope>):`, with a paragraph in the body that starts with `Removed and changed for consumers:`. The `commit-msg` hook refuses `!` and `BREAKING CHANGE:` (`NoBreakingChange` in [.husky/commit-msg.ts](.husky/commit-msg.ts)).
 
 ### Dry Run
 
@@ -45,7 +47,7 @@ Check the workflow logs in the Actions tab. Common issues:
 
 **What to do when a release fails**
 
-The publish step already retries once the packages that the first attempt did not publish (for example, after a sigstore Rekor 409). Do not push or delete `release/*` tags by hand.
+The publish step (zukhruf's `nx-release-publish` action) publishes only the versions that the npm registry lacks, waits up to 10 minutes until the registry serves each one, then publishes once more what is still absent and waits again. When it ends red with `<package>@<version> is not on the registry`, npm does not serve that version, whatever the Nx log says; a re-run publishes only what is missing. Do not push or delete `release/*` tags by hand.
 
 - **The run failed before the tag step** (npm authentication, the build, the consumer install check): nothing was tagged. Re-run the failed Release run from the Actions tab when the cause was outside the repo, or push the fix: the run of the next push releases these commits too.
 - **The run failed after the tag step** (the publish): the tag is on the pushed commit, but npm does not have the version. If the cause is outside the repo (an npm or registry error), re-run the failed Release run from the Actions tab: it finds the tag on its commit and publishes that version. If the cause needs a change in the repo, push the fix: its run counts from that tag, so a `fix:` or `feat:` publishes the next version and the failed version is never published, and a `chore:` or `docs:` publishes nothing.

@@ -279,18 +279,20 @@ Co-authored-by: Bob <bob@example.com>
 
 ## Breaking Changes
 
-### With ! Notation
+### API Breaking Change
 
 ```
-feat(api)!: migrate to v2 endpoints
+feat(api): migrate to v2 endpoints
 
-BREAKING CHANGE: /api/v1/* endpoints removed. Update base URL to /api/v2/.
+Removed and changed for consumers: /api/v1/* endpoints removed. Update base URL to /api/v2/.
+
+Consumers: meddit#8123, elt#8124
 ```
 
 ### Config Breaking Change
 
 ```
-chore(config)!: rename environment variables
+feat(config): rename environment variables
 
-BREAKING CHANGE: DATABASE_URL -> APP_DATABASE_URL, API_KEY -> APP_API_KEY
+Removed and changed for consumers: DATABASE_URL -> APP_DATABASE_URL, API_KEY -> APP_API_KEY
 ```
