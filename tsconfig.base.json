@@ -1,5 +1,8 @@
 {
   "compilerOptions": {
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "noUncheckedSideEffectImports": true,
     "noUnusedParameters": true,
     "composite": true,
     "declaration": true,
