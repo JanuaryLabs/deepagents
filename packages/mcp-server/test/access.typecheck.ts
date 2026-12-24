@@ -1,7 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-import { McpServerPrimitives, McpServerTool } from '@deepagents/mcp-server';
+import {
+  McpServerPrimitives,
+  McpServerPrompt,
+  McpServerTool,
+} from '@deepagents/mcp-server';
 
 type TenantContext = { tenant: string };
 type SignedInContext = TenantContext & { user: { email: string } };
@@ -66,6 +70,32 @@ export function verifyNamedInputSchemaIsPassed(): void {
       name: 'find_ticket',
       access: signedIn,
       handler: ({ id }) => ({ content: [{ type: 'text', text: id }] }),
+    },
+  );
+}
+
+export function verifyNamedArgsSchemaIsPassed(): void {
+  new McpServerPrompt<SignedInContext, SignedInContext, typeof ticketId>({
+    handler: ({ id }) => ({
+      messages: [{ role: 'user', content: { type: 'text', text: id } }],
+    }),
+    name: 'reply_to_ticket',
+    argsSchema: ticketId,
+    access: signedIn,
+  });
+  new McpServerPrompt<SignedInContext, SignedInContext>({
+    name: 'introduce_me',
+    access: signedIn,
+    handler: () => ({ messages: [] }),
+  });
+  new McpServerPrompt<SignedInContext, SignedInContext, typeof ticketId>(
+    // @ts-expect-error The type arguments name an arguments schema, and the config has none.
+    {
+      name: 'reply_to_ticket',
+      access: signedIn,
+      handler: ({ id }) => ({
+        messages: [{ role: 'user', content: { type: 'text', text: id } }],
+      }),
     },
   );
 }

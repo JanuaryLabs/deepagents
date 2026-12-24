@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 
 import { McpDuplicatePrimitiveError } from './mcp-duplicate-primitive-error.ts';
 import type { McpServerPrimitive } from './mcp-server-primitive.ts';
+import { McpServerResource } from './mcp-server-resource.ts';
 
 /**
  * The primitives of one server, built once at module scope.
@@ -20,11 +21,20 @@ export class McpServerPrimitives<in Context> {
       prompt: new Set<string>(),
       resource: new Set<string>(),
     };
-    for (const { kind, name } of primitives) {
+    const uris = new Set<string>();
+    for (const primitive of primitives) {
+      const { kind, name } = primitive;
       if (names[kind].has(name)) {
         throw new McpDuplicatePrimitiveError({ kind, name });
       }
       names[kind].add(name);
+      if (primitive instanceof McpServerResource) {
+        const uri = new URL(primitive.uri).href;
+        if (uris.has(uri)) {
+          throw new McpDuplicatePrimitiveError({ kind: 'resource', uri });
+        }
+        uris.add(uri);
+      }
     }
     this.#primitives = [...primitives];
   }

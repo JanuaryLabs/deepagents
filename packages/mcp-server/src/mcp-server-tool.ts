@@ -1,31 +1,24 @@
 import type {
   CallToolResult,
-  InputRequiredResult,
   McpServer,
   ServerContext,
   StandardSchemaWithJSON,
   ToolResultFor,
 } from '@modelcontextprotocol/server';
 
-import type { McpAccess } from './mcp-access.ts';
+import type { Answer } from './mcp-answer.ts';
 import type { McpHandlerExtra } from './mcp-handler-extra.ts';
+import { type PrimitiveConfig, describeTo } from './mcp-primitive-config.ts';
+import type { Input, Schema } from './mcp-schema.ts';
 import {
   type McpRegistration,
   McpServerPrimitive,
 } from './mcp-server-primitive.ts';
 
-type Schema = StandardSchemaWithJSON | undefined;
-
-type Input<S extends Schema> = S extends StandardSchemaWithJSON
-  ? StandardSchemaWithJSON.InferOutput<S>
-  : undefined;
-
 /** Type arguments that name an input schema make `inputSchema` required. `ToolConfig` keeps its optional field too, because `I` is inferred from it. */
 type RequiredInputSchema<I extends Schema> = undefined extends I
   ? unknown
   : { inputSchema: I };
-
-type Answer<T> = T | InputRequiredResult | Promise<T | InputRequiredResult>;
 
 /** The SDK does not export its tool config, so it comes from `registerTool`, without the fields the class types itself. */
 type SdkToolConfig = Omit<
@@ -38,17 +31,15 @@ type ToolConfig<
   Admitted extends Context,
   I extends Schema,
   O extends Schema,
-> = SdkToolConfig & {
-  name: string;
-  access: McpAccess<Context, Admitted>;
-  description?: string | ((context: Admitted) => string);
-  inputSchema?: I;
-  outputSchema?: O;
-  handler: (
-    input: Input<I>,
-    extra: McpHandlerExtra<Admitted>,
-  ) => Answer<ToolResultFor<O>>;
-} & RequiredInputSchema<I>;
+> = SdkToolConfig &
+  PrimitiveConfig<Context, Admitted> & {
+    inputSchema?: I;
+    outputSchema?: O;
+    handler: (
+      input: Input<I>,
+      extra: McpHandlerExtra<Admitted>,
+    ) => Answer<ToolResultFor<O>>;
+  } & RequiredInputSchema<I>;
 
 /**
  * Binds a handler to the request's context. The SDK gives a handler what its
@@ -100,8 +91,7 @@ export class McpServerTool<
     const run = handlerFor<Admitted, I, O>(handler, context);
     const config = {
       ...sdk,
-      description:
-        typeof description === 'function' ? description(context) : description,
+      description: describeTo(context, description),
     };
     return (server) => {
       if (inputSchema === undefined) {

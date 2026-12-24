@@ -12,7 +12,12 @@ import {
 import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 
-import { McpServerPrimitives, McpServerTool } from '@deepagents/mcp-server';
+import {
+  McpServerPrimitives,
+  McpServerPrompt,
+  McpServerResource,
+  McpServerTool,
+} from '@deepagents/mcp-server';
 
 type Context = { email: string; staff: boolean };
 type StaffContext = Context & { staff: true };
@@ -239,14 +244,25 @@ describe('registerAll', () => {
     );
   });
 
-  it('declares tools without listChanged and answers an empty list to a caller admitted to none', async () => {
+  it('declares the three kinds without listChanged and answers empty lists to a caller admitted to none', async () => {
     await using resources = new AsyncDisposableStack();
     const closeTicket = new McpServerTool({
       name: 'close_ticket',
       access: staff,
       handler: () => ({ content: [] }),
     });
-    const primitives = new McpServerPrimitives([closeTicket]);
+    const escalate = new McpServerPrompt({
+      name: 'escalate',
+      access: staff,
+      handler: () => ({ messages: [] }),
+    });
+    const onCall = new McpServerResource({
+      name: 'on_call',
+      uri: 'support://on-call',
+      access: staff,
+      handler: () => ({ contents: [] }),
+    });
+    const primitives = new McpServerPrimitives([closeTicket, escalate, onCall]);
     const connect = async (context: Context) => {
       const server = new McpServer({ name: 'support', version: '1.0.0' });
       const client = new Client({ name: 'host', version: '1.0.0' });
@@ -258,22 +274,42 @@ describe('registerAll', () => {
       return client;
     };
 
+    const list = async (client: Client) => {
+      const { tools } = await client.listTools();
+      const { prompts } = await client.listPrompts();
+      const listed = await client.listResources();
+      return {
+        tools: tools.map(({ name }) => name),
+        prompts: prompts.map(({ name }) => name),
+        resources: listed.resources.map(({ name }) => name),
+      };
+    };
+
     const visitor = await connect({
       email: 'visitor@example.test',
       staff: false,
     });
     const agent = await connect({ email: 'agent@example.test', staff: true });
+    const visitorSees = await list(visitor);
+    const agentSees = await list(agent);
 
-    const declared = { tools: { listChanged: false } };
+    const declared = {
+      tools: { listChanged: false },
+      prompts: { listChanged: false },
+      resources: { listChanged: false },
+    };
     assert.deepStrictEqual(visitor.getServerCapabilities(), declared);
     assert.deepStrictEqual(agent.getServerCapabilities(), declared);
-    const visitorList = await visitor.listTools();
-    const agentList = await agent.listTools();
-    assert.deepStrictEqual(visitorList.tools, []);
-    assert.deepStrictEqual(
-      agentList.tools.map(({ name }) => name),
-      ['close_ticket'],
-    );
+    assert.deepStrictEqual(visitorSees, {
+      tools: [],
+      prompts: [],
+      resources: [],
+    });
+    assert.deepStrictEqual(agentSees, {
+      tools: ['close_ticket'],
+      prompts: ['escalate'],
+      resources: ['on_call'],
+    });
   });
 
   it('keeps a capability the host declared, and declares no kind the set does not hold', async () => {

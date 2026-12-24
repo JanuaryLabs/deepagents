@@ -11,7 +11,12 @@ import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 
-import { McpServerPrimitives, McpServerTool } from '@deepagents/mcp-server';
+import {
+  McpServerPrimitives,
+  McpServerPrompt,
+  McpServerResource,
+  McpServerTool,
+} from '@deepagents/mcp-server';
 
 type Context = { email: string };
 
@@ -29,7 +34,35 @@ describe('over createMcpHandler', () => {
         content: [{ type: 'text', text: `Ticket ${id} for ${context.email}` }],
       }),
     });
-    const primitives = new McpServerPrimitives([findTicket]);
+    const replyToTicket = new McpServerPrompt({
+      name: 'reply_to_ticket',
+      access: signedIn,
+      argsSchema: z.object({ id: z.string() }),
+      handler: ({ id }, { context }) => ({
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Reply to ${id} as ${context.email}`,
+            },
+          },
+        ],
+      }),
+    });
+    const openingHours = new McpServerResource({
+      name: 'opening_hours',
+      uri: 'support://opening-hours',
+      access: signedIn,
+      handler: (uri, { context }) => ({
+        contents: [{ uri: uri.href, text: `9 to 5 for ${context.email}` }],
+      }),
+    });
+    const primitives = new McpServerPrimitives([
+      findTicket,
+      replyToTicket,
+      openingHours,
+    ]);
     const handler = createMcpHandler(
       () => {
         const server = new McpServer({ name: 'support', version: '1.0.0' });
@@ -55,10 +88,23 @@ describe('over createMcpHandler', () => {
         name: 'find_ticket',
         arguments: { id: '7' },
       });
+      const { prompts } = await client.listPrompts();
+      const { messages } = await client.getPrompt({
+        name: 'reply_to_ticket',
+        arguments: { id: '7' },
+      });
+      const listed = await client.listResources();
+      const { contents } = await client.readResource({
+        uri: 'support://opening-hours',
+      });
       return {
         revision: client.getNegotiatedProtocolVersion(),
         tools: tools.map(({ name }) => name),
         content,
+        prompts: prompts.map(({ name }) => name),
+        messages,
+        resources: listed.resources.map(({ uri }) => uri),
+        contents,
       };
     };
 
@@ -67,6 +113,20 @@ describe('over createMcpHandler', () => {
     const served = {
       tools: ['find_ticket'],
       content: [{ type: 'text', text: 'Ticket 7 for agent@example.test' }],
+      prompts: ['reply_to_ticket'],
+      messages: [
+        {
+          role: 'user',
+          content: { type: 'text', text: 'Reply to 7 as agent@example.test' },
+        },
+      ],
+      resources: ['support://opening-hours'],
+      contents: [
+        {
+          uri: 'support://opening-hours',
+          text: '9 to 5 for agent@example.test',
+        },
+      ],
     };
     assert.deepStrictEqual(legacy, { revision: '2025-11-25', ...served });
     assert.deepStrictEqual(modern, { revision: '2026-07-28', ...served });
