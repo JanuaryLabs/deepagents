@@ -4,16 +4,16 @@ Status: proposed for review (#10096, 2026-12-24).
 
 ## Context
 
-A server for the Model Context Protocol (MCP) was built in the semantic-layer repo. Its framework part is about 400 lines over the official SDK: a tool, prompt or resource as a value, typed request values, one rule for who is offered what, and one report for each call. DataHub holds an older copy of the same code. The owner asked for these primitives as a package in this repo (#10096).
+This package has an origin, a server for the Model Context Protocol (MCP) in a private repo. Its framework part is about 400 lines over the official SDK: a tool, prompt or resource as a value, typed request values, one rule for who is offered what, and one report for each call. The origin's older copy, in a second private repo, holds the same code. The owner asked for these primitives as a package in this repo (#10096).
 
 The house rule is the Rule of Three: extract at the third place. It counts knowledge, not lines (count of 2026-12-24, recorded in #10096):
 
-| Knowledge                                  | Places                                                                                                 | What this package does with it                             |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| The whole framework                        | 2                                                                                                      | builds it, by ruling 2 below                               |
-| A tool as a value, mounted by a loop       | 4                                                                                                      | owns it (ADR 0003, ADR 0005)                               |
-| Result helpers (`toolResult`, `toolError`) | 5                                                                                                      | leaves them out: the SDK writes the text itself (ADR 0002) |
-| A hand-written OAuth resource server       | 3 today; semantic-layer and DataHub are one lineage, so #8603 and #8604 count strike 2 with gi-backend | leaves it out, by ruling 3 below                           |
+| Knowledge                                  | Places                                                                                                              | What this package does with it                             |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| The whole framework                        | 2                                                                                                                   | builds it, by ruling 2 below                               |
+| A tool as a value, mounted by a loop       | 4                                                                                                                   | owns it (ADR 0003, ADR 0005)                               |
+| Result helpers (`toolResult`, `toolError`) | 5                                                                                                                   | leaves them out: the SDK writes the text itself (ADR 0002) |
+| A hand-written OAuth resource server       | 3 today; the origin and the older copy are one lineage, so #8603 and #8604 count strike 2 with a third private repo | leaves it out, by ruling 3 below                           |
 
 The two places that hold the whole framework are one lineage, so the count alone says wait. `AGENTS.md:9` says it too: "Cite a package call site before proposing new capability." No package in this repo calls this one.
 
@@ -46,7 +46,7 @@ Build `@deepagents/mcp-server` now, in this repo. The owner ruled on 2026-12-24 
 1. The package is public on npm.
 2. Build it now, "though the whole framework is at strike 2" (#10096). This ruling is the exception to `AGENTS.md:9` and to the Rule of Three.
 3. OAuth token verification stays out. It keeps the ruling of #8603 and #8604: at a third consumer it goes to a zukhruf package. This package takes a caller that the host has already verified.
-4. No consumer moves yet: "none yet. not even semantic layer and data hub. finish the framework here first".
+4. No consumer moves until the framework here is finished.
 
 The count says when to extract, never what shape the result takes. The design comes from the leading tools and from a probe on SDK 2.6.0, not from the two copies (ADRs 0002 to 0007).
 

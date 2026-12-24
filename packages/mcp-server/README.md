@@ -535,8 +535,8 @@ An error a handler throws is not the package's. Its message reaches the client w
 
 ## Who uses what
 
-No consumer yet, by the owner's ruling of 2026-12-24: "none yet. not even semantic layer and data hub. finish the framework here first".
+No consumer yet: the owner ruled on 2026-12-24 that no consumer moves until the framework here is finished.
 
-| Consumer                                                    | Uses                                                        |
-| ----------------------------------------------------------- | ----------------------------------------------------------- |
-| planned, on the owner's word: the semantic-layer MCP server | the three classes, `access`, `McpServerPrimitives`, `calls` |
+| Consumer                                                                  | Uses                                                        |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| planned, on the owner's word: the origin, an MCP server in a private repo | the three classes, `access`, `McpServerPrimitives`, `calls` |
