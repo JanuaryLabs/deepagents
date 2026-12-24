@@ -15,6 +15,7 @@ chat flows, and Text2SQL assistants.
 | `@deepagents/providers`        | Call Claude and Codex through a user's own subscription, with per-user accounts and token refresh (`/claude`, `/codex`).                  |
 | `@deepagents/sessions`         | Define what a session is on any engine: conversation tree, turn ids, session errors, tombstones, session read and status events.          |
 | `@deepagents/team`             | Give an agent the Codex multi-agent tools and the mailbox between agents, over `TeamControl`, the seam an engine implements.              |
+| `@deepagents/mcp-server`       | Define the tools, prompts and resources of an MCP server as values and decide who is offered each one (private until its first release).  |
 | `@deepagents/experimental`     | Ship unstable surfaces, such as the coding-agent reminders, before they graduate into stable packages.                                    |
 | `@deepagents/sandbox`          | Run agent commands apart from the host: Docker, Apple container, microsandbox, Daytona, host and virtual sandboxes, and the bash toolkit. |
 | `@deepagents/text2sql`         | Convert natural language to SQL, index database schemas, and run validated SQL through the package `sql` CLI inside a sandbox.            |

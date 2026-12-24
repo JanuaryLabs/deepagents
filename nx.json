@@ -115,6 +115,7 @@
           "@deepagents/providers",
           "@deepagents/sessions",
           "@deepagents/team",
+          "@deepagents/mcp-server",
           "@deepagents/elements",
           "@deepagents/devtool-history",
           "@deepagents/evals",
