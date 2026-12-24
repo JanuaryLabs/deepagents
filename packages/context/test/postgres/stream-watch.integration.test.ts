@@ -2,7 +2,7 @@ import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
+import { setImmediate } from 'node:timers/promises';
 
 import {
   PostgresNotifyChangeSource,
@@ -29,7 +29,7 @@ const testPostgres = new Postgres({ environment: process.env });
 describe('StreamManager.watch on Postgres', () => {
   it('a watch nobody reads takes no connection, so it cannot read after its store closes', async () => {
     await using database = await testPostgres.database();
-    const pool = database.pool();
+    const pool = database.pool({ max: 1 });
     const store = await PostgresStreamStore.open(
       await withNotifyTables({ pool }),
     );
@@ -37,15 +37,17 @@ describe('StreamManager.watch on Postgres', () => {
     try {
       const streams = new StreamManager({ store, changeSource });
       await streams.register('turn-1');
-      let acquired = 0;
-      pool.on('acquire', () => {
-        acquired += 1;
-      });
+      const held = await pool.connect();
+      let unread: ReturnType<StreamManager['watch']>;
+      try {
+        unread = streams.watch('turn-1');
+        // A watch that subscribes asks for its connection within microtasks, and the only one is held.
+        await setImmediate();
 
-      const unread = streams.watch('turn-1');
-      await setTimeout(100);
-
-      assert.strictEqual(acquired, 0);
+        assert.strictEqual(pool.waitingCount, 0);
+      } finally {
+        held.release();
+      }
       await unread.cancel();
     } finally {
       await changeSource.close();

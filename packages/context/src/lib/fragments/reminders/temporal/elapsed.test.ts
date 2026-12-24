@@ -12,8 +12,8 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../../../test/helpers/build-sandbox.ts';
-import { DateFollowsClock } from '../../../../../test/helpers/date-follows-clock.ts';
+import { buildSandbox } from '../../../../testing/build-sandbox.fixture.ts';
+import { DateFollowsClock } from '../../../../testing/date-follows-clock.fixture.ts';
 import { getTextParts } from '../../../text.ts';
 
 async function lastUserText(engine: ContextEngine): Promise<string> {

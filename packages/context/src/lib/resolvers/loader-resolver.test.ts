@@ -18,7 +18,7 @@ import {
   isFragmentData,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 
 async function ctx(signal?: AbortSignal): Promise<LoadContext> {
   return {
@@ -130,13 +130,12 @@ describe('FragmentLoaderResolver — errors', () => {
       throw original;
     });
     const walker = newWalker();
-    try {
-      await walker.resolve([f], await ctx());
-      assert.fail('expected reject');
-    } catch (err) {
+    const context = await ctx();
+    await assert.rejects(walker.resolve([f], context), (err) => {
       assert.ok(Error.isError(err));
       assert.strictEqual(err.cause, original);
-    }
+      return true;
+    });
   });
 
   it('throws on recursion past maxDepth with fragment name in message', async () => {

@@ -18,6 +18,8 @@ import {
   StreamManager,
 } from '@deepagents/context';
 
+const AT = Date.UTC(2026, 0, 1);
+
 /** Applies the store's declaration, as a host does before it opens the store. */
 async function withPostgresStreamTables(
   options: PostgresStreamStoreOptions,
@@ -43,7 +45,7 @@ function createStream(overrides?: Partial<StreamData>): StreamData {
   return {
     id: crypto.randomUUID(),
     status: 'queued',
-    createdAt: Date.now(),
+    createdAt: AT,
     startedAt: null,
     finishedAt: null,
     cancelRequestedAt: null,
@@ -68,7 +70,7 @@ function createChunk(
     streamId,
     seq,
     data,
-    createdAt: Date.now(),
+    createdAt: AT,
   };
 }
 
@@ -129,8 +131,8 @@ describe('PostgreSQL StreamStore Integration', () => {
       result.status === 'fulfilled' ? [result.value] : [],
     );
     assert.deepStrictEqual(
-      results.map((result) =>
-        result.status === 'fulfilled' ? 'opened' : result.reason.code,
+      results.map((result): unknown =>
+        result.status === 'fulfilled' ? 'opened' : result.reason,
       ),
       ['opened', 'opened', 'opened'],
     );
@@ -185,8 +187,8 @@ describe('PostgreSQL StreamStore Integration', () => {
       assert.ok(failed);
       assert.strictEqual(failed.status, 'failed');
       assert.strictEqual(failed.error, 'boom');
-      assert.ok(failed.startedAt);
-      assert.ok(failed.finishedAt);
+      assert.ok((failed.startedAt ?? 0) > 0);
+      assert.ok((failed.finishedAt ?? 0) > 0);
     }));
 
   it('lists only the stream ids that start with a literal prefix', async () =>
@@ -228,7 +230,7 @@ describe('PostgreSQL StreamStore Integration', () => {
         (
           await store.updateStream(stream.id, ({ status }) =>
             status === 'queued'
-              ? { status: 'running', startedAt: Date.now() }
+              ? { status: 'running', startedAt: AT }
               : undefined,
           )
         ).updated,
@@ -238,7 +240,7 @@ describe('PostgreSQL StreamStore Integration', () => {
         (
           await store.updateStream(stream.id, ({ status }) => {
             if (status !== 'queued' && status !== 'running') return undefined;
-            const now = Date.now();
+            const now = AT;
             return {
               status: 'cancelled',
               cancelRequestedAt: now,
@@ -263,7 +265,7 @@ describe('PostgreSQL StreamStore Integration', () => {
 
       const cancelled = await store.getStream(stream.id);
       assert.strictEqual(cancelled?.status, 'cancelled');
-      assert.strictEqual(cancelled?.error, null);
+      assert.strictEqual(cancelled.error, null);
     }));
 
   it('allows exactly one caller to transition a queued stream', async () =>
@@ -273,7 +275,7 @@ describe('PostgreSQL StreamStore Integration', () => {
       const transition = () =>
         store.updateStream(stream.id, ({ status }) =>
           status === 'queued'
-            ? { status: 'running', startedAt: Date.now() }
+            ? { status: 'running', startedAt: AT }
             : undefined,
         );
 
@@ -330,7 +332,7 @@ describe('PostgreSQL StreamStore Integration', () => {
     await withStore(async (store) => {
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -345,7 +347,7 @@ describe('PostgreSQL StreamStore Integration', () => {
       assert.ok(updated);
       assert.strictEqual(updated.status, 'failed');
       assert.strictEqual(updated.error, 'direct failure');
-      assert.ok(updated.finishedAt);
+      assert.ok((updated.finishedAt ?? 0) > 0);
 
       const chunks = await store.getChunks(stream.id);
       assert.strictEqual(chunks.length, 1);
@@ -356,7 +358,7 @@ describe('PostgreSQL StreamStore Integration', () => {
     await withStore(async (store) => {
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -408,7 +410,7 @@ describe('PostgreSQL StreamStore Integration', () => {
     await withStore(async (store) => {
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       await store.appendChunks([createChunk(stream.id, 0)]);
@@ -469,7 +471,7 @@ describe('PostgreSQL StreamStore Integration', () => {
     await withStore(async (store) => {
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       await store.appendChunks([createChunk(stream.id, 0)]);
@@ -525,13 +527,16 @@ describe('PostgreSQL StreamStore Integration', () => {
       const persisted = manager.persist(source.stream, streamId);
       await using watcher = streamHarness.reader(manager.watch(streamId));
       try {
+        // Each part is read before the next one is written, so it came live.
+        const delivered: unknown[] = [];
         for (const part of parts) {
           source.enqueue(part);
-          assert.deepStrictEqual(await untilAborted(watcher.read(), t.signal), {
-            done: false,
-            value: part,
-          });
+          delivered.push(await untilAborted(watcher.read(), t.signal));
         }
+        assert.deepStrictEqual(
+          delivered,
+          parts.map((value) => ({ done: false, value })),
+        );
         source.close();
         await persisted;
         assert.deepStrictEqual(await watcher.read(), {
@@ -684,7 +689,7 @@ describe('PostgreSQL StreamStore Integration', () => {
     }));
 
   it('should retain partial output and fail a PostgreSQL interrupted stream', async () =>
-    withStore(async (store) => {
+    await withStore(async (store) => {
       const manager = new StreamManager({
         store,
         changeSource: new PollingChangeSource({ reads: store }),

@@ -1,10 +1,12 @@
 import { untilAborted } from '@zukhruf/async';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import { waitFor } from '@zukhruf/testing/async';
 import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate } from 'node:timers/promises';
+import { inspect } from 'node:util';
 import pg from 'pg';
 
 import {
@@ -17,6 +19,8 @@ import {
   type StreamData,
   StreamManager,
 } from '@deepagents/context';
+
+const AT = Date.UTC(2026, 0, 1);
 
 /** Applies the source's declaration, as a host does before it opens the store and the source. */
 async function withNotifyTables(
@@ -97,7 +101,7 @@ function createStream(overrides?: Partial<StreamData>): StreamData {
   return {
     id: crypto.randomUUID(),
     status: 'queued',
-    createdAt: Date.now(),
+    createdAt: AT,
     startedAt: null,
     finishedAt: null,
     cancelRequestedAt: null,
@@ -122,7 +126,7 @@ function createChunk(
     streamId,
     seq,
     data,
-    createdAt: Date.now(),
+    createdAt: AT,
   };
 }
 
@@ -153,14 +157,16 @@ async function withNotifySource<T>(
   }
 }
 
+/**
+ * Call it once a later notification of the same LISTEN connection has arrived:
+ * Postgres delivers them in commit order, so `promise` would have its change.
+ */
 async function expectNoChange(
   promise: Promise<IteratorResult<StreamChange>>,
   label: string,
 ): Promise<void> {
-  const result = await Promise.race([
-    promise,
-    sleep(150).then(() => NO_CHANGE),
-  ]);
+  await setImmediate();
+  const result = await Promise.race([promise, Promise.resolve(NO_CHANGE)]);
   assert.strictEqual(result, NO_CHANGE, label);
 }
 
@@ -186,7 +192,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       [`"${schema}"."streams"`, `"${schema}"."stream_chunks"`],
     );
 
-    assert.ok(failure instanceof SchemaDriftError, `${failure}`);
+    assert.ok(failure instanceof SchemaDriftError, inspect(failure));
     assert.deepStrictEqual(
       { objects: failure.objects, triggers },
       {
@@ -229,7 +235,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       channel: 'another_channel',
     }).catch((error: unknown) => error);
 
-    assert.ok(failure instanceof SchemaDriftError, `${failure}`);
+    assert.ok(failure instanceof SchemaDriftError, inspect(failure));
     assert.deepStrictEqual(failure.objects, [
       {
         name: `${schema}.notify_stream_chunks_insert`,
@@ -272,7 +278,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
         pool: readerPool,
         schema,
       });
-      const stream = createStream({ status: 'running', startedAt: Date.now() });
+      const stream = createStream({ status: 'running', startedAt: AT });
       await store.createStream(stream);
       const subscription = source.subscribe(stream.id, ac.signal);
       const iterator = subscription[Symbol.asyncIterator]();
@@ -313,7 +319,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     const source = await PostgresNotifyChangeSource.open({ pool, schema });
     const ac = new AbortController();
     try {
-      const stream = createStream({ status: 'running', startedAt: Date.now() });
+      const stream = createStream({ status: 'running', startedAt: AT });
       await store.createStream(stream);
       const subscription = source.subscribe(stream.id, ac.signal);
       const iterator = subscription[Symbol.asyncIterator]();
@@ -348,7 +354,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     const source = await PostgresNotifyChangeSource.open({ pool, schema });
     const ac = new AbortController();
     try {
-      const stream = createStream({ status: 'running', startedAt: Date.now() });
+      const stream = createStream({ status: 'running', startedAt: AT });
       await store.createStream(stream);
       const subscription = source.subscribe(stream.id, ac.signal);
       const iterator = subscription[Symbol.asyncIterator]();
@@ -389,12 +395,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     const ac = new AbortController();
     try {
       assert.deepStrictEqual(
-        results.map((result) =>
-          result.status === 'fulfilled' ? 'opened' : result.reason.code,
+        results.map((result): unknown =>
+          result.status === 'fulfilled' ? 'opened' : result.reason,
         ),
         ['opened', 'opened', 'opened'],
       );
-      const stream = createStream({ status: 'running', startedAt: Date.now() });
+      const stream = createStream({ status: 'running', startedAt: AT });
       await store.createStream(stream);
       const iterators = sources.map((source) =>
         source.subscribe(stream.id, ac.signal)[Symbol.asyncIterator](),
@@ -423,7 +429,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     await withNotifySource(async (store, source) => {
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -478,11 +484,17 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       const subscription = source.subscribe(watched.id, ac.signal);
       const iterator = subscription[Symbol.asyncIterator]();
 
+      const otherSubscription = source.subscribe(other.id, ac.signal);
+      const otherIterator = otherSubscription[Symbol.asyncIterator]();
+
       try {
         await untilAborted(iterator.next(), t.signal);
+        await untilAborted(otherIterator.next(), t.signal);
 
         const pending = iterator.next();
+        const otherChunk = otherIterator.next();
         await store.appendChunks([createChunk(other.id, 0)]);
+        await untilAborted(otherChunk, t.signal);
         await expectNoChange(pending, 'unrelated stream id should be ignored');
 
         const otherSchemaStream = createStream({
@@ -491,6 +503,9 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
         });
         await otherStore.createStream(otherSchemaStream);
         await otherStore.appendChunks([createChunk(otherSchemaStream.id, 0)]);
+        const laterChunk = otherIterator.next();
+        await store.appendChunks([createChunk(other.id, 1)]);
+        await untilAborted(laterChunk, t.signal);
         await expectNoChange(pending, 'unrelated schema should be ignored');
 
         await store.appendChunks([createChunk(watched.id, 0)]);
@@ -501,6 +516,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       } finally {
         ac.abort();
         await iterator.return?.();
+        await otherIterator.return?.();
         await otherSource.close();
       }
     }));
@@ -509,7 +525,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     await withNotifySource(async (store, source) => {
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       await store.appendChunks([createChunk(stream.id, 0)]);
@@ -550,12 +566,15 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
         t.signal,
       );
 
-      const result = await untilAborted(pool.query('SELECT 1 AS ok'), t.signal);
+      const result = await untilAborted(
+        pool.query<{ ok: number }>('SELECT 1 AS ok'),
+        t.signal,
+      );
       assert.strictEqual(result.rows[0].ok, 1);
 
       await source.close();
       const afterClose = await untilAborted(
-        pool.query('SELECT 1 AS ok'),
+        pool.query<{ ok: number }>('SELECT 1 AS ok'),
         t.signal,
       );
       assert.strictEqual(afterClose.rows[0].ok, 1);
@@ -607,8 +626,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     const first = iterator.next();
 
     try {
+      // The subscriber's LISTEN setup waits for the pool's only connection.
+      await waitFor(() => assert.strictEqual(pool.waitingCount, 1), {
+        signal: t.signal,
+      });
       const closePromise = source.close();
-      await sleep(25);
+      await setImmediate();
       blocker.release();
       blockerReleased = true;
 
@@ -618,7 +641,10 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
         done: true,
       });
 
-      const result = await untilAborted(pool.query('SELECT 1 AS ok'), t.signal);
+      const result = await untilAborted(
+        pool.query<{ ok: number }>('SELECT 1 AS ok'),
+        t.signal,
+      );
       assert.strictEqual(result.rows[0].ok, 1);
     } finally {
       ac.abort();
@@ -644,7 +670,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
           t.signal,
         );
         assert.deepStrictEqual(
-          ticks.map((tick) => tick.value),
+          ticks.map((tick): unknown => tick.value),
           [{ kind: 'tick' }, { kind: 'tick' }],
         );
 
@@ -706,7 +732,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     await withNotifySource(async (store, source, database) => {
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       const admin = database.pool({ max: 1 });

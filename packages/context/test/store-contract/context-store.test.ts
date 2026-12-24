@@ -5,6 +5,8 @@ import { ChatNotFoundError, type ContextStore } from '@deepagents/context';
 
 import { storeCases } from './store-cases.ts';
 
+const AT = Date.UTC(2026, 0, 1);
+
 void describe.each(storeCases, (storeCase) =>
   describe(storeCase.name, () => {
     describe('ContextStore', () => {
@@ -183,7 +185,10 @@ void describe.each(storeCases, (storeCase) =>
       describe('Missing Chat', () => {
         const missingChatCalls: readonly {
           readonly method: string;
-          call(store: ContextStore, chatId: string): Promise<unknown>;
+          readonly call: (
+            store: ContextStore,
+            chatId: string,
+          ) => Promise<unknown>;
         }[] = [
           {
             method: 'updateChat',
@@ -203,7 +208,7 @@ void describe.each(storeCases, (storeCase) =>
                 parentId: null,
                 name: 'user',
                 data: { text: 'hello' },
-                createdAt: Date.now(),
+                createdAt: AT,
               }),
           },
           {
@@ -216,7 +221,7 @@ void describe.each(storeCases, (storeCase) =>
                   parentId: null,
                   name: 'user',
                   data: { text: 'hello' },
-                  createdAt: Date.now(),
+                  createdAt: AT,
                 },
               ]),
           },
@@ -229,7 +234,7 @@ void describe.each(storeCases, (storeCase) =>
                 name: 'alt',
                 headMessageId: null,
                 isActive: false,
-                createdAt: Date.now(),
+                createdAt: AT,
               }),
           },
           {
@@ -240,7 +245,7 @@ void describe.each(storeCases, (storeCase) =>
                 chatId,
                 name: 'cp',
                 messageId: 'msg-known',
-                createdAt: Date.now(),
+                createdAt: AT,
               }),
           },
         ];
@@ -256,7 +261,7 @@ void describe.each(storeCases, (storeCase) =>
               parentId: null,
               name: 'user',
               data: { text: 'known' },
-              createdAt: Date.now(),
+              createdAt: AT,
             });
 
             await assert.rejects(call(store, 'chat-unknown'), (error) => {
@@ -283,7 +288,7 @@ void describe.each(storeCases, (storeCase) =>
               parentId: 'msg-unknown',
               name: 'user',
               data: { text: 'orphan' },
-              createdAt: Date.now(),
+              createdAt: AT,
             }),
             (error) => !(error instanceof ChatNotFoundError),
           );
@@ -300,7 +305,7 @@ void describe.each(storeCases, (storeCase) =>
               chatId: 'chat-known',
               name: 'cp',
               messageId: 'msg-unknown',
-              createdAt: Date.now(),
+              createdAt: AT,
             }),
             (error) => !(error instanceof ChatNotFoundError),
           );
@@ -320,7 +325,7 @@ void describe.each(storeCases, (storeCase) =>
             name: 'user',
             type: 'message',
             data: { text: 'Hello, world!' },
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           const message = await store.getMessage('msg-1');
@@ -358,7 +363,7 @@ void describe.each(storeCases, (storeCase) =>
             name: 'assistant',
             type: 'message',
             data,
-            createdAt: Date.now(),
+            createdAt: AT,
           });
           const message = await store.getMessage('msg-key-order');
 
@@ -380,7 +385,7 @@ void describe.each(storeCases, (storeCase) =>
           const { store } = opened;
           await store.createChat({ id: 'chat-chain-1', userId: 'user-1' });
 
-          const now = Date.now();
+          const now = AT;
           await store.addMessage({
             id: 'chain-msg-1',
             chatId: 'chat-chain-1',
@@ -430,7 +435,7 @@ void describe.each(storeCases, (storeCase) =>
                 parentId: 'self-ref-msg', // Self-reference
                 name: 'user',
                 data: 'Should fail',
-                createdAt: Date.now(),
+                createdAt: AT,
               }),
             /cannot be its own parent/i,
           );
@@ -447,7 +452,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Parent',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           // No children yet
@@ -460,7 +465,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: 'parent-msg',
             name: 'assistant',
             data: 'Child',
-            createdAt: Date.now(),
+            createdAt: AT + 1,
           });
 
           // Now has children
@@ -485,7 +490,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Message 1',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           await store.updateBranchHead(
@@ -537,7 +542,7 @@ void describe.each(storeCases, (storeCase) =>
             name: 'feature-branch',
             headMessageId: null,
             isActive: false,
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           const branch = await store.getBranch(
@@ -577,7 +582,7 @@ void describe.each(storeCases, (storeCase) =>
             name: 'alt-branch',
             headMessageId: null,
             isActive: false,
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           // Switch to alt-branch
@@ -607,7 +612,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Message',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           const branch = await store.getActiveBranch('chat-head-update');
@@ -638,7 +643,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Message 1',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           await store.addMessage({
@@ -647,7 +652,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: 'list-msg-1',
             name: 'assistant',
             data: 'Message 2',
-            createdAt: Date.now(),
+            createdAt: AT + 1,
           });
 
           const mainBranch = await store.getActiveBranch('chat-list-branches');
@@ -665,7 +670,7 @@ void describe.each(storeCases, (storeCase) =>
             name: 'empty',
             headMessageId: null,
             isActive: false,
-            createdAt: Date.now(),
+            createdAt: AT + 2,
           });
 
           const branches = await store.listBranches('chat-list-branches');
@@ -692,7 +697,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Message',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           await store.createCheckpoint({
@@ -700,7 +705,7 @@ void describe.each(storeCases, (storeCase) =>
             chatId: 'chat-checkpoint-1',
             name: 'before-change',
             messageId: 'checkpoint-msg-1',
-            createdAt: Date.now(),
+            createdAt: AT + 1,
           });
 
           const checkpoint = await store.getCheckpoint(
@@ -742,7 +747,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'First',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           await store.addMessage({
@@ -751,7 +756,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: 'upsert-msg-1',
             name: 'user',
             data: 'Second',
-            createdAt: Date.now(),
+            createdAt: AT + 1,
           });
 
           // Create checkpoint pointing to first message
@@ -760,7 +765,7 @@ void describe.each(storeCases, (storeCase) =>
             chatId: 'chat-checkpoint-upsert',
             name: 'my-checkpoint',
             messageId: 'upsert-msg-1',
-            createdAt: Date.now(),
+            createdAt: AT + 2,
           });
 
           // Upsert with same name but different messageId
@@ -769,7 +774,7 @@ void describe.each(storeCases, (storeCase) =>
             chatId: 'chat-checkpoint-upsert',
             name: 'my-checkpoint',
             messageId: 'upsert-msg-2',
-            createdAt: Date.now(),
+            createdAt: AT + 3,
           });
 
           const checkpoint = await store.getCheckpoint(
@@ -794,10 +799,10 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Message',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
-          const now = Date.now();
+          const now = AT + 1;
 
           await store.createCheckpoint({
             id: 'cp-list-1',
@@ -848,7 +853,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Message',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           await store.createCheckpoint({
@@ -856,7 +861,7 @@ void describe.each(storeCases, (storeCase) =>
             chatId: 'chat-delete-checkpoint',
             name: 'temp-checkpoint',
             messageId: 'delete-cp-msg',
-            createdAt: Date.now(),
+            createdAt: AT + 1,
           });
 
           await store.deleteCheckpoint(
@@ -885,7 +890,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'First message',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           await store.addMessage({
@@ -894,15 +899,16 @@ void describe.each(storeCases, (storeCase) =>
             parentId: 'graph-msg-1',
             name: 'assistant',
             data: 'Second message',
-            createdAt: Date.now(),
+            createdAt: AT + 1,
           });
 
           // Update branch head
           const branch = await store.getActiveBranch('chat-graph');
+          assert.ok(branch);
           await store.updateBranchHead(
-            branch!.id,
+            branch.id,
             'graph-msg-2',
-            branch!.headMessageId,
+            branch.headMessageId,
           );
 
           // Add checkpoint
@@ -911,7 +917,7 @@ void describe.each(storeCases, (storeCase) =>
             chatId: 'chat-graph',
             name: 'checkpoint-1',
             messageId: 'graph-msg-1',
-            createdAt: Date.now(),
+            createdAt: AT + 2,
           });
 
           const graph = await store.getGraph('chat-graph');
@@ -953,7 +959,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: longContent,
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           const graph = await store.getGraph('chat-graph-long');
@@ -1013,7 +1019,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Parent',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           const hasChildren = await store.hasChildren('bit-parent');
@@ -1063,7 +1069,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Message',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           // Verify message exists

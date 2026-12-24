@@ -31,7 +31,9 @@ export async function evaluateFiredReminders(
   // Each config evaluates against its own onceCollector so once() intents never
   // leak between configs sharing one whenCtx.
   const collectors = configs.map(() => new Set<string>());
-  const whenResults = await Promise.allSettled(
+  // The host writes when(): read its result as unknown, so that only a real
+  // `true` fires and a missing or truthy value does not.
+  const whenResults: PromiseSettledResult<unknown>[] = await Promise.allSettled(
     // Wrap in an async thunk so a synchronously-throwing predicate becomes a
     // rejected promise (allSettled cannot catch a throw inside the map itself).
     configs.map(async (config, i) =>
@@ -42,8 +44,9 @@ export async function evaluateFiredReminders(
   for (let i = 0; i < configs.length; i++) {
     const result = whenResults[i];
     if (result.status === 'rejected') {
+      const reason: unknown = result.reason;
       console.warn('reminder when() predicate threw; treating as not fired', {
-        reason: result.reason,
+        reason,
       });
       continue;
     }
@@ -60,8 +63,9 @@ export async function evaluateFiredReminders(
   for (let i = 0; i < fired.length; i++) {
     const result = resolutions[i];
     if (result.status === 'rejected') {
+      const reason: unknown = result.reason;
       console.warn('reminder text resolver threw; skipping reminder', {
-        reason: result.reason,
+        reason,
       });
       continue;
     }

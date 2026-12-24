@@ -235,7 +235,10 @@ describe('Delete Chat', () => {
       const results = await Promise.all(deletePromises);
 
       // All should succeed
-      assert.ok(results.every((r) => r === true));
+      assert.deepStrictEqual(
+        results,
+        Array.from({ length: 10 }, () => true),
+      );
 
       // All should be gone
       const chats = await store.listChats({ userId: 'alice' });

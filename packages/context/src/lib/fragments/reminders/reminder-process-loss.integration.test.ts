@@ -113,7 +113,7 @@ async function evaluateBoundary(context: ContextEngine): Promise<boolean> {
     toolsContext: {},
     runtimeContext: {},
   });
-  return JSON.stringify(result)?.includes('REVIEW') ?? false;
+  return result !== undefined && JSON.stringify(result).includes('REVIEW');
 }
 
 describe('reminder process-loss durability', () => {

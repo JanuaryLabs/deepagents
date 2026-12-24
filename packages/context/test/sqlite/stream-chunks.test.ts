@@ -2,6 +2,7 @@ import { Backoff, Latch, untilAborted } from '@zukhruf/async';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
+import { TestClock } from '@zukhruf/testing/clock';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import { StreamHarness } from '@zukhruf/testing/streams';
 import {
@@ -14,7 +15,6 @@ import assert from 'node:assert';
 import { once } from 'node:events';
 import type { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   PollingChangeSource,
@@ -31,6 +31,8 @@ import {
   persistedWriter,
 } from '@deepagents/context';
 
+const AT = Date.UTC(2026, 0, 1);
+
 /** Applies the stream store's declaration, as a host does before it opens the store. */
 function withStreamTables(db: DatabaseSync): DatabaseSync {
   SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
@@ -44,7 +46,7 @@ function createStream(overrides?: Partial<StreamData>): StreamData {
   return {
     id: crypto.randomUUID(),
     status: 'queued',
-    createdAt: Date.now(),
+    createdAt: AT,
     startedAt: null,
     finishedAt: null,
     cancelRequestedAt: null,
@@ -69,7 +71,7 @@ function createChunk(
     streamId,
     seq,
     data,
-    createdAt: Date.now(),
+    createdAt: AT,
   };
 }
 
@@ -108,7 +110,9 @@ class HeldAppendStore extends SqliteStreamStore {
 class TestChangeSource implements StreamChangeSource {
   subscribeCount = 0;
   cleanupCount = 0;
-  cleanupDelayMs = 0;
+  readonly cleanupStarted = new Latch();
+  /** Set it to hold the cleanup until the test opens it. */
+  cleanupHeld: Latch | undefined;
   throwOnSubscribe = false;
   throwAfterFirstYield = false;
 
@@ -131,11 +135,8 @@ class TestChangeSource implements StreamChangeSource {
         });
       });
     } finally {
-      if (this.cleanupDelayMs > 0) {
-        await new Promise(
-          (r) => void globalThis.setTimeout(r, this.cleanupDelayMs),
-        );
-      }
+      this.cleanupStarted.open();
+      await this.cleanupHeld?.wait();
       this.cleanupCount++;
     }
   }
@@ -176,15 +177,19 @@ class FailFirstThenPollingChangeSource implements StreamChangeSource {
 
 class AlwaysFailingChangeSource implements StreamChangeSource {
   readonly attemptTimes: number[] = [];
-  readonly thirdAttempt = new Latch();
+  readonly #attempted: Latch[] = [];
+
+  attempted(count: number): Promise<void> {
+    return (this.#attempted[count] ??= new Latch()).wait();
+  }
 
   // Fails on the first next(), as a real source fails to connect.
   subscribe(): AsyncIterable<StreamChange> {
     return {
       [Symbol.asyncIterator]: () => ({
         next: async () => {
-          this.attemptTimes.push(Date.now());
-          if (this.attemptTimes.length === 3) this.thirdAttempt.open();
+          this.attemptTimes.push(performance.now());
+          (this.#attempted[this.attemptTimes.length] ??= new Latch()).open();
           throw new Error('persistent cancellation subscription failure');
         },
       }),
@@ -194,11 +199,15 @@ class AlwaysFailingChangeSource implements StreamChangeSource {
 
 class YieldThenFailChangeSource implements StreamChangeSource {
   readonly attemptTimes: number[] = [];
-  readonly thirdAttempt = new Latch();
+  readonly #attempted: Latch[] = [];
+
+  attempted(count: number): Promise<void> {
+    return (this.#attempted[count] ??= new Latch()).wait();
+  }
 
   async *subscribe(): AsyncIterable<StreamChange> {
-    this.attemptTimes.push(Date.now());
-    if (this.attemptTimes.length === 3) this.thirdAttempt.open();
+    this.attemptTimes.push(performance.now());
+    (this.#attempted[this.attemptTimes.length] ??= new Latch()).open();
     yield { kind: 'tick' };
     throw new Error('post-connect cancellation subscription failure');
   }
@@ -221,9 +230,9 @@ class FailNextStreamReadStore extends SqliteStreamStore {
 }
 
 /**
- * Answers a status write 60 ms after it commits, three polls of makeManager's
- * 20 ms backoff: a network store answers the writer late while other
- * connections already read the row.
+ * Answers a status write only once a poller with makeManager's backoff, started
+ * before the write, has read the new status: a network store answers the writer
+ * late while other connections already read the row.
  */
 class LateStatusWriteAckStore extends SqliteStreamStore {
   override async updateStreamStatus(
@@ -231,8 +240,18 @@ class LateStatusWriteAckStore extends SqliteStreamStore {
     status: StreamStatus,
     options?: { error?: string },
   ): Promise<void> {
+    const poller = new PollingChangeSource({
+      reads: this,
+      backoff: FAST_WATCH_BACKOFF,
+      statusCheckEvery: 1,
+    });
+    const changes = poller.subscribe(streamId, new AbortController().signal);
+    const polls = changes[Symbol.asyncIterator]();
+    await polls.next();
+    const nextPoll = polls.next();
     await super.updateStreamStatus(streamId, status, options);
-    await sleep(60);
+    await nextPoll;
+    await polls.return?.();
   }
 }
 
@@ -590,7 +609,7 @@ describe('Stream Chunks', () => {
 
     it('resolves a write only once the batch holding its chunk commits', async (t) => {
       const store = new HeldAppendStore(withStreamTables(open(':memory:')));
-      const stream = createStream({ status: 'running', startedAt: Date.now() });
+      const stream = createStream({ status: 'running', startedAt: AT });
       await store.createStream(stream);
       const parts = [0, 1, 2, 3].map((seq) => textDeltaChunk(seq));
       const writerReady = Promise.withResolvers<UIMessageStreamWriter>();
@@ -668,7 +687,7 @@ describe('Stream Chunks', () => {
 
         const stream = await store.getStream(streamId);
         assert.strictEqual(stream?.status, 'failed');
-        assert.strictEqual(stream?.error, 'flush failed once');
+        assert.strictEqual(stream.error, 'flush failed once');
       } finally {
         store.close();
       }
@@ -858,7 +877,7 @@ describe('Stream Chunks', () => {
 
       assert.strictEqual(result.created, false);
       assert.strictEqual(result.stream.status, 'completed');
-      assert.ok(result.stream.finishedAt);
+      assert.ok((result.stream.finishedAt ?? 0) > 0);
     });
 
     it('should preserve failed stream with error field on conflict', async () => {
@@ -881,7 +900,7 @@ describe('Stream Chunks', () => {
       assert.strictEqual(result.created, false);
       assert.strictEqual(result.stream.status, 'failed');
       assert.strictEqual(result.stream.error, 'something broke');
-      assert.ok(result.stream.finishedAt);
+      assert.ok((result.stream.finishedAt ?? 0) > 0);
     });
 
     it('should preserve cancelled stream with cancelRequestedAt on conflict', async () => {
@@ -900,8 +919,8 @@ describe('Stream Chunks', () => {
 
       assert.strictEqual(result.created, false);
       assert.strictEqual(result.stream.status, 'cancelled');
-      assert.ok(result.stream.cancelRequestedAt);
-      assert.ok(result.stream.finishedAt);
+      assert.ok((result.stream.cancelRequestedAt ?? 0) > 0);
+      assert.ok((result.stream.finishedAt ?? 0) > 0);
     });
 
     it('should treat deleted stream as fresh insert on re-upsert', async () => {
@@ -1005,7 +1024,7 @@ describe('Stream Chunks', () => {
       const result = await manager.register(streamId);
       assert.strictEqual(result.created, false);
       assert.strictEqual(result.stream.status, 'completed');
-      assert.ok(result.stream.finishedAt);
+      assert.ok((result.stream.finishedAt ?? 0) > 0);
     });
 
     it('should not reset failed stream to queued', async () => {
@@ -1040,7 +1059,7 @@ describe('Stream Chunks', () => {
       const result = await manager.register(streamId);
       assert.strictEqual(result.created, false);
       assert.strictEqual(result.stream.status, 'cancelled');
-      assert.ok(result.stream.cancelRequestedAt);
+      assert.ok((result.stream.cancelRequestedAt ?? 0) > 0);
     });
   });
 
@@ -1069,7 +1088,7 @@ describe('Stream Chunks', () => {
       );
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1088,7 +1107,7 @@ describe('Stream Chunks', () => {
       );
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1110,7 +1129,7 @@ describe('Stream Chunks', () => {
       );
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1138,7 +1157,7 @@ describe('Stream Chunks', () => {
       const transition = (store: SqliteStreamStore) =>
         store.updateStream(stream.id, ({ status }) =>
           status === 'queued'
-            ? { status: 'running', startedAt: Date.now() }
+            ? { status: 'running', startedAt: AT }
             : undefined,
         );
 
@@ -1332,7 +1351,7 @@ describe('Stream Chunks', () => {
       );
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1361,7 +1380,7 @@ describe('Stream Chunks', () => {
       );
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1419,7 +1438,7 @@ describe('Stream Chunks', () => {
       );
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       await store.appendChunks([createChunk(stream.id, 0)]);
@@ -1702,7 +1721,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1728,7 +1747,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1758,7 +1777,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1796,7 +1815,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       await store.updateStreamStatus(stream.id, 'failed', { error: '' });
@@ -1820,7 +1839,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       await store.updateStreamStatus(stream.id, 'failed', {
@@ -1849,7 +1868,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -1900,7 +1919,7 @@ describe('Stream Chunks', () => {
       const streams = makeManager(store);
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       await store.appendChunks([createChunk(stream.id, 0)]);
@@ -1933,7 +1952,7 @@ describe('Stream Chunks', () => {
       const streams = makeManager(watcherStore);
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await writerStore.createStream(stream);
       await writerStore.appendChunks([createChunk(stream.id, 0)]);
@@ -1971,7 +1990,7 @@ describe('Stream Chunks', () => {
       });
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -2099,7 +2118,7 @@ describe('Stream Chunks', () => {
       });
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -2140,7 +2159,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -2170,7 +2189,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -2191,7 +2210,7 @@ describe('Stream Chunks', () => {
 
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -2259,7 +2278,7 @@ describe('Stream Chunks', () => {
           streamId,
           seq: 0,
           data: { type: 'error', errorText: 'late error chunk' },
-          createdAt: Date.now(),
+          createdAt: AT,
         },
       ]);
 
@@ -2280,7 +2299,7 @@ describe('Stream Chunks', () => {
       });
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
       await store.appendChunks([
@@ -2300,14 +2319,15 @@ describe('Stream Chunks', () => {
         withStreamTables(database.connection),
       );
       const slowSource = new TestChangeSource();
-      slowSource.cleanupDelayMs = 100;
+      const cleanupHeld = new Latch();
+      slowSource.cleanupHeld = cleanupHeld;
       const streams = new StreamManager({
         store,
         changeSource: slowSource,
       });
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -2318,14 +2338,22 @@ describe('Stream Chunks', () => {
         interval: 1,
       });
 
-      const startedAt = Date.now();
-      await reader.cancel();
-      const elapsedMs = Date.now() - startedAt;
+      await using clock = new TestClock(t, AT);
+      let cancelled = false;
+      const cancelling = reader.cancel().then(() => {
+        cancelled = true;
+      });
+      await untilAborted(slowSource.cleanupStarted.wait(), t.signal);
+      await clock.tick(0);
+      const cancelledBeforeCleanup = cancelled;
+      cleanupHeld.open();
+      await cancelling;
       await readPromise.catch(() => undefined);
 
-      assert.ok(
-        elapsedMs >= 80,
-        `cancel should await ~100ms cleanup, elapsed=${elapsedMs}ms`,
+      assert.strictEqual(
+        cancelledBeforeCleanup,
+        false,
+        'cancel should await the cleanup',
       );
       assert.strictEqual(slowSource.cleanupCount, 1);
     });
@@ -2343,7 +2371,7 @@ describe('Stream Chunks', () => {
       });
       const stream = createStream({
         status: 'running',
-        startedAt: Date.now(),
+        startedAt: AT,
       });
       await store.createStream(stream);
 
@@ -2407,12 +2435,15 @@ describe('Stream Chunks', () => {
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
       const events: string[] = [];
+      const cancelStarted = new Latch();
+      const cancelHeld = new Latch();
       const source = new ReadableStream<UIMessageChunk>({
         start(controller) {
           controller.enqueue({ type: 'text-start', id: 'part-1' });
         },
         async cancel() {
-          await sleep(200);
+          cancelStarted.open();
+          await cancelHeld.wait();
           events.push('source cancel settled');
         },
       });
@@ -2422,6 +2453,10 @@ describe('Stream Chunks', () => {
         .then(() => events.push('persist resolved'));
       await waitForStatus(t, store, streamId, 'running');
       await streams.cancel(streamId);
+      await untilAborted(cancelStarted.wait(), t.signal);
+      await using clock = new TestClock(t, AT);
+      await clock.tick(0);
+      cancelHeld.open();
       await persisted;
 
       assert.deepStrictEqual(events, [
@@ -2430,27 +2465,36 @@ describe('Stream Chunks', () => {
       ]);
     });
 
-    it('rejects only after the source cancelled by a store failure has finished cancelling', async () => {
+    it('rejects only after the source cancelled by a store failure has finished cancelling', async (t) => {
       await using database = await sqlite.database();
       const store = new FlakyFlushStore(withStreamTables(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
       const events: string[] = [];
+      const cancelStarted = new Latch();
+      const cancelHeld = new Latch();
       const source = new ReadableStream<UIMessageChunk>({
         start(controller) {
           controller.enqueue({ type: 'text-start', id: 'part-1' });
         },
         async cancel() {
-          await sleep(200);
+          cancelStarted.open();
+          await cancelHeld.wait();
           events.push('source cancel settled');
         },
       });
 
-      await assert.rejects(streams.persist(source, streamId), {
-        message: 'flush failed once',
-      });
-      events.push('persist rejected');
+      const rejected = assert
+        .rejects(streams.persist(source, streamId), {
+          message: 'flush failed once',
+        })
+        .then(() => events.push('persist rejected'));
+      await untilAborted(cancelStarted.wait(), t.signal);
+      await using clock = new TestClock(t, AT);
+      await clock.tick(0);
+      cancelHeld.open();
+      await rejected;
 
       assert.deepStrictEqual(events, [
         'source cancel settled',
@@ -2651,7 +2695,8 @@ describe('Stream Chunks', () => {
       );
       try {
         await untilAborted(aborted.wait(), t.signal);
-        await sleep(20);
+        await using clock = new TestClock(t, AT);
+        await clock.tick(0);
         store.release(0, storeError);
         const outcome = await persisted;
 
@@ -2799,16 +2844,24 @@ describe('Stream Chunks', () => {
       {
         await using watcher = streams.monitorCancellation(streamId, () => {});
 
-        await untilAborted(changeSource.thirdAttempt.wait(), t.signal);
-        await sleep(120);
-        assert.strictEqual(
-          changeSource.attemptTimes.length,
-          3,
-          'adaptive delay prevents a fixed-rate retry loop',
+        await untilAborted(changeSource.attempted(4), t.signal);
+        const [, , third, fourth] = changeSource.attemptTimes;
+        assert.ok(
+          fourth - third >= 120,
+          `adaptive delay prevents a fixed-rate retry loop, waited ${fourth - third} ms`,
         );
       }
       const attemptsAtDisposal = changeSource.attemptTimes.length;
-      await sleep(150);
+
+      // The four waits before a fifth attempt last longer together than the one
+      // wait that was pending at the disposal.
+      const laterSource = new AlwaysFailingChangeSource();
+      const laterStreams = new StreamManager({
+        store,
+        changeSource: laterSource,
+      });
+      await using later = laterStreams.monitorCancellation(streamId, () => {});
+      await untilAborted(laterSource.attempted(5), t.signal);
       assert.strictEqual(changeSource.attemptTimes.length, attemptsAtDisposal);
     });
 
@@ -2824,12 +2877,11 @@ describe('Stream Chunks', () => {
 
       await using watcher = streams.monitorCancellation(streamId, () => {});
 
-      await untilAborted(changeSource.thirdAttempt.wait(), t.signal);
-      await sleep(120);
-      assert.strictEqual(
-        changeSource.attemptTimes.length,
-        3,
-        'an initial tick cannot reset reconnect backoff',
+      await untilAborted(changeSource.attempted(4), t.signal);
+      const [, , third, fourth] = changeSource.attemptTimes;
+      assert.ok(
+        fourth - third >= 120,
+        `an initial tick cannot reset reconnect backoff, waited ${fourth - third} ms`,
       );
     });
 
@@ -3016,7 +3068,8 @@ describe('Stream Chunks', () => {
         source.close();
         // The source's end reaches persist within microtasks; no store
         // operation tells the test that persist has left its drain.
-        await sleep(50);
+        await using clock = new TestClock(t, AT);
+        await clock.tick(0);
         await controllingStreams.cancel(streamId);
       } finally {
         store.releaseStatusReads();
@@ -3184,9 +3237,9 @@ describe('Stream Chunks', () => {
       const streams = makeManager(store);
       const stream = createStream({
         status: 'cancelled',
-        startedAt: Date.now(),
-        finishedAt: Date.now(),
-        cancelRequestedAt: Date.now(),
+        startedAt: AT,
+        finishedAt: AT,
+        cancelRequestedAt: AT,
       });
       await store.createStream(stream);
 
@@ -3211,8 +3264,8 @@ describe('Stream Chunks', () => {
       const streams = makeManager(store);
       const stream = createStream({
         status: 'completed',
-        startedAt: Date.now(),
-        finishedAt: Date.now(),
+        startedAt: AT,
+        finishedAt: AT,
       });
       await store.createStream(stream);
 
@@ -3237,8 +3290,8 @@ describe('Stream Chunks', () => {
       const streams = makeManager(store);
       const stream = createStream({
         status: 'failed',
-        startedAt: Date.now(),
-        finishedAt: Date.now(),
+        startedAt: AT,
+        finishedAt: AT,
         error: 'previous error',
       });
       await store.createStream(stream);

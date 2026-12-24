@@ -37,6 +37,20 @@ export interface RendererOptions {
 export type ListEntry =
   { item: FragmentData } | { name: string; members: ContextFragment[] };
 
+/** By shape only, as isFragmentObject: the renderer reads each item. */
+function isFragmentList(value: unknown): value is FragmentData[] {
+  return Array.isArray(value);
+}
+
+/**
+ * The text of a value that is no fragment, list or plain object. A value that
+ * no resolver loaded (a function, a promise, an iterable) prints as its own
+ * `toString` says, such as `[object Promise]`.
+ */
+function printLeaf(value: unknown): string {
+  return String(value);
+}
+
 /**
  * Base renderer implementing the Template Method pattern.
  * Subclasses implement the specific formatting hooks.
@@ -185,13 +199,13 @@ export abstract class ContextRenderer {
     if (isFragment(value)) {
       return this.renderFragment(value, ctx);
     }
-    if (Array.isArray(value)) {
+    if (isFragmentList(value)) {
       return this.renderArray(key, value, ctx);
     }
     if (isFragmentObject(value)) {
       return this.renderObject(key, value, ctx);
     }
-    return this.renderPrimitive(key, String(value), ctx);
+    return this.renderPrimitive(key, printLeaf(value), ctx);
   }
 
   /**
@@ -304,9 +318,6 @@ export class XmlRenderer extends ContextRenderer {
   }
 
   #escape(value: string): string {
-    if (value == null) {
-      return '';
-    }
     return value
       .replaceAll(/&/g, '&amp;')
       .replaceAll(/</g, '&lt;')
@@ -484,7 +495,7 @@ export class TomlRenderer extends ContextRenderer {
     if (isFragment(value)) {
       return this.renderFragment(value, ctx);
     }
-    if (Array.isArray(value)) {
+    if (isFragmentList(value)) {
       return this.renderArray(key, value, ctx);
     }
     if (isFragmentObject(value)) {
@@ -493,12 +504,7 @@ export class TomlRenderer extends ContextRenderer {
     return `${key} = ${this.#formatValue(value)}`;
   }
 
-  protected renderPrimitive(
-    key: string,
-    value: string,
-    ctx: RenderContext,
-  ): string {
-    ctx;
+  protected renderPrimitive(key: string, value: string): string {
     return `${key} = ${this.#formatValue(value)}`;
   }
 

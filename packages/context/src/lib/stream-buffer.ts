@@ -119,7 +119,8 @@ export async function persistedWriter(
   const wrappedWriter: PersistedStreamWriter = {
     onError: writer.onError,
     write(part: StreamPart) {
-      const { promise, resolve, reject } = Promise.withResolvers<void>();
+      const { promise, resolve, reject }: PromiseWithResolvers<void> =
+        Promise.withResolvers();
       enqueue(
         part,
         () => {

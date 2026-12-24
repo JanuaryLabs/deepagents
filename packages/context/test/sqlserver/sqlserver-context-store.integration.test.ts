@@ -9,7 +9,9 @@ import {
   type SqlServerStoreOptions,
 } from '@deepagents/context/sqlserver';
 
-import { waitForFtsReady } from './wait-for-fts-ready.ts';
+import { waitForFtsReady } from '../../src/testing/wait-for-fts-ready.fixture.ts';
+
+const AT = Date.UTC(2026, 0, 1);
 
 /** Applies the store's declaration, as a host does before it opens the store. */
 async function withSqlServerContextTables(
@@ -88,7 +90,7 @@ describe('SQL Server ContextStore Integration', () => {
         parentId: null,
         name: 'user',
         data: 'I need to change my settings',
-        createdAt: Date.now(),
+        createdAt: AT,
       });
 
       await store.addMessage({
@@ -97,7 +99,7 @@ describe('SQL Server ContextStore Integration', () => {
         parentId: 'rank-msg-1',
         name: 'assistant',
         data: 'Settings settings settings are important',
-        createdAt: Date.now(),
+        createdAt: AT + 1,
       });
 
       await waitForFtsReady(dataSource, t.signal);
@@ -127,7 +129,7 @@ describe('SQL Server ContextStore Integration', () => {
         parentId: null,
         name: 'user',
         data: 'How do I configure my settings?',
-        createdAt: Date.now(),
+        createdAt: AT,
       });
 
       await waitForFtsReady(dataSource, t.signal);
@@ -135,7 +137,7 @@ describe('SQL Server ContextStore Integration', () => {
       const results = await store.searchMessages('chat-snippet', 'configure');
 
       assert.ok(results.length > 0);
-      assert.ok(results[0].snippet);
+      assert.notStrictEqual(results[0].snippet ?? '', '');
     });
   });
 
@@ -278,7 +280,7 @@ describe('SQL Server ContextStore Integration', () => {
         }),
       );
       const chat = await store.createChat({ id: 'c1', userId: 'u1' });
-      assert.ok(chat);
+      assert.strictEqual(chat.id, 'c1');
     });
 
     it('creates a new schema while other stores create it at the same time', async () => {
@@ -300,8 +302,8 @@ describe('SQL Server ContextStore Integration', () => {
         result.status === 'fulfilled' ? [result.value] : [],
       );
       assert.deepStrictEqual(
-        results.map((result) =>
-          result.status === 'fulfilled' ? 'opened' : result.reason.message,
+        results.map((result): unknown =>
+          result.status === 'fulfilled' ? 'opened' : result.reason,
         ),
         ['opened', 'opened', 'opened'],
       );

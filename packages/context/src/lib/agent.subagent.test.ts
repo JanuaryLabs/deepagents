@@ -16,7 +16,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 
 const sandbox = await buildSandbox();
 
@@ -373,17 +373,17 @@ describe('asTool', () => {
     const result = await callerAgent.generate();
 
     const allToolResults = result.steps.flatMap((s) => s.toolResults);
-    const errorResult = allToolResults.find(
-      (tr) =>
-        typeof tr.output === 'string' && tr.output.includes('ErrorDetails'),
+    const output = allToolResults
+      .map((tr): unknown => tr.output)
+      .filter((value) => typeof value === 'string')
+      .find((value) => value.includes('ErrorDetails'));
+    assert.strictEqual(
+      typeof output,
+      'string',
+      'Should have an error tool result that is a string',
     );
-    assert.ok(errorResult, 'Should have an error tool result');
-    const output = errorResult.output;
-    if (typeof output !== 'string') {
-      assert.fail('Error tool result should be a string');
-    }
     assert.ok(
-      output.includes('Model API unavailable'),
+      output?.includes('Model API unavailable'),
       'Error message should be preserved',
     );
   });

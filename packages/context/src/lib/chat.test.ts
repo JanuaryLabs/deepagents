@@ -23,9 +23,10 @@ import {
   agent,
   assistant,
   chat,
+  isRecord,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { requireUIMessage } from './ui-message-guards.ts';
 
 const sandbox = await buildSandbox();
@@ -131,16 +132,17 @@ describe('context chat()', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('test-chat');
-    assert.ok(branch?.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
 
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const chain = await store.getMessageChain(headMessageId);
     assert.deepStrictEqual(
       chain.map((entry: { name: string }) => entry.name),
       ['user', 'assistant'],
     );
 
     const conversation = await store.getChat('test-chat');
-    assert.ok(conversation?.metadata?.usage);
+    assert.ok(isRecord(conversation?.metadata?.usage));
   });
 
   it('updates assistant message in place for tool-result style input', async () => {
@@ -158,8 +160,9 @@ describe('context chat()', () => {
     await drain(firstStream);
 
     const firstBranch = await store.getActiveBranch('test-chat');
-    assert.ok(firstBranch?.headMessageId);
-    const firstChain = await store.getMessageChain(firstBranch.headMessageId);
+    const firstHeadMessageId = firstBranch?.headMessageId ?? '';
+    assert.notStrictEqual(firstHeadMessageId, '');
+    const firstChain = await store.getMessageChain(firstHeadMessageId);
     const persistedAssistant = firstChain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -176,8 +179,9 @@ describe('context chat()', () => {
     await drain(secondStream);
 
     const secondBranch = await store.getActiveBranch('test-chat');
-    assert.ok(secondBranch?.headMessageId);
-    const secondChain = await store.getMessageChain(secondBranch.headMessageId);
+    const secondHeadMessageId = secondBranch?.headMessageId ?? '';
+    assert.notStrictEqual(secondHeadMessageId, '');
+    const secondChain = await store.getMessageChain(secondHeadMessageId);
 
     assert.deepStrictEqual(
       {
@@ -212,8 +216,9 @@ describe('context chat()', () => {
     await drain(firstStream);
 
     const firstBranch = await store.getActiveBranch('test-chat');
-    assert.ok(firstBranch?.headMessageId);
-    const firstChain = await store.getMessageChain(firstBranch.headMessageId);
+    const firstHeadMessageId = firstBranch?.headMessageId ?? '';
+    assert.notStrictEqual(firstHeadMessageId, '');
+    const firstChain = await store.getMessageChain(firstHeadMessageId);
     const firstAssistant = firstChain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -225,8 +230,9 @@ describe('context chat()', () => {
     await drain(secondStream);
 
     const secondBranch = await store.getActiveBranch('test-chat');
-    assert.ok(secondBranch?.headMessageId);
-    const secondChain = await store.getMessageChain(secondBranch.headMessageId);
+    const secondHeadMessageId = secondBranch?.headMessageId ?? '';
+    assert.notStrictEqual(secondHeadMessageId, '');
+    const secondChain = await store.getMessageChain(secondHeadMessageId);
 
     assert.deepStrictEqual(
       secondChain.map((entry: { name: string }) => entry.name),
@@ -571,8 +577,9 @@ describe('chat() abort handling', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('abort-text-chat');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
+    const chain = await store.getMessageChain(headMessageId);
     const assistantEntry = chain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -589,7 +596,7 @@ describe('chat() abort handling', () => {
 
     const conversation = await store.getChat('abort-text-chat');
     assert.ok(
-      conversation?.metadata?.usage,
+      isRecord(conversation?.metadata?.usage),
       'usage should still be tracked on abort',
     );
   });
@@ -632,8 +639,9 @@ describe('chat() abort handling', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('abort-tool-chat');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
+    const chain = await store.getMessageChain(headMessageId);
     const assistantEntry = chain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -678,8 +686,9 @@ describe('chat() abort handling', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('abort-streaming-chat');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
+    const chain = await store.getMessageChain(headMessageId);
     const assistantEntry = chain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -717,8 +726,9 @@ describe('chat() abort handling', () => {
     await drain(await chat(mockAgent));
 
     const branch = await store.getActiveBranch('length-streaming-chat');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
+    const chain = await store.getMessageChain(headMessageId);
     const assistantEntry = chain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -778,8 +788,9 @@ describe('chat() abort handling', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('abort-approval-chat');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
+    const chain = await store.getMessageChain(headMessageId);
     const assistantEntry = chain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -853,8 +864,9 @@ describe('chat() abort handling', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('abort-mixed-chat');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
+    const chain = await store.getMessageChain(headMessageId);
     const assistantEntry = chain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -939,11 +951,13 @@ describe('chat() abort signal integration', () => {
     assert.ok(chunksSeen >= 3, 'at least 3 chunks should process before abort');
 
     const branch = await store.getActiveBranch('signal-abort-chat');
-    assert.ok(
-      branch?.headMessageId,
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(
+      headMessageId,
+      '',
       'branch should exist after mid-stream abort',
     );
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const chain = await store.getMessageChain(headMessageId);
     const assistantEntry = chain.find(
       (entry: { name: string }) => entry.name === 'assistant',
     );
@@ -1003,8 +1017,13 @@ describe('chat() abort signal integration', () => {
     }
 
     const branch = await store.getActiveBranch('pre-abort-chat');
-    assert.ok(branch?.headMessageId, 'user message should be persisted');
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(
+      headMessageId,
+      '',
+      'user message should be persisted',
+    );
+    const chain = await store.getMessageChain(headMessageId);
     const names = chain.map((entry: { name: string }) => entry.name);
     assert.ok(names.includes('user'), 'user message should exist in chain');
   });
@@ -1091,7 +1110,7 @@ describe('convertToModelMessages strips incomplete tool calls', () => {
 
     const hasOrphanedToolCall = capturedPrompt.some((msg) => {
       if (msg.role !== 'assistant') return false;
-      return msg.content?.some(
+      return msg.content.some(
         (part) => part.type === 'tool-call' && part.toolCallId === 'orphan-tc',
       );
     });

@@ -9,7 +9,7 @@ import {
   type SqlServerStoreOptions,
 } from '@deepagents/context/sqlserver';
 
-import { waitForFtsReady } from './wait-for-fts-ready.ts';
+import { waitForFtsReady } from '../../src/testing/wait-for-fts-ready.fixture.ts';
 
 /** Applies the store's declaration, as a host does before it opens the store. */
 async function withSqlServerContextTables(

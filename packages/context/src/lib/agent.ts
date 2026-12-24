@@ -1,5 +1,6 @@
 import type { JSONObject } from '@ai-sdk/provider';
 import type {
+  Context,
   HasRequiredKey,
   InferToolSetContext,
   ToolExecutionOptions,
@@ -197,7 +198,7 @@ class Agent<TOOLS extends ToolSet, SANDBOX_TOOLS extends SandboxTools> {
   ): Promise<
     GenerateTextResult<
       AgentModelTools<TOOLS, SANDBOX_TOOLS>,
-      any,
+      Context,
       Output.Output<string, string, unknown>
     >
   > {
@@ -347,10 +348,12 @@ class Agent<TOOLS extends ToolSet, SANDBOX_TOOLS extends SandboxTools> {
     T | string,
     InferToolSetContext<AgentModelTools<TOOLS, SANDBOX_TOOLS>>
   > {
+    const toolDescription = props?.toolDescription;
     return {
       description:
-        props?.toolDescription ||
-        `Delegate to the ${this.#options.name} agent to handle the request.`,
+        toolDescription === undefined || toolDescription === ''
+          ? `Delegate to the ${this.#options.name} agent to handle the request.`
+          : toolDescription,
       metadata: props?.metadata,
       toModelOutput: props?.toModelOutput,
       inputSchema: z.object({
@@ -587,7 +590,7 @@ export interface StructuredOutputResult<
   ): Promise<
     StreamTextResult<
       PreparedTools<TOOLS>,
-      any,
+      Context,
       Output.Output<unknown, unknown, unknown>
     >
   >;
@@ -751,6 +754,7 @@ type AssistantPart = Exclude<AssistantModelMessage['content'], string>[number];
 
 function reasoningItemIdOf(part: AssistantPart): string | undefined {
   if (part.type !== 'reasoning') return undefined;
-  const itemId = part.providerOptions?.openai?.itemId;
+  const openai = part.providerOptions?.openai;
+  const itemId = openai?.itemId;
   return typeof itemId === 'string' ? itemId : undefined;
 }

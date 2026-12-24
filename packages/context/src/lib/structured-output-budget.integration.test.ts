@@ -11,7 +11,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { usage } from '../../test/helpers/usage.ts';
+import { usage } from '../testing/usage.fixture.ts';
 
 void test.each(['generate', 'stream'] as const, (mode) =>
   test(`structured ${mode} respects the caller's retrieval budget`, async () => {

@@ -187,7 +187,10 @@ describe('message store under overlapping turns', () => {
           ): p is Extract<UIMessage['parts'][number], { type: 'reasoning' }> =>
             p.type === 'reasoning',
         )
-        .map((p) => p.providerMetadata?.openai?.itemId)
+        .map((p) => {
+          const openai = p.providerMetadata?.openai;
+          return openai?.itemId;
+        })
         .filter((id): id is string => typeof id === 'string'),
     );
     assert.strictEqual(

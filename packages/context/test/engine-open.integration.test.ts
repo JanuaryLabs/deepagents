@@ -83,7 +83,11 @@ describe('ContextEngine opening its chat', () => {
     release.open();
     await reading;
 
-    assert.ok(saved.headMessageId, 'save committed a head');
+    assert.notStrictEqual(
+      saved.headMessageId ?? '',
+      '',
+      'save committed a head',
+    );
     assert.strictEqual(context.headMessageId, saved.headMessageId);
     const messages = await context.getMessages();
     assert.deepStrictEqual(

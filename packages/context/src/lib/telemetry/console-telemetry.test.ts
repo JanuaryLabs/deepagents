@@ -402,10 +402,14 @@ describe('createConsoleTelemetry()', () => {
         'onError',
       ],
     );
-    for (const { data } of records) {
-      assert.strictEqual(Object.hasOwn(data, 'toolCall'), false);
-      assert.strictEqual(Object.hasOwn(data, 'toolOutput'), false);
-    }
+    assert.deepStrictEqual(
+      records.filter(({ data }) => Object.hasOwn(data, 'toolCall')),
+      [],
+    );
+    assert.deepStrictEqual(
+      records.filter(({ data }) => Object.hasOwn(data, 'toolOutput')),
+      [],
+    );
   });
 
   it('keeps call and response headers out of the log when inputs and outputs are not recorded', async () => {

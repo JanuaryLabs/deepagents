@@ -8,12 +8,13 @@ import {
   XmlRenderer,
   assistantText,
   hint,
+  isRecord,
   reminder,
   role,
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
 
 /** A persisted user UIMessage carrying the reminder metadata its save folded in. */
 const persistedUserMessageSchema = z.object({
@@ -51,9 +52,9 @@ describe('ContextEngine.inspect()', () => {
       'string',
       'should have rendered',
     );
-    assert.ok(result.fragments, 'should have fragments');
-    assert.ok(result.graph, 'should have graph');
-    assert.ok(result.meta, 'should have meta');
+    assert.ok(isRecord(result.fragments), 'should have fragments');
+    assert.ok(isRecord(result.graph), 'should have graph');
+    assert.ok(isRecord(result.meta), 'should have meta');
 
     // Verify meta
     assert.strictEqual(result.meta.chatId, 'test-chat-1');
@@ -193,7 +194,7 @@ describe('ContextEngine.inspect()', () => {
     );
     assert.ok(graphUserNode, 'should include user node in graph');
     assert.ok(
-      graphUserNode?.content.includes('tooltip-reminder'),
+      graphUserNode.content.includes('tooltip-reminder'),
       'graph preview should expose reminder text',
     );
   });
@@ -223,7 +224,11 @@ describe('ContextEngine.inspect()', () => {
     // Verify branch points to head
     const activeBranch = result.graph.branches.find((b) => b.isActive);
     assert.ok(activeBranch, 'should have active branch');
-    assert.ok(activeBranch.headMessageId, 'active branch should have head');
+    assert.notStrictEqual(
+      activeBranch.headMessageId ?? '',
+      '',
+      'active branch should have head',
+    );
   });
 
   it('should be JSON-serializable', async () => {

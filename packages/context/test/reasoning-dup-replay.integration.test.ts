@@ -22,7 +22,14 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
+
+/** The input items of a Responses API request; the other fields stay as sent. */
+const responsesRequest = z.looseObject({
+  input: z.array(
+    z.looseObject({ type: z.string().optional(), id: z.string().optional() }),
+  ),
+});
 
 function newRequest(store: ContextStore) {
   return new ContextEngine({
@@ -94,12 +101,14 @@ describe('reasoning that spans a client-tool round-trip', () => {
       sandbox: await buildSandbox(),
     });
 
-    const requests: Array<{ input: Array<{ type: string; id?: string }> }> = [];
+    const requests: Array<z.infer<typeof responsesRequest>> = [];
     await streamText({
       model: createOpenAI({
         apiKey: 'fixture',
-        fetch: async (_url, init) => {
-          requests.push(JSON.parse(String(init?.body)));
+        fetch: async (url, init) => {
+          requests.push(
+            responsesRequest.parse(await new Request(url, init).json()),
+          );
           return new Response(
             [
               {
@@ -194,11 +203,13 @@ describe('an OpenAI reasoning item streamed with store: false', () => {
         response: { usage: { input_tokens: 1, output_tokens: 1 } },
       },
     ];
-    const requests: Array<{ input: Array<{ type: string }> }> = [];
+    const requests: Array<z.infer<typeof responsesRequest>> = [];
     const model = createOpenAI({
       apiKey: 'fixture',
-      fetch: async (_url, init) => {
-        requests.push(JSON.parse(String(init?.body)));
+      fetch: async (url, init) => {
+        requests.push(
+          responsesRequest.parse(await new Request(url, init).json()),
+        );
         return new Response(
           events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
           { headers: { 'content-type': 'text/event-stream' } },
@@ -352,11 +363,13 @@ describe('an OpenAI reasoning item streamed with store: false across a tool roun
         completed,
       ],
     ];
-    const requests: Array<{ input: Array<{ type: string }> }> = [];
+    const requests: Array<z.infer<typeof responsesRequest>> = [];
     const model = createOpenAI({
       apiKey: 'fixture',
-      fetch: async (_url, init) => {
-        requests.push(JSON.parse(String(init?.body)));
+      fetch: async (url, init) => {
+        requests.push(
+          responsesRequest.parse(await new Request(url, init).json()),
+        );
         const events = steps[requests.length - 1] ?? [created, completed];
         return new Response(
           events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
@@ -471,7 +484,7 @@ async function requestInputOf(providerOptions?: {
   engine.set(assistant(assistantTurnWithReasoning('a2', 'Second.', 'enc-2')));
   engine.set(user('third question'));
 
-  const requests: Array<{ input: Array<{ type: string; id?: string }> }> = [];
+  const requests: Array<z.infer<typeof responsesRequest>> = [];
   const sut = agent({
     name: 'reasoning-replay',
     sandbox: await buildSandbox(),
@@ -479,8 +492,10 @@ async function requestInputOf(providerOptions?: {
     providerOptions,
     model: createOpenAI({
       apiKey: 'fixture',
-      fetch: async (_url, init) => {
-        requests.push(JSON.parse(String(init?.body)));
+      fetch: async (url, init) => {
+        requests.push(
+          responsesRequest.parse(await new Request(url, init).json()),
+        );
         return Response.json({
           id: 'resp_1',
           created_at: 0,

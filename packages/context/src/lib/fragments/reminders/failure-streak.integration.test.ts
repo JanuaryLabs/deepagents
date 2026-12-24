@@ -23,8 +23,8 @@ import {
 } from '@deepagents/context';
 import { createFileTelemetry } from '@deepagents/context/telemetry/file';
 
-import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
-import { usage } from '../../../../test/helpers/usage.ts';
+import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
+import { usage } from '../../../testing/usage.fixture.ts';
 
 const temporaryFiles = new TemporaryFiles();
 

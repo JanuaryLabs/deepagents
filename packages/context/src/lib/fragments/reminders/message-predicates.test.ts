@@ -13,7 +13,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
 import { getTextParts } from '../../text.ts';
 
 async function setupAssistantText(chatId: string, text: string) {
@@ -105,9 +105,9 @@ describe('assertCountSpec', () => {
   });
 
   it('accepts gte alone, lte alone, eq alone, and gte+lte range', () => {
-    assert.doesNotThrow(() => assertCountSpec({ gte: 1 }));
-    assert.doesNotThrow(() => assertCountSpec({ lte: 5 }));
-    assert.doesNotThrow(() => assertCountSpec({ eq: 3 }));
-    assert.doesNotThrow(() => assertCountSpec({ gte: 1, lte: 5 }));
+    assertCountSpec({ gte: 1 });
+    assertCountSpec({ lte: 5 });
+    assertCountSpec({ eq: 3 });
+    assertCountSpec({ gte: 1, lte: 5 });
   });
 });

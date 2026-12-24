@@ -406,6 +406,13 @@ function normalizeMetadata(
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+/** An object without a prototype has no constructor. */
+function constructorName(value: {
+  constructor?: { name?: string };
+}): string | undefined {
+  return value.constructor?.name;
+}
+
 function getOutputType(output: unknown): string | undefined {
   if (output == null) {
     return undefined;
@@ -419,8 +426,9 @@ function getOutputType(output: unknown): string | undefined {
     return output.type;
   }
 
-  if (typeof output === 'object' && output.constructor?.name != null) {
-    return output.constructor.name;
+  if (typeof output === 'object') {
+    const name = constructorName(output);
+    if (name != null) return name;
   }
 
   return typeof output;

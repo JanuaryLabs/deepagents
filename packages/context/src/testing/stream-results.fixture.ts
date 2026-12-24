@@ -1,6 +1,6 @@
 import { simulateReadableStream } from 'ai';
 
-import { usage } from './usage.ts';
+import { usage } from './usage.fixture.ts';
 
 export function textResult(text: string) {
   return {

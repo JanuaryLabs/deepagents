@@ -9,7 +9,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { promisify } from 'node:util';
 import { z } from 'zod';
 
 import {
@@ -22,7 +21,9 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../helpers/build-sandbox.ts';
+import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
+
+const AT = Date.UTC(2026, 0, 1);
 
 /** Applies the context store's declarations, as a host does before it opens the store. */
 function withContextTables(db: DatabaseSync): DatabaseSync {
@@ -61,7 +62,7 @@ async function withDiskImage<T>(
   const imagePath = path.join(dir.path, 'disk.img');
   const mountPath = path.join(dir.path, 'mnt');
   try {
-    await execFileAsync('hdiutil', [
+    await hdiutil(
       'create',
       '-size',
       `${sizeMegabytes}m`,
@@ -71,30 +72,38 @@ async function withDiskImage<T>(
       'ContextTest',
       '-ov',
       imagePath,
-    ]);
+    );
   } catch (error) {
     throw new DiskImageUnavailableError(error);
   }
   await mkdir(mountPath, { recursive: true });
   await using mounted = new AsyncDisposableStack();
   try {
-    await execFileAsync('hdiutil', [
+    await hdiutil(
       'attach',
       `${imagePath}.dmg`,
       '-mountpoint',
       mountPath,
       '-nobrowse',
-    ]);
+    );
   } catch (error) {
     throw new DiskImageUnavailableError(error);
   }
   mounted.defer(async () => {
-    await execFileAsync('hdiutil', ['detach', mountPath, '-force']);
+    await hdiutil('detach', mountPath, '-force');
   });
   return await fn(mountPath);
 }
 
-const execFileAsync = promisify(execFile);
+function hdiutil(...args: string[]): Promise<void> {
+  const { promise, resolve, reject }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
+  execFile('hdiutil', args, (error) => {
+    if (error) reject(error);
+    else resolve();
+  });
+  return promise;
+}
 
 function makeUserMessage(id: string, text: string) {
   return {
@@ -258,9 +267,9 @@ describe('Sqlite ContextEngine Integration', () => {
       t.signal,
     );
 
-    if ('messages' in result) {
-      assert.ok(result.messages.length >= 1);
-    }
+    // It may refuse the broken chain; a chain that it does resolve is not empty.
+    const messages = 'messages' in result ? result.messages : undefined;
+    assert.ok(messages === undefined || messages.length >= 1);
   });
 
   it('does not hang when the active branch row is missing', async (t) => {
@@ -365,7 +374,7 @@ describe('Sqlite ContextEngine Integration', () => {
         name: 'user',
         type: 'message',
         data: toolMessage,
-        createdAt: Date.now(),
+        createdAt: AT,
       });
     }, /cannot be its own parent/);
 
@@ -385,20 +394,22 @@ describe('Sqlite ContextEngine Integration', () => {
     database.connection.close();
     await writeFile(database.path, Buffer.from('not-a-database'));
 
+    const openAndResolve = async () => {
+      using connection = open(database.path);
+      const store = new SqliteContextStore(withContextTables(connection));
+      const engine = new ContextEngine({
+        store,
+        chatId: 'chat-corrupt',
+        userId: 'user-1',
+      });
+      await engine.resolve({
+        renderer,
+        sandbox: await buildSandbox(),
+      });
+    };
+
     await untilAborted(
-      assert.rejects(async () => {
-        using connection = open(database.path);
-        const store = new SqliteContextStore(withContextTables(connection));
-        const engine = new ContextEngine({
-          store,
-          chatId: 'chat-corrupt',
-          userId: 'user-1',
-        });
-        await engine.resolve({
-          renderer,
-          sandbox: await buildSandbox(),
-        });
-      }, /database|file/i),
+      assert.rejects(openAndResolve(), /database|file/i),
       t.signal,
     );
   });
@@ -432,7 +443,7 @@ describe('Sqlite ContextEngine Integration', () => {
           }
         }
 
-        if (!failure) {
+        if (failure === undefined) {
           throw new Error('Expected SQLITE_FULL, but no error occurred');
         }
 
@@ -678,8 +689,9 @@ describe('Sqlite ContextEngine Integration', () => {
     assert.ok(msg, 'Message a1 should exist');
     const [stored] = await validateUIMessages({ messages: [msg.data] });
     const storedPart = stored.parts[0];
+    assert.strictEqual(storedPart.type, 'text');
     assert.ok(
-      storedPart.type === 'text' && storedPart.text.includes('Updated version'),
+      storedPart.text.includes('Updated version'),
       'Should have updated content',
     );
 
@@ -763,8 +775,9 @@ describe('Sqlite ContextEngine Integration', () => {
     assert.ok(msg);
     const [stored] = await validateUIMessages({ messages: [msg.data] });
     const storedPart = stored.parts[0];
+    assert.strictEqual(storedPart.type, 'text');
     assert.ok(
-      storedPart.type === 'text' && storedPart.text.includes('Step 3'),
+      storedPart.text.includes('Step 3'),
       'Should have final content from 3rd save',
     );
     assert.strictEqual(msg.parentId, 'u1', 'parentId should remain user msg');

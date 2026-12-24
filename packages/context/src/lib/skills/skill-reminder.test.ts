@@ -200,8 +200,9 @@ describe('factory reminders folded into the user message', () => {
     );
 
     const { metadata } = message;
+    assert.ok(isRecord(metadata), 'Should have message metadata');
     assert.ok(
-      isRecord(metadata) && Array.isArray(metadata.reminders),
+      Array.isArray(metadata.reminders),
       'Should only have 2 reminders (empty skipped)',
     );
     assert.strictEqual(

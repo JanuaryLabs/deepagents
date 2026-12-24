@@ -61,7 +61,7 @@ describe('browser export path', () => {
 
   it('supports reminder metadata helpers through browser entrypoint', async () => {
     const [message] = await validateUIMessages({
-      messages: [user('Deploy now.').codec?.encode()],
+      messages: [user('Deploy now.').codec.encode()],
     });
     applyUserRemindersToMessage(message, [
       {
@@ -77,16 +77,14 @@ describe('browser export path', () => {
     const textPart = message.parts[0];
     assert.strictEqual(textPart.type, 'text');
 
-    if (textPart.type === 'text') {
-      const stripped = stripTextByRanges(textPart.text ?? '', ranges);
-      assert.strictEqual(stripped, 'Deploy now.');
-    }
+    const stripped = stripTextByRanges(textPart.text, ranges);
+    assert.strictEqual(stripped, 'Deploy now.');
   });
 
   it('strips reminders from messages through browser entrypoint', async () => {
     const partMode = true;
     const [message] = await validateUIMessages({
-      messages: [user('Ship now.').codec?.encode()],
+      messages: [user('Ship now.').codec.encode()],
     });
     applyUserRemindersToMessage(message, [
       { text: 'hidden-inline', asPart: false },
@@ -97,7 +95,7 @@ describe('browser export path', () => {
 
     assert.deepStrictEqual(
       stripped.parts.map((part) =>
-        part.type === 'text' ? (part.text ?? '') : part.type,
+        part.type === 'text' ? part.text : part.type,
       ),
       ['Ship now.'],
     );

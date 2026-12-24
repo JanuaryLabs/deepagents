@@ -24,8 +24,9 @@ async function storedIds(
   store: InMemoryContextStore,
   headMessageId: string | undefined,
 ) {
-  assert.ok(headMessageId, 'save committed a head');
-  const chain = await store.getMessageChain(headMessageId);
+  const head = headMessageId ?? '';
+  assert.notStrictEqual(head, '', 'save committed a head');
+  const chain = await store.getMessageChain(head);
   return chain.map((m) => m.id);
 }
 

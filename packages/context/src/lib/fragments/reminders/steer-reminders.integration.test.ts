@@ -15,7 +15,7 @@ import {
 } from 'ai/test';
 import { InMemoryFs } from 'just-bash';
 import assert from 'node:assert';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate } from 'node:timers/promises';
 import { z } from 'zod';
 
 import {
@@ -41,9 +41,9 @@ import {
 import { type AgentSandbox, createBashTool } from '@deepagents/sandbox';
 import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
-import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
-import { DateFollowsClock } from '../../../../test/helpers/date-follows-clock.ts';
-import { usage } from '../../../../test/helpers/usage.ts';
+import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
+import { DateFollowsClock } from '../../../testing/date-follows-clock.fixture.ts';
+import { usage } from '../../../testing/usage.fixture.ts';
 import { isUIMessage, requireUIMessage } from '../../ui-message-guards.ts';
 
 function messageOf(entry: MessageData): UIMessage {
@@ -126,14 +126,15 @@ const noopTool = tool({
 /** Simulates a slow persistence backend without reaching into engine internals. */
 class DelayedAssistantStore extends InMemoryContextStore {
   override async addMessages(messages: MessageData[]): Promise<void> {
-    const message = messages[0];
+    const message = messages.at(0);
     if (
       messages.length === 1 &&
       message?.name === 'assistant' &&
       isUIMessage(message.data) &&
       message.data.parts.length > 0
     ) {
-      await sleep(50);
+      // One turn of the event loop: every promise the write did not hold runs first.
+      await setImmediate();
     }
     await super.addMessages(messages);
   }
@@ -155,8 +156,9 @@ function userMessage(text: string): UIMessage {
 
 async function storedEntries(store: InMemoryContextStore, chatId: string) {
   const branch = await store.getActiveBranch(chatId);
-  assert.ok(branch?.headMessageId, 'expected a branch head');
-  return store.getMessageChain(branch.headMessageId);
+  const headMessageId = branch?.headMessageId ?? '';
+  assert.notStrictEqual(headMessageId, '', 'expected a branch head');
+  return store.getMessageChain(headMessageId);
 }
 
 async function runDelayedChat(options: {
@@ -314,10 +316,11 @@ describe('steer reminders integration (chat flow)', () => {
           isToolUIPart(part) ? [part.toolCallId] : [],
         ),
         reasoning: message.parts.flatMap((part) => {
-          const itemId =
+          const openai =
             'providerMetadata' in part
-              ? part.providerMetadata?.openai?.itemId
+              ? part.providerMetadata?.openai
               : undefined;
+          const itemId = openai?.itemId;
           return typeof itemId === 'string' ? [itemId] : [];
         }),
         text: textOf(message),
@@ -940,7 +943,7 @@ describe('steer reminders integration (chat flow)', () => {
     const first = chain.find((e) => e.name === 'user');
     assert.ok(first);
     assert.ok(textOf(messageOf(first)).includes('first real message'));
-    assert.ok(!(first && isSyntheticReminderMessage(messageOf(first))));
+    assert.ok(!isSyntheticReminderMessage(messageOf(first)));
   });
 
   it('reminder({ target: "steer" }) without a when predicate throws a steer-specific error', () => {

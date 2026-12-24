@@ -12,8 +12,8 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
-import { usage } from './helpers/usage.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
+import { usage } from '../src/testing/usage.fixture.ts';
 
 const toolCalls = { unified: 'tool-calls' as const, raw: undefined };
 const stop = { unified: 'stop' as const, raw: undefined };

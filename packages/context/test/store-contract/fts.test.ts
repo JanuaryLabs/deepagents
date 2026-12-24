@@ -5,6 +5,8 @@ import { ContextEngine, assistantText, user } from '@deepagents/context';
 
 import { storeCases } from './store-cases.ts';
 
+const AT = Date.UTC(2026, 0, 1);
+
 void describe.each(storeCases, (storeCase) =>
   describe(storeCase.name, () => {
     describe('Full-Text Search', () => {
@@ -41,22 +43,23 @@ void describe.each(storeCases, (storeCase) =>
             },
           ];
 
-          for (const msg of messages) {
+          for (const [index, msg] of messages.entries()) {
             await store.addMessage({
               id: msg.id,
               chatId: 'chat-search',
               parentId: lastMsgId,
               name: msg.name,
               data: msg.data,
-              createdAt: Date.now(),
+              createdAt: AT + index,
             });
             lastMsgId = msg.id;
           }
 
+          assert.ok(branch);
           await store.updateBranchHead(
-            branch!.id,
+            branch.id,
             lastMsgId,
-            branch!.headMessageId,
+            branch.headMessageId,
           );
           await opened.searchable(t.signal);
 
@@ -84,7 +87,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'I need to change my settings',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           await store.addMessage({
@@ -93,7 +96,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: 'rank-msg-1',
             name: 'assistant',
             data: 'Settings settings settings are important',
-            createdAt: Date.now(),
+            createdAt: AT + 1,
           });
           await opened.searchable(t.signal);
 
@@ -121,7 +124,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'How do I configure my settings?',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
           await opened.searchable(t.signal);
 
@@ -131,10 +134,10 @@ void describe.each(storeCases, (storeCase) =>
           );
 
           assert.ok(results.length > 0);
-          assert.ok(results[0].snippet);
+          const snippet = results[0].snippet ?? '';
+          assert.notStrictEqual(snippet, '');
           assert.ok(
-            results[0].snippet?.includes('<mark>') ||
-              results[0].snippet?.includes('configure'),
+            snippet.includes('<mark>') || snippet.includes('configure'),
           );
         });
 
@@ -149,7 +152,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Hello from user',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           await store.addMessage({
@@ -158,7 +161,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: 'role-msg-1',
             name: 'assistant',
             data: 'Welcome back!',
-            createdAt: Date.now(),
+            createdAt: AT + 1,
           });
           await opened.searchable(t.signal);
 
@@ -217,7 +220,7 @@ void describe.each(storeCases, (storeCase) =>
             parentId: null,
             name: 'user',
             data: 'Hello world',
-            createdAt: Date.now(),
+            createdAt: AT,
           });
 
           const results = await store.searchMessages(

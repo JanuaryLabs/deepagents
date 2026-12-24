@@ -38,7 +38,12 @@ export function normalizeForJson(value: unknown): unknown {
     return normalizeObjectForJson(value);
   }
 
-  return String(value);
+  if (typeof value === 'function' || typeof value === 'symbol') {
+    return String(value);
+  }
+
+  // The branches above cover every type a value can have.
+  return undefined;
 }
 
 /** Normalizes each own enumerable property, dropping undefined results. */

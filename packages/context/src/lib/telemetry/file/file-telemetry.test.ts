@@ -320,13 +320,17 @@ describe('createFileTelemetry()', () => {
         JSON.stringify(data).includes('before-restart'),
       ),
     );
-    for (let sequence = 0; sequence < 100; sequence++) {
-      assert.ok(
-        starts.some(({ data }) =>
-          JSON.stringify(data).includes(`sequence-${sequence}`),
-        ),
-      );
-    }
+    assert.deepStrictEqual(
+      Array.from(
+        { length: 100 },
+        (_, sequence) => `sequence-${sequence}`,
+      ).filter(
+        (prompt) =>
+          !starts.some(({ data }) => JSON.stringify(data).includes(prompt)),
+      ),
+      [],
+      'every prompt written before the restart has its onStart line',
+    );
   });
 
   it('reports write failures without rejecting telemetry callbacks', async () => {
@@ -344,12 +348,10 @@ describe('createFileTelemetry()', () => {
       },
     });
 
-    await assert.doesNotReject(async () => {
-      await generateText({
-        model: createTextModel(),
-        prompt: 'write-error',
-        telemetry: { integrations: telemetry },
-      });
+    await generateText({
+      model: createTextModel(),
+      prompt: 'write-error',
+      telemetry: { integrations: telemetry },
     });
     assert.ok(errors.length > 0);
     assert.ok(Error.isError(errors[0]));

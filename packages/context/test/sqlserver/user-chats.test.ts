@@ -15,8 +15,8 @@ import {
   type SqlServerStoreOptions,
 } from '@deepagents/context/sqlserver';
 
-import { buildSandbox } from '../helpers/build-sandbox.ts';
-import { waitForFtsReady } from './wait-for-fts-ready.ts';
+import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
+import { waitForFtsReady } from '../../src/testing/wait-for-fts-ready.fixture.ts';
 
 /** Applies the store's declaration, as a host does before it opens the store. */
 async function withSqlServerContextTables(

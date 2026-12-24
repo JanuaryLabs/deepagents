@@ -8,7 +8,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../helpers/build-sandbox.ts';
+import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
 import { storeCases } from './store-cases.ts';
 
 const renderer = new XmlRenderer();
@@ -82,18 +82,15 @@ void describe.each(storeCases, (storeCase) =>
           await engine.save();
 
           const branch = await store.getActiveBranch('chat-with-messages');
-          assert.ok(branch?.headMessageId);
+          const headMessageId = branch?.headMessageId ?? '';
+          assert.notStrictEqual(headMessageId, '');
 
-          const messagesBefore = await store.getMessageChain(
-            branch.headMessageId,
-          );
+          const messagesBefore = await store.getMessageChain(headMessageId);
           assert.strictEqual(messagesBefore.length, 4);
 
           await store.deleteChat('chat-with-messages');
 
-          const messagesAfter = await store.getMessageChain(
-            branch.headMessageId,
-          );
+          const messagesAfter = await store.getMessageChain(headMessageId);
           assert.strictEqual(messagesAfter.length, 0);
         });
 
@@ -388,15 +385,11 @@ void describe.each(storeCases, (storeCase) =>
 
           const results = await Promise.all(deletePromises);
 
-          const successCount = results.filter((r) => r === true).length;
-          const failCount = results.filter((r) => r === false).length;
-
-          assert.strictEqual(
-            successCount,
-            1,
-            'Exactly one delete should succeed',
+          assert.deepStrictEqual(
+            results.toSorted((left, right) => Number(right) - Number(left)),
+            [true, false, false, false, false],
+            'exactly one delete should succeed and the others return false',
           );
-          assert.strictEqual(failCount, 4, 'Other deletes should return false');
 
           const chat = await store.getChat('race-chat');
           assert.strictEqual(chat, undefined);

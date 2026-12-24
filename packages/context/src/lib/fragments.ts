@@ -278,7 +278,8 @@ function reasoningItemIdOf(
   part: UIMessage['parts'][number],
 ): string | undefined {
   if (part.type !== 'reasoning') return undefined;
-  const itemId = part.providerMetadata?.openai?.itemId;
+  const openai = part.providerMetadata?.openai;
+  const itemId = openai?.itemId;
   return typeof itemId === 'string' ? itemId : undefined;
 }
 

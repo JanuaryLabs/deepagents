@@ -83,7 +83,7 @@ export function parseAgentFile(content: string): AgentFile {
     .split('\n')
     .map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
   const closing = rest.findIndex((line) => line.trimEnd() === '---');
-  if (first?.trimEnd() !== '---' || closing === -1) {
+  if (first.trimEnd() !== '---' || closing === -1) {
     throw new AgentFileParseError('missing YAML frontmatter delimited by ---');
   }
 

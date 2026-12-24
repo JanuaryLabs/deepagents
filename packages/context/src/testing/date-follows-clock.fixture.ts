@@ -14,22 +14,27 @@ const clocks = new AsyncLocalStorage<Clock>();
 const RealDate = Date;
 const realNow = RealDate.now;
 RealDate.now = () => clocks.getStore()?.now ?? realNow();
-globalThis.Date = new Proxy(RealDate, {
-  construct(target, args, newTarget) {
-    const clock = clocks.getStore();
-    return Reflect.construct(
-      target,
-      clock && args.length === 0 ? [clock.now] : args,
-      newTarget,
-    );
-  },
-  apply(target, thisArg, args) {
-    const clock = clocks.getStore();
-    return clock
-      ? new target(clock.now).toString()
-      : Reflect.apply(target, thisArg, args);
-  },
-});
+/** The real Date, with the current time read from the scope at each call. */
+function dateOfTheScope(): DateConstructor {
+  return new Proxy(RealDate, {
+    construct(target, args, newTarget) {
+      const clock = clocks.getStore();
+      const date: unknown = Reflect.construct(
+        target,
+        clock && args.length === 0 ? [clock.now] : args,
+        newTarget,
+      );
+      if (date instanceof RealDate) return date;
+      throw new TypeError('Date constructed no Date');
+    },
+    // Date() without new ignores its arguments and gives the time as text.
+    apply(target) {
+      const clock = clocks.getStore();
+      return clock ? new target(clock.now).toString() : target();
+    },
+  });
+}
+globalThis.Date = dateOfTheScope();
 
 export const DateFollowsClock = {
   run<T>(clock: Clock, scope: () => T): T {

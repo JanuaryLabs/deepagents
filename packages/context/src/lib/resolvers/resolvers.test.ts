@@ -12,7 +12,7 @@ import {
   fragment,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 
 async function ctx(): Promise<LoadContext> {
   return {

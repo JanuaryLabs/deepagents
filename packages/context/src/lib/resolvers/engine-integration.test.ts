@@ -10,7 +10,7 @@ import {
   role,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 
 const newEngine = () =>
   new ContextEngine({

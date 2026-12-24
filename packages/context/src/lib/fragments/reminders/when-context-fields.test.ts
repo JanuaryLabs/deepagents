@@ -13,7 +13,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
 import { getTextParts } from '../../text.ts';
 
 describe('WhenContext: chat', () => {
@@ -160,7 +160,8 @@ describe('WhenContext: branch', () => {
     engine.set(user('first'));
     await engine.save();
 
-    const headId = engine.headMessageId!;
+    const headId = engine.headMessageId ?? '';
+    assert.notStrictEqual(headId, '');
     engine.set(assistantText('reply'));
     await engine.save();
 
@@ -409,8 +410,8 @@ describe('WhenContext: elapsed', () => {
 
     assert.strictEqual(typeof capturedElapsed, 'number');
     assert.ok(
-      capturedElapsed! >= 0,
-      `Expected non-negative elapsed. Got: ${capturedElapsed}`,
+      (capturedElapsed ?? -1) >= 0,
+      `Expected non-negative elapsed. Got: ${capturedElapsed ?? 'none'}`,
     );
   });
 });
@@ -466,7 +467,7 @@ describe('ReminderContext symmetry', () => {
       reminder(
         (ctx: ReminderContext) => {
           capturedCtx = ctx;
-          return `tier:${ctx.chat?.metadata?.tier} branch:${ctx.branch}`;
+          return `tier:${JSON.stringify(ctx.chat?.metadata?.tier)} branch:${ctx.branch ?? 'none'}`;
         },
         {
           when: () => true,
@@ -478,10 +479,10 @@ describe('ReminderContext symmetry', () => {
 
     assert.ok(capturedCtx, 'ReminderContext should have been captured');
     assert.strictEqual(capturedCtx.chat?.metadata?.tier, 'pro');
-    assert.strictEqual(capturedCtx.chat?.userId, 'u1');
-    assert.strictEqual(capturedCtx.chat?.id, 'ctx-symmetry');
+    assert.strictEqual(capturedCtx.chat.userId, 'u1');
+    assert.strictEqual(capturedCtx.chat.id, 'ctx-symmetry');
     assert.strictEqual(capturedCtx.branch, 'main');
     assert.strictEqual(typeof capturedCtx.messageCount, 'number');
-    assert.strictEqual(typeof capturedCtx.chat?.createdAt, 'number');
+    assert.strictEqual(typeof capturedCtx.chat.createdAt, 'number');
   });
 });

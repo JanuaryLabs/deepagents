@@ -41,6 +41,15 @@ async function withNotifyTables(
 
 const testPostgres = new Postgres({ environment: process.env });
 
+function isPg(value: unknown): value is Pick<typeof pg, 'Pool'> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'Pool' in value &&
+    typeof value.Pool === 'function'
+  );
+}
+
 /**
  * A pg.Pool from a second copy of pg, as a host's own node_modules or a linked
  * workspace loads it. The first copy is restored to the require cache, so the
@@ -52,9 +61,10 @@ function poolFromAnotherPgCopy(connectionString: string): pg.Pool {
   const firstCopy = Object.entries(require.cache).filter(([path]) =>
     path.includes(pgDirectory),
   );
-  for (const [path] of firstCopy) delete require.cache[path];
-  const secondCopy: typeof pg = require('pg');
+  for (const [path] of firstCopy) Reflect.deleteProperty(require.cache, path);
+  const secondCopy: unknown = require('pg');
   for (const [path, module] of firstCopy) require.cache[path] = module;
+  assert.ok(isPg(secondCopy), 'the copy exports a Pool');
   assert.notEqual(secondCopy.Pool, pg.Pool, 'a distinct pg copy');
   return new secondCopy.Pool({ connectionString });
 }

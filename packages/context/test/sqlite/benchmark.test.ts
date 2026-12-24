@@ -15,7 +15,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../helpers/build-sandbox.ts';
+import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
 
 /** Applies the context store's declarations, as a host does before it opens the store. */
 function withContextTables(db: DatabaseSync): DatabaseSync {

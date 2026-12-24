@@ -21,8 +21,8 @@ import {
   chat,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../test/helpers/build-sandbox.ts';
-import { usage } from '../../test/helpers/usage.ts';
+import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
+import { usage } from '../testing/usage.fixture.ts';
 
 /** Always calls `noop`, so only `stopWhen` can end the loop. */
 function alwaysToolCallingModel(): MockLanguageModelV4 {

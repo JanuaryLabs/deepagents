@@ -251,7 +251,7 @@ try {
       .some((change) => change.op === 'write' && change.path === writtenPath),
   );
 
-  const postToolPrompt = model.doStreamCalls[1]?.prompt;
+  const postToolPrompt = model.doStreamCalls.at(1)?.prompt;
   assert.ok(postToolPrompt, 'expected a second model generation');
   assert.deepEqual(reminderTexts(postToolPrompt), [
     `<system-reminder>${reminderText}</system-reminder>`,
@@ -273,7 +273,7 @@ try {
   assert.equal(rawOutputs.length, 1);
   assert.ok(wroteObservedFile(rawOutputs[0]));
   const synthetic = stored.find(isSyntheticReminderMessage);
-  assert.equal(synthetic?.metadata?.synthetic.source, 'reminder');
+  assert.equal(synthetic?.metadata.synthetic.source, 'reminder');
 
   const visibleMessages = stored
     .filter((message) => !isSyntheticReminderMessage(message))
@@ -283,7 +283,7 @@ try {
   await context.continue(textMessage('Verify replay.'));
   await drain(await chat(probeAgent));
 
-  const replayPrompt = model.doStreamCalls[2]?.prompt;
+  const replayPrompt = model.doStreamCalls.at(2)?.prompt;
   assert.ok(replayPrompt, 'expected a replay generation');
   assert.deepEqual(
     replayPrompt.slice(0, postToolPrompt.length),

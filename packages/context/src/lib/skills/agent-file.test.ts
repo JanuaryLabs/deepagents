@@ -173,10 +173,15 @@ You are a code reviewer.
       it(`refuses a file with ${problem}`, () => {
         assert.throws(
           () => parseAgentFile(content),
-          (error) =>
-            error instanceof AgentFileParseError &&
-            error.code === 'DEEPAGENTS_CONTEXT_AGENT_FILE_INVALID' &&
-            message.test(error.message),
+          (error) => {
+            assert.ok(error instanceof AgentFileParseError);
+            assert.strictEqual(
+              error.code,
+              'DEEPAGENTS_CONTEXT_AGENT_FILE_INVALID',
+            );
+            assert.match(error.message, message);
+            return true;
+          },
         );
       }),
   );

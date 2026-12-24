@@ -168,7 +168,9 @@ export function createPlanReview(
     async ({ sandbox }) => {
       let raw: string;
       try {
-        const plan = await sandbox!.sandbox.readTextFile({
+        if (!sandbox)
+          throw new Error('the turn has no sandbox to read it from');
+        const plan = await sandbox.sandbox.readTextFile({
           path: PLAN_FILE_PATH,
         });
         if (plan === null) throw new Error('the file does not exist');

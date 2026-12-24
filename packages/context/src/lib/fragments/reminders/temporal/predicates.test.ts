@@ -16,7 +16,7 @@ import {
   yearChanged,
 } from '@deepagents/context';
 
-import { DateFollowsClock } from '../../../../../test/helpers/date-follows-clock.ts';
+import { DateFollowsClock } from '../../../../testing/date-follows-clock.fixture.ts';
 
 function wctx(
   partial: Partial<WhenContext> & { turn: number; content: string },

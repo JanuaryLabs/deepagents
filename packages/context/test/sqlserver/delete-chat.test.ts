@@ -74,19 +74,25 @@ describe('Delete Chat', () => {
         'uuid-550e8400-e29b-41d4-a716-446655440000',
       ];
 
+      const outcomes: unknown[] = [];
       for (const chatId of specialIds) {
         await store.upsertChat({ id: chatId, userId: 'alice' });
 
-        const result = await store.deleteChat(chatId);
-        assert.strictEqual(result, true, `Failed for chatId: ${chatId}`);
-
-        const chat = await store.getChat(chatId);
-        assert.strictEqual(
-          chat,
-          undefined,
-          `Chat not deleted for chatId: ${chatId}`,
-        );
+        outcomes.push({
+          chatId,
+          deleted: await store.deleteChat(chatId),
+          chat: await store.getChat(chatId),
+        });
       }
+
+      assert.deepStrictEqual(
+        outcomes,
+        specialIds.map((chatId) => ({
+          chatId,
+          deleted: true,
+          chat: undefined,
+        })),
+      );
     });
 
     it('should handle very long chatId', async () => {
@@ -133,7 +139,10 @@ describe('Delete Chat', () => {
 
       const results = await Promise.all(deletePromises);
 
-      assert.ok(results.every((r) => r === true));
+      assert.deepStrictEqual(
+        results,
+        Array.from({ length: 10 }, () => true),
+      );
     });
 
     it('should not affect concurrent reads of other chats', async () => {

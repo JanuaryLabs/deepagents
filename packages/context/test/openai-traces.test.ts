@@ -1,6 +1,6 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { createClock } from '@sinonjs/fake-timers';
-import { Latch } from '@zukhruf/async';
+import { Latch, untilAborted } from '@zukhruf/async';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
 import { Msw } from '@zukhruf/testing/msw';
@@ -349,7 +349,9 @@ function fakeRandom(t: TestContext, value: number) {
 function consoleErrorsOf(t: TestContext) {
   const calls: unknown[][] = [];
   const onCall = (data: unknown) => {
-    if (getTestContext() === t && Array.isArray(data)) calls.push([...data]);
+    if (getTestContext() !== t || !Array.isArray(data)) return;
+    const args: unknown[] = data;
+    calls.push([...args]);
   };
   subscribe('console.error', onCall);
   return {
@@ -438,7 +440,11 @@ describe('OpenAI Traces Integration', () => {
 
       const rootSpan = spans.find((span) => span.span_data.type === 'agent');
       assert.ok(rootSpan, 'should have a root agent span');
-      assert.ok(rootSpan.ended_at, 'root span should be closed');
+      assert.notStrictEqual(
+        rootSpan.ended_at ?? '',
+        '',
+        'root span should be closed',
+      );
       assert.strictEqual(rootSpan.started_at, '2026-07-12T10:00:00.000Z');
       assert.strictEqual(rootSpan.ended_at, '2026-07-12T10:00:00.000Z');
       assert.strictEqual(rootSpan.parent_id, null);
@@ -447,7 +453,11 @@ describe('OpenAI Traces Integration', () => {
         (span) => span.span_data.type === 'generation',
       );
       assert.ok(generationSpan, 'should have a generation span');
-      assert.ok(generationSpan.ended_at, 'generation span should be closed');
+      assert.notStrictEqual(
+        generationSpan.ended_at ?? '',
+        '',
+        'generation span should be closed',
+      );
       assert.strictEqual(generationSpan.trace_id, trace.id);
       const genInput = generationSpan.span_data.input;
       const genOutput = generationSpan.span_data.output;
@@ -664,7 +674,11 @@ describe('OpenAI Traces Integration', () => {
       assert.strictEqual(generationSpans.length, 2);
 
       for (const span of generationSpans) {
-        assert.ok(span.ended_at, 'generation spans should be closed');
+        assert.notStrictEqual(
+          span.ended_at ?? '',
+          '',
+          'generation spans should be closed',
+        );
       }
     });
 
@@ -716,7 +730,11 @@ describe('OpenAI Traces Integration', () => {
 
       const functionSpan = functionSpans[0];
       assert.strictEqual(functionSpan.span_data.name, 'get_weather');
-      assert.ok(functionSpan.ended_at, 'function span should be closed');
+      assert.notStrictEqual(
+        functionSpan.ended_at ?? '',
+        '',
+        'function span should be closed',
+      );
       const fnOutput = functionSpan.span_data.output;
       assert.strictEqual(
         typeof fnOutput,
@@ -811,9 +829,9 @@ describe('OpenAI Traces Integration', () => {
       }
       await tracesExported(t, captured);
 
-      const [abortedTrace] = captured[0].data.filter(
-        (item) => item.object === 'trace',
-      );
+      const abortedTrace = captured[0].data
+        .filter((item) => item.object === 'trace')
+        .at(0);
       assert.ok(abortedTrace);
       const abortedSpans = captured[0].data
         .filter((item) => item.object === 'trace.span')
@@ -850,9 +868,9 @@ describe('OpenAI Traces Integration', () => {
       await tracesExported(t, captured, 2);
 
       assert.strictEqual(captured.length, 2);
-      const [nextTrace] = captured[1].data.filter(
-        (item) => item.object === 'trace',
-      );
+      const nextTrace = captured[1].data
+        .filter((item) => item.object === 'trace')
+        .at(0);
       assert.ok(nextTrace);
       assert.notStrictEqual(nextTrace.id, abortedTrace.id);
       assert.deepStrictEqual(
@@ -882,11 +900,7 @@ describe('OpenAI Traces Integration', () => {
         model: new MockLanguageModelV4({
           doGenerate: ({ abortSignal }) => {
             generating.resolve();
-            return new Promise((_resolve, reject) => {
-              abortSignal?.addEventListener('abort', () =>
-                reject(abortSignal.reason),
-              );
-            });
+            return untilAborted(new Promise<never>(() => {}), abortSignal);
           },
         }),
         prompt: 'Say hello',
@@ -898,9 +912,9 @@ describe('OpenAI Traces Integration', () => {
       await assert.rejects(run, { message: 'user cancelled' });
       await tracesExported(t, captured);
 
-      const [trace] = captured[0].data.filter(
-        (item) => item.object === 'trace',
-      );
+      const trace = captured[0].data
+        .filter((item) => item.object === 'trace')
+        .at(0);
       assert.ok(trace);
       assert.deepStrictEqual(
         captured[0].data
@@ -1016,7 +1030,7 @@ describe('OpenAI Traces Integration', () => {
         scheduleDelayMs: 60_000,
       });
 
-      await processor.onSpanEnd?.({
+      processor.onSpanEnd({
         object: 'trace.span',
         id: 'span_1',
         trace_id: 'trace_1',
@@ -1024,7 +1038,7 @@ describe('OpenAI Traces Integration', () => {
         ended_at: new Date().toISOString(),
         span_data: { type: 'agent', name: 'workflow' },
       });
-      await processor.onSpanEnd?.({
+      processor.onSpanEnd({
         object: 'trace.span',
         id: 'span_2',
         trace_id: 'trace_1',
@@ -1032,13 +1046,13 @@ describe('OpenAI Traces Integration', () => {
         ended_at: new Date().toISOString(),
         span_data: { type: 'generation' },
       });
-      await processor.onTraceEnd?.({
+      processor.onTraceEnd({
         object: 'trace',
         id: 'trace_1',
         workflow_name: 'workflow',
       });
 
-      await processor.forceFlush?.();
+      await processor.forceFlush();
 
       assert.strictEqual(exported.length, 2);
       assert.deepStrictEqual(
@@ -1074,7 +1088,7 @@ describe('OpenAI Traces Integration', () => {
         scheduleDelayMs: 60_000,
       });
 
-      await processor.onSpanEnd?.({
+      processor.onSpanEnd({
         object: 'trace.span',
         id: 'span_1',
         trace_id: 'trace_1',
@@ -1082,7 +1096,7 @@ describe('OpenAI Traces Integration', () => {
         ended_at: new Date().toISOString(),
         span_data: { type: 'agent', name: 'workflow' },
       });
-      await processor.onSpanEnd?.({
+      processor.onSpanEnd({
         object: 'trace.span',
         id: 'span_2',
         trace_id: 'trace_1',
@@ -1090,14 +1104,14 @@ describe('OpenAI Traces Integration', () => {
         ended_at: new Date().toISOString(),
         span_data: { type: 'generation' },
       });
-      await processor.onTraceEnd?.({
+      processor.onTraceEnd({
         object: 'trace',
         id: 'trace_1',
         workflow_name: 'workflow',
       });
 
-      await assert.rejects(() => processor.forceFlush?.(), /fail once/);
-      await processor.forceFlush?.();
+      await assert.rejects(() => processor.forceFlush(), /fail once/);
+      await processor.forceFlush();
 
       assert.deepStrictEqual(
         exported.map((batch) => batch.map((item) => item.id)),
@@ -1371,9 +1385,7 @@ describe('OpenAI Traces Integration', () => {
         export(_items, signal) {
           assert.ok(signal);
           signals.push(signal);
-          return new Promise((_resolve, reject) => {
-            signal.addEventListener('abort', () => reject(signal.reason));
-          });
+          return untilAborted(new Promise<never>(() => {}), signal);
         },
       };
       const processor = new BatchTraceProcessor(exporter, {
@@ -1528,7 +1540,7 @@ describe('OpenAI Traces wire format', () => {
     await tracesExported(t, captured);
 
     assert.ok(captured.length >= 1, 'should have posted to /v1/traces/ingest');
-    const [genSpan] = spansOfType(captured[0], 'generation');
+    const genSpan = spansOfType(captured[0], 'generation').at(0);
     assert.ok(genSpan, 'expected a generation span in the exported body');
 
     const input = genSpan.span_data.input;
@@ -1568,7 +1580,8 @@ describe('OpenAI Traces wire format', () => {
     await result.finalStep;
     await tracesExported(t, captured);
 
-    const [genSpan] = spansOfType(captured[0], 'generation');
+    const genSpan = spansOfType(captured[0], 'generation').at(0);
+    assert.ok(genSpan, 'expected a generation span');
     const output = genSpan.span_data.output;
     assert.ok(
       Array.isArray(output),
@@ -1614,7 +1627,7 @@ describe('OpenAI Traces wire format', () => {
     await result.finalStep;
     await tracesExported(t, captured);
 
-    const [fnSpan] = spansOfType(captured[0], 'function');
+    const fnSpan = spansOfType(captured[0], 'function').at(0);
     assert.ok(fnSpan, 'expected a function span in the exported body');
     const input = fnSpan.span_data.input;
     const output = fnSpan.span_data.output;
@@ -1658,7 +1671,7 @@ describe('OpenAI Traces wire format', () => {
     await result.finalStep;
     await tracesExported(t, captured);
 
-    const [genSpan] = spansOfType(captured[0], 'generation');
+    const genSpan = spansOfType(captured[0], 'generation').at(0);
     assert.ok(genSpan, 'expected a generation span');
     assert.strictEqual(genSpan.span_data.type, 'generation');
     const usage = genSpan.span_data.usage;
@@ -1693,7 +1706,7 @@ describe('OpenAI Traces wire format', () => {
     ]);
 
     assert.strictEqual(captured.length, 1);
-    const [span] = spansOfType(captured[0], 'function');
+    const span = spansOfType(captured[0], 'function').at(0);
     assert.ok(span, 'function span should be on the wire');
     const data = span.span_data;
     assert.ok(
@@ -1730,7 +1743,7 @@ describe('OpenAI Traces wire format', () => {
     ]);
 
     assert.strictEqual(captured.length, 1);
-    const [span] = spansOfType(captured[0], 'transcription');
+    const span = spansOfType(captured[0], 'transcription').at(0);
     assert.ok(span, 'transcription span should be on the wire');
     const input = span.span_data.input;
     const output = span.span_data.output;
@@ -1799,10 +1812,8 @@ describe('OpenAI Traces wire format', () => {
 
     const hasGeneration = spans.some((s) => s.span_data.type === 'generation');
     const hasFunction = spans.some((s) => s.span_data.type === 'function');
-    assert.ok(
-      hasGeneration && hasFunction,
-      'test must exercise both span types',
-    );
+    assert.ok(hasGeneration, 'test must exercise generation spans');
+    assert.ok(hasFunction, 'test must exercise function spans');
   });
 
   it('disambiguates concurrent runs with distinct prompts and no other discriminator', async (t) => {

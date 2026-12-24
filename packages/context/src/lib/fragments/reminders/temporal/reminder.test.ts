@@ -19,8 +19,8 @@ import {
   yearReminder,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../../../test/helpers/build-sandbox.ts';
-import { DateFollowsClock } from '../../../../../test/helpers/date-follows-clock.ts';
+import { buildSandbox } from '../../../../testing/build-sandbox.fixture.ts';
+import { DateFollowsClock } from '../../../../testing/date-follows-clock.fixture.ts';
 import { getTextParts } from '../../../text.ts';
 import { requireUIMessage } from '../../../ui-message-guards.ts';
 
@@ -52,8 +52,8 @@ describe('dateReminder', () => {
       });
       const parts = getTextParts(getLastUserMessage(messages));
 
-      const datePart = parts.find((p) => p.includes('Date:'));
-      assert.ok(datePart, 'should have a date part');
+      const datePart = parts.find((p) => p.includes('Date:')) ?? '';
+      assert.notStrictEqual(datePart, '', 'should have a date part');
       assert.ok(datePart.includes('2026-03-27'), 'should include date');
       assert.ok(datePart.includes('Friday'), 'should include day of week');
       assert.ok(
@@ -155,9 +155,9 @@ describe('dateReminder', () => {
         sandbox: await buildSandbox(),
       });
       const parts = getTextParts(getLastUserMessage(messages));
-      const datePart = parts.find((p) => p.includes('Date:'));
+      const datePart = parts.find((p) => p.includes('Date:')) ?? '';
 
-      assert.ok(datePart, 'should have a date part');
+      assert.notStrictEqual(datePart, '', 'should have a date part');
       assert.ok(
         datePart.includes('2026-03-28'),
         `In Tokyo at UTC 16:00, date should be 2026-03-28. Got: ${datePart}`,
@@ -397,9 +397,9 @@ describe('timeReminder', () => {
         sandbox: await buildSandbox(),
       });
       const parts = getTextParts(getLastUserMessage(messages));
-      const timePart = parts.find((p) => p.includes('Time:'));
+      const timePart = parts.find((p) => p.includes('Time:')) ?? '';
 
-      assert.ok(timePart, 'should have a time part');
+      assert.notStrictEqual(timePart, '', 'should have a time part');
       assert.ok(timePart.includes('14:30:00'), 'should include time');
     });
   });
@@ -494,9 +494,9 @@ describe('monthReminder', () => {
         sandbox: await buildSandbox(),
       });
       const parts = getTextParts(getLastUserMessage(messages));
-      const monthPart = parts.find((p) => p.includes('Month:'));
+      const monthPart = parts.find((p) => p.includes('Month:')) ?? '';
 
-      assert.ok(monthPart, 'should have a month part');
+      assert.notStrictEqual(monthPart, '', 'should have a month part');
       assert.ok(monthPart.includes('March'), 'should include month name');
     });
   });
@@ -556,9 +556,9 @@ describe('yearReminder', () => {
         sandbox: await buildSandbox(),
       });
       const parts = getTextParts(getLastUserMessage(messages));
-      const yearPart = parts.find((p) => p.includes('Year:'));
+      const yearPart = parts.find((p) => p.includes('Year:')) ?? '';
 
-      assert.ok(yearPart, 'should have a year part');
+      assert.notStrictEqual(yearPart, '', 'should have a year part');
       assert.ok(yearPart.includes('2026'), 'should include year');
     });
   });
@@ -618,9 +618,9 @@ describe('seasonReminder', () => {
         sandbox: await buildSandbox(),
       });
       const parts = getTextParts(getLastUserMessage(messages));
-      const seasonPart = parts.find((p) => p.includes('Season:'));
+      const seasonPart = parts.find((p) => p.includes('Season:')) ?? '';
 
-      assert.ok(seasonPart, 'should have a season part');
+      assert.notStrictEqual(seasonPart, '', 'should have a season part');
       assert.ok(seasonPart.includes('Summer'), 'should include season');
     });
   });
@@ -724,9 +724,9 @@ describe('localeReminder', () => {
       sandbox: await buildSandbox(),
     });
     const parts = getTextParts(getLastUserMessage(messages));
-    const localePart = parts.find((p) => p.includes('Language:'));
+    const localePart = parts.find((p) => p.includes('Language:')) ?? '';
 
-    assert.ok(localePart, 'should have a locale part');
+    assert.notStrictEqual(localePart, '', 'should have a locale part');
     assert.ok(localePart.includes('Arabic (SA)'), 'should include language');
     assert.ok(localePart.includes('Asia/Riyadh'), 'should include timezone');
     assert.ok(
@@ -1163,8 +1163,8 @@ describe('temporalReminder', () => {
       const text1 = getTextParts(getLastUserMessage(result1.messages)).join('');
       const text2 = getTextParts(getLastUserMessage(result2.messages)).join('');
 
-      const count1 = (text1.match(/Date:/g) || []).length;
-      const count2 = (text2.match(/Date:/g) || []).length;
+      const count1 = (text1.match(/Date:/g) ?? []).length;
+      const count2 = (text2.match(/Date:/g) ?? []).length;
 
       assert.strictEqual(count1, 1, 'first resolve should have 1 date block');
       assert.strictEqual(

@@ -9,7 +9,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../helpers/build-sandbox.ts';
+import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
 import { storeCases } from './store-cases.ts';
 
 const renderer = new XmlRenderer();
@@ -106,9 +106,9 @@ void describe.each(storeCases, (storeCase) =>
           const msg2 = await store.getMessage('chain2-msg-2');
           const msg3 = await store.getMessage('chain2-msg-3');
 
-          assert.strictEqual(msg1!.parentId, null);
-          assert.strictEqual(msg2!.parentId, 'chain2-msg-1');
-          assert.strictEqual(msg3!.parentId, 'chain2-msg-2');
+          assert.strictEqual(msg1?.parentId, null);
+          assert.strictEqual(msg2?.parentId, 'chain2-msg-1');
+          assert.strictEqual(msg3?.parentId, 'chain2-msg-2');
         });
 
         it('should update branch headMessageId after save', async () => {
@@ -131,7 +131,7 @@ void describe.each(storeCases, (storeCase) =>
           await engine.save();
 
           const branch = await store.getBranch('test-chain-3', 'main');
-          assert.strictEqual(branch!.headMessageId, 'chain3-msg-2');
+          assert.strictEqual(branch?.headMessageId, 'chain3-msg-2');
         });
 
         it('should return messages in correct order (root to head)', async () => {
@@ -155,8 +155,12 @@ void describe.each(storeCases, (storeCase) =>
 
           assert.strictEqual(messages.length, 3);
           assert.deepStrictEqual(
-            messages.map((m: any) => m.parts[0].text),
-            ['First', 'Second', 'Third'],
+            messages.map(({ parts }) =>
+              parts.map((part) =>
+                part.type === 'text' ? part.text : part.type,
+              ),
+            ),
+            [['First'], ['Second'], ['Third']],
           );
         });
       });
@@ -220,8 +224,8 @@ void describe.each(storeCases, (storeCase) =>
           const mainBranch = branches.find((b) => b.name === 'main');
           const newBranch = branches.find((b) => b.name !== 'main');
 
-          assert.strictEqual(mainBranch!.isActive, false);
-          assert.strictEqual(newBranch!.isActive, true);
+          assert.strictEqual(mainBranch?.isActive, false);
+          assert.strictEqual(newBranch?.isActive, true);
         });
 
         it('should preserve original messages after rewind', async () => {
@@ -284,7 +288,7 @@ void describe.each(storeCases, (storeCase) =>
 
           const msg3 = await store.getMessage('rw4-msg-3');
 
-          assert.strictEqual(msg3!.parentId, 'rw4-msg-1');
+          assert.strictEqual(msg3?.parentId, 'rw4-msg-1');
         });
 
         it('should clear pending messages after rewind', async () => {
@@ -361,7 +365,7 @@ void describe.each(storeCases, (storeCase) =>
           assert.strictEqual(engine.branch, 'main');
 
           const branch = await store.getBranch('test-switch-1', 'main');
-          assert.strictEqual(branch!.isActive, true);
+          assert.strictEqual(branch?.isActive, true);
         });
 
         it('should return different message chains per branch', async () => {
@@ -521,8 +525,8 @@ void describe.each(storeCases, (storeCase) =>
           const mainBranch = branches.find((b) => b.name === 'main');
           const forkBranch = branches.find((b) => b.name !== 'main');
 
-          assert.strictEqual(mainBranch!.headMessageId, 'multi2-root');
-          assert.strictEqual(forkBranch!.headMessageId, 'multi2-b2-msg');
+          assert.strictEqual(mainBranch?.headMessageId, 'multi2-root');
+          assert.strictEqual(forkBranch?.headMessageId, 'multi2-b2-msg');
         });
 
         it('should have only one active branch at a time', async () => {
@@ -569,7 +573,6 @@ void describe.each(storeCases, (storeCase) =>
 
           const branchInfo = await engine.btw();
 
-          assert.ok(branchInfo);
           assert.strictEqual(branchInfo.name, 'main-v2');
           assert.strictEqual(branchInfo.isActive, false);
           assert.strictEqual(branchInfo.messageCount, 1);

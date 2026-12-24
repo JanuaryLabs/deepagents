@@ -104,8 +104,8 @@ describe('PostgreSQL ContextStore Integration', () => {
         result.status === 'fulfilled' ? [result.value] : [],
       );
       assert.deepStrictEqual(
-        results.map((result) =>
-          result.status === 'fulfilled' ? 'opened' : result.reason.code,
+        results.map((result): unknown =>
+          result.status === 'fulfilled' ? 'opened' : result.reason,
         ),
         Array.from({ length: 6 }, () => 'opened'),
       );
@@ -180,8 +180,8 @@ describe('PostgreSQL ContextStore Integration', () => {
         result.status === 'fulfilled' ? [result.value] : [],
       );
       assert.deepStrictEqual(
-        results.map((result) =>
-          result.status === 'fulfilled' ? 'opened' : result.reason.code,
+        results.map((result): unknown =>
+          result.status === 'fulfilled' ? 'opened' : result.reason,
         ),
         ['opened', 'opened', 'opened'],
       );

@@ -250,7 +250,7 @@ function formatChatError(error: unknown): string {
   }
   if (APICallError.isInstance(error)) {
     console.error('Upstream API call failed:', error);
-    return `Upstream API call failed with status ${error.statusCode}: ${error.message}`;
+    return `Upstream API call failed with status ${error.statusCode ?? 'undefined'}: ${error.message}`;
   }
   if (StreamProviderError.isInstance(error)) {
     console.error('Upstream stream failed:', error);

@@ -10,7 +10,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { usage } from '../../test/helpers/usage.ts';
+import { usage } from '../testing/usage.fixture.ts';
 
 function oneStepOutput(chatId: string) {
   return structuredOutput({

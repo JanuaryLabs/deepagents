@@ -24,8 +24,8 @@ import {
 } from '@deepagents/context';
 import { createFileTelemetry } from '@deepagents/context/telemetry/file';
 
-import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
-import { usage } from '../../../../test/helpers/usage.ts';
+import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
+import { usage } from '../../../testing/usage.fixture.ts';
 
 const temporaryFiles = new TemporaryFiles();
 
@@ -87,7 +87,7 @@ async function streakFired(
   const path = join(directory.path, 'ai.jsonl');
   const context = new ContextEngine({
     store: new InMemoryContextStore(),
-    chatId: `reply-${turns}-${withNoise}`,
+    chatId: `reply-${turns}-${withNoise ? 'noise' : 'quiet'}`,
     userId: 'u1',
   });
   const chatAgent = agent({

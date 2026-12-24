@@ -25,8 +25,8 @@ import {
   reminder,
 } from '@deepagents/context';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
-import { usage } from './helpers/usage.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
+import { usage } from '../src/testing/usage.fixture.ts';
 
 const NUDGE = 'VALIDATE-FIRST-NUDGE';
 
@@ -78,8 +78,9 @@ async function storedToolOutput(
   chatId: string,
 ): Promise<Record<string, unknown>> {
   const branch = await store.getActiveBranch(chatId);
-  assert.ok(branch?.headMessageId, 'expected a branch head');
-  const chain = await store.getMessageChain(branch.headMessageId);
+  const headMessageId = branch?.headMessageId ?? '';
+  assert.notStrictEqual(headMessageId, '', 'expected a branch head');
+  const chain = await store.getMessageChain(headMessageId);
   const assistantMessages = await validateUIMessages({
     messages: chain
       .filter((entry) => entry.name === 'assistant')

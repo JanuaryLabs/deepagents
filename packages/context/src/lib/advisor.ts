@@ -2,6 +2,7 @@ import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { APICallError, type LanguageModelUsage, type Tool } from 'ai';
 
 import type { ContextFragment } from './fragments.ts';
+import type { RecordedUsage } from './recorded-usage.ts';
 
 export type AgentModel = LanguageModelV4;
 
@@ -118,31 +119,30 @@ export function addUsage(
   accumulated: LanguageModelUsage,
   incoming: LanguageModelUsage,
 ): LanguageModelUsage {
+  const recorded: RecordedUsage = accumulated;
+  const nextRecorded: RecordedUsage = incoming;
+  const { inputTokenDetails: input, outputTokenDetails: output } = recorded;
+  const { inputTokenDetails: nextInput, outputTokenDetails: nextOutput } =
+    nextRecorded;
   return {
     inputTokens: addTokens(accumulated.inputTokens, incoming.inputTokens),
     inputTokenDetails: {
-      noCacheTokens: addTokens(
-        accumulated.inputTokenDetails?.noCacheTokens,
-        incoming.inputTokenDetails?.noCacheTokens,
-      ),
+      noCacheTokens: addTokens(input?.noCacheTokens, nextInput?.noCacheTokens),
       cacheReadTokens: addTokens(
-        accumulated.inputTokenDetails?.cacheReadTokens,
-        incoming.inputTokenDetails?.cacheReadTokens,
+        input?.cacheReadTokens,
+        nextInput?.cacheReadTokens,
       ),
       cacheWriteTokens: addTokens(
-        accumulated.inputTokenDetails?.cacheWriteTokens,
-        incoming.inputTokenDetails?.cacheWriteTokens,
+        input?.cacheWriteTokens,
+        nextInput?.cacheWriteTokens,
       ),
     },
     outputTokens: addTokens(accumulated.outputTokens, incoming.outputTokens),
     outputTokenDetails: {
-      textTokens: addTokens(
-        accumulated.outputTokenDetails?.textTokens,
-        incoming.outputTokenDetails?.textTokens,
-      ),
+      textTokens: addTokens(output?.textTokens, nextOutput?.textTokens),
       reasoningTokens: addTokens(
-        accumulated.outputTokenDetails?.reasoningTokens,
-        incoming.outputTokenDetails?.reasoningTokens,
+        output?.reasoningTokens,
+        nextOutput?.reasoningTokens,
       ),
     },
     totalTokens: addTokens(accumulated.totalTokens, incoming.totalTokens),

@@ -24,7 +24,7 @@ import {
 import { createBashTool } from '@deepagents/sandbox';
 import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
-import { usage } from '../../../test/helpers/usage.ts';
+import { usage } from '../../testing/usage.fixture.ts';
 import { isUIMessage } from '../ui-message-guards.ts';
 
 type StepSpec =
@@ -340,10 +340,15 @@ describe('plan instructions', () => {
     const prompts = model.doStreamCalls.map((call) =>
       JSON.stringify(call.prompt),
     );
-    const review = prompts.find((prompt) =>
-      prompt.includes('Current Socratic plan (revision 1)'),
+    const review =
+      prompts.find((prompt) =>
+        prompt.includes('Current Socratic plan (revision 1)'),
+      ) ?? '';
+    assert.notStrictEqual(
+      review,
+      '',
+      'expected the Socratic plan to be recited',
     );
-    assert.ok(review, 'expected the Socratic plan to be recited');
     assert.match(review, /Governing question:/);
     assert.match(review, /Q1 \[domain\]: What durable planning primitives/);
     assert.match(review, /Answer: The existing plan file and reminder/);
@@ -567,9 +572,10 @@ describe('plan instructions', () => {
     );
 
     const branch = await store.getActiveBranch('plan-end-to-end');
-    assert.ok(branch?.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
     const syntheticReviews = (
-      await store.getMessageChain(branch.headMessageId)
+      await store.getMessageChain(headMessageId)
     ).filter(
       (entry) =>
         entry.name === 'user' &&
@@ -578,7 +584,9 @@ describe('plan instructions', () => {
     );
     assert.equal(syntheticReviews.length, 3);
     assert.deepEqual(
-      JSON.parse((await sandbox.sandbox.readTextFile({ path: plan.path }))!),
+      JSON.parse(
+        (await sandbox.sandbox.readTextFile({ path: plan.path })) ?? '',
+      ),
       completedPlan,
     );
 
@@ -612,10 +620,15 @@ describe('plan instructions', () => {
     await resumedContext.continue(userMessage('Resume the existing work.'));
     await drain(await chat(resumedAgent));
 
-    const resumedReview = resumedModel.doStreamCalls
-      .map((call) => JSON.stringify(call.prompt))
-      .find((prompt) => prompt.includes('Current plan (revision 3)'));
-    assert.ok(resumedReview, 'expected the persisted plan to be recited');
+    const resumedReview =
+      resumedModel.doStreamCalls
+        .map((call) => JSON.stringify(call.prompt))
+        .find((prompt) => prompt.includes('Current plan (revision 3)')) ?? '';
+    assert.notStrictEqual(
+      resumedReview,
+      '',
+      'expected the persisted plan to be recited',
+    );
     assert.match(resumedReview, /\[supported\] SC1/);
     assert.match(resumedReview, /Last review: complete at revision 3/);
   });

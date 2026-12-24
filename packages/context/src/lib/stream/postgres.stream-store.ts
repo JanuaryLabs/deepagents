@@ -106,7 +106,7 @@ export class PostgresStreamStore extends StreamStore {
   async upsertStream(
     stream: StreamData,
   ): Promise<{ stream: StreamData; created: boolean }> {
-    const [created] = await this.#database.rows(
+    const inserted = await this.#database.rows(
       storedStream,
       `INSERT INTO ${this.#database.table('streams')}
        (id, status, created_at, started_at, finished_at, cancel_requested_at, error)
@@ -116,6 +116,7 @@ export class PostgresStreamStore extends StreamStore {
       streamParams(stream),
     );
 
+    const created = inserted.at(0);
     if (created) {
       return { stream: created, created: true };
     }

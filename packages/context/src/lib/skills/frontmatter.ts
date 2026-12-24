@@ -74,7 +74,7 @@ function extractSkillFrontmatter(content: string): string | undefined {
   const [first, ...rest] = content
     .split('\n')
     .map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
-  if (first?.trim() !== '---') return undefined;
+  if (first.trim() !== '---') return undefined;
   const closing = rest.findIndex((line) => line.trim() === '---');
   if (closing <= 0) return undefined;
   return rest.slice(0, closing).join('\n');
@@ -178,7 +178,7 @@ function repairFrontmatterScalarFields(
     }
 
     scalar = scalar.trimEnd();
-    const firstChar = scalar[0];
+    const firstChar = scalar.at(0);
     if (firstChar === undefined) {
       repairedLines.push(line);
       continue;
@@ -257,7 +257,7 @@ function oneLine(raw: string): string {
  * ```
  */
 export function parseFrontmatter(content: string): ParsedSkillMd {
-  const frontmatterRegex = /^---\s*\n([\s\S]*?)\n---\s*([\s\S]*)$/;
+  const frontmatterRegex = /^---\s*\n([^\S\n]*\S[\s\S]*?)\n---([\s\S]*)$/;
   const match = content.match(frontmatterRegex);
 
   if (!match) {

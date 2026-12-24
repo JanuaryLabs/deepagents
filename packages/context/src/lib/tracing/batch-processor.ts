@@ -42,6 +42,10 @@ class ShutDown implements BatchPhase {
 
 const SHUT_DOWN = new ShutDown();
 
+function canUnref(timer: object): timer is { unref(): void } {
+  return 'unref' in timer && typeof timer.unref === 'function';
+}
+
 /** After start(): a timer flushes the queue on the schedule. */
 class Running implements BatchPhase {
   readonly #clock: BatchTraceClock;
@@ -49,13 +53,7 @@ class Running implements BatchPhase {
 
   constructor(clock: BatchTraceClock, delayMs: number, tick: () => void) {
     const timer = clock.setInterval(tick, delayMs);
-    if (
-      typeof timer === 'object' &&
-      'unref' in timer &&
-      typeof timer.unref === 'function'
-    ) {
-      timer.unref();
-    }
+    if (typeof timer === 'object' && canUnref(timer)) timer.unref();
     this.#clock = clock;
     this.#timer = timer;
   }

@@ -11,12 +11,12 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import {
   textResult,
   toolCallResult,
-} from '../../test/helpers/stream-results.ts';
-import { usage } from '../../test/helpers/usage.ts';
+} from '../testing/stream-results.fixture.ts';
+import { usage } from '../testing/usage.fixture.ts';
 
 const sandbox = await buildSandbox();
 

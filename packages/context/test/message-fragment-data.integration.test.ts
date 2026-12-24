@@ -7,13 +7,14 @@ import {
   assistantText,
   getFragmentData,
   isFragment,
+  isRecord,
   message,
   user,
 } from '@deepagents/context';
 
 function encoded(fragment: { codec?: { encode(): unknown } }): unknown {
   const value = fragment.codec?.encode();
-  assert.ok(value);
+  assert.ok(isRecord(value));
   return value;
 }
 

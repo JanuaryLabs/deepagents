@@ -52,7 +52,7 @@ function getMetadata(message: UIMessage): Record<string, unknown> {
 }
 
 function decodeMessage(fragment: ReturnType<typeof user>): UIMessage {
-  const message = fragment.codec?.decode();
+  const message = fragment.codec.decode();
   assert.ok(
     isUIMessage(message),
     'Expected user fragment to decode to a UIMessage',
@@ -61,7 +61,7 @@ function decodeMessage(fragment: ReturnType<typeof user>): UIMessage {
 }
 
 function encodeMessage(fragment: ReturnType<typeof user>): UIMessage {
-  const message = fragment.codec?.encode();
+  const message = fragment.codec.encode();
   assert.ok(
     isUIMessage(message),
     'Expected user fragment to have an encodable UIMessage',
@@ -100,7 +100,7 @@ function getReminderMetadata(message: UIMessage): UserReminderMetadata[] {
 }
 
 function getTextPart(message: UIMessage, index = 0): string {
-  const part = message.parts[index];
+  const part = message.parts.at(index);
   assert.ok(part, `Expected message part at index ${index}`);
   assert.strictEqual(part.type, 'text');
   return part.text;
@@ -300,7 +300,7 @@ describe('user reminders', () => {
     assert.strictEqual(message.role, 'user');
     assert.deepStrictEqual(
       {
-        source: metadata?.source,
+        source: metadata.source,
         existingReminder: reminders[0],
         reminderCount: reminders.length,
       },
@@ -311,8 +311,12 @@ describe('user reminders', () => {
       },
     );
 
-    const appendedReminder = reminders[1];
-    assert.ok(appendedReminder?.id, 'Appended reminder should include id');
+    const appendedReminder = reminders.at(1);
+    assert.notStrictEqual(
+      appendedReminder?.id ?? '',
+      '',
+      'Appended reminder should include id',
+    );
     assert.deepStrictEqual(
       {
         text: appendedReminder?.text,
@@ -351,7 +355,7 @@ describe('user reminders', () => {
       getTextPart(message).includes(taggedReminder('structured-hint')),
       'factory reminder text should still be injected',
     );
-    assert.deepStrictEqual(metadata?.environmentReminder, {
+    assert.deepStrictEqual(metadata.environmentReminder, {
       version: 1,
       snapshot: { dateKey: '2026-03-27' },
     });
@@ -483,7 +487,7 @@ describe('reminder range helpers', () => {
       ),
       [`Deploy now.${encodedInlineReminder}`, taggedReminder('part-reminder')],
     );
-    assert.ok(getMetadata(message).reminders);
+    assert.ok(Array.isArray(getMetadata(message).reminders));
   });
 
   it('strips reminders across multiple text parts and keeps non-reminder text', async () => {
@@ -555,8 +559,8 @@ describe('reminder() factory', () => {
     const fragment = reminder('every-third', { when: everyNTurns(3) });
     assert.ok(isConditionalReminder(fragment));
     assert.strictEqual(fragment.name, 'reminder');
-    assert.strictEqual(typeof fragment.metadata?.reminder, 'object');
-    assert.strictEqual(fragment.metadata?.reminder.target, 'user');
+    assert.strictEqual(typeof fragment.metadata.reminder, 'object');
+    assert.strictEqual(fragment.metadata.reminder.target, 'user');
   });
 
   it('returns an always-firing user fragment when when is omitted', () => {
@@ -594,7 +598,7 @@ describe('reminder() factory', () => {
   });
 
   it('stores callback text in fragment metadata', () => {
-    const cb = (ctx: { turn?: number }) => `turn ${ctx.turn}`;
+    const cb = (ctx: { turn?: number }) => `turn ${ctx.turn ?? 'none'}`;
     const fragment = reminder(cb, { when: first() });
     assert.ok(isConditionalReminder(fragment));
     assert.strictEqual(typeof fragment.metadata.reminder.text, 'function');

@@ -22,7 +22,7 @@ export function isConditionalReminder(
 ): fragment is ContextFragment & {
   metadata: { reminder: ConditionalReminder };
 } {
-  return fragment.name === 'reminder' && !!fragment.metadata?.reminder;
+  return fragment.name === 'reminder' && Boolean(fragment.metadata?.reminder);
 }
 
 const SYSTEM_REMINDER_OPEN_TAG = '<system-reminder>';
@@ -65,11 +65,15 @@ function getReminderMetadataRecords(
   );
 }
 
+function printTarget(target: unknown): string {
+  return String(target);
+}
+
 function normalizeReminderTarget(target: unknown): ReminderTarget {
   if (target === undefined || target === 'user') return 'user';
   if (target === 'tool-output') return 'tool-output';
   if (target === 'steer') return 'steer';
-  throw new Error(`Unsupported reminder target: ${String(target)}`);
+  throw new Error(`Unsupported reminder target: ${printTarget(target)}`);
 }
 
 function normalizeConditionalReminderText(
@@ -356,7 +360,9 @@ export function mergeReminderMetadata(
 ): void {
   if (addedReminders.length === 0) return;
   const metadata = isRecord(message.metadata) ? { ...message.metadata } : {};
-  const existing = Array.isArray(metadata.reminders) ? metadata.reminders : [];
+  const existing: unknown[] = Array.isArray(metadata.reminders)
+    ? metadata.reminders
+    : [];
   metadata.reminders = [...existing, ...addedReminders];
   message.metadata = metadata;
 }

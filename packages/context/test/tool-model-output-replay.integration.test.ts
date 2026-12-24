@@ -27,8 +27,8 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
-import { usage } from './helpers/usage.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
+import { usage } from '../src/testing/usage.fixture.ts';
 
 const stopResponse = {
   finishReason: { unified: 'stop' as const, raw: undefined },
@@ -44,17 +44,6 @@ const sqlTool = tool({
     rows: [{ id: 1 }],
     meta: { formattedSql: 'SELECT id FROM users' },
   }),
-});
-
-const inspectTool = tool({
-  description: 'Inspect a resource',
-  inputSchema: z.object({ id: z.string() }),
-  execute: async ({ id }) => {
-    await new Promise(
-      (resolve) => void setTimeout(resolve, id === 'slow' ? 20 : 0),
-    );
-    return { id, meta: { requestId: `request-${id}` } };
-  },
 });
 
 const priorAssistantTurn: UIMessage = {
@@ -314,8 +303,9 @@ describe('replaying history with a tool result carrying host-only meta', () => {
     await drain(await chat(sut));
 
     const branch = await store.getActiveBranch('tool-model-output-persisted');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
+    const chain = await store.getMessageChain(headMessageId);
     const stored = chain.findLast((entry) => entry.name === 'assistant');
     assert.ok(stored);
     const [storedMessage] = await validateUIMessages({
@@ -338,6 +328,17 @@ describe('replaying history with a tool result carrying host-only meta', () => {
   });
 
   it('keeps parallel tool calls metadata isolated from each other', async () => {
+    const fastDone: PromiseWithResolvers<void> = Promise.withResolvers();
+    const inspect = tool({
+      description: 'Inspect a resource',
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }) => {
+        // The first call settles after the second one.
+        if (id === 'slow') await fastDone.promise;
+        else fastDone.resolve();
+        return { id, meta: { requestId: `request-${id}` } };
+      },
+    });
     const engine = new ContextEngine({
       store: new InMemoryContextStore(),
       chatId: 'tool-model-output-parallel',
@@ -378,7 +379,7 @@ describe('replaying history with a tool result carrying host-only meta', () => {
       sandbox: await buildSandbox(),
       context: engine,
       model,
-      tools: { inspect: inspectTool },
+      tools: { inspect },
     });
 
     const result = await sut.generate();

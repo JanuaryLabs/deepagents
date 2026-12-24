@@ -38,6 +38,19 @@ const chunkRow = z.object({
   createdAt: z.number(),
 });
 
+/**
+ * The arguments of one tag-store call, for a write whose result nobody reads.
+ * The tag store caches the statement and prepares it again when the host
+ * reopens the database, which a StatementSync kept here would not survive.
+ * The same function is in ../store/sqlite.store.ts.
+ */
+function statement(
+  strings: TemplateStringsArray,
+  ...values: SQLInputValue[]
+): [TemplateStringsArray, ...SQLInputValue[]] {
+  return [strings, ...values];
+}
+
 export class SqliteStreamStore extends StreamStore {
   /**
    * The tables and indexes of the store. The host applies it with rows
@@ -66,9 +79,10 @@ export class SqliteStreamStore extends StreamStore {
   }
 
   async createStream(stream: StreamData): Promise<void> {
-    this.#sql
-      .run`INSERT INTO streams (id, status, createdAt, startedAt, finishedAt, cancelRequestedAt, error)
-       VALUES (${stream.id}, ${stream.status}, ${stream.createdAt}, ${stream.startedAt}, ${stream.finishedAt}, ${stream.cancelRequestedAt}, ${stream.error})`;
+    this.#sql.run(
+      ...statement`INSERT INTO streams (id, status, createdAt, startedAt, finishedAt, cancelRequestedAt, error)
+       VALUES (${stream.id}, ${stream.status}, ${stream.createdAt}, ${stream.startedAt}, ${stream.finishedAt}, ${stream.cancelRequestedAt}, ${stream.error})`,
+    );
   }
 
   async upsertStream(
@@ -178,26 +192,34 @@ export class SqliteStreamStore extends StreamStore {
     const now = Date.now();
     switch (status) {
       case 'running':
-        this.#sql.run`UPDATE streams SET status = ${status}, startedAt = ${now}
-            WHERE id = ${streamId} AND status = 'queued'`;
+        this.#sql.run(
+          ...statement`UPDATE streams SET status = ${status}, startedAt = ${now}
+            WHERE id = ${streamId} AND status = 'queued'`,
+        );
         break;
       case 'completed':
-        this.#sql.run`UPDATE streams SET status = ${status}, finishedAt = ${now}
-            WHERE id = ${streamId} AND status IN ('queued', 'running')`;
+        this.#sql.run(
+          ...statement`UPDATE streams SET status = ${status}, finishedAt = ${now}
+            WHERE id = ${streamId} AND status IN ('queued', 'running')`,
+        );
         break;
       case 'failed':
-        this.#sql
-          .run`UPDATE streams SET status = ${status}, finishedAt = ${now}, error = ${options?.error ?? null}
-            WHERE id = ${streamId} AND status IN ('queued', 'running')`;
+        this.#sql.run(
+          ...statement`UPDATE streams SET status = ${status}, finishedAt = ${now}, error = ${options?.error ?? null}
+            WHERE id = ${streamId} AND status IN ('queued', 'running')`,
+        );
         break;
       case 'cancelled':
-        this.#sql
-          .run`UPDATE streams SET status = ${status}, cancelRequestedAt = ${now}, finishedAt = ${now}
-            WHERE id = ${streamId} AND status IN ('queued', 'running')`;
+        this.#sql.run(
+          ...statement`UPDATE streams SET status = ${status}, cancelRequestedAt = ${now}, finishedAt = ${now}
+            WHERE id = ${streamId} AND status IN ('queued', 'running')`,
+        );
         break;
       default:
-        this.#sql.run`UPDATE streams SET status = ${status}
-            WHERE id = ${streamId} AND status = 'queued'`;
+        this.#sql.run(
+          ...statement`UPDATE streams SET status = ${status}
+            WHERE id = ${streamId} AND status = 'queued'`,
+        );
     }
   }
 
@@ -208,9 +230,10 @@ export class SqliteStreamStore extends StreamStore {
       this.#db,
       () => {
         for (const chunk of chunks) {
-          this.#sql
-            .run`INSERT INTO stream_chunks (streamId, seq, data, createdAt)
-           VALUES (${chunk.streamId}, ${chunk.seq}, ${JSON.stringify(chunk.data)}, ${chunk.createdAt})`;
+          this.#sql.run(
+            ...statement`INSERT INTO stream_chunks (streamId, seq, data, createdAt)
+           VALUES (${chunk.streamId}, ${chunk.seq}, ${JSON.stringify(chunk.data)}, ${chunk.createdAt})`,
+          );
         }
         const failedAt = Date.now();
         for (const failure of failures) {
@@ -267,7 +290,7 @@ export class SqliteStreamStore extends StreamStore {
   }
 
   async deleteStream(streamId: string): Promise<void> {
-    this.#sql.run`DELETE FROM streams WHERE id = ${streamId}`;
+    this.#sql.run(...statement`DELETE FROM streams WHERE id = ${streamId}`);
   }
 
   async reopenStream(streamId: string): Promise<StreamData> {
@@ -291,11 +314,12 @@ export class SqliteStreamStore extends StreamStore {
           );
         }
 
-        this.#sql.run`DELETE FROM streams WHERE id = ${streamId}`;
+        this.#sql.run(...statement`DELETE FROM streams WHERE id = ${streamId}`);
         const now = Date.now();
-        this.#sql
-          .run`INSERT INTO streams (id, status, createdAt, startedAt, finishedAt, cancelRequestedAt, error)
-         VALUES (${streamId}, 'queued', ${now}, NULL, NULL, NULL, NULL)`;
+        this.#sql.run(
+          ...statement`INSERT INTO streams (id, status, createdAt, startedAt, finishedAt, cancelRequestedAt, error)
+         VALUES (${streamId}, 'queued', ${now}, NULL, NULL, NULL, NULL)`,
+        );
 
         return {
           id: streamId,

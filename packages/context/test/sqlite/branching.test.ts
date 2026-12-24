@@ -5,6 +5,8 @@ import { describe, it } from 'node:test';
 
 import { ContextEngine, SqliteContextStore, user } from '@deepagents/context';
 
+const AT = Date.UTC(2026, 0, 1);
+
 /** Applies the context store's declarations, as a host does before it opens the store. */
 function withContextTables(db: DatabaseSync): DatabaseSync {
   SqliteContextStore.declaration.apply(db, { rows: 'keep' });
@@ -64,7 +66,7 @@ describe('Branching', () => {
         name: 'alt',
         headMessageId: null,
         isActive: false,
-        createdAt: Date.now(),
+        createdAt: AT,
       });
       database.connection.exec(`
         CREATE TRIGGER refuse_alt_activation

@@ -210,7 +210,7 @@ export class StreamManager {
   }
 
   async persist(
-    stream: ReadableStream,
+    stream: ReadableStream<StreamPart>,
     streamId: string,
     options?: PersistStreamOptions,
   ): Promise<{ streamId: string }> {
@@ -237,15 +237,20 @@ export class StreamManager {
     };
     const source = settlementTracked(stream);
 
-    let pw!: Awaited<ReturnType<typeof persistedWriter>>;
+    const opened: { writer?: Awaited<ReturnType<typeof persistedWriter>> } = {};
+    const requireWriter = () => {
+      if (opened.writer) return opened.writer;
+      throw new Error(`The writer of stream "${streamId}" did not open`);
+    };
 
     const sink = createUIMessageStream({
       execute: async ({ writer }) => {
-        pw = await persistedWriter({
+        const pw = await persistedWriter({
           writer,
           store: this.#store,
           streamId,
         });
+        opened.writer = pw;
         pw.writer.merge(source.stream);
       },
     });
@@ -257,9 +262,9 @@ export class StreamManager {
       await stopCancelWatcher();
 
       if (cancelled) {
-        if (pw) await pw.flush();
+        await opened.writer?.flush();
       } else if (!source.failure) {
-        await pw.complete();
+        await requireWriter().complete();
       } else if (
         Error.isError(source.failure.error) &&
         source.failure.error.name === 'AbortError'
@@ -267,7 +272,7 @@ export class StreamManager {
         // The source was aborted: chat() raises its abort signal's reason
         // after the abort chunk, once its end callback has saved the answer.
         // By name only: a store error that says "aborted" is a failure.
-        await pw.flush();
+        await requireWriter().flush();
         await this.#store.updateStreamStatus(streamId, 'cancelled');
       } else {
         throw source.failure.error;
@@ -276,14 +281,14 @@ export class StreamManager {
       cancelled ??= ac.signal.aborted;
       if (cancelled) {
         if (isAbortError(err)) {
-          if (pw) await pw.flush();
+          await opened.writer?.flush();
         } else {
           throw err;
         }
       } else {
         const message = Error.isError(err) ? err.message : String(err);
-        if (pw) {
-          await pw.fail(message);
+        if (opened.writer) {
+          await opened.writer.fail(message);
         } else {
           await this.#store.updateStreamStatus(streamId, 'failed', {
             error: message,
@@ -296,7 +301,7 @@ export class StreamManager {
       await source.settled;
     }
 
-    return { streamId: pw?.streamId ?? streamId };
+    return { streamId: opened.writer?.streamId ?? streamId };
   }
 
   async #runCancelWatcher(
@@ -304,10 +309,10 @@ export class StreamManager {
     ac: AbortController,
     options: PersistStreamOptions | undefined,
   ): Promise<void> {
-    let detected = false;
+    // A call, so that a check after an await reads the signal again.
+    const stopped = () => ac.signal.aborted;
     const detect = async () => {
-      if (detected || ac.signal.aborted) return;
-      detected = true;
+      if (stopped()) return;
       ac.abort();
       await this.#notifyCancellation(streamId, options);
     };
@@ -317,7 +322,7 @@ export class StreamManager {
     listeners.add(detect);
     this.#localCancellationListeners.set(streamId, listeners);
     try {
-      while (!ac.signal.aborted && !detected) {
+      while (!stopped()) {
         try {
           const initialStatus = await this.#store.getStreamStatus(streamId);
           // A stream deleted under its producer is cancelled too: only the
@@ -350,7 +355,7 @@ export class StreamManager {
             if (isTerminal(status)) return;
           }
         } catch {
-          if (ac.signal.aborted || detected) return;
+          if (stopped()) return;
         }
 
         // A notification source can fail or end during a reconnect. Keep the
@@ -435,7 +440,10 @@ export class StreamManager {
       if (finalStatus === 'failed') {
         const stream = await store.getStream(streamId);
         if (stream) {
-          const errorText = stream.error || 'Stream failed';
+          const errorText =
+            stream.error === null || stream.error === ''
+              ? 'Stream failed'
+              : stream.error;
           emit({
             type: 'watch:error-emitted',
             streamId,
@@ -553,21 +561,22 @@ async function drainAvailable(
   onPage?: (delivered: number, lastSeq: number) => void,
 ): Promise<number> {
   let total = 0;
-  while (true) {
+  let received: number;
+  do {
     const chunks = await store.getChunks(
       streamId,
       lastSeqRef.value + 1,
       pageSize,
     );
-    if (chunks.length === 0) break;
+    received = chunks.length;
+    if (received === 0) break;
     for (const chunk of chunks) {
       controller.enqueue(chunk.data);
       lastSeqRef.value = chunk.seq;
     }
-    total += chunks.length;
-    onPage?.(chunks.length, lastSeqRef.value);
-    if (chunks.length < pageSize) break;
-  }
+    total += received;
+    onPage?.(received, lastSeqRef.value);
+  } while (received >= pageSize);
   return total;
 }
 
@@ -587,13 +596,14 @@ function isAbortError(error: unknown): boolean {
  * turns that error into an `error` chunk, which it writes past
  * `persistedWriter`, and the sink then ends normally.
  */
-function settlementTracked(stream: ReadableStream): {
-  stream: ReadableStream;
+function settlementTracked<T>(stream: ReadableStream<T>): {
+  stream: ReadableStream<T>;
   settled: Promise<void>;
   readonly failure: { error: unknown } | undefined;
 } {
   const reader = stream.getReader();
-  const { promise: settled, resolve } = Promise.withResolvers<void>();
+  const { promise: settled, resolve }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
   let cancelled = false;
   let failure: { error: unknown } | undefined;
   return {

@@ -17,7 +17,7 @@ import {
   reminder,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },

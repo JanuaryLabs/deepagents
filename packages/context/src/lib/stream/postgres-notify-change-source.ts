@@ -156,13 +156,14 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
     }
     if (signal.aborted) return;
     // Listens before LISTEN is ready, so a change in that window is kept.
+    const ended = AbortSignal.any([signal, this.#closed.signal]);
     const changes = on(this.#changes, `stream:${streamId}`, {
-      signal: AbortSignal.any([signal, this.#closed.signal]),
+      signal: ended,
     });
     this.#subscriptions += 1;
     try {
       await this.#ensureListening();
-      if (signal.aborted || this.#closed.signal.aborted) return;
+      if (ended.aborted) return;
       yield { kind: 'tick' };
 
       for await (const [delivery] of changes) {
@@ -197,8 +198,13 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
     await this.#listen();
   }
 
+  /** A method, so that a check after an await reads the signal again. */
+  #isClosed(): boolean {
+    return this.#closed.signal.aborted;
+  }
+
   async #openListener(): Promise<void> {
-    if (this.#closed.signal.aborted) return;
+    if (this.#isClosed()) return;
     const client = await this.#pool.connect();
     const listening = new Listening(client, this.#handlers);
     try {
@@ -207,7 +213,7 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
       listening.fail(true);
       throw error;
     }
-    if (this.#closed.signal.aborted) {
+    if (this.#isClosed()) {
       listening.fail(true);
       return;
     }

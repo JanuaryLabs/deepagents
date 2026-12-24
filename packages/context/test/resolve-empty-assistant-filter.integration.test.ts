@@ -10,7 +10,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
 
 function makeEngine() {
   return new ContextEngine({

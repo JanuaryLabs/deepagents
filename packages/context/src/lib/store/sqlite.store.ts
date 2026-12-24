@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/provider-utils';
 import {
   SQLITE_CONSTRAINT_FOREIGNKEY,
   SQLITE_ERROR,
@@ -203,6 +204,32 @@ function isFts5QueryError(error: unknown): boolean {
       error.message,
     )
   );
+}
+
+/**
+ * The arguments of one tag-store call, for a write whose result nobody reads.
+ * The tag store caches the statement and prepares it again when the host
+ * reopens the database, which a StatementSync kept here would not survive.
+ * The same function is in ../stream/sqlite.stream-store.ts.
+ */
+function statement(
+  strings: TemplateStringsArray,
+  ...values: SQLInputValue[]
+): [TemplateStringsArray, ...SQLInputValue[]] {
+  return [strings, ...values];
+}
+
+/** The text of a stored message, or its JSON when it holds no message parts. */
+function graphContent(data: unknown): string {
+  if (typeof data === 'string') return data;
+  if (!isRecord(data) || !Array.isArray(data.parts))
+    return JSON.stringify(data);
+  return data.parts
+    .flatMap((part: unknown) => {
+      if (!isRecord(part) || part.type !== 'text') return [];
+      return [typeof part.text === 'string' ? part.text : ''];
+    })
+    .join(' ');
 }
 
 /**
@@ -477,8 +504,9 @@ export class SqliteContextStore extends ContextStore {
                   .get`DELETE FROM messages_fts_rowids WHERE messageId = ${id} RETURNING ftsRowid`,
               );
             if (indexed) {
-              this.#sql
-                .run`DELETE FROM messages_fts WHERE rowid = ${indexed.ftsRowid}`;
+              this.#sql.run(
+                ...statement`DELETE FROM messages_fts WHERE rowid = ${indexed.ftsRowid}`,
+              );
             }
           }
         }
@@ -499,13 +527,14 @@ export class SqliteContextStore extends ContextStore {
       throw new Error(`Message ${message.id} cannot be its own parent`);
     }
 
-    this.#sql
-      .run`INSERT INTO messages (id, chatId, parentId, name, type, data, createdAt)
+    this.#sql.run(
+      ...statement`INSERT INTO messages (id, chatId, parentId, name, type, data, createdAt)
        VALUES (${message.id}, ${message.chatId}, ${message.parentId}, ${message.name}, ${message.type ?? null}, ${JSON.stringify(message.data)}, ${message.createdAt})
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          type = excluded.type,
-         data = excluded.data`;
+         data = excluded.data`,
+    );
 
     const content =
       typeof message.data === 'string'
@@ -519,17 +548,21 @@ export class SqliteContextStore extends ContextStore {
           .get`SELECT ftsRowid FROM messages_fts_rowids WHERE messageId = ${message.id}`,
       );
     if (indexed) {
-      this.#sql.run`UPDATE messages_fts
+      this.#sql.run(
+        ...statement`UPDATE messages_fts
        SET chatId = ${message.chatId}, name = ${message.name}, content = ${content}
-       WHERE rowid = ${indexed.ftsRowid}`;
+       WHERE rowid = ${indexed.ftsRowid}`,
+      );
       return;
     }
 
     const { lastInsertRowid } = this.#sql
       .run`INSERT INTO messages_fts(messageId, chatId, name, content)
        VALUES (${message.id}, ${message.chatId}, ${message.name}, ${content})`;
-    this.#sql.run`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
-       VALUES (${message.id}, ${lastInsertRowid})`;
+    this.#sql.run(
+      ...statement`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
+       VALUES (${message.id}, ${lastInsertRowid})`,
+    );
   }
 
   async addMessage(message: MessageData): Promise<void> {
@@ -858,16 +891,7 @@ export class SqliteContextStore extends ContextStore {
     );
 
     const nodes: GraphNode[] = messageRows.map((row) => {
-      const data = JSON.parse(row.data);
-      const content =
-        typeof data === 'string'
-          ? data
-          : Array.isArray(data.parts)
-            ? data.parts
-                .filter((p: { type: string }) => p.type === 'text')
-                .map((p: { text: string }) => p.text)
-                .join(' ')
-            : JSON.stringify(data);
+      const content = graphContent(JSON.parse(row.data));
       return {
         id: row.id,
         parentId: row.parentId,

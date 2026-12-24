@@ -264,17 +264,14 @@ style:
 
   it('every renderer refuses a verbatim fragment nested in another fragment', () => {
     const nested = [fragment('instructions', verbatim(literal))];
-    for (const renderer of [
-      new XmlRenderer(),
-      new MarkdownRenderer(),
-      new TomlRenderer(),
-      new ToonRenderer(),
-    ]) {
-      assert.throws(() => renderer.render(nested), {
-        message:
-          'A verbatim fragment renders only at the top level, but one is nested in "instructions"',
-      });
-    }
+    const refusal = {
+      message:
+        'A verbatim fragment renders only at the top level, but one is nested in "instructions"',
+    };
+    assert.throws(() => new XmlRenderer().render(nested), refusal);
+    assert.throws(() => new MarkdownRenderer().render(nested), refusal);
+    assert.throws(() => new TomlRenderer().render(nested), refusal);
+    assert.throws(() => new ToonRenderer().render(nested), refusal);
   });
 
   it('refuses empty text', () => {

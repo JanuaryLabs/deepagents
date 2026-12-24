@@ -19,7 +19,7 @@ const contextualTool = tool<Record<string, never>, string, RequiredContext>({
 const tools = { contextualTool };
 type Sandbox = Parameters<typeof agent<typeof tools>>[0]['sandbox'];
 
-async function verifyToolContextContract(
+export async function verifyToolContextContract(
   sandbox: Sandbox,
   baseContext: BaseContext,
   requiredContext: RequiredContext,
@@ -92,5 +92,3 @@ async function verifyToolContextContract(
     toolsContext: { contextualTool: baseContext },
   });
 }
-
-verifyToolContextContract;

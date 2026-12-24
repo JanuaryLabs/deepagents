@@ -9,7 +9,9 @@ import {
   XmlRenderer,
 } from '@deepagents/context';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
+
+const AT = Date.UTC(2026, 0, 1);
 
 function encodedMessage(
   text: string,
@@ -77,9 +79,10 @@ describe('ContextEngine resolve/save with codec-backed messages', () => {
     await engine.save();
 
     const branch = await store.getActiveBranch('codec-chat');
-    assert.ok(branch?.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
 
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const chain = await store.getMessageChain(headMessageId);
     assert.strictEqual(chain.length, 1);
     assert.deepStrictEqual(chain[0].data, message);
 
@@ -113,7 +116,7 @@ describe('ContextEngine resolve/save with codec-backed messages', () => {
       name: 'user',
       type: 'message',
       data: { not: 'a-ui-message' },
-      createdAt: Date.now(),
+      createdAt: AT,
     });
     await store.updateBranchHead(
       branch.id,

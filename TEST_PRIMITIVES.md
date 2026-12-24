@@ -295,7 +295,7 @@ Explicit disposal of a reused container stops it for every caller. Engine
 `database()` handles only drop their isolated database. MySQL handles provide
 `query()`. Context's SQL Server tests wait until the store's full-text index has indexed
 every written row with `waitForFtsReady(queryable, t.signal)` from
-`packages/context/test/sqlserver/wait-for-fts-ready.ts`; the test's signal bounds
+`packages/context/src/testing/wait-for-fts-ready.fixture.ts`; the test's signal bounds
 the wait, because a fresh index's first population takes about 11 s under load.
 
 ClickHouse uses a dedicated server so tests can create server-wide users, roles,

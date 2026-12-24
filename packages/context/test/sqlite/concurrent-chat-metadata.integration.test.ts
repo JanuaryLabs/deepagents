@@ -72,8 +72,8 @@ test('concurrent trackUsage calls accumulate both usages without losing one', as
     330,
     'both concurrent trackUsage calls must survive',
   );
-  assert.equal(stored?.inputTokens, 300);
-  assert.equal(stored?.outputTokens, 30);
+  assert.equal(stored.inputTokens, 300);
+  assert.equal(stored.outputTokens, 30);
 });
 
 test('trackUsage keeps a usage detail undefined when no call reported it', async () => {

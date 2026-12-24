@@ -3,11 +3,12 @@ import type {
   LanguageModelV4StreamPart,
   LanguageModelV4ToolCall,
 } from '@ai-sdk/provider';
+import { untilAborted } from '@zukhruf/async';
 import { it } from '@zukhruf/parameterized-test';
 import { ToolChoiceViolationError, tool } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import { setImmediate, setTimeout } from 'node:timers/promises';
+import { setImmediate } from 'node:timers/promises';
 import { z } from 'zod';
 
 import {
@@ -18,8 +19,8 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../test/helpers/build-sandbox.ts';
-import { usage } from '../../test/helpers/usage.ts';
+import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
+import { usage } from '../testing/usage.fixture.ts';
 
 void it.each(['generate', 'stream'] as const, (mode) =>
   it(`${mode} rejects forbidden tool calls before execution or actionable output`, async () => {
@@ -67,9 +68,8 @@ void it.each(['generate', 'stream'] as const, (mode) =>
     });
 
     if (mode === 'generate') {
-      await assert.rejects(
-        assistant.generate(),
-        ToolChoiceViolationError.isInstance,
+      await assert.rejects(assistant.generate(), (error) =>
+        ToolChoiceViolationError.isInstance(error),
       );
     } else {
       const { result } = await assistant.stream();
@@ -95,9 +95,11 @@ it('structured generation selects the final OpenAI JSON message', async () => {
   let requests = 0;
   const model = createOpenAI({
     apiKey: 'fixture',
-    fetch: async (_url, init) => {
+    fetch: async (url, init) => {
       requests++;
-      const request = JSON.parse(String(init?.body));
+      const request = z
+        .object({ text: z.object({ format: z.object({ type: z.string() }) }) })
+        .parse(await new Request(url, init).json());
       assert.equal(request.text.format.type, 'json_schema');
       return Response.json({
         id: 'resp-multiple-json',
@@ -325,11 +327,14 @@ it('native tool timeout aborts execution and returns a tool error to the next mo
         inputSchema: z.object({}),
         execute: async (_, { abortSignal }) => {
           try {
-            await setTimeout(10_000, undefined, { signal: abortSignal });
+            // Runs until its own timeout aborts it.
+            return await untilAborted(
+              new Promise<string>(() => {}),
+              abortSignal,
+            );
           } finally {
             toolAborted = abortSignal?.aborted ?? false;
           }
-          return 'unexpected';
         },
       }),
     },

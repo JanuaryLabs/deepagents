@@ -2,6 +2,7 @@ import { createClock } from '@sinonjs/fake-timers';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { type ToolUIPart, type UIMessage, isStaticToolUIPart } from 'ai';
 import assert from 'node:assert';
+import { setImmediate } from 'node:timers/promises';
 
 import {
   ContextEngine,
@@ -29,8 +30,8 @@ import {
   workflow,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
-import { DateFollowsClock } from '../../../../test/helpers/date-follows-clock.ts';
+import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
+import { DateFollowsClock } from '../../../testing/date-follows-clock.fixture.ts';
 import { getTextParts } from '../../text.ts';
 
 type TestToolName = 'bash' | 'sql';
@@ -79,8 +80,9 @@ function getStoredMessageText(message: MessageData): string {
 }
 
 function requireFragmentId(fragment: ContextFragment): string {
-  assert.ok(fragment.id, 'Expected fragment to have an id');
-  return fragment.id;
+  const id = fragment.id ?? '';
+  assert.notStrictEqual(id, '', 'Expected fragment to have an id');
+  return id;
 }
 
 function toolPart(init: {
@@ -124,7 +126,7 @@ function toolPart(init: {
         state: 'input-streaming',
       };
     default:
-      throw new Error(`Unsupported tool state: ${init.state}`);
+      throw new Error(`Unsupported tool state: ${JSON.stringify(init.state)}`);
   }
 }
 
@@ -338,7 +340,7 @@ describe('ContextEngine conditional reminders', () => {
     await engine.save();
 
     engine.set(
-      reminder((ctx) => `turn=${ctx.turn}`, { when: everyNTurns(2) }),
+      reminder((ctx) => `turn=${ctx.turn ?? 'none'}`, { when: everyNTurns(2) }),
       user('turn 2'),
     );
     await engine.save();
@@ -445,7 +447,7 @@ describe('ContextEngine conditional reminders', () => {
       `Stored message should contain reminder text from original save. Got: ${text}`,
     );
     assert.strictEqual(
-      (text.match(/baked-in/g) || []).length,
+      (text.match(/baked-in/g) ?? []).length,
       1,
       'Reminder text should appear exactly once (not re-applied by engine2)',
     );
@@ -478,8 +480,8 @@ describe('ContextEngine conditional reminders', () => {
     const text1 = getTextParts(result1.messages[0]).join('');
     const text2 = getTextParts(result2.messages[0]).join('');
 
-    const count1 = (text1.match(/conditional/g) || []).length;
-    const count2 = (text2.match(/conditional/g) || []).length;
+    const count1 = (text1.match(/conditional/g) ?? []).length;
+    const count2 = (text2.match(/conditional/g) ?? []).length;
 
     assert.strictEqual(count1, 1, 'First resolve should have 1 reminder');
     assert.strictEqual(
@@ -616,7 +618,7 @@ describe('ContextEngine conditional reminders', () => {
     const text = getTextParts(userMsg).join('');
 
     assert.strictEqual(
-      (text.match(/once-only/g) || []).length,
+      (text.match(/once-only/g) ?? []).length,
       1,
       `Reminder should appear exactly once after save+resolve. Got: ${text}`,
     );
@@ -919,7 +921,7 @@ describe('ContextEngine conditional reminders', () => {
     engine.set(
       reminder('async-fired', {
         when: async () => {
-          await new Promise((r) => void setTimeout(r, 1));
+          await setImmediate();
           return true;
         },
       }),
@@ -951,7 +953,7 @@ describe('ContextEngine conditional reminders', () => {
     engine.set(
       reminder('async-skipped', {
         when: async () => {
-          await new Promise((r) => void setTimeout(r, 1));
+          await setImmediate();
           return false;
         },
       }),
@@ -983,7 +985,7 @@ describe('ContextEngine conditional reminders', () => {
     engine.set(
       reminder(
         async () => {
-          await new Promise((r) => void setTimeout(r, 1));
+          await setImmediate();
           return 'fetched-from-api';
         },
         { when: first() },
@@ -1014,7 +1016,7 @@ describe('ContextEngine conditional reminders', () => {
     });
 
     const asyncAlwaysTrue = async () => {
-      await new Promise((r) => void setTimeout(r, 1));
+      await setImmediate();
       return true;
     };
 

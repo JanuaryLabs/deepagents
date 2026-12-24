@@ -16,9 +16,12 @@ import {
 import { createBashTool } from '@deepagents/sandbox';
 import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
-import { execEvents, execsOf } from './helpers/exec-events.ts';
-import { readFirstChunk } from './helpers/read-first-chunk.ts';
-import { textResult, toolCallResult } from './helpers/stream-results.ts';
+import { execEvents, execsOf } from '../src/testing/exec-events.fixture.ts';
+import { readFirstChunk } from '../src/testing/read-first-chunk.fixture.ts';
+import {
+  textResult,
+  toolCallResult,
+} from '../src/testing/stream-results.fixture.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
 const defaults = { container: await testbed.defaults() };
@@ -55,7 +58,11 @@ describe('Docker Sandbox — spawn', () => {
   describe('failure modes', () => {
     it('wait rejects with the abort reason when aborted mid-stream', async () => {
       await using sandbox = await createDockerSandbox(defaults);
-      assert.ok(sandbox.spawn, 'docker sandbox must expose spawn');
+      assert.strictEqual(
+        typeof sandbox.spawn,
+        'function',
+        'docker sandbox must expose spawn',
+      );
       const controller = new AbortController();
       const reason = new Error('stop');
       const child = await sandbox.spawn({
@@ -77,7 +84,11 @@ describe('Docker Sandbox — spawn', () => {
 
     it('exit resolves with non-zero code on command failure', async () => {
       await using sandbox = await createDockerSandbox(defaults);
-      assert.ok(sandbox.spawn, 'docker sandbox must expose spawn');
+      assert.strictEqual(
+        typeof sandbox.spawn,
+        'function',
+        'docker sandbox must expose spawn',
+      );
       const child = await sandbox.spawn({ command: 'exit 42' });
       await streamText(child.stdout);
       await streamText(child.stderr);
@@ -86,7 +97,11 @@ describe('Docker Sandbox — spawn', () => {
 
     it('stdout and stderr both close after the child exits', async () => {
       await using sandbox = await createDockerSandbox(defaults);
-      assert.ok(sandbox.spawn, 'docker sandbox must expose spawn');
+      assert.strictEqual(
+        typeof sandbox.spawn,
+        'function',
+        'docker sandbox must expose spawn',
+      );
       const child = await sandbox.spawn({ command: 'echo hi; echo err >&2' });
       const [out, err, info] = await Promise.all([
         streamText(child.stdout),
@@ -102,7 +117,11 @@ describe('Docker Sandbox — spawn', () => {
   describe('live streaming', () => {
     it('delivers stdout bytes before the child exits', async () => {
       await using sandbox = await createDockerSandbox(defaults);
-      assert.ok(sandbox.spawn, 'docker sandbox must expose spawn');
+      assert.strictEqual(
+        typeof sandbox.spawn,
+        'function',
+        'docker sandbox must expose spawn',
+      );
       const child = await sandbox.spawn({
         command: 'printf hi; sleep 1; printf bye',
       });
@@ -125,7 +144,11 @@ describe('Docker Sandbox — spawn', () => {
 
     it('streams stderr independently of stdout', async () => {
       await using sandbox = await createDockerSandbox(defaults);
-      assert.ok(sandbox.spawn, 'docker sandbox must expose spawn');
+      assert.strictEqual(
+        typeof sandbox.spawn,
+        'function',
+        'docker sandbox must expose spawn',
+      );
       const child = await sandbox.spawn({
         command: 'echo "to stdout"; echo "to stderr" >&2; echo "also stdout"',
       });
@@ -145,7 +168,11 @@ describe('Docker Sandbox — spawn', () => {
   describe('spawn options', () => {
     it('forwards env into the child', async () => {
       await using sandbox = await createDockerSandbox(defaults);
-      assert.ok(sandbox.spawn, 'docker sandbox must expose spawn');
+      assert.strictEqual(
+        typeof sandbox.spawn,
+        'function',
+        'docker sandbox must expose spawn',
+      );
       const child = await sandbox.spawn({
         command: 'printf "%s" "$MY_VAR"',
         env: { MY_VAR: 'hello-from-host' },
@@ -158,7 +185,11 @@ describe('Docker Sandbox — spawn', () => {
 
     it('forwards the working directory into the child', async () => {
       await using sandbox = await createDockerSandbox(defaults);
-      assert.ok(sandbox.spawn, 'docker sandbox must expose spawn');
+      assert.strictEqual(
+        typeof sandbox.spawn,
+        'function',
+        'docker sandbox must expose spawn',
+      );
       const child = await sandbox.spawn({
         command: 'pwd',
         workingDirectory: '/tmp',
@@ -218,7 +249,7 @@ describe('Docker Sandbox — spawn', () => {
         });
         assert.strictEqual(executeResult.exitCode, 124);
 
-        assert.ok(timedSandbox.spawn);
+        assert.strictEqual(typeof timedSandbox.spawn, 'function');
         const child = await timedSandbox.spawn({
           command:
             'printf "%s:%s" "$MANAGED" "$PWD"; printf managed-err >&2; sleep 0.5; printf leaked > /workspace/spawn-timeout-leaked',
@@ -256,7 +287,7 @@ describe('Docker Sandbox — spawn', () => {
           events,
           'printf leaked > /workspace/abort-leaked',
         );
-        assert.ok(abortableSandbox.spawn);
+        assert.strictEqual(typeof abortableSandbox.spawn, 'function');
         const controller = new AbortController();
         const reason = new Error('stop');
         const child = await abortableSandbox.spawn({
@@ -512,8 +543,9 @@ describe('Docker Sandbox — spawn', () => {
         sandbox,
         workingDirectory: '/workspace',
       });
-      assert.ok(
-        agent.sandbox.spawn,
+      assert.strictEqual(
+        typeof agent.sandbox.spawn,
+        'function',
         'createBashTool must forward spawn from the backend',
       );
     });
@@ -524,7 +556,7 @@ describe('Docker Sandbox — spawn', () => {
         sandbox,
         workingDirectory: '/workspace',
       });
-      assert.ok(agent.sandbox.spawn);
+      assert.strictEqual(typeof agent.sandbox.spawn, 'function');
       const child = await agent.sandbox.spawn({
         command: 'printf hi; sleep 1; printf bye',
       });

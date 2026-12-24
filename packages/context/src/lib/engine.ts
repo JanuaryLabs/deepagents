@@ -40,6 +40,7 @@ import {
   isSyntheticReminderMessage,
   synthesizeReminderMessage,
 } from './fragments/reminders/index.ts';
+import type { RecordedUsage } from './recorded-usage.ts';
 import type { ContextRenderer } from './renderers/abstract.renderer.ts';
 import {
   FragmentLoaderResolver,
@@ -174,8 +175,8 @@ function addUsageValue(
 }
 
 function mergeLanguageModelUsage(
-  current: LanguageModelUsage | undefined,
-  next: LanguageModelUsage,
+  current: RecordedUsage | undefined,
+  next: RecordedUsage,
 ): LanguageModelUsage {
   return {
     inputTokens: addUsageValue(current?.inputTokens, next.inputTokens),
@@ -213,6 +214,14 @@ function isEmptyAssistantPlaceholder(message: UIMessage): boolean {
   return message.role === 'assistant' && message.parts.length === 0;
 }
 
+/**
+ * Whether an approval response denies the call. Only an explicit `false`
+ * denies: a missing answer is neither an approval nor a denial.
+ */
+function isDenial(response: { approved?: boolean }): boolean {
+  return response.approved === false;
+}
+
 function toolOutcomesFromStep<TOOLS extends Record<string, Tool>>(
   content: StepResult<TOOLS>['content'],
 ): ToolOutcome[] {
@@ -236,10 +245,7 @@ function toolOutcomesFromStep<TOOLS extends Record<string, Tool>>(
         error: part.error,
         errorText: getErrorMessage(part.error),
       });
-    } else if (
-      part.type === 'tool-approval-response' &&
-      part.approved === false
-    ) {
+    } else if (part.type === 'tool-approval-response' && isDenial(part)) {
       outcomes.push({
         state: 'output-denied',
         name: part.toolCall.toolName,
@@ -279,7 +285,7 @@ function terminalToolPartsFromStep<TOOLS extends Record<string, Tool>>(
     }
     if (
       part.type === 'tool-approval-response' &&
-      part.approved === false &&
+      isDenial(part) &&
       part.toolCall.dynamic !== true
     ) {
       return [
@@ -886,8 +892,9 @@ export class ContextEngine {
       // Steer is mid-loop only: never fire before the model has produced a step
       // with content, so its synthetic user is preceded by an assistant turn.
       const priorStep = stepNumber >= 1 ? steps[stepNumber - 1] : undefined;
-      const hasSafeBoundary = (priorStep?.content?.length ?? 0) > 0;
-      for (const part of terminalToolPartsFromStep(priorStep?.content ?? [])) {
+      const priorContent = priorStep?.content;
+      const hasSafeBoundary = (priorContent?.length ?? 0) > 0;
+      for (const part of terminalToolPartsFromStep(priorContent ?? [])) {
         session.terminalToolParts.set(part.toolCallId, part);
       }
       const canFire = enableSteer && hasSafeBoundary;
@@ -961,7 +968,7 @@ export class ContextEngine {
         });
         const currentSegmentId = await this.#assistantHeadId('prepareStep');
         const currentSegment = await this.#store.getMessage(currentSegmentId);
-        if (!currentSegment || currentSegment.name !== 'assistant') {
+        if (currentSegment?.name !== 'assistant') {
           throw new Error(
             'prepareStep: expected the open assistant segment to be persisted.',
           );
@@ -1041,7 +1048,7 @@ export class ContextEngine {
     if (session.initialStepStarts === null) {
       const initialId = session.segments[0]?.id ?? headId;
       const initial = await this.#store.getMessage(initialId);
-      if (!initial || initial.name !== 'assistant') {
+      if (initial?.name !== 'assistant') {
         throw new Error(
           `writeAssistantSegment: initial segment "${initialId}" was not found`,
         );
@@ -1069,8 +1076,9 @@ export class ContextEngine {
       const segment = session.segments[segmentIndex];
       id = segment.id;
       if (segmentIndex > 0) {
-        const start =
-          streamStepStarts[session.initialStepStarts + segment.startStep];
+        const start = streamStepStarts.at(
+          session.initialStepStarts + segment.startStep,
+        );
         if (start === undefined) {
           throw new Error(
             `writeAssistantSegment: response is missing step ${segment.startStep + 1}`,
@@ -1097,9 +1105,6 @@ export class ContextEngine {
       throw new Error(
         `writeAssistantSegment: reserved segment "${id}" was not found`,
       );
-    }
-    if (!fragment.codec) {
-      throw new Error('writeAssistantSegment: assistant codec is missing');
     }
 
     await this.#store.addMessages([

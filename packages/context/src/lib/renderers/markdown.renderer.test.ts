@@ -371,12 +371,12 @@ describe('MarkdownRenderer', () => {
       const result = renderer.render(fragments);
       const lines = result.split('\n');
       // Check that indentation increases
-      const level1Line = lines.find((l) => l.includes('**level1**'));
-      const level2Line = lines.find((l) => l.includes('**level2**'));
-      const level3Line = lines.find((l) => l.includes('**level3**'));
-      assert.ok(level1Line);
-      assert.ok(level2Line);
-      assert.ok(level3Line);
+      const level1Line = lines.find((l) => l.includes('**level1**')) ?? '';
+      const level2Line = lines.find((l) => l.includes('**level2**')) ?? '';
+      const level3Line = lines.find((l) => l.includes('**level3**')) ?? '';
+      assert.notStrictEqual(level1Line, '');
+      assert.notStrictEqual(level2Line, '');
+      assert.notStrictEqual(level3Line, '');
     });
   });
 });

@@ -38,12 +38,12 @@ import {
   toolOutput,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../../../../test/helpers/build-sandbox.ts';
+import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
 import {
   textResult,
   toolCallResult,
-} from '../../../../test/helpers/stream-results.ts';
-import { usage } from '../../../../test/helpers/usage.ts';
+} from '../../../testing/stream-results.fixture.ts';
+import { usage } from '../../../testing/usage.fixture.ts';
 import { isUIMessage, requireUIMessage } from '../../ui-message-guards.ts';
 
 // typescript-eslint's no-deprecated reports `type` in a literal whose
@@ -395,8 +395,9 @@ async function storedAssistant(
   chatId: string,
 ): Promise<UIMessage> {
   const branch = await store.getActiveBranch(chatId);
-  assert.ok(branch?.headMessageId, 'expected a branch head');
-  const chain = await store.getMessageChain(branch.headMessageId);
+  const headMessageId = branch?.headMessageId ?? '';
+  assert.notStrictEqual(headMessageId, '', 'expected a branch head');
+  const chain = await store.getMessageChain(headMessageId);
   const entry = chain.findLast((e) => e.name === 'assistant');
   assert.ok(entry, 'expected a stored assistant message');
   return requireUIMessage(entry.data, 'stored assistant message');
@@ -479,14 +480,14 @@ describe('tool-output reminders', () => {
     ]);
 
     const storedReminder = storedMessages.find(isSyntheticReminderMessage);
-    assert.strictEqual(storedReminder?.metadata?.synthetic.source, 'reminder');
+    assert.strictEqual(storedReminder?.metadata.synthetic.source, 'reminder');
 
     const lastPrompt = latestStreamPrompt(model);
     assert.deepStrictEqual(toolResultValuesIn(lastPrompt), [{ ok: true }]);
     const [toolMessage, reminderMessage] = lastPrompt.slice(-2);
     assert.strictEqual(toolMessage.role, 'tool');
     assert.strictEqual(reminderMessage.role, 'user');
-    const [firstReminderPart] = reminderMessage.content;
+    const firstReminderPart = reminderMessage.content.at(0);
     assert.strictEqual(firstReminderPart?.type, 'text');
     assert.strictEqual(
       firstReminderPart.text,
@@ -530,8 +531,7 @@ describe('tool-output reminders', () => {
     ]);
   });
 
-  it('persists a sent reminder when the next model step fails before starting', async (t) => {
-    t.mock.method(console, 'error', () => {});
+  it('persists a sent reminder when the next model step fails before starting', async () => {
     const store = new InMemoryContextStore();
     const context = new ContextEngine({
       store,
@@ -580,8 +580,7 @@ describe('tool-output reminders', () => {
     );
   });
 
-  it('keeps multiple reminder boundaries cache-stable when a later step fails', async (t) => {
-    t.mock.method(console, 'error', () => {});
+  it('keeps multiple reminder boundaries cache-stable when a later step fails', async () => {
     const context = new ContextEngine({
       store: new InMemoryContextStore(),
       chatId: 'later-failure-after-reminders',
@@ -671,9 +670,9 @@ describe('tool-output reminders', () => {
     const requests: Array<z.infer<typeof anthropicRequestSchema>> = [];
     const anthropic = createAnthropic({
       apiKey: 'test-key',
-      fetch: async (_input, init) => {
+      fetch: async (input, init) => {
         requests.push(
-          anthropicRequestSchema.parse(JSON.parse(String(init?.body))),
+          anthropicRequestSchema.parse(await new Request(input, init).json()),
         );
         const body =
           requests.length === 1
@@ -1020,8 +1019,9 @@ describe('tool-output reminders', () => {
     );
 
     const branch = await store.getActiveBranch('tool-and-steer');
-    assert.ok(branch?.headMessageId);
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
+    const chain = await store.getMessageChain(headMessageId);
     const synthetic = chain.find(
       (entry) =>
         entry.name === 'user' &&

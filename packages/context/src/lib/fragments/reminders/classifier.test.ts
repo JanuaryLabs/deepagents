@@ -52,12 +52,12 @@ describe('BM25Classifier', () => {
     const classifier = new BM25Classifier(testSkills);
     const matches = classifier.match('deploy docker container to production');
 
-    for (let i = 1; i < matches.length; i++) {
-      assert.ok(
-        matches[i - 1].score >= matches[i].score,
-        `Score at index ${i - 1} (${matches[i - 1].score}) should be >= score at index ${i} (${matches[i].score})`,
-      );
-    }
+    const scores = matches.map(({ score }) => score);
+    assert.deepStrictEqual(
+      scores,
+      scores.toSorted((left, right) => right - left),
+      'each score should be >= the score after it',
+    );
   });
 
   it('respects topN limit', () => {
@@ -74,12 +74,11 @@ describe('BM25Classifier', () => {
     const classifier = new BM25Classifier(testSkills);
     const matches = classifier.match('deploy', { threshold: 0.5 });
 
-    for (const match of matches) {
-      assert.ok(
-        match.score > 0.5,
-        `Expected score > 0.5, got ${match.score} for ${match.item.name}`,
-      );
-    }
+    assert.deepStrictEqual(
+      matches.filter(({ score }) => !(score > 0.5)),
+      [],
+      'every match should have a score > 0.5',
+    );
   });
 
   it('returns empty array for unrelated query', () => {

@@ -13,7 +13,7 @@ import {
   user,
 } from '@deepagents/context';
 
-import { buildSandbox } from '../helpers/build-sandbox.ts';
+import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
 
 /** Applies the store's declaration, as a host does before it opens the store. */
 async function withPostgresContextTables(
