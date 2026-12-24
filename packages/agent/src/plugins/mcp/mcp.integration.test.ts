@@ -87,7 +87,7 @@ type ToolAnswer =
 const rpcMessageSchema = z.object({
   id: z.union([z.string(), z.number()]).optional(),
   method: z.string(),
-  params: z.unknown(),
+  params: z.unknown().optional(),
 });
 
 const initializeParamsSchema = z.object({ protocolVersion: z.string() });

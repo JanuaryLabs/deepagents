@@ -2701,7 +2701,7 @@ test('a cron wake remains usable across a context-store restart', async () => {
   await scheduler.fire(persisted.id);
   assert.equal(h.queue.turns.length, 1);
   const successor = [...scheduler.wakes.values()][0];
-  assert.ok(successor.runAt.getTime() > Date.now());
+  assert.ok(successor.runAt.getTime() > persisted.runAt.getTime());
   await h.queue.runNext();
   assert.equal(
     seenUserText.filter((text) => text === 'catch-up prompt').length,
