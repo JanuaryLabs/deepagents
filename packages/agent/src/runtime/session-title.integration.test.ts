@@ -7,7 +7,7 @@ import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
-import { test } from 'node:test';
+import { getTestContext, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -158,7 +158,7 @@ test('without a title model a session gets no title, and lists its preview', asy
       instructions: [],
     }),
   );
-  using warnings = new WarningsRecorder(t);
+  using warnings = new WarningsRecorder(t, getTestContext);
   {
     await using host = await runtime.initialize(stack);
     await host.work();
@@ -222,7 +222,7 @@ test('a failed title call writes nothing and warns, and the next turn calls the 
   await using host = await clerkWith(titleModel).initialize(stack);
   await host.work();
   const conversation = { chatId: 'retried', userId: 'owner' };
-  using warnings = new WarningsRecorder(t);
+  using warnings = new WarningsRecorder(t, getTestContext);
   const first = await host.enqueue(conversation, userTurn('first', QUESTION));
   await Array.fromAsync(first.stream);
   await waitFor(
@@ -268,7 +268,7 @@ test('an empty title counts as a failed title call: nothing is written and it wa
   await using host = await clerkWith(titleModel).initialize(stack);
   await host.work();
   const conversation = { chatId: 'blank-title', userId: 'owner' };
-  using warnings = new WarningsRecorder(t);
+  using warnings = new WarningsRecorder(t, getTestContext);
   const turn = await host.enqueue(conversation, userTurn('first', QUESTION));
   await Array.fromAsync(turn.stream);
   await waitFor(

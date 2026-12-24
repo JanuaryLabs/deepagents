@@ -22,10 +22,12 @@ import {
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
+import { EventEmitter, once as nextEvent } from 'node:events';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
+import { getTestContext } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -82,6 +84,7 @@ import {
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
+import { deliveredLater } from '../testing/delivered-later.fixture.ts';
 import { toolCallResult } from '../testing/stream-results.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
@@ -137,7 +140,7 @@ const elementsMetadataSchema = z.looseObject({
  */
 function scriptedModel(
   track: ModelTrack,
-  options?: { chunkDelayInMs?: number; gate?: PromiseWithResolvers<void> },
+  options?: { gate?: PromiseWithResolvers<void> },
 ) {
   return new MockLanguageModelV4({
     doStream: async ({ prompt }) => {
@@ -153,7 +156,7 @@ function scriptedModel(
         : [`reply:${text}`];
 
       return {
-        stream: buildStream(deltas, options?.chunkDelayInMs ?? 0).pipeThrough(
+        stream: buildStream(deltas).pipeThrough(
           new TransformStream({
             flush: () => {
               track.active--;
@@ -170,15 +173,11 @@ function awaitGate(gate?: PromiseWithResolvers<void>): Promise<string> {
   return gate?.promise.then(() => 'opened ') ?? Promise.resolve('');
 }
 
-function buildStream(
-  deltas: Array<string | Promise<string>>,
-  chunkDelayInMs: number,
-) {
+function buildStream(deltas: Array<string | Promise<string>>) {
   return new ReadableStream({
     async start(controller) {
       controller.enqueue({ type: 'text-start', id: 't1' });
       for (const delta of deltas) {
-        if (chunkDelayInMs) await sleep(chunkDelayInMs);
         controller.enqueue({
           type: 'text-delta',
           id: 't1',
@@ -427,11 +426,11 @@ function clientToolSetup() {
           candidate.type === 'function' &&
           candidate.name === 'ask_user_question',
       );
+      assert.ok(clientTool, 'client tool is exposed to every model call');
+      assert.ok('description' in clientTool, 'client tool has its description');
       assert.ok(
-        clientTool &&
-          'description' in clientTool &&
-          'inputSchema' in clientTool,
-        'client tool is exposed to every model call',
+        'inputSchema' in clientTool,
+        'client tool has its input schema',
       );
       assert.equal(clientTool.description, 'Ask the user a question');
       assert.deepStrictEqual(clientTool.inputSchema, inputSchema);
@@ -1297,7 +1296,7 @@ describe('zukhruf runtime — background executor', () => {
   it('composes plugin telemetry per turn and preserves worker and runtime lifetimes', async () => {
     const events: string[] = [];
     const model = new MockLanguageModelV4({
-      doStream: async () => ({ stream: buildStream(['ok'], 0) }),
+      doStream: async () => ({ stream: buildStream(['ok']) }),
     });
     const definitions: AgentPluginDefinition[] = ['first', 'second'].map(
       (name) => ({
@@ -1431,7 +1430,7 @@ describe('zukhruf runtime — background executor', () => {
     const model = new MockLanguageModelV4({
       doStream: async ({ prompt }) => {
         prompts.push(JSON.stringify(prompt));
-        return { stream: buildStream(['ok'], 0) };
+        return { stream: buildStream(['ok']) };
       },
     });
     const agentDeclaration = declaration(model);
@@ -1501,7 +1500,8 @@ describe('zukhruf runtime — background executor', () => {
       /Create and maintain conversation schedules/,
     );
 
-    const [rootSandbox, reviewerSandbox] = backends;
+    const rootSandbox = backends.at(0);
+    const reviewerSandbox = backends.at(1);
     assert.ok(rootSandbox);
     assert.ok(reviewerSandbox);
     assert.equal(
@@ -1566,7 +1566,7 @@ describe('zukhruf runtime — background executor', () => {
     const model = new MockLanguageModelV4({
       doStream: async ({ prompt }) => {
         modelPrompts.push(JSON.stringify(prompt));
-        return { stream: buildStream(['ok'], 0) };
+        return { stream: buildStream(['ok']) };
       },
     });
     const agentDeclaration = declaration(model);
@@ -1653,7 +1653,7 @@ describe('zukhruf runtime — background executor', () => {
     const model = new MockLanguageModelV4({
       doStream: async ({ prompt }) => {
         modelPrompts.push(JSON.stringify(prompt));
-        return { stream: buildStream(['ok'], 0) };
+        return { stream: buildStream(['ok']) };
       },
     });
     const agentDeclaration = declaration(model);
@@ -1705,7 +1705,7 @@ describe('zukhruf runtime — background executor', () => {
     const model = new MockLanguageModelV4({
       doStream: async ({ prompt }) => {
         modelPrompts.push(JSON.stringify(prompt));
-        return { stream: buildStream(['ok'], 0) };
+        return { stream: buildStream(['ok']) };
       },
     });
     const agentDeclaration = declaration(model);
@@ -1747,7 +1747,7 @@ describe('zukhruf runtime — background executor', () => {
     const model = new MockLanguageModelV4({
       doStream: async ({ prompt }) => {
         modelPrompts.push(JSON.stringify(prompt));
-        return { stream: buildStream(['ok'], 0) };
+        return { stream: buildStream(['ok']) };
       },
     });
     const agentDeclaration = declaration(model);
@@ -1795,7 +1795,7 @@ describe('zukhruf runtime — background executor', () => {
     const model = new MockLanguageModelV4({
       doStream: async ({ prompt }) => {
         modelInputs.push(lastUserText(prompt));
-        return { stream: buildStream(['ok'], 0) };
+        return { stream: buildStream(['ok']) };
       },
     });
     const agentDeclaration = defineAgent({
@@ -1962,25 +1962,29 @@ describe('zukhruf runtime — background executor', () => {
     assert.equal(await h.streamStore.getStreamStatus(id), 'completed');
   });
 
-  it('turns in the same chat run strictly FIFO, one at a time', async () => {
+  it('turns in the same chat run strictly FIFO, one at a time', async (t) => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
-    await using h = await harness(
-      scriptedModel(track, { chunkDelayInMs: 150 }),
-    );
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
+    await using h = await harness(scriptedModel(track, { gate }));
     await using _worker = await h.runtime.work({ concurrency: 2 });
 
     const conversation = { chatId: 'c5', userId: 'u1' };
-    const first = await h.runtime.enqueue(conversation, turn('one'));
+    const first = await h.runtime.enqueue(conversation, turn('gate-wait one'));
     const second = await h.runtime.enqueue(conversation, turn('two'));
-
-    const [a, b] = await Promise.all([
+    const replies = Promise.all([
       collectText(first.stream),
       collectText(second.stream),
     ]);
-    assert.equal(a, 'reply:one');
+    await waitFor(() => assert.equal(track.active, 1), { signal: t.signal });
+    // The free worker polls while the first turn holds its stream open.
+    await deliveredLater(h.boss, 1, t.signal);
+    gate.resolve();
+
+    const [a, b] = await replies;
+    assert.equal(a, 'opened reply:gate-wait one');
     assert.equal(b, 'reply:two');
     assert.equal(track.maxActive, 1, 'never two active turns in one chat');
-    assert.deepStrictEqual(track.calls, ['one', 'two']);
+    assert.deepStrictEqual(track.calls, ['gate-wait one', 'two']);
 
     const messages = await h.runtime.observe(conversation).engine.getMessages();
     const texts = messages.map((m) =>
@@ -1989,7 +1993,12 @@ describe('zukhruf runtime — background executor', () => {
         .map((p) => p.text)
         .join(''),
     );
-    assert.deepStrictEqual(texts, ['one', 'reply:one', 'two', 'reply:two']);
+    assert.deepStrictEqual(texts, [
+      'gate-wait one',
+      'opened reply:gate-wait one',
+      'two',
+      'reply:two',
+    ]);
   });
 
   it('preserves a complete user UIMessage through the queue and context store', async () => {
@@ -2077,9 +2086,10 @@ describe('zukhruf runtime — background executor', () => {
     const head = (
       await h.runtime.observe(conversation).engine.getMessages()
     ).at(-1);
-    assert.equal(head?.id, first.id);
+    assert.ok(head);
+    assert.equal(head.id, first.id);
     assert.equal(
-      z.looseObject({ clientState: z.string() }).parse(head?.metadata)
+      z.looseObject({ clientState: z.string() }).parse(head.metadata)
         .clientState,
       'ready',
     );
@@ -2124,10 +2134,19 @@ describe('zukhruf runtime — background executor', () => {
     await using _worker = await h.runtime.work();
 
     await collectText(stream);
-    await sleep(1500);
+    // The worker claims the oldest job first, so it runs this turn after any older one.
+    const later = await h.runtime.enqueue(
+      { chatId: 'c7-later', userId: 'u1' },
+      turn('later'),
+    );
+    assert.equal(await collectText(later.stream), 'reply:later');
 
     assert.equal(await h.streamStore.getStreamStatus(id), 'cancelled');
-    assert.deepStrictEqual(track.calls, [], 'model never invoked');
+    assert.deepStrictEqual(
+      track.calls,
+      ['later'],
+      'model never invoked for the cancelled turn',
+    );
     assert.deepStrictEqual(
       storedConversation(
         await h.runtime.observe(conversation).engine.getMessages(),
@@ -2508,7 +2527,9 @@ describe('zukhruf runtime — background executor', () => {
           execute: async (_, { abortSignal }) => {
             maxActive = Math.max(maxActive, ++active);
             try {
-              await sleep(10_000, undefined, { signal: abortSignal });
+              await nextEvent(new EventEmitter(), 'never', {
+                signal: abortSignal,
+              });
             } finally {
               active--;
               slowAborted = abortSignal?.aborted ?? false;
@@ -2554,12 +2575,15 @@ describe('zukhruf runtime — background executor', () => {
       });
       await using h = await harness(model, { declaration: root });
       await h.runtime.work();
-      const conversation = { chatId: `signed-${tamper}`, userId: 'u1' };
+      const conversation = {
+        chatId: tamper ? 'signed-forged' : 'signed-resumed',
+        userId: 'u1',
+      };
       const ask = await h.runtime.enqueue(conversation, turn('send it'));
       await collectText(ask.stream);
       const { head, part } = await pausedToolCall(h.runtime, conversation);
       assert.equal(part.state, 'approval-requested');
-      assert.ok(part.approval?.signature);
+      assert.notEqual(part.approval.signature ?? '', '');
       assert.equal(track.toolRuns, 0);
       await h.runtime[Symbol.asyncDispose]();
       await using resumed = await new AgentRuntime(root).initialize(
@@ -2749,8 +2773,8 @@ describe('zukhruf runtime — background executor', () => {
     assert.equal(toolPart.state, 'output-denied');
     assert.deepStrictEqual(
       {
-        approved: toolPart.approval?.approved,
-        reason: toolPart.approval?.reason,
+        approved: toolPart.approval.approved,
+        reason: toolPart.approval.reason,
       },
       { approved: false, reason: 'not today' },
     );
@@ -3051,7 +3075,21 @@ describe('zukhruf runtime — background executor', () => {
       return queued;
     })();
     await h.boss.updateQueue(h.queue.queue, { retentionSeconds: 1 });
-    await sleep(1_100);
+    await waitFor(
+      async () => {
+        const parked = (
+          await h.boss.findJobs(h.queue.queue, {
+            data: { streamId: followUp.id },
+          })
+        ).at(0);
+        assert.ok(parked, 'the parked job exists');
+        assert.ok(
+          parked.createdOn.getTime() < Date.now() - 1_000,
+          "the parked job is older than the queue's retention",
+        );
+      },
+      { signal: t.signal },
+    );
 
     await using _worker = await h.runtime.work();
     assert.equal(
@@ -3148,7 +3186,6 @@ describe('zukhruf runtime — background executor', () => {
 
     // The maintenance pass that would delete a retention-eligible job.
     await h.boss.supervise(h.queue.queue);
-    await sleep(400);
     const survived = await h.boss.findJobs(h.queue.queue, { key: 'gc-behind' });
     assert.equal(
       survived.filter((j) => j.state === 'cancelled').length,
@@ -3663,7 +3700,7 @@ describe('zukhruf runtime — conversation status', () => {
     return {
       definition,
       host: () => {
-        const [host] = hosts;
+        const host = hosts.at(0);
         assert.ok(host, 'the plugin was initialized');
         return host;
       },
@@ -3857,12 +3894,9 @@ describe('zukhruf runtime — cross-process conversation status', () => {
       abort.signal,
     );
     abort.abort();
-    try {
-      for await (const event of subscription) event;
-    } catch (error) {
-      assert.ok(Error.isError(error));
-      assert.equal(error.name, 'AbortError');
-    }
+    await assert.rejects(Array.fromAsync(subscription), {
+      name: 'AbortError',
+    });
     assert.equal(subscribes, 2);
   });
 
@@ -3873,7 +3907,8 @@ describe('zukhruf runtime — cross-process conversation status', () => {
     await using h = await harness(new MockLanguageModelV4(), {
       runtime: ({ boss }) => {
         const db = boss.getDb();
-        const listen = db.listen!.bind(db);
+        const listen = db.listen?.bind(db);
+        assert.ok(listen, 'the database supports LISTEN');
         db.listen = async (...args) => {
           const handle = await listen(...args);
           return {
@@ -3897,16 +3932,11 @@ describe('zukhruf runtime — cross-process conversation status', () => {
       abort.signal,
     );
     let finished = false;
-    const consume = (async () => {
-      try {
-        for await (const event of subscription) event;
-      } catch (error) {
-        assert.ok(Error.isError(error));
-        assert.equal(error.name, 'AbortError');
-      } finally {
+    const consume = assert
+      .rejects(Array.fromAsync(subscription), { name: 'AbortError' })
+      .finally(() => {
         finished = true;
-      }
-    })();
+      });
     abort.abort();
     try {
       await closing.promise;
@@ -4018,7 +4048,7 @@ function promptRecordingModel(prompts: LanguageModelV4Prompt[]) {
   return new MockLanguageModelV4({
     doStream: async ({ prompt }) => {
       prompts.push(prompt);
-      return { stream: buildStream(['ok'], 0) };
+      return { stream: buildStream(['ok']) };
     },
   });
 }
@@ -4046,8 +4076,9 @@ describe('zukhruf runtime — skill limits', () => {
     );
     const chunks = await Array.fromAsync(result.stream);
 
-    assert.ok(prompts[0]);
-    assert.deepEqual(availableSkillLines(prompts[0]), [
+    const prompt = prompts.at(0);
+    assert.ok(prompt);
+    assert.deepEqual(availableSkillLines(prompt), [
       '- multi: First line second line. (file: skills/multi/SKILL.md)',
       '- unnamed: Use the directory name. (file: skills/unnamed/SKILL.md)',
       '- weekly-report: Write the weekly report. (file: skills/reports/SKILL.md)',
@@ -4059,7 +4090,7 @@ describe('zukhruf runtime — skill limits', () => {
   });
 
   it('leaves out a sandbox skill that fails to parse with a SkillLoadWarning while the turn runs', async (t) => {
-    using warnings = new WarningsRecorder(t);
+    using warnings = new WarningsRecorder(t, getTestContext);
     const prompts: LanguageModelV4Prompt[] = [];
     const model = promptRecordingModel(prompts);
     const agentDeclaration = declaration(model);
@@ -4079,8 +4110,9 @@ describe('zukhruf runtime — skill limits', () => {
     assert.equal(await collectText(result.stream), 'ok');
     await setImmediate();
 
-    assert.ok(prompts[0]);
-    assert.deepEqual(availableSkillLines(prompts[0]), [
+    const prompt = prompts.at(0);
+    assert.ok(prompt);
+    assert.deepEqual(availableSkillLines(prompt), [
       '- good: Loads. (file: skills/good/SKILL.md)',
     ]);
     assert.deepEqual(
@@ -4110,7 +4142,7 @@ describe('zukhruf runtime — skill limits', () => {
   });
 
   it('installs a selected plugin skill from its directory when its name differs, and leaves out one that fails to parse', async (t) => {
-    using warnings = new WarningsRecorder(t);
+    using warnings = new WarningsRecorder(t, getTestContext);
     await using directory = await new TemporaryFiles().directory(
       'zukhruf-plugin-skill-name-',
     );
@@ -4178,11 +4210,12 @@ describe('zukhruf runtime — skill limits', () => {
     );
     assert.equal(await collectText(result.stream), 'ok');
 
-    assert.ok(prompts[0]);
-    assert.deepEqual(availableSkillLines(prompts[0]), [
+    const prompt = prompts.at(0);
+    assert.ok(prompt);
+    assert.deepEqual(availableSkillLines(prompt), [
       '- code-review: Review code for correctness. (file: skills/review-code/SKILL.md)',
     ]);
-    const [backend] = backends;
+    const backend = backends.at(0);
     assert.ok(backend);
     assert.equal(
       await backend.readTextFile({
@@ -4585,7 +4618,7 @@ describe('zukhruf runtime — explicit skill mentions', () => {
                 fork_turns: 'none',
               }),
             })
-          : { stream: buildStream(['spawned'], 0) },
+          : { stream: buildStream(['spawned']) },
     });
     const worker: AgentDeclaration = {
       name: 'worker',
@@ -4778,7 +4811,7 @@ function interruptibleModel(
   return new MockLanguageModelV4({
     doStream: async ({ prompt, abortSignal }) => {
       prompts.push(prompt);
-      if (prompts.length > 1) return { stream: buildStream(['ok'], 0) };
+      if (prompts.length > 1) return { stream: buildStream(['ok']) };
       return {
         stream: new ReadableStream<LanguageModelV4StreamPart>({
           start(controller) {
@@ -4801,7 +4834,7 @@ async function readUntil(
   type: UIMessageChunk['type'],
 ): Promise<{ rest: Promise<void> }> {
   const reader = stream.getReader();
-  while (true) {
+  for (;;) {
     const { done, value } = await reader.read();
     assert.equal(done, false, `the stream ended before a ${type} chunk`);
     if (value.type === type) break;
@@ -4876,7 +4909,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
 
     const marker = (
       await h.runtime.observe(conversation).engine.getMessages()
-    )[2];
+    ).at(2);
     assert.ok(marker, 'the chain holds no third message');
     assert.equal(marker.role, 'user');
     assert.deepStrictEqual(
@@ -4910,7 +4943,9 @@ describe('zukhruf runtime — interrupted turn marker', () => {
           inputSchema: z.object({}),
           execute: async (_, { abortSignal }) => {
             started.resolve();
-            await sleep(60_000, undefined, { signal: abortSignal });
+            await nextEvent(new EventEmitter(), 'never', {
+              signal: abortSignal,
+            });
             return 'unreachable';
           },
         }),
@@ -5022,7 +5057,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
           fork_turns: 'none',
         }),
       }),
-      { stream: buildStream(['spawned'], 0) },
+      { stream: buildStream(['spawned']) },
       toolCallResult({
         toolCallId: 'interrupt-1',
         toolName: 'interrupt_agent',
@@ -5036,7 +5071,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     ];
     const rootModel = new MockLanguageModelV4({
       doStream: async () =>
-        rootSteps.shift() ?? { stream: buildStream(['done'], 0) },
+        rootSteps.shift() ?? { stream: buildStream(['done']) },
     });
     const root: AgentDeclaration = {
       ...declaration(rootModel),
@@ -5060,9 +5095,14 @@ describe('zukhruf runtime — interrupted turn marker', () => {
       signal: t.signal,
     });
 
-    const [task, marker, followup, ...rest] = conversationOf(childPrompts[1]);
+    const [task, marker, ...followups] = conversationOf(childPrompts[1]);
     assert.deepStrictEqual(
-      { task, marker, followup: followup?.role, rest },
+      {
+        task,
+        marker,
+        followup: followups.at(0)?.role,
+        rest: followups.slice(1),
+      },
       {
         task: { role: 'user', content: ['go'] },
         marker: { role: 'user', content: [TURN_ABORTED] },
@@ -5083,7 +5123,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
       model: new MockLanguageModelV4({
         doStream: async ({ prompt }) => {
           childPrompts.push(prompt);
-          return { stream: buildStream(['child done'], 0) };
+          return { stream: buildStream(['child done']) };
         },
       }),
       sandbox: buildSandbox(),
@@ -5106,7 +5146,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
         toolName: 'interrupt_agent',
         input: JSON.stringify({ target: 'queued' }),
       }),
-      { stream: buildStream(['interrupted'], 0) },
+      { stream: buildStream(['interrupted']) },
       toolCallResult({
         toolCallId: 'followup-1',
         toolName: 'followup_task',
@@ -5116,7 +5156,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     const rootModel = new MockLanguageModelV4({
       doStream: async ({ prompt }) => {
         rootPrompts.push(prompt);
-        return rootSteps.shift() ?? { stream: buildStream(['done'], 0) };
+        return rootSteps.shift() ?? { stream: buildStream(['done']) };
       },
     });
     const root: AgentDeclaration = {
@@ -5151,9 +5191,9 @@ describe('zukhruf runtime — interrupted turn marker', () => {
       signal: t.signal,
     });
 
-    const [task, marker, next, ...rest] = conversationOf(childPrompts[0]);
+    const [task, marker, ...turns] = conversationOf(childPrompts[0]);
     assert.deepStrictEqual(
-      { task, marker, next: next?.role, rest },
+      { task, marker, next: turns.at(0)?.role, rest: turns.slice(1) },
       {
         task: { role: 'user', content: ['go'] },
         marker: { role: 'user', content: [TURN_ABORTED] },

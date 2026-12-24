@@ -90,23 +90,13 @@ interface OutboxedWake {
   wake: Wake<SandboxIdleWake>;
 }
 
-function parseTurn(text: string): TurnRef {
-  // Written by `add` from a TurnRef; the outbox is this storage's own table.
-  const turn: TurnRef = JSON.parse(text);
-  return turn;
-}
-
-function parseSettleIntent(text: string): SettleIntent {
-  // Written by `addSettleIntent` from a SettleIntent; the outbox is this storage's own table.
-  const intent: SettleIntent = JSON.parse(text);
-  return intent;
-}
-
-function parseIdleWake(text: string): SandboxIdleWake {
-  // Written by `addWake` from a SandboxIdleWake; the outbox is this storage's own table.
-  const wake: SandboxIdleWake = JSON.parse(text);
-  return wake;
-}
+// A row is what `add`, `addSettleIntent` or `addWake` wrote from a typed value.
+// These schemas only name that type: the read checks nothing, because a row it
+// refused would stay the oldest and stop every later drain. A check belongs in
+// the add, before the commit.
+const turnSchema = z.custom<TurnRef>();
+const settleIntentSchema = z.custom<SettleIntent>();
+const idleWakeSchema = z.custom<SandboxIdleWake>();
 
 /**
  * Turns, settle intents and sandbox idle wakes committed in SQLite and not
@@ -225,7 +215,11 @@ export class TurnOutbox {
       .get();
     if (row === undefined) return undefined;
     const { jobId, queue, intent } = settleRowSchema.parse(row);
-    return { jobId, queue, intent: parseSettleIntent(intent) };
+    return {
+      jobId,
+      queue,
+      intent: settleIntentSchema.parse(JSON.parse(intent)),
+    };
   }
 
   removeSettleIntent(jobId: string): void {
@@ -262,7 +256,11 @@ export class TurnOutbox {
     const { jobId, queue, runAt, data } = wakeRowSchema.parse(row);
     return {
       queue,
-      wake: { id: jobId, runAt: new Date(runAt), data: parseIdleWake(data) },
+      wake: {
+        id: jobId,
+        runAt: new Date(runAt),
+        data: idleWakeSchema.parse(JSON.parse(data)),
+      },
     };
   }
 
@@ -288,7 +286,7 @@ export class TurnOutbox {
   #outboxed(row: unknown): OutboxedTurn | undefined {
     if (row === undefined) return undefined;
     const { jobId, turn } = outboxRowSchema.parse(row);
-    return { jobId, turn: parseTurn(turn) };
+    return { jobId, turn: turnSchema.parse(JSON.parse(turn)) };
   }
 }
 

@@ -237,7 +237,7 @@ export async function loadSkillPrompts(
     ),
   );
   for (const [index, skill] of selected.entries()) {
-    const skillMd = contents[index];
+    const skillMd = contents.at(index);
     if (skillMd === null || skillMd === undefined) {
       loaded.warnings.push(
         `Failed to load skill ${skill.name} at ${skill.path}: No such file or directory (os error 2)`,

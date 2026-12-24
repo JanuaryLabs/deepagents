@@ -158,8 +158,10 @@ export class AgentControlPlane implements TeamControl {
           conversation.chatId,
           AgentControlPlane.#digest(message),
         );
+        // An untyped host can pass a system message, which is no preview.
+        const admitted: UIMessage = message;
         const preview =
-          message.role === 'user' ? sessionPreview(message) : undefined;
+          admitted.role === 'user' ? sessionPreview(admitted) : undefined;
         if (preview !== undefined) {
           await admission.directory.recordPreview(conversation, preview);
         }

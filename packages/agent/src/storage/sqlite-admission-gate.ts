@@ -46,7 +46,9 @@ export class SqliteAdmissionGate {
         const value: unknown = Reflect.get(target, property, target);
         if (typeof value !== 'function') return value;
         return (...args: unknown[]): Promise<unknown> =>
-          this.call(async () => Reflect.apply(value, target, args));
+          this.call(async (): Promise<unknown> =>
+            Reflect.apply(value, target, args),
+          );
       },
     });
   }

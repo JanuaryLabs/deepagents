@@ -2,6 +2,7 @@ import { waitFor } from '@zukhruf/testing/async';
 import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 import type { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
 
@@ -51,7 +52,7 @@ async function admitChild(scope: AdmissionScope, chatId: string) {
   await scope.streams.createStream({
     id: `turn/${chatId}#1`,
     status: 'queued',
-    createdAt: Date.now(),
+    createdAt: Date.UTC(2026, 0, 1),
     startedAt: null,
     finishedAt: null,
     cancelRequestedAt: null,
@@ -84,7 +85,7 @@ const EVERYTHING = {
 };
 
 function idleWake(chatId: string): Wake<SandboxIdleWake> {
-  const runAt = new Date();
+  const runAt = new Date(Date.now() - 1_000);
   return {
     id: crypto.randomUUID(),
     runAt,
@@ -122,7 +123,10 @@ test('open refuses a PgBoss on another database than the pool, naming both datab
     (error: unknown) => error,
   );
 
-  assert.ok(failure instanceof AgentStorageDatabaseMismatchError, `${failure}`);
+  assert.ok(
+    failure instanceof AgentStorageDatabaseMismatchError,
+    inspect(failure),
+  );
   assert.deepStrictEqual(
     { pool: failure.pool.database, boss: failure.boss.database },
     {
@@ -193,7 +197,7 @@ test('a session terminated in the middle of an admission leaves none of its writ
         parentId: null,
         name: 'user',
         data: { role: 'user', parts: [{ type: 'text', text: 'new task' }] },
-        createdAt: Date.now(),
+        createdAt: Date.UTC(2026, 0, 1),
       });
     },
   );

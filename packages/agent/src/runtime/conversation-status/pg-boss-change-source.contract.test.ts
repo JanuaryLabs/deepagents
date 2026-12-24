@@ -159,9 +159,18 @@ void suite.each(contracts, (contract) =>
       await untilAborted(done, t.signal);
       const seen = hints.length;
 
-      await h.notifier.notify({ chatId: 'after-abort', userId: 'u1' });
-      await new Promise((resolve) => void setTimeout(resolve, 200));
-      assert.equal(hints.length, seen);
+      const witnessAbort = new AbortController();
+      const witness = await collect(h.subscriber, witnessAbort.signal);
+      try {
+        await h.notifier.notify({ chatId: 'after-abort', userId: 'u1' });
+        await waitForHints(t, witness.hints, [
+          { chatId: 'after-abort', userId: 'u1' },
+        ]);
+        assert.equal(hints.length, seen);
+      } finally {
+        witnessAbort.abort();
+        await untilAborted(witness.done, t.signal);
+      }
     });
   }),
 );

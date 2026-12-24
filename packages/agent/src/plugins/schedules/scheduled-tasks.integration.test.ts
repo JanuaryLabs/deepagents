@@ -6,7 +6,7 @@ import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { inspect } from 'node:util';
 import {
   type Db,
   PgBoss,
@@ -20,6 +20,8 @@ import {
   type ScheduledTaskTransaction,
   ScheduledTasks,
 } from '@deepagents/agent/schedules';
+
+import { deliveredLater } from '../../testing/delivered-later.fixture.ts';
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -86,7 +88,7 @@ class TestExecutor {
       execution = {
         id: `execution-${this.executions.size + 1}`,
         runId: input.runId,
-        state: { status: 'running', startedAt: Date.now() },
+        state: { status: 'running', startedAt: Date.UTC(2026, 0, 1) },
       };
       this.executions.set(execution.id, execution);
     }
@@ -116,7 +118,7 @@ class TestExecutor {
     execution.state = {
       status: 'cancelled',
       startedAt: execution.state.startedAt,
-      finishedAt: Date.now(),
+      finishedAt: Date.UTC(2026, 0, 1, 0, 5),
       error: null,
       title: null,
       summary: null,
@@ -129,7 +131,7 @@ class TestExecutor {
     execution.state = {
       status,
       startedAt: execution.state.startedAt,
-      finishedAt: Date.now(),
+      finishedAt: Date.UTC(2026, 0, 1, 0, 5),
       error: status === 'failed' ? 'execution failed' : null,
       title: 'Finished work',
       summary: 'The external execution finished.',
@@ -253,7 +255,8 @@ test('missed occurrences collapse into one catch-up while later runs may overlap
     timezone: 'UTC',
     executionConfig: { destination: 'catch-up' },
   });
-  await sleep(3_000);
+  // Past every occurrence, with no worker to take one.
+  await deliveredLater(harness.boss, 3, t.signal);
   await using _worker = await scheduled.work(FAST_POLLING);
   await waitFor(
     async () =>
@@ -294,8 +297,10 @@ test('missed occurrences collapse into one catch-up while later runs may overlap
   assert.equal(executor.executions.size, 1 + runs.length);
   const later = runs[0];
   const earlier = runs.at(-1);
-  assert.ok(earlier?.externalExecutionId);
-  executor.finish(earlier.externalExecutionId, 'failed');
+  assert.ok(earlier);
+  const externalExecutionId = earlier.externalExecutionId ?? '';
+  assert.notEqual(externalExecutionId, '');
+  executor.finish(externalExecutionId, 'failed');
   await waitForRun(t, scheduled, 'owner-1', earlier.id, 'failed');
   assert.equal((await scheduled.getRun('owner-1', later.id)).status, 'running');
 });
@@ -596,7 +601,7 @@ test('initialize refuses a database whose schedule change trigger was dropped, a
      WHERE tgrelid = 'public.zukhruf_scheduled_tasks'::regclass AND NOT tgisinternal`,
   );
 
-  assert.ok(failure instanceof SchemaDriftError, `${failure}`);
+  assert.ok(failure instanceof SchemaDriftError, inspect(failure));
   assert.deepEqual(
     { objects: failure.objects, triggers: rows },
     {
@@ -712,9 +717,11 @@ test('real PostgreSQL initializes while other instances initialize at the same t
     );
 
     assert.deepEqual(
-      results.map((result) =>
-        result.status === 'fulfilled' ? 'initialized' : result.reason.code,
-      ),
+      results.map((result) => {
+        if (result.status === 'fulfilled') return 'initialized';
+        const reason: unknown = result.reason;
+        return Error.isError(reason) && 'code' in reason ? reason.code : reason;
+      }),
       ['initialized', 'initialized', 'initialized'],
     );
     const task = await instances[0].create('owner-1', {
@@ -935,14 +942,15 @@ test('ScheduledTasks worker disposal waits for an active dispatch before releasi
   let disposing: PromiseLike<void> | undefined;
   try {
     await entered.promise;
-    disposing = worker[Symbol.asyncDispose]();
+    let worked: 'active' | 'disposed' = 'active';
+    disposing = worker[Symbol.asyncDispose]().then(() => {
+      worked = 'disposed';
+    });
     assert.equal(
-      await Promise.race([
-        disposing.then(() => 'disposed'),
-        sleep(25).then(() => 'active'),
-      ]),
-      'active',
+      (await h.scheduled.getRun('owner', run.id)).status,
+      'dispatching',
     );
+    assert.equal(worked, 'active');
     release.resolve();
     await disposing;
     assert.equal((await h.scheduled.getRun('owner', run.id)).status, 'running');

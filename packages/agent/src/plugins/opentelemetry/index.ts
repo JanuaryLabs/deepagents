@@ -187,7 +187,7 @@ function turnTelemetry(
         !/^(?:experimental_)?on[A-Z]/.test(key)
       )
         return value;
-      return (event: unknown) =>
+      return (event: unknown): unknown =>
         Reflect.apply(value, target, [withoutContent(event)]);
     },
   });
@@ -195,7 +195,7 @@ function turnTelemetry(
 
 function withoutContent(event: unknown): unknown {
   if (typeof event !== 'object' || event === null) return event;
-  return Object.assign(Object.create(Object.getPrototypeOf(event)), event, {
+  return Object.assign(Object.create(Reflect.getPrototypeOf(event)), event, {
     recordInputs: false,
     recordOutputs: false,
   });

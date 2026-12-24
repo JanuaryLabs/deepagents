@@ -8,10 +8,10 @@ import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
@@ -188,7 +188,7 @@ test('child activity flows from worker operations through owner events and durab
           instructions: [],
           model: new MockLanguageModelV4({
             doStream: async ({ abortSignal }) => {
-              await sleep(30_000, undefined, { signal: abortSignal });
+              await once(new EventEmitter(), 'never', { signal: abortSignal });
               return response(text('should be interrupted'));
             },
           }),
@@ -292,9 +292,8 @@ test('child activity flows from worker operations through owner events and durab
         conversation,
         userTurn(crypto.randomUUID(), 'run operation'),
       );
-      for await (const chunk of turn.stream) {
-        assert.ok(chunk.type);
-      }
+      const chunks = await Array.fromAsync(turn.stream);
+      assert.ok(chunks.every(({ type }) => type.length > 0));
       await waitFor(
         async () =>
           assert.equal(await queue.getTurnActivity(conversation), 'idle'),
@@ -333,7 +332,7 @@ test('child activity flows from worker operations through owner events and durab
       return found;
     };
     const state = async (path: string, expected: ChildProgress['state']) =>
-      waitFor(async () => assert.equal((await child(path))?.state, expected), {
+      waitFor(async () => assert.equal((await child(path)).state, expected), {
         signal: t.signal,
       });
 
@@ -341,7 +340,9 @@ test('child activity flows from worker operations through owner events and durab
     await state('/root/research', 'completed');
     const research = await child('/root/research');
     assert.equal(research.activities.spawn?.actorPath, '/root');
-    assert.equal(research.activities.completion?.outcome, 'completed');
+    const { completion } = research.activities;
+    assert.ok(completion);
+    assert.equal(completion.outcome, 'completed');
     const resultMail = await mailboxStore.drain(project);
     assert.deepEqual(
       resultMail.map((mail) => [mail.type, mail.content]),
@@ -352,7 +353,7 @@ test('child activity flows from worker operations through owner events and durab
       target: 'research',
       message: 'private message content',
     });
-    assert.equal((await child('/root/research'))?.state, 'completed');
+    assert.equal((await child('/root/research')).state, 'completed');
     const firstMessage = (await child('/root/research')).activities.message;
     assert.ok(firstMessage);
     await run('send_message', {
@@ -368,8 +369,7 @@ test('child activity flows from worker operations through owner events and durab
       ).map((mail) => mail.type),
       ['MESSAGE', 'MESSAGE'],
     );
-    assert.ok(research.activities.completion);
-    const firstCompletion = research.activities.completion.id;
+    const firstCompletion = completion.id;
     await run('followup_task', {
       target: 'research',
       message: 'private followup content',
@@ -427,22 +427,27 @@ test('child activity flows from worker operations through owner events and durab
     await waitFor(
       () => {
         const childEvents = ownerReceived.filter(
-          (event) => event.type === 'change' && event.child,
+          (event) => event.type === 'change' && event.child !== undefined,
         );
-        for (const kind of [
+        const kinds = [
           'spawn',
           'message',
           'followup',
           'interrupt',
           'completion',
-        ] as const) {
-          assert.ok(
-            childEvents.some(
-              (event) =>
-                event.type === 'change' && event.child?.activities[kind],
-            ),
-          );
-        }
+        ] as const;
+        assert.deepEqual(
+          kinds.filter(
+            (kind) =>
+              !childEvents.some(
+                (event) =>
+                  event.type === 'change' &&
+                  event.child?.activities[kind] !== undefined,
+              ),
+          ),
+          [],
+          'every kind of activity reached the owner',
+        );
         assert.ok(
           childEvents.some(
             (event) =>
@@ -450,7 +455,9 @@ test('child activity flows from worker operations through owner events and durab
           ),
         );
         assert.ok(
-          otherEvents.some((event) => event.type === 'change' && event.child),
+          otherEvents.some(
+            (event) => event.type === 'change' && event.child !== undefined,
+          ),
         );
       },
       { signal: t.signal },
@@ -467,12 +474,17 @@ test('child activity flows from worker operations through owner events and durab
         (event) => event.child?.activities.message?.id === secondMessage.id,
       ),
     );
-    for (const event of ownerReceived)
-      if (event.type === 'change' && event.child)
-        assert.notEqual(event.child.treeId, otherProject.chatId);
-    for (const event of otherEvents)
-      if (event.type === 'change' && event.child)
-        assert.equal(event.child.treeId, otherProject.chatId);
+    const childTrees = (events: typeof ownerReceived) =>
+      events.flatMap((event) =>
+        event.type === 'change' && event.child !== undefined
+          ? [event.child.treeId]
+          : [],
+      );
+    assert.ok(!childTrees(ownerReceived).includes(otherProject.chatId));
+    assert.deepEqual(
+      [...new Set(childTrees(otherEvents))],
+      [otherProject.chatId],
+    );
     assert.equal(JSON.stringify(ownerReceived).includes('private'), false);
     assert.equal((await snapshot()).length, 4);
     assert.equal((await snapshot(secondProject)).length, 1);

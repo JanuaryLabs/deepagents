@@ -97,7 +97,8 @@ test("a child's FINAL_ANSWER reaches its parent's wait_agent on a PostgreSQL sta
       { chatId: randomUUID(), userId: 'user-1' },
       userTurn(randomUUID(), 'Research it'),
     );
-    for await (const chunk of turn.stream) assert.ok(chunk.type);
+    const chunks = await Array.fromAsync(turn.stream);
+    assert.ok(chunks.every(({ type }) => type.length > 0));
   }
 
   const afterWait = JSON.stringify(rootModel.doStreamCalls[2]?.prompt);

@@ -258,7 +258,7 @@ test('the turns of one chat borrow one sandbox, which stays open between turns, 
           const backend = await environment.open(chat);
           created++;
           open++;
-          const { close } = backend;
+          const close = backend.close.bind(backend);
           const closed = async () => {
             open--;
             await close();

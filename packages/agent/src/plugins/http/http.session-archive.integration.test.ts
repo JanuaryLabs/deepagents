@@ -1,4 +1,5 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
+import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
@@ -244,10 +245,11 @@ function unarchive(app: Hono<HttpEnv>, sessionId: string, userId = 'user-1') {
 
 async function answer(response: Response) {
   const text = await response.text();
+  const body: unknown = text === '' ? null : JSON.parse(text);
   return {
     status: response.status,
     cacheControl: response.headers.get('cache-control'),
-    body: text === '' ? null : JSON.parse(text),
+    body,
   };
 }
 
@@ -299,11 +301,8 @@ function answerOrHold(
   const text = lastUserText(prompt);
   if (text !== 'hold') return Promise.resolve(textResult(`done:${text}`));
   onHold();
-  return new Promise<never>((_resolve, reject) => {
-    abortSignal?.addEventListener('abort', () => reject(abortSignal.reason), {
-      once: true,
-    });
-  });
+  assert.ok(abortSignal, 'the model call carries an abort signal');
+  return untilAborted(new Promise<never>(() => {}), abortSignal);
 }
 
 function holdingModel() {
@@ -366,7 +365,7 @@ async function storedArchivedAt(storage: AgentStorage, chatId: string) {
 
 /** The next `count` lifecycle changes of the owner events, sorted by id. */
 async function nextLifecycle(
-  events: AsyncGenerator<Record<string, unknown>>,
+  events: AsyncGenerator<Record<string, unknown>, undefined>,
   count: number,
 ) {
   const lifecycle: Record<string, unknown>[] = [];
@@ -607,16 +606,15 @@ void describe.each(storages, ({ name, open }) =>
           if (workerModel.doStreamCalls.length !== 2) {
             return textResult('worker done');
           }
-          return new Promise<never>((_resolve, reject) => {
-            abortSignal?.addEventListener(
-              'abort',
-              () => {
-                aborted = true;
-                reject(abortSignal.reason);
-              },
-              { once: true },
+          assert.ok(abortSignal, 'the model call carries an abort signal');
+          try {
+            return await untilAborted(
+              new Promise<never>(() => {}),
+              abortSignal,
             );
-          });
+          } finally {
+            aborted = true;
+          }
         },
       });
       const { app, runtime } = await serveAgent(

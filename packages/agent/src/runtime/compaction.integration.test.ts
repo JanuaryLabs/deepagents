@@ -225,12 +225,12 @@ async function infrastructure(
       clock,
     })),
     /** Enqueues a user message, runs its turn, and reads the turn's stream to its end. */
-    async send(
+    send: async (
       host: AgentHost,
       text: string,
       trigger: 'submit-message' | 'regenerate-message' = 'submit-message',
       id: string = crypto.randomUUID(),
-    ) {
+    ) => {
       const turn = await host.enqueue(conversation, {
         message: { id, role: 'user', parts: [{ type: 'text', text }] },
         trigger,
@@ -265,6 +265,10 @@ function declaration(
 /** Codex's `<turn_aborted>` marker, recorded after a cancelled running turn. */
 const TURN_ABORTED =
   '<turn_aborted>\nThe user interrupted the previous turn on purpose. Any running unified exec processes may still be running in the background. If any tools/commands were aborted, they may have partially executed.\n</turn_aborted>';
+
+function lastCount(counts: readonly number[]): number {
+  return counts.at(-1) ?? assert.fail('no request was counted');
+}
 
 const conversation = {
   chatId: '48aca921-341e-4c09-839c-954c1134616b',
@@ -422,7 +426,8 @@ test('measured input survives restart and checkpoint restore without double coun
   await resumed.work();
   const compacted = await send(resumed, 'x'.repeat(6_000));
   assert.equal(compacted.status?.status, 'completed');
-  const second = snapshots.at(-1)!;
+  const second = snapshots.at(-1);
+  assert.ok(second);
   assert.equal(
     second.tokens,
     10_800 + estimateTokens(second.messages.slice(first.prefixLength)),
@@ -449,7 +454,8 @@ test('measured input survives restart and checkpoint restore without double coun
   const next = await send(resumed, 'Continue.');
   assert.equal(next.status?.status, 'completed');
   assert.equal(compactionEvents(next.chunks)[0]?.status, 'restored');
-  const third = snapshots.at(-1)!;
+  const third = snapshots.at(-1);
+  assert.ok(third);
   assert.equal(
     third.tokens,
     10_800 + estimateTokens(third.messages.slice(after.prefixLength)),
@@ -460,8 +466,10 @@ test('measured input survives restart and checkpoint restore without double coun
     (await send(resumed, 'Use my counter.')).status?.status,
     'completed',
   );
+  const explicit = snapshots.at(-1);
+  assert.ok(explicit);
   assert.ok(
-    snapshots.at(-1)!.tokens < 8_000,
+    explicit.tokens < 8_000,
     'explicit counter takes precedence over measured input',
   );
 });
@@ -549,7 +557,8 @@ test('each tool step uses its own input usage and the final step seeds the next 
     'uses the final step, never summed usage',
   );
   assert.equal((await send(host, 'Continue.')).status?.status, 'completed');
-  const next = snapshots.at(-1)!;
+  const next = snapshots.at(-1);
+  assert.ok(next);
   assert.equal(
     next.tokens,
     2_000 + estimateTokens(next.messages.slice(baseline.prefixLength)),
@@ -607,7 +616,7 @@ test('input usage resets for changed requests, rewinds and malformed persisted d
   const firstId = crypto.randomUUID();
   await send(host, 'Initial message.', 'submit-message', firstId);
   await send(host, 'Unchanged request.');
-  assert.ok(counts.at(-1)! >= 10_800);
+  assert.ok(lastCount(counts) >= 10_800);
   for (const change of [
     'description',
     'schema',
@@ -646,12 +655,12 @@ test('input usage resets for changed requests, rewinds and malformed persisted d
         : await send(host, `After ${change}.`);
     assert.equal(result.status?.status, 'completed');
     assert.ok(
-      counts.at(-1)! < 10_800,
+      lastCount(counts) < 10_800,
       `${change} must invalidate measured usage`,
     );
     await send(host, 'Same request again.');
     assert.ok(
-      counts.at(-1)! >= 10_800,
+      lastCount(counts) >= 10_800,
       `${change} establishes a new valid baseline`,
     );
   }
@@ -711,7 +720,7 @@ test('missing, invalid and native-compaction usage cannot seed a prompt baseline
       true,
     );
     await send(host, 'Use the fallback.');
-    assert.ok(counts.at(-1)! < 10_800);
+    assert.ok(lastCount(counts) < 10_800);
   }
   reported = {
     inputTokens: {
@@ -730,7 +739,7 @@ test('missing, invalid and native-compaction usage cannot seed a prompt baseline
   };
   await send(host, 'Aggregated native usage.');
   await send(host, 'Do not use aggregate billing as occupancy.');
-  assert.ok(counts.at(-1)! < 10_800);
+  assert.ok(lastCount(counts) < 10_800);
   reported = {
     ...usage,
     inputTokens: {
@@ -859,7 +868,7 @@ void test.each(['instructions', 'tools'] as const, (kind) =>
 
 test('cache retention follows observed writes, not an uncached longer breakpoint', async () => {
   await using resources = new AsyncDisposableStack();
-  let now = Date.now();
+  let now = Date.UTC(2026, 0, 1);
   const { stack, send } = await infrastructure(resources, {
     Date: { now: () => now },
   });
@@ -963,7 +972,7 @@ test('cache retention follows observed writes, not an uncached longer breakpoint
 
 test('cache identity includes tool schemas across runtime restarts', async () => {
   await using resources = new AsyncDisposableStack();
-  let now = Date.now();
+  let now = Date.UTC(2026, 0, 1);
   const { stack, send } = await infrastructure(resources, {
     Date: { now: () => now },
   });
@@ -1032,7 +1041,7 @@ test('cache identity includes tool schemas across runtime restarts', async () =>
 
 test('cache writes remain warm across turns and expire in a fresh host without telemetry', async () => {
   await using resources = new AsyncDisposableStack();
-  let now = Date.now();
+  let now = Date.UTC(2026, 0, 1);
   const { store, stack, send } = await infrastructure(resources, {
     Date: { now: () => now },
   });
@@ -1118,7 +1127,11 @@ test('cache writes remain warm across turns and expire in a fresh host without t
     (await send(host, 'Prior findings. '.repeat(700))).status?.status,
     'completed',
   );
-  assert.deepEqual(ages, [undefined], 'first request has no cache baseline');
+  assert.deepEqual(
+    [...ages],
+    [undefined],
+    'first request has no cache baseline',
+  );
   const saved = (await store.getChat(conversation.chatId))?.metadata?.zukhruf;
   assert.partialDeepStrictEqual(saved, { promptCache: { startedAt: now } });
   now += retentionMs - 1;
@@ -1179,7 +1192,7 @@ test('cache writes remain warm across turns and expire in a fresh host without t
 
 test('cache retention follows the serialized provider policy and actual routed provider', async () => {
   await using resources = new AsyncDisposableStack();
-  let now = Date.now();
+  let now = Date.UTC(2026, 0, 1);
   const { store, stack, send } = await infrastructure(resources, {
     Date: { now: () => now },
   });
@@ -1488,7 +1501,7 @@ test('cache retention follows the serialized provider policy and actual routed p
 
 test('cache evidence becomes unknown after absent usage, clock rollback, model changes, and rewinds', async () => {
   await using resources = new AsyncDisposableStack();
-  let now = Date.now();
+  let now = Date.UTC(2026, 0, 1);
   const { store, stack, send } = await infrastructure(resources, {
     Date: { now: () => now },
   });
@@ -1652,7 +1665,8 @@ void test.each(
         assert.ok(event.tokens.after < event.tokens.before);
         assert.ok(event.tokens.after <= 6_000);
         assert.ok(event.replacedRange.end > event.replacedRange.start);
-        assert.ok(event.usage);
+        assert.equal(typeof event.usage, 'object');
+        assert.notEqual(event.usage, null);
         assert.ok(events.indexOf(start) < events.indexOf(event));
       }
       const replay = await host.observe(conversation).resume();
@@ -1861,8 +1875,8 @@ test('compaction reports a checkpoint write failure without claiming completion'
         const next = update(current);
         const metadata = next?.metadata?.zukhruf;
         if (
-          metadata &&
           typeof metadata === 'object' &&
+          metadata !== null &&
           'compaction' in metadata
         ) {
           throw new Error('checkpoint write failed');
@@ -2071,7 +2085,7 @@ test('approval continuation reuses the checkpoint and executes the approved tool
     trigger: 'submit-message',
   });
   const ran = queue.runNext();
-  for await (const chunk of continued.stream) chunk;
+  await Array.fromAsync(continued.stream);
   await ran;
   assert.equal(
     (await host.observe(conversation).status(continued.id))?.status,
@@ -2143,9 +2157,9 @@ test('cancellation aborts summarization before any checkpoint or main model call
   );
   await waitFor(
     async () => {
-      const [interrupted, marker] = (
-        await host.observe(conversation).engine.getMessages()
-      ).slice(-2);
+      const messages = await host.observe(conversation).engine.getMessages();
+      const interrupted = messages.at(-2);
+      const marker = messages.at(-1);
       assert.deepEqual(
         {
           compaction: interrupted?.parts.flatMap((part) =>

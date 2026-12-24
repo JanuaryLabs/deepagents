@@ -238,9 +238,10 @@ function turnEnded(
           .observe({ chatId: sessionId, userId: 'user-1' })
           .status(turnId)
       )?.status;
+      const reached = status ?? 'missing';
       assert.ok(
-        status !== undefined && !['queued', 'running'].includes(status),
-        `turn ${status}`,
+        !['missing', 'queued', 'running'].includes(reached),
+        `turn ${reached}`,
       );
     },
     { signal },

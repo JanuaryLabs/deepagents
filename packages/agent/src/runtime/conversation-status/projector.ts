@@ -251,12 +251,12 @@ export class ConversationStatusProjector {
       await events.return?.();
       throw error;
     }
+    const deliveries: AsyncIterable<unknown[]> = events;
     const detach = () => this.#detachRemote();
     return {
       async *[Symbol.asyncIterator]() {
         try {
-          for await (const args of events) {
-            const [delivery]: unknown[] = args;
+          for await (const [delivery] of deliveries) {
             if (!(delivery instanceof ProjectorEventDelivery)) continue;
             const { event } = delivery;
             if (event.type === 'error') throw event.error;

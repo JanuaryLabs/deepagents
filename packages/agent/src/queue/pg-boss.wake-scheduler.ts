@@ -84,7 +84,7 @@ export class PgBossWakeScheduler<T extends object> extends WakeScheduler<T> {
 
     const existing = (
       await this.#boss.findJobs<T>(this.#queue, { id: wake.id })
-    )[0];
+    ).at(0);
     if (!existing) {
       const retried = await this.#boss.sendAfter(
         this.#queue,
@@ -118,7 +118,7 @@ export class PgBossWakeScheduler<T extends object> extends WakeScheduler<T> {
   ): Promise<AsyncDisposable> {
     const workerId = await this.#boss.work<
       T,
-      void,
+      undefined,
       { includeMetadata: true; pollingIntervalSeconds: number }
     >(
       this.#queue,

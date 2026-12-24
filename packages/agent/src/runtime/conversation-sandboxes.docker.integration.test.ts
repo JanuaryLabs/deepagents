@@ -46,7 +46,9 @@ function bashEachTurn(...commands: string[]) {
     doStream: async ({ prompt }) => {
       if (prompt.at(-1)?.role === 'tool') return textResult('done');
       const command = pending.shift();
-      assert.ok(command, 'the test scripts a command for every turn');
+      if (command === undefined) {
+        assert.fail('the test scripts a command for every turn');
+      }
       return toolCallResult({
         toolCallId: crypto.randomUUID(),
         toolName: 'bash',
@@ -84,8 +86,11 @@ async function chatContainers(namespace: string) {
 
 /** The one container of the namespace's chat, found by its labels. */
 async function chatContainer(namespace: string) {
-  const [summary, ...others] = await chatContainers(namespace);
-  assert.ok(summary?.Id, 'the chat has a container');
+  const containers = await chatContainers(namespace);
+  const summary = containers.at(0);
+  const others = containers.slice(1);
+  assert.ok(summary, 'the chat has a container');
+  assert.notEqual(summary.Id, '');
   assert.deepStrictEqual(others, [], 'the chat has one container');
   const found = await (await testbed.client()).containers.find(summary.Id);
   assert.ok(found, `container ${summary.Id} exists`);
@@ -96,7 +101,6 @@ async function chatContainer(namespace: string) {
 async function removeNamespace(namespace: string): Promise<void> {
   const client = await testbed.client();
   for (const { Id } of await chatContainers(namespace)) {
-    if (Id === undefined) continue;
     const container = await client.containers.find(Id);
     // Unpausing a running container fails with Docker's generic 500, so the
     // container's own state decides.
@@ -305,7 +309,7 @@ async function chatRuntime(
       clock: globalThis,
     })),
   );
-  const [plugins] = hosts;
+  const plugins = hosts.at(0);
   assert.ok(plugins);
   return { runtime, plugins };
 }
@@ -367,7 +371,8 @@ test('a caller whose check of the removed container ends after another caller cl
         const sandbox = await environment.open(chat);
         const removable = !containerRemoved;
         const released: PromiseWithResolvers<void> = Promise.withResolvers();
-        const { resume, close } = sandbox;
+        const resume = sandbox.resume.bind(sandbox);
+        const close = sandbox.close.bind(sandbox);
         let checks = 0;
         const closed = async () => {
           await close();

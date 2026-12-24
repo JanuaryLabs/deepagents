@@ -4,7 +4,7 @@ import { z } from 'zod';
 /** The owner events of a GET /events response, one per SSE data frame, until the stream ends. */
 export async function* ownerEvents(
   response: Response,
-): AsyncGenerator<Record<string, unknown>> {
+): AsyncGenerator<Record<string, unknown>, undefined> {
   assert.ok(response.body);
   let buffered = '';
   for await (const chunk of response.body.pipeThrough(
@@ -21,4 +21,5 @@ export async function* ownerEvents(
       }
     }
   }
+  return undefined;
 }

@@ -153,26 +153,26 @@ export class AgentTurnExecutor {
       return;
     }
 
-    let parked = false;
+    const turnState = { parked: false };
     await this.#mailbox.beginTurn(turn);
     try {
       const end = await this.#executeTurn(turn, {
         ...context,
         park: async () => {
-          parked = true;
+          turnState.parked = true;
           await context.park();
           // A parked turn never settles through the queue, so its
           // "waiting on approval" status is published here.
           await this.#publishConversationStatus(turn);
         },
       });
-      if (!parked) {
+      if (!turnState.parked) {
         await (end === 'empty-wake'
           ? this.#settlement.completeEmptyWake(turn)
           : this.#settlement.complete(turn));
       }
     } finally {
-      await this.#mailbox.endTurn(turn, { parked });
+      await this.#mailbox.endTurn(turn, turnState);
     }
   }
 
@@ -442,10 +442,7 @@ export class AgentTurnExecutor {
     if (status === 'queued' || status === 'running') return false;
     if (status === undefined || turn.kind === 'mailbox') return true;
 
-    if (
-      turn.kind === 'recovery' ||
-      (turn.kind === 'message' && turn.message.role === 'assistant')
-    ) {
+    if (turn.kind === 'recovery' || turn.message.role === 'assistant') {
       await this.#reconcileTerminalContinuation(turn);
     }
 

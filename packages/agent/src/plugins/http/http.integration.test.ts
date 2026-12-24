@@ -2,6 +2,7 @@ import { type Clock, createClock } from '@sinonjs/fake-timers';
 import { test } from '@zukhruf/parameterized-test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
+import { getTestContext } from 'node:test';
 import { z } from 'zod';
 
 import type {
@@ -17,7 +18,7 @@ import {
 import type { StreamPart } from '@deepagents/context';
 import { ZUKHRUF_SESSION_ID_HEADER } from '@deepagents/sessions';
 
-import { TestLocal } from '../../testing/test-local.fixture.ts';
+import { TestLocal } from '../../testing/per-test-local.fixture.ts';
 
 type TestRuntime = Parameters<typeof http>[0];
 
@@ -27,11 +28,11 @@ type TestRuntime = Parameters<typeof http>[0];
 // test's tick also fired the heartbeat of each events stream open beside it, a
 // frame that the other events tests parse as JSON (#6864). The timers are
 // replaced once here: a timer set in a test that has a clock runs on that
-// clock, every other on the real timers, and a clear goes to the timers that
-// made the timer.
+// clock, every other on the real timers, and a clear goes to the timers that made the
+// timer: the calling test's clock, or the real ones.
 const clocks = new TestLocal<Clock>();
 type FakeTimer = ReturnType<Clock['setTimeout']>;
-const owners = new Map<unknown, Clock>();
+const fakeTimers = new Set<unknown>();
 const realTimers = { setTimeout, clearTimeout, setInterval, clearInterval };
 function onTestClock(name: 'setTimeout' | 'setInterval') {
   return (
@@ -39,37 +40,50 @@ function onTestClock(name: 'setTimeout' | 'setInterval') {
     delay?: number,
     ...args: unknown[]
   ) => {
-    const clock = clocks.get();
+    const clock = clocks.get(getTestContext());
     if (!clock) return realTimers[name](callback, delay, ...args);
     const timer = clock[name](callback, delay, ...args);
-    owners.set(timer, clock);
+    fakeTimers.add(timer);
     return timer;
   };
 }
 function isFakeTimer(timer: unknown): timer is FakeTimer {
-  return owners.has(timer);
+  return fakeTimers.has(timer);
 }
-function onOwner(name: 'clearTimeout' | 'clearInterval') {
+function onMaker(name: 'clearTimeout' | 'clearInterval') {
   return (timer?: NodeJS.Timeout | FakeTimer) => {
     if (!isFakeTimer(timer)) {
       realTimers[name](timer);
       return;
     }
-    owners.get(timer)?.[name](timer);
-    owners.delete(timer);
+    clocks.get(getTestContext())?.[name](timer);
+    fakeTimers.delete(timer);
   };
 }
 Object.assign(globalThis, {
   setTimeout: onTestClock('setTimeout'),
   setInterval: onTestClock('setInterval'),
-  clearTimeout: onOwner('clearTimeout'),
-  clearInterval: onOwner('clearInterval'),
+  clearTimeout: onMaker('clearTimeout'),
+  clearInterval: onMaker('clearInterval'),
 });
 
 /** Error bodies the HTTP plugin's error handler writes as `{ cause, error }`. */
 const errorBodySchema = z.looseObject({
   cause: z.looseObject({ code: z.string() }),
 });
+
+/** An owner event as GET /events writes it, with the fields these tests read. */
+const ownerEventSchema = z.looseObject({
+  type: z.string(),
+  resource: z.string().optional(),
+  id: z.string().optional(),
+  payload: z.string().optional(),
+});
+
+/** The owner event of one SSE data frame. */
+function eventIn(frame: string) {
+  return ownerEventSchema.parse(JSON.parse(frame.slice('data: '.length)));
+}
 
 /** The 202 body written for an accepted turn. */
 const acceptedBodySchema = z.looseObject({
@@ -572,7 +586,7 @@ test('POST /zukhruf/v1/session/:sessionId accepts Arabic, emoji, a subdivision f
   const app = createApp(
     createRuntime({
       async enqueue(_conversation, request) {
-        const [part] = request.message.parts;
+        const part = request.message.parts.at(0);
         if (part?.type === 'text') enqueued.push(part.text);
         return { id: 'turn-1', stream: new ReadableStream<StreamPart>() };
       },
@@ -995,7 +1009,8 @@ test('each advertised session action reaches its route', async () => {
     await (await app.request(mounted('/info'))).json(),
   );
   const href = (name: string) => {
-    const capability = capabilities[name];
+    const advertised: Partial<typeof capabilities> = capabilities;
+    const capability = advertised[name];
     assert.ok(capability, `capability "${name}" is advertised`);
     return capability.href;
   };
@@ -1066,9 +1081,8 @@ test('HTTP projections bind installed plugins behind the transport boundary', as
     create: () => ({ initialize: async () => reader }),
   };
   const noticesHttp = projectHttp(notices, (plugin) => {
-    const publicRoutes = new Hono<HttpEnv>().get('/notice-health', (context) =>
-      context.json({ ok: true }),
-    );
+    const publicRoutes = new Hono<HttpEnv>();
+    publicRoutes.get('/notice-health', (context) => context.json({ ok: true }));
     const authenticatedRoutes = new Hono<HttpEnv>();
     authenticatedRoutes.get('/notices', (context) =>
       context.json({ notice: plugin.read() }),
@@ -1220,13 +1234,12 @@ test('GET /zukhruf/v1/events multiplexes owner changes after every source is rea
     sourceSignals.every(({ aborted }) => aborted),
     true,
   );
-  const events = received
-    .trim()
-    .split('\n\n')
-    .map((frame) => JSON.parse(frame.slice('data: '.length)));
+  const events = received.trim().split('\n\n').map(eventIn);
   assert.deepEqual(events[0], { type: 'ready' });
   assert.deepEqual(
-    events.slice(1).toSorted((a, b) => a.resource.localeCompare(b.resource)),
+    events
+      .slice(1)
+      .toSorted((a, b) => (a.resource ?? '').localeCompare(b.resource ?? '')),
     [
       {
         type: 'change',
@@ -1255,10 +1268,7 @@ test('GET /zukhruf/v1/events publishes ready again after a source reconnects', a
   });
 
   const response = await createApp(runtime).request(mounted('/events'));
-  const events = (await response.text())
-    .trim()
-    .split('\n\n')
-    .map((frame) => JSON.parse(frame.slice('data: '.length)));
+  const events = (await response.text()).trim().split('\n\n').map(eventIn);
   assert.deepEqual(events, [{ type: 'ready' }, { type: 'ready' }]);
 });
 
@@ -1338,7 +1348,7 @@ test('GET /zukhruf/v1/events keeps concurrent source frames and heartbeats whole
     .filter((frame) => frame !== ': heartbeat')
     .map((frame) => {
       assert.ok(frame.startsWith('data: '), frame.slice(0, 80));
-      return JSON.parse(frame.slice('data: '.length));
+      return eventIn(frame);
     });
   assert.deepEqual(events[0], { type: 'ready' });
   assert.deepEqual(

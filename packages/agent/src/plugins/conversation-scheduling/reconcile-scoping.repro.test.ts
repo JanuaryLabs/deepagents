@@ -60,7 +60,7 @@ class RecordingWakeScheduler extends WakeScheduler<SchedulingWake> {
   }
 
   async deliver(wake: Wake<SchedulingWake>): Promise<void> {
-    const [handler] = this.#handlers;
+    const handler = [...this.#handlers].at(0);
     assert.ok(handler, 'expected a running wake consumer');
     await handler(wake);
   }
@@ -177,7 +177,9 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(schedulerA),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtimeA = await runtimeASetup.initialize(runtimeAStack);
@@ -201,7 +203,9 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(schedulerB),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtimeB = await runtimeBSetup.initialize(runtimeBStack);
@@ -220,8 +224,8 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
 
     const bWake = schedulerB.scheduled.at(-1);
     assert.ok(bWake, 'B should arm its cron');
-    const definitionId = bWake.data.definitionId;
-    assert.ok(definitionId, 'B cron wake should name its definition');
+    const definitionId = bWake.data.definitionId ?? '';
+    assert.notEqual(definitionId, '', 'B cron wake should name its definition');
     const before = cronDefinition(
       (await store.getChat(conversationB.chatId))?.metadata,
       definitionId,

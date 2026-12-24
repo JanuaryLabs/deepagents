@@ -724,7 +724,7 @@ test('host.sandbox attaches the configured root sandbox before the conversation 
     }),
   );
   await using ready = await runtime.initialize(stack);
-  const [host] = hosts;
+  const host = hosts.at(0);
   assert.ok(host);
 
   const sandbox = await host.sandbox({ chatId: 'c1', userId: 'u1' });

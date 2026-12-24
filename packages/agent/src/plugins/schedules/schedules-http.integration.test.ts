@@ -174,7 +174,8 @@ function request(
   const { user = OWNER, idempotencyKey, ...rest } = init;
   const headers = new Headers(rest.headers);
   headers.set(USER_HEADER, user);
-  if (rest.body) headers.set('content-type', 'application/json');
+  if (rest.body !== undefined && rest.body !== null)
+    headers.set('content-type', 'application/json');
   if (idempotencyKey !== undefined && idempotencyKey !== '')
     headers.set('idempotency-key', idempotencyKey);
   return app.request(path, { ...rest, headers });
@@ -279,12 +280,13 @@ async function createTask(
 
 function eventReader(response: Response) {
   assert.ok(response.body);
-  const reader = new StreamHarness().reader(response.body);
-  const decoder = new TextDecoder();
+  const reader = new StreamHarness().reader(
+    response.body.pipeThrough(new TextDecoderStream()),
+  );
   let buffered = '';
   return {
     async next(): Promise<OwnerEvent> {
-      while (true) {
+      for (;;) {
         const boundary = buffered.indexOf('\n\n');
         if (boundary >= 0) {
           const frame = buffered.slice(0, boundary);
@@ -298,7 +300,7 @@ function eventReader(response: Response) {
         }
         const { done, value } = await reader.read();
         assert.equal(done, false, 'event stream ended');
-        buffered += decoder.decode(value, { stream: true });
+        buffered += value;
       }
     },
     [Symbol.asyncDispose]: () => reader[Symbol.asyncDispose](),

@@ -117,8 +117,9 @@ test('a sandbox skill whose description holds an unquoted colon is listed for th
   );
   await Array.fromAsync(turn.stream);
 
-  assert.ok(prompts[0]);
-  const system = prompts[0]
+  const prompt = prompts.at(0);
+  assert.ok(prompt);
+  const system = prompt
     .flatMap((message) => (message.role === 'system' ? [message.content] : []))
     .join('\n');
   const [, catalog = ''] = system.split('### Available skills\n');

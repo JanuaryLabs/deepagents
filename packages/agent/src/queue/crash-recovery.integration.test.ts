@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { describe, it } from 'node:test';
+import { inspect } from 'node:util';
 import { PgBoss } from 'pg-boss';
 
 import {
@@ -70,10 +71,10 @@ async function waitForStatus(
   return waitFor(
     async () => {
       const status = await streamStore.getStreamStatus(id);
+      const reached = status ?? 'missing';
       assert.ok(
-        status && accept.includes(status),
-        `timed out waiting for ${accept.join('/')} on ${id} ` +
-          `(last: ${status})`,
+        accept.includes(reached),
+        `timed out waiting for ${accept.join('/')} on ${id} (last: ${reached})`,
       );
       return status;
     },
@@ -141,20 +142,20 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
       if (isProcessAlive(fixturePid)) process.kill(fixturePid, 'SIGKILL');
     });
 
-    for await (const line of output) {
-      if (line !== 'WORKER READY') continue;
-      owner.kill('SIGTERM');
-      await assert.rejects(subprocess, {
-        name: 'SubprocessError',
-        signalName: 'SIGTERM',
-      });
-      await waitFor(() => assert.equal(isProcessAlive(fixturePid), false), {
-        signal: t.signal,
-        interval: 100,
-      });
-      return;
+    let line = await output.next();
+    while (!line.done && line.value !== 'WORKER READY') {
+      line = await output.next();
     }
-    assert.fail('owner output ended before WORKER READY');
+    assert.ok(!line.done, 'owner output ended before WORKER READY');
+    owner.kill('SIGTERM');
+    await assert.rejects(subprocess, {
+      name: 'SubprocessError',
+      signalName: 'SIGTERM',
+    });
+    await waitFor(() => assert.equal(isProcessAlive(fixturePid), false), {
+      signal: t.signal,
+      interval: 100,
+    });
   });
 
   it('heartbeat lapse fails the job; the DLQ reconciler flips the stream and unblocks the chat', async (t) => {
@@ -211,12 +212,11 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
         await waitForStatus(streamStore, first.id, ['running'], t.signal);
       } catch (error) {
         child.kill('SIGKILL');
-        const result = await subprocess.catch((failure: unknown) => {
-          assert.ok(failure instanceof SubprocessError);
-          return failure;
-        });
+        const ended = await subprocess.catch((failure: unknown) => failure);
+        const stderr =
+          ended instanceof SubprocessError ? ended.stderr : inspect(ended);
         throw new Error(
-          `${Error.isError(error) ? error.message : String(error)}\nchild stderr:\n${result.stderr}`,
+          `${Error.isError(error) ? error.message : String(error)}\nchild stderr:\n${stderr}`,
           { cause: error },
         );
       }
@@ -230,7 +230,11 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
       await using worker = await runtime.work();
       await waitForStatus(streamStore, first.id, ['failed'], t.signal);
       const failed = await streamStore.getStream(first.id);
-      assert.ok(failed?.error, 'orphaned stream carries an error message');
+      assert.notEqual(
+        failed?.error ?? '',
+        '',
+        'orphaned stream carries an error message',
+      );
 
       const second = await runtime.enqueue(
         conversation,

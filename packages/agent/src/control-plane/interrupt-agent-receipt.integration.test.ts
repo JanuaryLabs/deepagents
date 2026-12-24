@@ -109,7 +109,8 @@ test("interrupt_agent records a queued child's own completion receipt as cancell
     conversation,
     userTurn(randomUUID(), 'run'),
   );
-  for await (const chunk of turn.stream) assert.ok(chunk.type);
+  const chunks = await Array.fromAsync(turn.stream);
+  assert.ok(chunks.every(({ type }) => type.length > 0));
 
   // The other child completes afterwards, so a receipt exists that is not the
   // interrupted child's own.
@@ -218,7 +219,8 @@ test("a crash after interrupt_agent's cancel admission keeps the queued child's 
     conversation,
     userTurn(randomUUID(), 'run'),
   );
-  for await (const chunk of turn.stream) assert.ok(chunk.type);
+  const chunks = await Array.fromAsync(turn.stream);
+  assert.ok(chunks.every(({ type }) => type.length > 0));
 
   await waitFor(
     async () => {

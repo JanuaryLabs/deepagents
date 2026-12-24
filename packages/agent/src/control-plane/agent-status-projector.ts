@@ -31,6 +31,16 @@ export interface AgentStatusProjectorOptions {
   approvals: ApprovalController;
 }
 
+/** The recorded error, or `missing` when the stream recorded none or an empty one. */
+function recordedError(
+  error: string | null | undefined,
+  missing: string,
+): string {
+  return error === undefined || error === null || error === ''
+    ? missing
+    : error;
+}
+
 /** Projects durable execution state into agent-facing status and terminal mail. */
 export class AgentStatusProjector {
   readonly #store: ContextStore;
@@ -128,7 +138,7 @@ export class AgentStatusProjector {
         : '';
     let content = text || 'Agent completed without a text response.';
     if (stream.status === 'failed') {
-      content = `Agent failed: ${stream.error || 'unknown error'}`;
+      content = `Agent failed: ${recordedError(stream.error, 'unknown error')}`;
     }
     const parent = await this.#directory.load({
       chatId: thread.parentChatId,
@@ -182,7 +192,9 @@ export class AgentStatusProjector {
               : null,
         };
       case 'failed':
-        return { errored: error || 'Agent turn failed.' };
+        return {
+          errored: recordedError(error, 'Agent turn failed.'),
+        };
       case 'cancelled':
         return 'interrupted';
       case 'queued':

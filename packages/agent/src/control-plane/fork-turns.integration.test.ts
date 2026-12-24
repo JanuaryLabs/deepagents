@@ -150,8 +150,8 @@ async function spawnAfter(options: {
   const parentHistory = await runtime
     .observe({ chatId: 'root-chat', userId: 'user-1' })
     .engine.getMessages();
-  const childTurn = queue.turns[0];
-  if (!childTurn) {
+  const childTurn = queue.turns.at(0);
+  if (childTurn === undefined) {
     assert.equal(options.expectSpawn, false, JSON.stringify(parentHistory));
     return {
       childPrompts,

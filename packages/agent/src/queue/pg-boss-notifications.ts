@@ -23,7 +23,9 @@ export async function pgBossNotifications<Value>(
   // The emitter carries raw payloads; values are parsed as they are read so
   // every yielded notification is typed by `parse` rather than by the emitter.
   const emitter = new EventEmitter();
-  const notifications = on(emitter, 'notification', { signal });
+  const notifications: AsyncIterable<unknown[]> = on(emitter, 'notification', {
+    signal,
+  });
   let ready = false;
   const handle = await listen(
     channel,
@@ -43,8 +45,7 @@ export async function pgBossNotifications<Value>(
   return {
     async *[Symbol.asyncIterator]() {
       try {
-        for await (const event of notifications) {
-          const [payload]: unknown[] = event;
+        for await (const [payload] of notifications) {
           if (payload === RESET) {
             yield { type: 'reset' };
           } else if (typeof payload === 'string') {

@@ -438,7 +438,7 @@ describe('zukhruf runtime — a lost child-agent continuation', () => {
         { interval: 20, signal: t.signal },
       );
     })();
-    const [child] = await children();
+    const child = (await children()).at(0);
     assert.ok(child);
     const childConversation = {
       chatId: child.chatId,

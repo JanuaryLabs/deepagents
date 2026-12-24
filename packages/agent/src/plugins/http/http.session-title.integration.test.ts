@@ -190,7 +190,9 @@ async function startSession(
 }
 
 /** The next owner event that carries a title. */
-async function nextTitle(events: AsyncGenerator<Record<string, unknown>>) {
+async function nextTitle(
+  events: AsyncGenerator<Record<string, unknown>, undefined>,
+) {
   for (;;) {
     const { value, done } = await events.next();
     assert.ok(!done);
@@ -473,7 +475,7 @@ test("GET /events never carries a sub-agent chat's title, while the root's renam
   const childId = await waitFor(
     async () => {
       const response = await app.request(`${MOUNT}/history`);
-      const [session] = z
+      const session = z
         .array(
           z.looseObject({
             children: z.array(
@@ -481,7 +483,8 @@ test("GET /events never carries a sub-agent chat's title, while the root's renam
             ),
           }),
         )
-        .parse(await response.json());
+        .parse(await response.json())
+        .at(0);
       assert.deepStrictEqual(
         session?.children.map(({ state }) => state),
         ['completed'],
@@ -507,12 +510,15 @@ test("GET /events never carries a sub-agent chat's title, while the root's renam
   const renamed = (await setTitle(app, sessionId, { title: 'Trip to Amman' }))
     .status;
   const seen: Record<string, unknown>[] = [];
-  for (;;) {
-    const { value, done } = await events.next();
-    assert.ok(!done);
-    seen.push(value);
-    if (value.title === 'Trip to Amman') break;
+  for await (const event of events) {
+    seen.push(event);
+    if (event.title === 'Trip to Amman') break;
   }
+  assert.equal(
+    seen.at(-1)?.title,
+    'Trip to Amman',
+    'the stream ended before the rename',
+  );
 
   assert.deepStrictEqual(
     {

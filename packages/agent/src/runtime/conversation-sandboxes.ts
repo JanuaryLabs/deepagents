@@ -30,7 +30,7 @@ export class ConversationSandboxes implements AsyncDisposable {
 
   constructor(options: {
     /** Whether a chat whose sandbox is gone may open it again. */
-    reopenable(chat: SandboxContext): Promise<boolean>;
+    reopenable: (chat: SandboxContext) => Promise<boolean>;
   }) {
     this.#reopenable = options.reopenable;
   }

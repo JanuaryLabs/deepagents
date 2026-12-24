@@ -201,7 +201,7 @@ export class PgBossTurnQueue extends TurnQueue {
       });
       queue = await boss.getQueue(settings.queue);
     }
-    if (!queue?.expireInSeconds) {
+    if (queue?.expireInSeconds === undefined || queue.expireInSeconds === 0) {
       throw new Error(`Queue "${settings.queue}" was not initialized`);
     }
     const { table, expireInSeconds } = queue;
@@ -381,7 +381,7 @@ export class PgBossTurnQueue extends TurnQueue {
           await this.#handBack(this.#queue, job.id);
           return;
         }
-        let parked = false;
+        const turnState = { parked: false };
         const localAbort = new AbortController();
         const active = this.#active.get(job.data.streamId) ?? new Set();
         active.add(localAbort);
@@ -395,7 +395,7 @@ export class PgBossTurnQueue extends TurnQueue {
             // resumeParked(). The worker's completion of a cancelled job is a
             // clean no-op (probe-verified).
             park: async () => {
-              parked = true;
+              turnState.parked = true;
               await this.#boss.cancel(this.#queue, job.id);
             },
           });
@@ -415,7 +415,7 @@ export class PgBossTurnQueue extends TurnQueue {
         // parked turn is skipped — it must stay `cancelled` for resumeParked to
         // revive it. A throwing handler is skipped too — the throw propagates to
         // pg-boss and the turn dead-letters.
-        if (!parked) {
+        if (!turnState.parked) {
           if (job.data.kind === 'recovery') {
             await this.resumeParked(job.data.chatId);
           }

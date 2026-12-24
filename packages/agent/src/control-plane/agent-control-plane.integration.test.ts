@@ -117,7 +117,7 @@ class OrphaningTurnQueue extends ControlledTurnQueue {
   async runNextFor(chatId: string): Promise<void> {
     const index = this.turns.findIndex((turn) => turn.chatId === chatId);
     assert.notEqual(index, -1, `expected a queued turn for ${chatId}`);
-    const [turn] = this.turns.splice(index, 1);
+    const turn = this.turns.splice(index, 1).at(0);
     assert.ok(turn);
     await this.deliver(turn, this.consumer);
   }
@@ -214,9 +214,9 @@ class SharedControlledTurnQueue extends TurnQueue {
   async runNextFor(chatId: string): Promise<void> {
     const index = this.#state.turns.findIndex((turn) => turn.chatId === chatId);
     assert.notEqual(index, -1, `expected a queued turn for ${chatId}`);
-    const [turn] = this.#state.turns.splice(index, 1);
+    const turn = this.#state.turns.splice(index, 1).at(0);
     assert.ok(turn);
-    const [consumer] = this.#consumers;
+    const consumer = [...this.#consumers].at(0);
     assert.ok(consumer, 'expected a running worker');
 
     const key = SharedControlledTurnQueue.#key(turn);
@@ -477,7 +477,7 @@ test('worker dispatches a child chat to the declaration named by its metadata', 
   ).at(-1);
   assert.equal(head?.role, 'assistant');
   assert.equal(
-    head?.parts.find((part) => part.type === 'text')?.text,
+    head.parts.find((part) => part.type === 'text')?.text,
     'child reply',
   );
 });
@@ -519,7 +519,7 @@ test('a terminal duplicate cannot replace a newer latest turn', async () => {
     userTurn('caller-turn-a', 'first'),
   );
   // The queue delivers at least once: the first turn's job comes back below.
-  const [firstJob] = queue.turns;
+  const firstJob = queue.turns.at(0);
   assert.ok(firstJob);
   await using _worker = await runtime.work();
   await queue.runNext();
@@ -613,7 +613,7 @@ test('spawn_agent queues an independent child turn and returns before it runs', 
   assert.equal(rootCalls, 2);
   assert.equal(childCalls.length, 0);
   assert.equal(queue.turns.length, 1);
-  const childTurn = queue.turns[0];
+  const childTurn = queue.turns.at(0);
   assert.ok(childTurn);
   assert.strictEqual(childTurn.kind, 'message');
   assert.notEqual(childTurn.chatId, 'root-chat');
@@ -625,14 +625,14 @@ test('spawn_agent queues an independent child turn and returns before it runs', 
 
   const childChat = await store.getChat(childTurn.chatId);
   assert.equal(childChat?.metadata?.zukhrufTreeId, 'root-chat');
-  const childMetadata = threadMetadataSchema.parse(childChat?.metadata).zukhruf;
+  const childMetadata = threadMetadataSchema.parse(childChat.metadata).zukhruf;
   assert.equal(childMetadata.path, '/root/market_research');
   assert.equal(childMetadata.parentChatId, 'root-chat');
   assert.equal(childMetadata.declarationName, 'researcher');
   assert.equal(childMetadata.historyFork?.forkTurns, 'all');
-  assert.equal(childMetadata.historyFork?.parentChatId, 'root-chat');
-  assert.equal(typeof childMetadata.historyFork?.parentHeadMessageId, 'string');
-  assert.equal(childMetadata.historyFork?.sourceMessageIds?.length, 1);
+  assert.equal(childMetadata.historyFork.parentChatId, 'root-chat');
+  assert.equal(typeof childMetadata.historyFork.parentHeadMessageId, 'string');
+  assert.equal(childMetadata.historyFork.sourceMessageIds?.length, 1);
 
   await queue.runNext();
   assert.equal(childCalls.length, 1);
@@ -710,10 +710,9 @@ test('a completed child queues its final answer to the parent without waking it'
   await queue.runNext();
 
   assert.equal(queue.turns.length, 0, 'completion is queue-only');
-  const [completion] = await mailboxStore.drain({
-    chatId: 'root-chat',
-    userId: 'user-1',
-  });
+  const completion = (
+    await mailboxStore.drain({ chatId: 'root-chat', userId: 'user-1' })
+  ).at(0);
   assert.ok(completion);
   assert.equal(completion.type, 'FINAL_ANSWER');
   assert.equal(completion.author.chatId, 'child-chat');
@@ -1399,7 +1398,7 @@ test('a stale orphan retry cannot clear or supersede a successor turn', async ()
     child,
     userTurn('stale-orphan-turn', 'Produce the old result'),
   );
-  const staleTurn = queue.turns[0];
+  const staleTurn = queue.turns.at(0);
   assert.ok(staleTurn);
   await using _worker = await runtime.work();
   await assert.rejects(
@@ -1934,7 +1933,7 @@ test('a child cancelled while queued sends its parent no final answer, though a 
   const turn = userTurn('cancelled-before-start', 'Never start this');
   const cancelledTurn = await runtime.enqueue(conversation, turn);
   // A worker on another host fetched the job before the cancel removed it.
-  const [fetched] = queue.turns;
+  const fetched = queue.turns.at(0);
   assert.ok(fetched);
   await runtime.observe(conversation).cancel(cancelledTurn.id);
   queue.turns.push(fetched);
@@ -2825,7 +2824,7 @@ test('wait_agent is released by cross-runtime mail that reaches the next model s
   );
 });
 
-test('wait_agent reports a bounded timeout when no mail arrives', async (t) => {
+test('wait_agent reports a bounded timeout when no mail arrives', async () => {
   const store = new InMemoryContextStore();
   const streamStoreDatabase = installed(SqliteStreamStore.declaration);
   const streamStore = new SqliteStreamStore(streamStoreDatabase);
@@ -2838,15 +2837,6 @@ test('wait_agent reports a bounded timeout when no mail arrives', async (t) => {
     mailboxStoreDatabase.close();
   });
 
-  const realNow = Date.now.bind(Date);
-  let advanceWaitClock = false;
-  let clock = realNow();
-  t.mock.method(Date, 'now', () => {
-    if (!advanceWaitClock) return realNow();
-    clock += 10_000;
-    return clock;
-  });
-
   const prompts: unknown[] = [];
   let calls = 0;
   const model = new MockLanguageModelV4({
@@ -2854,12 +2844,10 @@ test('wait_agent reports a bounded timeout when no mail arrives', async (t) => {
       prompts.push(prompt);
       calls++;
       if (calls === 1) {
-        advanceWaitClock = true;
         return toolCallResponse('wait_agent', 'wait-until-timeout', {
           timeout_ms: 10_000,
         });
       }
-      advanceWaitClock = false;
       return textResult('continued after timeout');
     },
   });
@@ -4000,13 +3988,13 @@ test('nested agents run independently, consume sibling mail, and remain visible 
   await queue.runNext();
 
   const listed = JSON.stringify(rootPromptAfterList);
-  for (const path of [
-    '/root/planner',
-    '/root/planner/researcher',
-    '/root/reviewer',
-  ]) {
-    assert.match(listed, new RegExp(`"agent_name":"${path}"`));
-  }
+  assert.deepEqual(
+    ['/root/planner', '/root/planner/researcher', '/root/reviewer'].filter(
+      (path) => !listed.includes(`"agent_name":"${path}"`),
+    ),
+    [],
+    'every agent of the tree is listed',
+  );
   assert.match(listed, /"completed":"planner complete"/);
   assert.match(listed, /"completed":"researcher complete"/);
   assert.match(listed, /"completed":"reviewer complete"/);

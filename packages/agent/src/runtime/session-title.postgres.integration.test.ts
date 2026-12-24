@@ -5,7 +5,6 @@ import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { suite, test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 
 import {
@@ -88,6 +87,8 @@ suite('session titles on Postgres', () => {
     await using resources = new AsyncDisposableStack();
     const database = resources.use(await testPostgres.database());
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    const callAborted: PromiseWithResolvers<void> = Promise.withResolvers();
+    const finishCall: PromiseWithResolvers<void> = Promise.withResolvers();
     let settled = false;
     const titleModel = new MockLanguageModelV4({
       doGenerate: async ({ abortSignal }) => {
@@ -95,7 +96,8 @@ suite('session titles on Postgres', () => {
         await release.promise;
         // The call outlasts the host's dispose unless the dispose waits for it.
         if (!abortSignal.aborted) await once(abortSignal, 'abort');
-        await delay(250);
+        callAborted.resolve();
+        await finishCall.promise;
         settled = true;
         return titleResult('Passport renewal');
       },
@@ -115,7 +117,18 @@ suite('session titles on Postgres', () => {
     });
     await runtime.setSessionTitle(conversation, 'My passport');
     release.resolve();
-    await runtime[Symbol.asyncDispose]();
+    let disposed = false;
+    const disposing = runtime[Symbol.asyncDispose]().then(() => {
+      disposed = true;
+    });
+    try {
+      await untilAborted(callAborted.promise, t.signal);
+      await database.pool().query('SELECT 1');
+      assert.equal(disposed, false, 'the dispose waits while the call runs');
+    } finally {
+      finishCall.resolve();
+    }
+    await disposing;
     assert.equal(settled, true, 'disposing the host waits for its title call');
     const reader = await host(
       resources,

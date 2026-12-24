@@ -250,10 +250,11 @@ function deleteSession(
 
 async function answer(response: Response) {
   const text = await response.text();
+  const body: unknown = text === '' ? null : JSON.parse(text);
   return {
     status: response.status,
     cacheControl: response.headers.get('cache-control'),
-    body: text === '' ? null : JSON.parse(text),
+    body,
   };
 }
 
@@ -291,7 +292,6 @@ async function namespaceContainers(namespace: string, chatId?: string) {
 async function removeNamespace(namespace: string): Promise<void> {
   const client = await testbed.client();
   for (const { Id } of await namespaceContainers(namespace)) {
-    if (Id === undefined) continue;
     await (await client.containers.find(Id))?.remove({ force: true });
   }
 }
@@ -382,7 +382,7 @@ function stallingDiscovery(until?: () => Promise<void>) {
     open: async (chat) => {
       const sandbox = await virtual.open(chat);
       return new Proxy(sandbox, {
-        get: (target, property) => {
+        get: (target, property): unknown => {
           if (property === 'listDirectory') {
             return async () => {
               entered.resolve();
@@ -1034,22 +1034,21 @@ void describe.each(storages, ({ name, open }) =>
         {
           name: 'root',
           model: new MockLanguageModelV4({
-            doStream: ({ abortSignal }) =>
-              new Promise((_resolve, reject) => {
-                modelCalled.resolve();
-                abortSignal?.addEventListener(
-                  'abort',
-                  () => {
-                    statusAtAbort.resolve(
-                      turn.promise.then((turnId) =>
-                        storage.streams.store.getStreamStatus(turnId),
-                      ),
-                    );
-                    reject(abortSignal.reason);
-                  },
-                  { once: true },
-                );
-              }),
+            doStream: ({ abortSignal }) => {
+              modelCalled.resolve();
+              assert.ok(abortSignal, 'the model call carries an abort signal');
+              abortSignal.addEventListener(
+                'abort',
+                () =>
+                  statusAtAbort.resolve(
+                    turn.promise.then((turnId) =>
+                      storage.streams.store.getStreamStatus(turnId),
+                    ),
+                  ),
+                { once: true },
+              );
+              return untilAborted(new Promise<never>(() => {}), abortSignal);
+            },
           }),
           sandbox: defineSandbox(new VirtualSandboxEnvironment()),
         },
@@ -1629,7 +1628,7 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
         holderOpens += 1;
         const sandbox = await holderDocker.open(chat);
         return new Proxy(sandbox, {
-          get: (target, property) => {
+          get: (target, property): unknown => {
             if (property === 'resume' && holdResume) {
               return async () => {
                 resumeHeld.resolve();

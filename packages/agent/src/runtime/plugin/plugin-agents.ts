@@ -58,9 +58,8 @@ export class PluginAgentComposition {
   ): void {
     if (declared.plugins === configured.plugins) return;
     if (
-      !declared.plugins ||
-      !configured.plugins ||
-      declared.plugins.length !== configured.plugins.length ||
+      configured.plugins === undefined ||
+      declared.plugins?.length !== configured.plugins.length ||
       declared.plugins.some(
         (definition, index) => configured.plugins?.[index] !== definition,
       )

@@ -366,12 +366,12 @@ test('the turn routes answer 400 for an id that is not a turn id, one defect at 
     `wrong-prefix:${scope}:${turn}`,
   ];
 
+  const ask = async (path: string, init?: RequestInit) =>
+    app.request(`${MOUNT}/session/${sessionId}/turn/${path}`, init);
   const answers = await Promise.all(
     nearMisses.flatMap((id) => [
-      app.request(`${MOUNT}/session/${sessionId}/turn/${id}`),
-      app.request(`${MOUNT}/session/${sessionId}/turn/${id}/cancel`, {
-        method: 'POST',
-      }),
+      ask(id),
+      ask(`${id}/cancel`, { method: 'POST' }),
     ]),
   );
 

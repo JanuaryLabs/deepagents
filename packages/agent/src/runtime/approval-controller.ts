@@ -30,6 +30,20 @@ export interface ApprovalControllerOptions {
 
 type ApprovalToolPart = DynamicToolUIPart | ToolUIPart;
 
+/** The answer a stored part records. A part without one is neither denied nor approved. */
+function recordedAnswer(
+  part: ApprovalToolPart,
+): 'approved' | 'denied' | 'missing' {
+  switch (part.approval?.approved) {
+    case true:
+      return 'approved';
+    case false:
+      return 'denied';
+    case undefined:
+      return 'missing';
+  }
+}
+
 /** Durable approval-response and continuation state machine. */
 export class ApprovalController {
   readonly #store: ContextStore;
@@ -65,7 +79,7 @@ export class ApprovalController {
         if (!isToolUIPart(part) || part.state !== 'approval-responded') {
           return part;
         }
-        if (part.approval.approved === false) {
+        if (recordedAnswer(part) === 'denied') {
           const denied: ApprovalToolPart = {
             ...part,
             state: 'output-denied',
@@ -144,12 +158,14 @@ export class ApprovalController {
       (part): part is ApprovalToolPart =>
         isToolUIPart(part) &&
         part.state === 'approval-responded' &&
-        part.approval.approved === true,
+        recordedAnswer(part) === 'approved',
     );
+    // The stored part may name a tool the agent no longer declares.
+    const registered: Partial<ZukhrufToolSet> = tools;
     const retryable =
       approved.length > 0 &&
       approved.every((part) => {
-        const tool = tools[getToolName(part)];
+        const tool = registered[getToolName(part)];
         return (
           tool?.recovery === 'idempotent' && typeof tool.execute === 'function'
         );

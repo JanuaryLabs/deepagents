@@ -4,7 +4,6 @@ import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
 
 import { PgBossWakeScheduler, type Wake } from '@deepagents/agent';
@@ -38,7 +37,10 @@ test('PgBossWakeScheduler delivers opaque data at or after its due time', async 
       runAt,
       data: { value: 'opaque' },
     };
-    const delivered = Promise.withResolvers<Wake<{ value: string }>>();
+    const delivered = Promise.withResolvers<{
+      wake: Wake<{ value: string }>;
+      lateMs: number;
+    }>();
     const otherTreeDeliveries: Wake<{ value: string }>[] = [];
 
     await scheduler.schedule(wake);
@@ -48,21 +50,16 @@ test('PgBossWakeScheduler delivers opaque data at or after its due time', async 
       },
     );
     await using _consumer = await scheduler.consume(async (received) => {
-      delivered.resolve(received);
+      delivered.resolve({
+        wake: received,
+        lateMs: Date.now() - runAt.getTime(),
+      });
     });
 
-    assert.equal(
-      await Promise.race([
-        delivered.promise.then(() => true),
-        sleep(200).then(() => false),
-      ]),
-      false,
-      'future wake is not delivered early',
-    );
     const received = await untilAborted(delivered.promise, t.signal);
-    assert.deepEqual(received, wake);
+    assert.deepEqual(received.wake, wake);
     assert.deepEqual(otherTreeDeliveries, []);
-    assert.ok(Date.now() >= runAt.getTime());
+    assert.ok(received.lateMs >= 0, 'future wake is not delivered early');
   } finally {
     await boss.stop({ graceful: false });
     await database.close();
@@ -99,9 +96,14 @@ async function pgliteHarness() {
 function dueWake(value: string): Wake<{ value: string }> {
   return {
     id: crypto.randomUUID(),
-    runAt: new Date(),
+    runAt: new Date(Date.now() - 1_000),
     data: { value },
   };
+}
+
+/** A wake due after `ms`: once it is delivered, its consumer has claimed what was due before. */
+function laterWake(value: string, ms: number): Wake<{ value: string }> {
+  return { ...dueWake(value), runAt: new Date(Date.now() + ms) };
 }
 
 async function waitForCount(
@@ -140,21 +142,30 @@ test('PgBossWakeScheduler deduplicates equal wakes and rejects conflicting id re
       ),
     { signal: t.signal, interval: 25 },
   );
-  await sleep(700);
-  assert.deepEqual(seen, [wake]);
+  const later = laterWake('later', 700);
+  await h.scheduler.schedule(later);
+  await waitFor(() => assert.ok(seen.some(({ id }) => id === later.id)), {
+    signal: t.signal,
+    interval: 25,
+  });
+  assert.deepEqual(seen, [wake, later]);
 });
 
-test('PgBossWakeScheduler cancels a wake before it is claimed', async () => {
+test('PgBossWakeScheduler cancels a wake before it is claimed', async (t) => {
   await using h = await pgliteHarness();
   const wake = { ...dueWake('cancelled'), runAt: new Date(Date.now() + 300) };
   await h.scheduler.schedule(wake);
   await h.scheduler.cancel(wake.id);
-  let delivered = false;
-  await using _consumer = await h.scheduler.consume(async () => {
-    delivered = true;
+  const delivered: string[] = [];
+  await using _consumer = await h.scheduler.consume(async ({ data }) => {
+    delivered.push(data.value);
   });
-  await sleep(1_100);
-  assert.equal(delivered, false);
+  await h.scheduler.schedule(laterWake('later', 1_100));
+  await waitFor(() => assert.ok(delivered.includes('later')), {
+    signal: t.signal,
+    interval: 25,
+  });
+  assert.deepEqual(delivered, ['later']);
   await h.scheduler.cancel(wake.id);
 });
 
@@ -187,8 +198,12 @@ test('PgBossWakeScheduler cancellation after claim permits one handler but no re
   await h.scheduler.cancel(wake.id);
   release.resolve();
   await waitForCount(t, attempts, 1, 'claimed handler runs once');
-  await sleep(1_100);
-  assert.deepEqual(attempts, ['claim-race']);
+  await h.scheduler.schedule(laterWake('later', 1_100));
+  await waitFor(() => assert.ok(attempts.includes('later')), {
+    signal: t.signal,
+    interval: 25,
+  });
+  assert.deepEqual(attempts, ['claim-race', 'later']);
 });
 
 test('PgBossWakeScheduler disposal stops claims and a replacement consumes the wake', async (t) => {
@@ -199,7 +214,17 @@ test('PgBossWakeScheduler disposal stops claims and a replacement consumes the w
   });
   await first[Symbol.asyncDispose]();
   await h.scheduler.schedule(dueWake('after-dispose'));
-  await sleep(700);
+  const witness = new PgBossWakeScheduler<{ value: string }>(h.boss, {
+    queue: 'wake-scheduler-witness',
+    pollingIntervalSeconds: 0.5,
+  });
+  await witness.initialize();
+  await witness.schedule(laterWake('later', 700));
+  const witnessed: PromiseWithResolvers<void> = Promise.withResolvers();
+  await using _witness = await witness.consume(async () => {
+    witnessed.resolve();
+  });
+  await untilAborted(witnessed.promise, t.signal);
   assert.equal(seen.length, 0);
 
   await using _replacement = await h.scheduler.consume(async ({ data }) => {
@@ -331,9 +356,14 @@ test('PgBossWakeScheduler preserves deduplication, retry, cancellation, and rest
       },
     );
     await waitForCount(t, seen, 2, 'replacement receives restart backlog');
-    await sleep(700);
+    await secondScheduler.schedule(laterWake('postgres-later', 700));
+    await waitFor(() => assert.ok(seen.includes('postgres-later')), {
+      signal: t.signal,
+      interval: 25,
+    });
     assert.deepEqual(seen.toSorted(), [
       'postgres-after-dispose',
+      'postgres-later',
       'postgres-restart',
     ]);
     await waitFor(
@@ -424,14 +454,15 @@ test('PgBossWakeScheduler consumer disposal waits for a claimed wake before rele
   let disposing: PromiseLike<void> | undefined;
   try {
     await entered.promise;
-    disposing = worker[Symbol.asyncDispose]();
-    assert.equal(
-      await Promise.race([
-        disposing.then(() => 'disposed'),
-        sleep(25).then(() => 'active'),
-      ]),
-      'active',
+    let worked: 'active' | 'disposed' = 'active';
+    disposing = worker[Symbol.asyncDispose]().then(() => {
+      worked = 'disposed';
+    });
+    assert.deepEqual(
+      (await h.boss.findJobs(h.queue)).map(({ state }) => state),
+      ['active'],
     );
+    assert.equal(worked, 'active');
     release.resolve();
     await disposing;
     assert.equal((await h.boss.findJobs(h.queue)).length, 0);

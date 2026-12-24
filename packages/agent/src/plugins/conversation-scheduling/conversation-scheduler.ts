@@ -88,6 +88,20 @@ type SchedulingState = z.infer<typeof schedulingStateSchema>;
 type CronDefinition = SchedulingState['cron'][string];
 type DispatchingOccurrence = NonNullable<SchedulingState['dispatching']>;
 
+function cronIn(
+  { cron }: SchedulingState,
+  id: string,
+): CronDefinition | undefined {
+  return cron[id];
+}
+
+function cronsWithout(
+  { cron }: SchedulingState,
+  id: string,
+): SchedulingState['cron'] {
+  return Object.fromEntries(Object.entries(cron).filter(([key]) => key !== id));
+}
+
 /** The conversation's stored scheduling metadata is corrupt: no retry makes it readable, and every operation on it fails closed. */
 export class InvalidSchedulingMetadataError extends NonRetryableError {
   override readonly name = 'InvalidSchedulingMetadataError';
@@ -184,7 +198,7 @@ export class ConversationScheduler {
 
     const id = uuidv5(operationId, conversationNamespace(conversation));
     const state = await this.#read(conversation);
-    const existing = state.cron[id];
+    const existing = cronIn(state, id);
     if (existing) {
       if (matches(existing)) return existing;
       throw new Error(`CronCreate operation "${operationId}" was reused`);
@@ -209,7 +223,7 @@ export class ConversationScheduler {
 
     let committed = definition;
     await this.#update(conversation, (current) => {
-      const currentDefinition = current.cron[id];
+      const currentDefinition = cronIn(current, id);
       if (currentDefinition) {
         if (!matches(currentDefinition)) {
           throw new Error(`CronCreate operation "${operationId}" was reused`);
@@ -237,11 +251,9 @@ export class ConversationScheduler {
   async deleteCron(conversation: ConversationId, id: string): Promise<void> {
     let removed: CronDefinition | undefined;
     await this.#update(conversation, (state) => {
-      removed = state.cron[id];
+      removed = cronIn(state, id);
       if (!removed) throw new Error(`CronDelete could not find job "${id}"`);
-      const cron = { ...state.cron };
-      delete cron[id];
-      return { ...state, cron };
+      return { ...state, cron: cronsWithout(state, id) };
     });
     if (!removed) throw new Error(`CronDelete could not find job "${id}"`);
     const wake = this.#cronWake(conversation, removed);
@@ -360,7 +372,8 @@ export class ConversationScheduler {
             (left, right) =>
               left.runAt - right.runAt ||
               left.wake.id.localeCompare(right.wake.id),
-          )[0]?.wake;
+          )
+          .at(0)?.wake;
     if (wake) await this.#handle(wake);
   }
 
@@ -408,9 +421,7 @@ export class ConversationScheduler {
       await this.#update(wake.conversation, (current) => {
         const expired = this.#matchingCron(current, wake);
         if (!expired) return current;
-        const cron = { ...current.cron };
-        delete cron[expired.id];
-        return { ...current, cron };
+        return { ...current, cron: cronsWithout(current, expired.id) };
       });
       return;
     }
@@ -474,9 +485,9 @@ export class ConversationScheduler {
       }
 
       if (!currentDefinition) return current;
-      const cron = { ...current.cron };
-      if (!successor) delete cron[currentDefinition.id];
-      else cron[currentDefinition.id] = successor;
+      const cron = successor
+        ? { ...current.cron, [currentDefinition.id]: successor }
+        : cronsWithout(current, currentDefinition.id);
       return { ...current, cron, dispatching: claimed };
     });
     return claimed;
@@ -545,7 +556,7 @@ export class ConversationScheduler {
     wake: SchedulingWake,
   ): CronDefinition | undefined {
     if (wake.kind !== 'cron' || wake.definitionId === undefined) return;
-    const definition = state.cron[wake.definitionId];
+    const definition = cronIn(state, wake.definitionId);
     return definition?.generation === wake.generation &&
       definition.nextRunAt === wake.scheduledFor
       ? definition

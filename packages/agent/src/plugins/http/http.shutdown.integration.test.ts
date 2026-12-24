@@ -85,8 +85,8 @@ const storages = [
 /** How many database listeners the boss holds open right now. */
 function countListeners(boss: PgBoss) {
   const db = boss.getDb();
-  assert.ok(db.listen, 'the storage database supports LISTEN');
-  const listen = db.listen.bind(db);
+  const listen = db.listen?.bind(db);
+  assert.ok(listen, 'the storage database supports LISTEN');
   const listeners = { open: 0 };
   db.listen = async (...args) => {
     const handle = await listen(...args);

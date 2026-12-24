@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { type TestContext, test } from 'node:test';
+import { type TestContext, getTestContext, test } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
@@ -24,8 +24,8 @@ import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import { SqliteMailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
+import { TestLocal } from '../testing/per-test-local.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
-import { TestLocal } from '../testing/test-local.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 
 /** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
@@ -50,10 +50,11 @@ const env = new TestLocal<NodeJS.ProcessEnv>();
 const fetches = new TestLocal<typeof globalThis.fetch>();
 const real = { env: process.env, fetch: globalThis.fetch };
 Object.defineProperty(process, 'env', {
-  get: () => env.get() ?? real.env,
+  get: () => env.get(getTestContext()) ?? real.env,
   configurable: true,
 });
-globalThis.fetch = (input, init) => (fetches.get() ?? real.fetch)(input, init);
+globalThis.fetch = (input, init) =>
+  (fetches.get(getTestContext()) ?? real.fetch)(input, init);
 
 function fakeEnv(t: TestContext, fake: NodeJS.ProcessEnv) {
   env.set(t, fake);
@@ -197,7 +198,11 @@ test('Zukhruf executes a host tool and persists history across queued turns', as
   await using _home = await localHome(t);
   const requests: Record<string, unknown>[] = [];
   fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
-    requests.push(JSON.parse(String(init?.body)));
+    requests.push(
+      z
+        .record(z.string(), z.unknown())
+        .parse(JSON.parse(z.string().parse(init?.body))),
+    );
     return response('blue', requests.length === 1);
   });
   let executions = 0;
@@ -256,10 +261,12 @@ test('Zukhruf executes a host tool and persists history across queued turns', as
       userTurn(crypto.randomUUID(), text),
     );
     let answer = '';
+    const errors: string[] = [];
     for await (const chunk of turn.stream) {
-      if (chunk.type === 'error') assert.fail(chunk.errorText);
+      if (chunk.type === 'error') errors.push(chunk.errorText);
       if (chunk.type === 'text-delta') answer += chunk.delta;
     }
+    assert.deepEqual(errors, []);
     assert.equal(answer, 'blue');
     assert.equal(
       (await runtime.observe(conversation).status(turn.id))?.status,

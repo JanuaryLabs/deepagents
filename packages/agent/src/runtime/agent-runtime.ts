@@ -807,7 +807,7 @@ class RuntimeHost implements AsyncDisposable {
 
   async sessionExists(conversation: ConversationId): Promise<boolean> {
     const chat = await this.#store.getChat(conversation.chatId);
-    if (!chat || chat.userId !== conversation.userId) return false;
+    if (chat?.userId !== conversation.userId) return false;
     const thread = await this.#directory.load(conversation);
     return (
       thread !== undefined &&

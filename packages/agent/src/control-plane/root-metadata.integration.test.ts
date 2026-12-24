@@ -40,7 +40,7 @@ class CancelAfterStatusReadStreamStore extends SqliteStreamStore {
   arm(): void {
     this.#armed.push(({ status }) => {
       if (status !== 'queued' && status !== 'running') return undefined;
-      const now = Date.now();
+      const now = Date.UTC(2026, 0, 1);
       return {
         status: 'cancelled',
         cancelRequestedAt: now,
@@ -135,8 +135,8 @@ test("enqueue initializes root metadata beside the host's, and worker execution 
 
   const chat = await store.getChat('root-chat');
   assert.equal(chat?.metadata?.application, 'preserved');
-  assert.equal(chat?.metadata?.zukhrufTreeId, 'root-chat');
-  assert.deepEqual(chat?.metadata?.zukhruf, {
+  assert.equal(chat.metadata.zukhrufTreeId, 'root-chat');
+  assert.deepEqual(chat.metadata.zukhruf, {
     path: '/root',
     parentChatId: null,
     declarationName: 'root',
@@ -448,8 +448,8 @@ test('root initialization preserves a concurrent host metadata write', async () 
 
   const metadata = (await store.getChat('root-cas'))?.metadata;
   assert.equal(metadata?.application, 'preserved');
-  assert.equal(metadata?.concurrentHostValue, 'preserved');
-  assert.equal(metadata?.zukhrufTreeId, 'root-cas');
+  assert.equal(metadata.concurrentHostValue, 'preserved');
+  assert.equal(metadata.zukhrufTreeId, 'root-cas');
 });
 
 test('a child must point to the immediate ancestor of its canonical path', async () => {

@@ -4,13 +4,15 @@ import { TcpEndpoint } from '@zukhruf/net';
 import { HttpServer } from '@zukhruf/net/http';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
+import { waitFor } from '@zukhruf/testing/async';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
+import { text as readText } from 'node:stream/consumers';
 import test from 'node:test';
-import { setTimeout } from 'node:timers/promises';
+import { z } from 'zod';
 
 import {
   AgentRuntime,
@@ -79,7 +81,21 @@ type ToolAnswer =
   | string
   | { result: Record<string, unknown> }
   | { error: { code: number; message: string } }
-  | 'hang up';
+  | { hangUp: true };
+
+/** A JSON-RPC message of the client; a notification has no id. */
+const rpcMessageSchema = z.object({
+  id: z.union([z.string(), z.number()]).optional(),
+  method: z.string(),
+  params: z.unknown(),
+});
+
+const initializeParamsSchema = z.object({ protocolVersion: z.string() });
+
+const callParamsSchema = z.object({
+  name: z.string(),
+  arguments: z.object({ text: z.string() }),
+});
 
 /** Aborts when the client drops the connection before the response ends. */
 function disconnectedSignal(response: ServerResponse) {
@@ -106,8 +122,7 @@ async function startMcpServer(options: McpServerOptions) {
       response.writeHead(405).end();
       return;
     }
-    const chunks: Buffer[] = await Array.fromAsync(request);
-    const message = JSON.parse(Buffer.concat(chunks).toString());
+    const message = rpcMessageSchema.parse(JSON.parse(await readText(request)));
     if (message.id === undefined) {
       response.writeHead(202).end();
       return;
@@ -129,7 +144,8 @@ async function startMcpServer(options: McpServerOptions) {
       options.sessions?.push(session);
       response.setHeader('mcp-session-id', session);
       reply({
-        protocolVersion: message.params.protocolVersion,
+        protocolVersion: initializeParamsSchema.parse(message.params)
+          .protocolVersion,
         capabilities: { tools: {} },
         serverInfo: { name: 'http-fixture', version: '1.0.0' },
       });
@@ -146,15 +162,16 @@ async function startMcpServer(options: McpServerOptions) {
         })),
       });
     } else if (message.method === 'tools/call') {
+      const params = callParamsSchema.parse(message.params);
       const answer = await options.call(
-        message.params.name,
-        message.params.arguments.text,
+        params.name,
+        params.arguments.text,
         disconnectedSignal(response),
       );
-      if (answer === 'hang up') {
-        request.socket.destroy();
-      } else if (typeof answer === 'string') {
+      if (typeof answer === 'string') {
         reply({ content: [{ type: 'text', text: answer }] });
+      } else if ('hangUp' in answer) {
+        request.socket.destroy();
       } else if ('result' in answer) {
         reply(answer.result);
       } else {
@@ -331,13 +348,17 @@ async function initialize(plugin: ReturnType<typeof mcp>) {
 const HEADER = 'Wall time: <s> seconds\nOutput:';
 
 /** `read` with each 4-decimal wall time replaced by `<s>`. */
-function anyWallTime(read: unknown[][]) {
-  return JSON.parse(
-    JSON.stringify(read).replaceAll(
-      /Wall time: \d+\.\d{4} seconds/g,
-      'Wall time: <s> seconds',
-    ),
-  );
+function anyWallTime(read: unknown[][]): unknown[][] {
+  return z
+    .array(z.array(z.unknown()))
+    .parse(
+      JSON.parse(
+        JSON.stringify(read).replaceAll(
+          /Wall time: \d+\.\d{4} seconds/g,
+          'Wall time: <s> seconds',
+        ),
+      ),
+    );
 }
 
 /** The tool results the model read on the step after its tool calls. */
@@ -633,11 +654,14 @@ test('a tool call the server never answers ends at toolTimeoutMs with the error 
   await dropped.promise;
 });
 
-test('a tool call answered within toolTimeoutMs returns the server answer', async () => {
+test('a tool call answered within toolTimeoutMs returns the server answer', async (t) => {
   await using server = await startMcpServer({
     tools: () => ['slow'],
     async call(_name, text) {
-      await setTimeout(300);
+      const called = performance.now();
+      await waitFor(() => assert.ok(performance.now() - called >= 300), {
+        signal: t.signal,
+      });
       return `late ${text}`;
     },
   });
@@ -929,21 +953,26 @@ test('an isError result reaches the model as an error result, and the turn goes 
   assert.equal(offered.length, 2, 'the model reads the error and answers');
 });
 
-test('the header carries the measured wall time in seconds with 4 decimals, and a later turn reads the same result from history', async () => {
+test('the header carries the measured wall time in seconds with 4 decimals, and a later turn reads the same result from history', async (t) => {
   await using server = await startMcpServer({
     tools: () => ['slow'],
     async call() {
-      await setTimeout(300);
+      const called = performance.now();
+      await waitFor(() => assert.ok(performance.now() - called >= 300), {
+        signal: t.signal,
+      });
       return 'late';
     },
   });
 
+  const started = performance.now();
   const { read } = await runTurn(
     [mcp({ name: 'alpha', connect: connectTo(server) })],
     [{ toolName: 'mcp__alpha__slow', text: 'x' }],
     undefined,
     2,
   );
+  const turnSeconds = (performance.now() - started) / 1_000;
 
   assert.deepStrictEqual(answerStep(read), [
     {
@@ -959,8 +988,12 @@ test('the header carries the measured wall time in seconds with 4 decimals, and 
   );
   assert.ok(header);
   const seconds = Number(header[1]);
-  // In milliseconds the 300 ms answer would read 300 or more.
-  assert.ok(seconds >= 0.3 && seconds < 60, `${seconds} seconds`);
+  assert.ok(seconds >= 0.3, `${seconds} seconds`);
+  // In milliseconds the header would read more than the turns' seconds.
+  assert.ok(
+    seconds <= turnSeconds,
+    `${seconds} seconds of turns that took ${turnSeconds}`,
+  );
   assert.deepStrictEqual(
     read[2],
     read[1],
@@ -1210,7 +1243,7 @@ test('a content block without a model form, such as a resource link, reaches the
 test('a server that drops the connection mid-call returns Codex tool call error text with each cause numbered, and the turn goes on', async () => {
   await using server = await startMcpServer({
     tools: () => ['lookup'],
-    call: () => 'hang up',
+    call: () => ({ hangUp: true }),
   });
 
   const { read, offered } = await runTurn(

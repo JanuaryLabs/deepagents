@@ -43,25 +43,27 @@ test('defineAgent leaves collaboration-tool injection to turn execution', () => 
 });
 
 test('the customer barrel hides runtime wiring and injected tool implementations', () => {
-  for (const internal of [
-    'AgentControlPlane',
-    'ConversationScheduler',
-    'conversationScheduling',
-    'AgentDeclarationRegistry',
-    'AgentDirectory',
-    'AgentStatusProjector',
-    'AgentTurnExecutor',
-    'ApprovalController',
-    'MailboxCoordinator',
-    'spawnAgentTool',
-    'sendMessageTool',
-    'followupTaskTool',
-    'listAgentsTool',
-    'waitAgentTool',
-    'interruptAgentTool',
-  ]) {
-    assert.equal(internal in zukhruf, false, `${internal} is internal wiring`);
-  }
+  assert.deepEqual(
+    [
+      'AgentControlPlane',
+      'ConversationScheduler',
+      'conversationScheduling',
+      'AgentDeclarationRegistry',
+      'AgentDirectory',
+      'AgentStatusProjector',
+      'AgentTurnExecutor',
+      'ApprovalController',
+      'MailboxCoordinator',
+      'spawnAgentTool',
+      'sendMessageTool',
+      'followupTaskTool',
+      'listAgentsTool',
+      'waitAgentTool',
+      'interruptAgentTool',
+    ].filter((internal) => internal in zukhruf),
+    [],
+    'internal wiring is not exported',
+  );
 });
 
 test('conversation scheduling is available only through its plugin subpath, and the wake schedulers only through the customer barrel', () => {

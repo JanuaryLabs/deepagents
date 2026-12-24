@@ -35,15 +35,16 @@ export const UPLOAD_MEDIA_TYPES: readonly UploadMediaType[] =
   Object.keys(extensionByMediaType).filter(isUploadMediaType);
 
 /** Every extension the store writes, plus the `jpeg` spelling it accepts on read. */
-const mediaTypeByExtension: Readonly<Record<string, UploadMediaType>> = {
-  ...Object.fromEntries(
-    Object.entries(extensionByMediaType).map(([mediaType, extension]) => [
-      extension,
-      mediaType,
-    ]),
-  ),
-  jpeg: 'image/jpeg',
-};
+const mediaTypeByExtension: Readonly<Partial<Record<string, UploadMediaType>>> =
+  {
+    ...Object.fromEntries(
+      Object.entries(extensionByMediaType).map(([mediaType, extension]) => [
+        extension,
+        mediaType,
+      ]),
+    ),
+    jpeg: 'image/jpeg',
+  };
 
 /** `<uuid>.<ext>` is the only file name this store writes or reads. */
 const UPLOAD_FILE_ID_PATTERN = new RegExp(

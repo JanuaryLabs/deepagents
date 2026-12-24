@@ -384,7 +384,7 @@ function turn(
 
 /** Text of the latest user message the model received on its `call`th invocation. */
 function promptedUserText(model: MockLanguageModelV4, call: number): string {
-  const prompt = model.doStreamCalls[call]?.prompt;
+  const prompt = model.doStreamCalls.at(call)?.prompt;
   assert.ok(prompt, `the model was called ${call + 1} times`);
   const message = prompt.findLast((candidate) => candidate.role === 'user');
   assert.strictEqual(message?.role, 'user');
@@ -1083,7 +1083,7 @@ test('publish_upload adopts a file the agent rendered into the session and the G
     await storedBytes(h.environment, OWNER, sessionId, fileId),
     MP4_HEADER,
   );
-  const served = await request(h.app, new URL(published.url ?? '').pathname, {
+  const served = await request(h.app, new URL(published.url).pathname, {
     headers: { range: 'bytes=0-7' },
   });
   assert.equal(served.status, 206);

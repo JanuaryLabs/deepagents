@@ -51,7 +51,7 @@ function stallingSandbox() {
     open: async (chat) => {
       const sandbox = await virtual.open(chat);
       return new Proxy(sandbox, {
-        get: (target, property) => {
+        get: (target, property): unknown => {
           if (property === 'listDirectory') {
             return async () => {
               entered.resolve();
@@ -162,6 +162,8 @@ void test.each(cancelRoutes, ({ route, path }) =>
       { signal: t.signal },
     );
     const exitedAfterMs = performance.now() - started;
+    const body: unknown =
+      answer.body === '' ? answer.body : JSON.parse(answer.body);
 
     assert.deepStrictEqual(
       {
@@ -171,7 +173,7 @@ void test.each(cancelRoutes, ({ route, path }) =>
         atAnswer,
         status: answer.status,
         location: answer.location,
-        body: answer.body && JSON.parse(answer.body),
+        body,
       },
       {
         waited: true,

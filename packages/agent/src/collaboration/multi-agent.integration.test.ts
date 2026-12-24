@@ -8,7 +8,6 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   type AgentHost,
@@ -18,6 +17,7 @@ import {
 } from '@deepagents/agent';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
 import { type BashToolkitTools } from '@deepagents/sandbox';
+import type { ConversationId } from '@deepagents/sessions';
 import {
   CodeModeTools,
   DirectTools,
@@ -59,7 +59,8 @@ function toolCallResponse(toolName: string, input: unknown) {
 
 function systemText(prompt: unknown): string {
   if (!Array.isArray(prompt)) return '';
-  return prompt
+  const messages: unknown[] = prompt;
+  return messages
     .filter(
       (message): message is { role: 'system'; content: string } =>
         typeof message === 'object' &&
@@ -82,18 +83,17 @@ const SANDBOX_TOOLS: ReadonlySet<string> = new Set([
 
 /** Function tools the model sees, apart from the sandbox's own. */
 function functionTools(tools: unknown): LanguageModelV4FunctionTool[] {
-  return Array.isArray(tools)
-    ? tools.filter(
-        (candidate): candidate is LanguageModelV4FunctionTool =>
-          typeof candidate === 'object' &&
-          candidate !== null &&
-          'type' in candidate &&
-          candidate.type === 'function' &&
-          'name' in candidate &&
-          typeof candidate.name === 'string' &&
-          !SANDBOX_TOOLS.has(candidate.name),
-      )
-    : [];
+  const candidates: unknown[] = Array.isArray(tools) ? tools : [];
+  return candidates.filter(
+    (candidate): candidate is LanguageModelV4FunctionTool =>
+      typeof candidate === 'object' &&
+      candidate !== null &&
+      'type' in candidate &&
+      candidate.type === 'function' &&
+      'name' in candidate &&
+      typeof candidate.name === 'string' &&
+      !SANDBOX_TOOLS.has(candidate.name),
+  );
 }
 
 function harness() {
@@ -185,12 +185,16 @@ test('a team injects root guidance, spawn guidance, namespace, and wait bounds',
     'spawn_agent',
     'wait_agent',
   ]);
-  for (const collaborationTool of tools) {
-    assert.deepEqual(collaborationTool.providerOptions?.openai?.namespace, {
+  assert.deepEqual(
+    tools.map(({ providerOptions = {} }) => {
+      const byProvider: Partial<typeof providerOptions> = providerOptions;
+      return byProvider.openai?.namespace;
+    }),
+    tools.map(() => ({
       name: 'agents',
       description: 'Tools for spawning and managing sub-agents.',
-    });
-  }
+    })),
+  );
   const spawn = tools.find((tool) => tool.name === 'spawn_agent');
   assert.match(
     spawn?.description ?? '',
@@ -205,13 +209,26 @@ test('a team injects root guidance, spawn guidance, namespace, and wait bounds',
   assert.partialDeepStrictEqual(timeoutSchema, { maximum: 333 });
 });
 
+/** Calls `onRecheck` once a wait looks for mail again, 50 ms after its first look. */
+class RecheckedMailboxStore extends SqliteMailboxStore {
+  onRecheck: (() => void) | undefined;
+  #waitChecks = 0;
+
+  override async hasPending(recipient: ConversationId): Promise<boolean> {
+    if (this.onRecheck !== undefined && ++this.#waitChecks === 2) {
+      this.onRecheck();
+    }
+    return super.hasPending(recipient);
+  }
+}
+
 test('wait_agent clamps a below-minimum timeout and reports it to the model', async () => {
   const store = new InMemoryContextStore();
   const streamStoreDatabase = installed(SqliteStreamStore.declaration);
   const streamStore = new SqliteStreamStore(streamStoreDatabase);
   const streams = streamsFor(streamStore);
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStore = new RecheckedMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
   const conversation = { chatId: 'root-chat', userId: 'user-1' };
   let runtime: AgentHost;
@@ -222,16 +239,17 @@ test('wait_agent clamps a below-minimum timeout and reports it to the model', as
     doStream: async ({ prompt }) => {
       calls++;
       if (calls === 1) {
-        delivery = sleep(10).then(() =>
-          runtime.deliver(
+        // The second look comes after the requested 1 ms, within the minimum.
+        mailboxStore.onRecheck = () => {
+          delivery = runtime.deliver(
             createInterAgentCommunication({
               author: { chatId: 'child-chat', userId: 'user-1' },
               recipient: conversation,
               content: 'mail delivered after the requested deadline',
             }),
             MessageDeliveryModes.QueueOnly,
-          ),
-        );
+          );
+        };
         return toolCallResponse('wait_agent', { timeout_ms: 1 });
       }
       promptAfterWait = prompt;
@@ -257,7 +275,11 @@ test('wait_agent clamps a below-minimum timeout and reports it to the model', as
       }),
       clock: globalThis,
       multiAgent: Team.codex({
-        waitBounds: new WaitBounds({ minMs: 50, defaultMs: 75, maxMs: 100 }),
+        waitBounds: new WaitBounds({
+          minMs: 5_000,
+          defaultMs: 7_500,
+          maxMs: 10_000,
+        }),
       }),
     }));
     runtime = await runtimeSetup.initialize(runtimeStack2);
@@ -272,7 +294,7 @@ test('wait_agent clamps a below-minimum timeout and reports it to the model', as
     assert.match(serialized, /mail delivered after the requested deadline/);
     assert.match(
       serialized,
-      /Requested timeout of 1ms was clamped to the minimum of 50ms\./,
+      /Requested timeout of 1ms was clamped to the minimum of 5000ms\./,
     );
   } finally {
     try {
@@ -621,7 +643,8 @@ const PROACTIVE_BLOCK =
 
 async function guidanceFor(multiAgent: Team) {
   using h = harness();
-  const requests: Record<string, { prompt: unknown; tools: unknown }> = {};
+  const requests: Partial<Record<string, { prompt: unknown; tools: unknown }>> =
+    {};
   const capturing = (name: string) =>
     new MockLanguageModelV4({
       doStream: async ({ prompt, tools }) => {

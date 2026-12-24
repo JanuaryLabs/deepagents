@@ -126,12 +126,15 @@ export function http(
         NO_STORE,
       );
     }
+    const sessionId = context.req.param('sessionId');
+    const session =
+      sessionId === undefined ? 'the session' : `session ${sessionId}`;
     if (isNamedError<StaleTurnError>(error, 'StaleTurnError')) {
       return context.json(
         {
           cause: {
             code: 'zukhruf/session-turn-stale',
-            detail: `Turn ${error.turnId} is not the latest turn of session ${context.req.param('sessionId')}`,
+            detail: `Turn ${error.turnId} is not the latest turn of ${session}`,
           },
           error: 'Session turn is stale',
         },
@@ -144,7 +147,7 @@ export function http(
         {
           cause: {
             code: 'zukhruf/agent-thread-limit',
-            detail: `Every agent slot of session ${context.req.param('sessionId')}'s tree is busy; retry when one finishes`,
+            detail: `Every agent slot of ${session}'s tree is busy; retry when one finishes`,
           },
           error: 'Agent thread limit reached',
         },
@@ -169,7 +172,9 @@ export function http(
   }
 
   app.use('*', async (context, next) => {
-    if (!context.get('userId')?.trim()) {
+    // The host's own middleware sets it, so a host without one leaves it unset.
+    const variables: { userId?: string | null } = context.var;
+    if ((variables.userId ?? '').trim() === '') {
       throw new HTTPException(401, {
         message: 'Authentication required',
         cause: {

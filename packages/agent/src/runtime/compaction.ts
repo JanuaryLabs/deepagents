@@ -5,6 +5,7 @@ import {
   type GenerateTextOnStepStartCallback,
   type ModelMessage,
   type PrepareStepFunction,
+  type ProviderMetadata,
   type StepResult,
   type ToolSet,
   asSchema,
@@ -85,6 +86,18 @@ function jsonDigest(value: unknown): string {
   return hash('sha256', JSON.stringify(value));
 }
 
+function itemsIn(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** What `provider` reported, absent when another provider answered. */
+function metadataFrom(
+  provider: string,
+  metadata: ProviderMetadata | undefined,
+): ProviderMetadata[string] | undefined {
+  return metadata?.[provider];
+}
+
 /** Resolve policy from the provider's request metadata after model middleware. */
 function cacheRetentionMs<TOOLS extends ToolSet>(
   step: Pick<
@@ -104,7 +117,7 @@ function cacheRetentionMs<TOOLS extends ToolSet>(
   const provider = step.model.provider;
   const routed = provider === 'openrouter' || provider === 'openrouter.chat';
   const upstream = routed
-    ? step.providerMetadata?.openrouter?.provider
+    ? metadataFrom('openrouter', step.providerMetadata)?.provider
     : undefined;
 
   if (
@@ -150,12 +163,12 @@ function cacheRetentionMs<TOOLS extends ToolSet>(
     // Inspect only wire-level cache breakpoints, not arbitrary tool input schemas.
     const blocks: unknown[] = [body];
     for (const field of ['system', 'tools', 'messages']) {
-      if (Array.isArray(body[field])) blocks.push(...body[field]);
+      blocks.push(...itemsIn(body[field]));
     }
     const windows: number[] = [];
     for (const block of blocks) {
       if (!isRecord(block)) continue;
-      if (Array.isArray(block.content)) blocks.push(...block.content);
+      blocks.push(...itemsIn(block.content));
       const control = block.cache_control;
       if (control === undefined) continue;
       if (!isRecord(control) || control.type !== 'ephemeral') return undefined;
@@ -510,7 +523,8 @@ export function createCompaction<TOOLS extends ToolSet>(
         (part) =>
           (part.type === 'custom' && part.kind === 'openai.compaction') ||
           (part.type === 'text' &&
-            part.providerMetadata?.anthropic?.type === 'compaction'),
+            metadataFrom('anthropic', part.providerMetadata)?.type ===
+              'compaction'),
       );
     const nextBaseline = ambiguous
       ? null

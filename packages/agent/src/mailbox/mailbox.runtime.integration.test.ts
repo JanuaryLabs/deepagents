@@ -6,7 +6,6 @@ import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
@@ -27,6 +26,7 @@ import {
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
+import { deliveredLater } from '../testing/delivered-later.fixture.ts';
 import { textResult } from '../testing/stream-results.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
@@ -112,11 +112,9 @@ async function runtimeHarness(
   };
 }
 
-async function drainStream(stream: ReadableStream): Promise<void> {
-  for await (const _part of stream) {
-    _part;
-    // Execution is driven by the runtime; this only waits for terminal output.
-  }
+/** Reads the stream to its end; the runtime, not the reader, drives the turn. */
+function drainStream(stream: ReadableStream): Promise<void> {
+  return stream.pipeTo(new WritableStream());
 }
 
 async function waitForStatus(
@@ -158,7 +156,7 @@ describe('zukhruf runtime mailbox delivery', () => {
     });
     const wake = queuedTurnSchema.optional().parse(jobs[0]?.data);
     assert.ok(wake);
-    assert.equal(wake?.kind, 'mailbox');
+    assert.equal(wake.kind, 'mailbox');
 
     await h.runtime.observe(researcher).cancel(wake.streamId);
 
@@ -427,7 +425,7 @@ describe('zukhruf runtime mailbox delivery', () => {
       MessageDeliveryModes.TriggerTurn,
     );
 
-    await sleep(700);
+    await deliveredLater(h.boss, 1, t.signal);
     assert.equal(
       prompts.length,
       1,

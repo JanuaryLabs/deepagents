@@ -15,10 +15,10 @@ into the package's own test support, `src/testing/*.fixture.ts`, which
 providers (#8732). Mirror every fix in every copy and name their files in the
 commit.
 
-| Code                                                    | Copies                                                                                                                              |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| The process's values that read the calling test's fakes | `src/testing/test-local.fixture.ts`, `packages/context/test/openai-traces.test.ts`, `packages/providers/test/helpers/test-local.ts` |
-| An event of the process that reaches only its own test  | `src/testing/warnings-recorder.fixture.ts`, `packages/context/test/openai-traces.test.ts`                                           |
+| Code                                                    | Copies                                                                                                                                             |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The process's values that read the calling test's fakes | `src/testing/per-test-local.fixture.ts`, `packages/context/test/openai-traces.test.ts`, `packages/providers/src/testing/per-test-local.fixture.ts` |
+| An event of the process that reaches only its own test  | `src/testing/warnings-recorder.fixture.ts`, `packages/context/test/openai-traces.test.ts`                                                          |
 
 ## The process's values that read the calling test's fakes
 
@@ -34,7 +34,9 @@ commit.
   `Math.random` of 0.5 gave the AI SDK runs of the tests beside it one
   `callId`, so their traces merged.
 
-- Experimental: `TestLocal<T>` holds the map, `set(t, value)` and `get()`.
+- Experimental: `TestLocal<T>` holds the map, `set(t, value)` and
+  `get(getTestContext())`. The test file calls `getTestContext`, because a file
+  that imports it from `node:test` counts as a test file, which exports nothing.
   Each test file keeps the replacement of its own values and its fakes: the
   Claude and Codex files of @deepagents/providers replace `process.env`, `globalThis.fetch` and the
   `AsyncEntry` of a `mock.module('@napi-rs/keyring')` (`fakeEnv`, `fakeFetch`,
@@ -65,8 +67,8 @@ commit.
   check recorded the warnings of every test beside it, and
   `once(process, 'warning')` took the warning of whichever test emitted first.
 
-- Experimental: `WarningsRecorder` records the process warnings of the test
-  `t` from its construction until it is disposed (`using`): `list` holds them
+- Experimental: `new WarningsRecorder(t, getTestContext)` records the process
+  warnings of the test `t` from its construction until it is disposed (`using`): `list` holds them
   in order, and `first()` waits for the first and rejects when the test ends
   first. The session-title and runtime tests filter `list` by name; the
   embedded storage tests await `first()`.

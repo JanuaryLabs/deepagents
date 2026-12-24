@@ -2,7 +2,6 @@ import { PGlite } from '@electric-sql/pglite';
 import { waitFor as pollFor } from '@zukhruf/testing/async';
 import assert from 'node:assert/strict';
 import { type TestContext, describe, it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
 
 import { PgBossTurnQueue, type TurnRef } from '@deepagents/agent';
@@ -125,7 +124,6 @@ describe('PgBossTurnQueue — retention & commit-GC (pglite)', () => {
     assert.deepStrictEqual(ran, [], 'nothing ran while gated');
 
     await h.boss.supervise(h.queue.queue); // the maintenance pass that would time-delete a job
-    await sleep(300);
     const survived = await h.boss.findJobs(h.queue.queue, { key: 'gchat' });
     assert.deepStrictEqual(
       survived.map((j) => j.state),
@@ -170,12 +168,9 @@ describe('PgBossTurnQueue — retention & commit-GC (pglite)', () => {
     await waitFor(t, () => parkCount === 1, 'turn parked on the durable queue');
 
     // A cancelled control job that IS on a retention clock (deleteAfterSeconds:1).
-    const controlId = await h.boss.send(
-      control,
-      { t: 'c' },
-      { singletonKey: 'k' },
-    );
-    assert.ok(controlId);
+    const controlId =
+      (await h.boss.send(control, { t: 'c' }, { singletonKey: 'k' })) ?? '';
+    assert.notEqual(controlId, '');
     await h.boss.fetch(control, {}); // → active
     await h.boss.cancel(control, controlId); // → cancelled
 

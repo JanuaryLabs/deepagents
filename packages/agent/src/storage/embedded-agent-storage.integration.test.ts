@@ -7,8 +7,7 @@ import spawn from 'nano-spawn';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
+import { getTestContext, test } from 'node:test';
 
 import {
   type AdmissionScope,
@@ -27,6 +26,7 @@ import {
 } from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
+import { deliveredLater } from '../testing/delivered-later.fixture.ts';
 import { textResult } from '../testing/stream-results.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 import { WarningsRecorder } from '../testing/warnings-recorder.fixture.ts';
@@ -66,7 +66,7 @@ async function admitChild(scope: AdmissionScope, chatId: string) {
   await scope.streams.createStream({
     id: `turn/${chatId}#1`,
     status: 'queued',
-    createdAt: Date.now(),
+    createdAt: Date.UTC(2026, 0, 1),
     startedAt: null,
     finishedAt: null,
     cancelRequestedAt: null,
@@ -464,7 +464,7 @@ test("a turn whose push fails because the queue's database is gone is reported a
   // relay reaches its database, and the database closes under it.
   await storage.boss.stop({ graceful: false });
   await storage.queueDatabase.close();
-  using warnings = new WarningsRecorder(t);
+  using warnings = new WarningsRecorder(t, getTestContext);
   const warning = warnings.first();
 
   await storage.admit({ userId: 'user-1', treeId: 'root' }, (scope) =>
@@ -499,7 +499,7 @@ test("a failure of the queue's pg-boss with no caller to take it is reported as 
   const storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
-  using warnings = new WarningsRecorder(t);
+  using warnings = new WarningsRecorder(t, getTestContext);
   const warning = warnings.first();
 
   // Platform setup no storage operation exposes: the database closes under
@@ -521,7 +521,7 @@ test('a sandbox idle wake scheduled before the storage closed waits on the queue
     'embedded-storage-',
   );
   await EmbeddedAgentStorage.install({ directory: directory.path });
-  const runAt = new Date();
+  const runAt = new Date(Date.now() - 1_000);
   const wake: Wake<SandboxIdleWake> = {
     id: crypto.randomUUID(),
     runAt,
@@ -593,17 +593,19 @@ async function retentionDeletes(
 ) {
   const job = await waitFor(
     async () => {
-      const [found] = await storage.boss.findJobs('zukhruf-turns', {
-        data: { streamId },
-      });
+      const found = (
+        await storage.boss.findJobs('zukhruf-turns', { data: { streamId } })
+      ).at(0);
       assert.ok(found);
       return found;
     },
     { interval: 20, signal },
   );
-  await delay(job.keepUntil.getTime() - Date.now() + 100, undefined, {
+  await deliveredLater(
+    storage.boss,
+    new Date(job.keepUntil.getTime() + 100),
     signal,
-  });
+  );
   await storage.boss.supervise('zukhruf-turns');
   assert.deepStrictEqual(
     await storage.boss.findJobs('zukhruf-turns', { data: { streamId } }),
@@ -644,7 +646,7 @@ test("a worker's startup sweep keeps a queued turn whose outbox row the relay ha
       await scope.streams.createStream({
         id: turn.streamId,
         status: 'queued',
-        createdAt: Date.now(),
+        createdAt: Date.UTC(2026, 0, 1),
         startedAt: null,
         finishedAt: null,
         cancelRequestedAt: null,
@@ -656,7 +658,7 @@ test("a worker's startup sweep keeps a queued turn whose outbox row the relay ha
         timeout: 0,
       });
       writer.exec('BEGIN IMMEDIATE');
-      using warnings = new WarningsRecorder(t);
+      using warnings = new WarningsRecorder(t, getTestContext);
       const warning = warnings.first();
       queueReleased.resolve();
       const refused = await warning;

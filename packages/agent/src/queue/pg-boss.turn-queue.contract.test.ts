@@ -8,7 +8,6 @@ import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { TestContext } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type ConstructorOptions,
   type FindJobsOptions,
@@ -35,6 +34,7 @@ import {
 } from '@deepagents/agent';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
+import { deliveredLater } from '../testing/delivered-later.fixture.ts';
 import {
   textResult,
   toolCallResult,
@@ -155,6 +155,62 @@ const unobserved = {
   onSettled: async () => {},
 };
 
+type ConsumeHandler = Parameters<PgBossTurnQueue['consume']>[0];
+type ConsumeOptions = Parameters<PgBossTurnQueue['consume']>[1];
+
+/**
+ * Shows that a consumer has claimed past every older turn. pg-boss claims the
+ * oldest eligible job first, so once a probe pushed to a chat of its own is
+ * delivered, an older turn that has not been delivered was not eligible.
+ */
+class ClaimProbe {
+  readonly #delivered = new Set<string>();
+  readonly #queue: PgBossTurnQueue;
+
+  constructor(queue: PgBossTurnQueue) {
+    this.#queue = queue;
+  }
+
+  /** Consumes as `handler` and `options` say, which see no probe. */
+  consume(
+    handler: ConsumeHandler,
+    options: ConsumeOptions,
+  ): Promise<AsyncDisposable> {
+    return this.#queue.consume(
+      async (turn, context) => {
+        if (this.#isProbe(turn)) {
+          this.#delivered.add(turn.streamId);
+          return;
+        }
+        await handler(turn, context);
+      },
+      {
+        ...options,
+        onSettled: async (turn) => {
+          if (!this.#isProbe(turn)) await options.onSettled(turn);
+        },
+      },
+    );
+  }
+
+  /** Resolves once the consumer has claimed twice after the call. */
+  async claimed(t: TestContext): Promise<void> {
+    for (const n of [1, 2]) {
+      const probe = ref(`claim-probe-${crypto.randomUUID()}`, n);
+      await this.#queue.push(probe);
+      await waitFor(
+        t,
+        () => this.#delivered.has(probe.streamId),
+        `claim probe ${n}`,
+      );
+    }
+  }
+
+  #isProbe(turn: TurnRef): boolean {
+    return turn.chatId.startsWith('claim-probe-');
+  }
+}
+
 const turnQueueContracts = [
   {
     name: 'PgBossTurnQueue (postgres)',
@@ -258,14 +314,12 @@ void suite.each(turnQueueContracts, (contract) =>
       const started: PromiseWithResolvers<void> = Promise.withResolvers();
       const aborted: PromiseWithResolvers<void> = Promise.withResolvers();
       const release: PromiseWithResolvers<void> = Promise.withResolvers();
-      const successorStarted: PromiseWithResolvers<void> =
-        Promise.withResolvers();
       const seen: TurnRef[] = [];
-      await using _consumer = await h.queue.consume(
+      const probe = new ClaimProbe(h.queue);
+      await using _consumer = await probe.consume(
         async (turn, context) => {
           if (turn.streamId !== first.streamId) {
             seen.push(turn);
-            successorStarted.resolve();
             return;
           }
           started.resolve();
@@ -287,10 +341,8 @@ void suite.each(turnQueueContracts, (contract) =>
         );
         await h.queue.cancel(first.streamId);
         await untilAborted(aborted.promise, t.signal);
-        const overlapped = await Promise.race([
-          successorStarted.promise.then(() => true),
-          sleep(1_200).then(() => false),
-        ]);
+        await probe.claimed(t);
+        const overlapped = seen.length > 0;
         const ownerWhileInterrupted = await h.queue.getCurrentTurn({
           chatId: first.chatId,
           userId: first.userId,
@@ -335,11 +387,12 @@ void suite.each(turnQueueContracts, (contract) =>
       let deliveries = 0;
       let active = 0;
       let maxActive = 0;
-      await using _consumer = await h.queue.consume(
+      const probe = new ClaimProbe(h.queue);
+      await using _consumer = await probe.consume(
         async () => {
           active++;
           maxActive = Math.max(maxActive, active);
-          await sleep(150);
+          await probe.claimed(t);
           active--;
           deliveries++;
         },
@@ -347,13 +400,16 @@ void suite.each(turnQueueContracts, (contract) =>
       );
 
       await waitFor(t, () => deliveries >= 1, 'turn delivered at least once');
-      await sleep(1500);
+      await waitForAsync(
+        async () => (await h.queue.getTurnActivity(ask)) === 'idle',
+        'no copy of the turn is left',
+        t.signal,
+      );
+      await probe.claimed(t);
       // At-least-once: an implementation may dedup (1) or redeliver (2),
       // but never lose the turn, exceed the duplicate count, or interleave.
-      assert.ok(
-        deliveries >= 1 && deliveries <= 2,
-        `deliveries: ${deliveries}`,
-      );
+      assert.ok(deliveries >= 1, `deliveries: ${deliveries}`);
+      assert.ok(deliveries <= 2, `deliveries: ${deliveries}`);
       assert.equal(maxActive, 1, 'duplicates never run concurrently');
     });
 
@@ -362,10 +418,11 @@ void suite.each(turnQueueContracts, (contract) =>
       for (const n of [1, 2, 3]) await h.queue.push(ref('fifo', n));
 
       const events: string[] = [];
-      await using _consumer = await h.queue.consume(
+      const probe = new ClaimProbe(h.queue);
+      await using _consumer = await probe.consume(
         async (turn) => {
           events.push(`start ${textOf(turn)}`);
-          await sleep(250);
+          await probe.claimed(t);
           events.push(`end ${textOf(turn)}`);
         },
         { ...unobserved, concurrency: 4 },
@@ -465,17 +522,24 @@ void suite.each(turnQueueContracts, (contract) =>
       let done = 0;
       let active = 0;
       let maxActive = 0;
+      const release: PromiseWithResolvers<void> = Promise.withResolvers();
       await using _consumer = await h.queue.consume(
         async () => {
           active++;
           maxActive = Math.max(maxActive, active);
-          await sleep(300);
+          await release.promise;
           active--;
           done++;
         },
         { ...unobserved, concurrency: 2 },
       );
 
+      try {
+        await waitFor(t, () => active >= 2, 'both handlers active');
+        await deliveredLater(h.boss, 1, t.signal);
+      } finally {
+        release.resolve();
+      }
       await waitFor(t, () => done === 6, 'all six chats processed');
       assert.ok(
         maxActive <= 2,
@@ -510,7 +574,7 @@ void suite.each(turnQueueContracts, (contract) =>
         () => invocations.includes(textOf(next)) && orphans.length === 1,
         'orphan reported and chat unblocked',
       );
-      await sleep(500);
+      await deliveredLater(h.boss, 1, t.signal);
       assert.deepStrictEqual(
         invocations,
         [textOf(boom), textOf(next)],
@@ -559,7 +623,8 @@ void suite.each(turnQueueContracts, (contract) =>
       const parked: string[] = [];
       const ran: string[] = [];
       const settled: string[] = [];
-      await using _consumer = await h.queue.consume(
+      const probe = new ClaimProbe(h.queue);
+      await using _consumer = await probe.consume(
         async (turn, context) => {
           if (turn.kind !== 'message') return;
           if (!gateOpen) {
@@ -581,7 +646,7 @@ void suite.each(turnQueueContracts, (contract) =>
       await h.queue.push(ref('gated', 1));
       await h.queue.push(ref('gated', 2));
       await waitFor(t, () => parked.length === 2, 'both turns parked');
-      await sleep(1500);
+      await probe.claimed(t);
       assert.deepStrictEqual(
         parked,
         ['input-1', 'input-2'],
@@ -591,7 +656,7 @@ void suite.each(turnQueueContracts, (contract) =>
       assert.deepStrictEqual(settled, [], 'a parked delivery does not settle');
 
       gateOpen = true;
-      await sleep(1200);
+      await probe.claimed(t);
       assert.deepStrictEqual(ran, [], 'opening the gate alone revives nothing');
 
       await h.queue.resumeParked('gated');
@@ -680,11 +745,12 @@ void suite.each(turnQueueContracts, (contract) =>
       await h.queue.push(queuedUserTurn);
       await h.queue.cancel(queuedUserTurn.streamId);
 
-      await using _consumer = await h.queue.consume(async (turn) => {
+      const probe = new ClaimProbe(h.queue);
+      await using _consumer = await probe.consume(async (turn) => {
         ran.push(turn);
       }, unobserved);
 
-      await sleep(1500);
+      await probe.claimed(t);
       assert.deepStrictEqual(ran, [], 'the parked turn waits for resumeParked');
 
       await h.queue.resumeParked(parkedTurn.chatId);
@@ -710,7 +776,8 @@ void suite.each(turnQueueContracts, (contract) =>
       await h.queue.push(recovery);
       const started: PromiseWithResolvers<void> = Promise.withResolvers();
       const release: PromiseWithResolvers<void> = Promise.withResolvers();
-      await using _consumer = await h.queue.consume(
+      const probe = new ClaimProbe(h.queue);
+      await using _consumer = await probe.consume(
         async (turn) => {
           ran.push(turn.streamId);
           if (turn.streamId !== recovery.streamId) return;
@@ -723,7 +790,7 @@ void suite.each(turnQueueContracts, (contract) =>
       try {
         await untilAborted(started.promise, t.signal);
         await h.queue.cancel(recovery.streamId);
-        await sleep(1500);
+        await probe.claimed(t);
         assert.deepStrictEqual(
           ran,
           [recovery.streamId],
@@ -798,7 +865,7 @@ void suite.each(turnQueueContracts, (contract) =>
         });
 
         await waitFor(t, () => settled.length === 2, 'both turns settle');
-        await sleep(500);
+        await deliveredLater(h.boss, 1, t.signal);
         assert.deepStrictEqual(
           { orphans, settled, warnings },
           {
@@ -850,10 +917,11 @@ void suite.each(turnQueueContracts, (contract) =>
               orphans.push(turn.streamId);
             },
             onSettled: async () => {
-              const [deadLetter] = await h.boss.findJobs(
-                h.queue.deadLetterQueue,
-                { data: { streamId: boom.streamId } },
-              );
+              const deadLetter = (
+                await h.boss.findJobs(h.queue.deadLetterQueue, {
+                  data: { streamId: boom.streamId },
+                })
+              ).at(0);
               deadLetterStates.push(deadLetter?.state);
               throw new Error('follow-up failed');
             },
@@ -866,7 +934,7 @@ void suite.each(turnQueueContracts, (contract) =>
           'the orphan is settled and its settle rejection is warned',
         );
         // Give a retry of the dead-letter job time to reconcile it again.
-        await sleep(2_000);
+        await deliveredLater(h.boss, 2, t.signal);
         assert.deepStrictEqual(
           { orphans, deadLetterStates, warnings },
           {
@@ -909,11 +977,11 @@ void suite.each(turnQueueContracts, (contract) =>
         await h.queue.push(queued);
 
         const disposal = Promise.resolve(consumer[Symbol.asyncDispose]());
-        disposing = disposal;
-        const whileActive = await Promise.race([
-          disposal.then(() => 'disposed' as const),
-          sleep(1000, 'active' as const),
-        ]);
+        let whileActive: 'active' | 'disposed' = 'active';
+        disposing = disposal.then(() => {
+          whileActive = 'disposed';
+        });
+        await deliveredLater(h.boss, 1, t.signal);
         assert.equal(
           whileActive,
           'active',
@@ -958,7 +1026,7 @@ void suite.each(turnQueueContracts, (contract) =>
       await consumer[Symbol.asyncDispose]();
 
       await h.queue.push(ref('backlog', 1));
-      await sleep(1500);
+      await deliveredLater(h.boss, 2, t.signal);
       assert.equal(executions, 0, 'disposed consumer receives nothing');
 
       await using _revived = await h.queue.consume(async () => {
@@ -1148,22 +1216,32 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
       }
     }
 
-    let deliveries = 0;
+    // The oldest turns are held, so the four free workers would claim a held
+    // chat's next turn first if it were eligible.
+    const heldChatIds = new Set(chatIds.slice(0, 4));
+    const turnCount = chatIds.length * turnNumbers.length;
+    const activities: string[] = [];
     await using _consumer = await h.queue.consume(
       async (turn) => {
         const chat = seen.get(turn.chatId);
         assert.ok(chat, `unexpected chat: ${turn.chatId}`);
         chat.push(textOf(turn));
-        deliveries++;
-        await sleep(50);
+        if (heldChatIds.has(turn.chatId) && textOf(turn) === 'input-1') {
+          await deliveredLater(h.boss, 1, t.signal);
+        }
+        activities.push(await h.queue.getTurnActivity(turn));
       },
       { ...unobserved, concurrency: 8 },
     );
 
     await waitFor(
       t,
-      () => deliveries === chatIds.length * turnNumbers.length,
+      () => activities.length === turnCount,
       'all real-Postgres FIFO regression turns',
+    );
+    assert.deepStrictEqual(
+      activities,
+      Array.from({ length: turnCount }, () => 'running'),
     );
     const expected = turnNumbers.map((number) => `input-${number}`);
     for (const chatId of chatIds) {
@@ -1204,7 +1282,11 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
         }
       }
 
-      let deliveries = 0;
+      // The oldest turns are held, so the four free workers would claim a held
+      // chat's next turn first if it were eligible.
+      const heldChatIds = new Set(chatIds.slice(0, 4));
+      const turnCount = chatIds.length * turnNumbers.length;
+      const activities: string[] = [];
       const handle = async (turn: TurnRef) => {
         const current = (active.get(turn.chatId) ?? 0) + 1;
         active.set(turn.chatId, current);
@@ -1216,8 +1298,10 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
           const chat = seen.get(turn.chatId);
           assert.ok(chat, `unexpected chat: ${turn.chatId}`);
           chat.push(textOf(turn));
-          deliveries++;
-          await sleep(50);
+          if (heldChatIds.has(turn.chatId) && textOf(turn) === 'input-1') {
+            await deliveredLater(h.boss, 1, t.signal);
+          }
+          activities.push(await h.queue.getTurnActivity(turn));
         } finally {
           active.set(turn.chatId, current - 1);
         }
@@ -1234,8 +1318,12 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
 
       await waitFor(
         t,
-        () => deliveries === chatIds.length * turnNumbers.length,
+        () => activities.length === turnCount,
         'all turns consumed across both PgBoss instances',
+      );
+      assert.deepStrictEqual(
+        activities,
+        Array.from({ length: turnCount }, () => 'running'),
       );
       const expected = turnNumbers.map((number) => `input-${number}`);
       for (const chatId of chatIds) {
@@ -1331,7 +1419,7 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
 
     try {
       await waitFor(t, () => started.size === 2, 'both heartbeat turns active');
-      await sleep(13_000);
+      await deliveredLater(h.boss, 13, t.signal);
       assert.deepStrictEqual(
         orphaned,
         [],
@@ -1444,15 +1532,19 @@ test('does not delete or overlap a turn claimed after the cancellation snapshot'
   const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const releaseFirst: PromiseWithResolvers<void> = Promise.withResolvers();
   const successorStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  let firstActive = true;
+  let overlapped = false;
+  const probe = new ClaimProbe(queue);
   let lateActiveSignalAborted = false;
   let worker: AsyncDisposable | undefined;
   let cancelling: Promise<void> | undefined;
   try {
     cancelling = queue.cancel(first.streamId);
     await untilAborted(snapshotTaken.promise, t.signal);
-    worker = await queue.consume(
+    worker = await probe.consume(
       async (turn, context) => {
         if (turn.streamId !== first.streamId) {
+          overlapped ||= firstActive;
           successorStarted.resolve();
           return;
         }
@@ -1473,10 +1565,8 @@ test('does not delete or overlap a turn claimed after the cancellation snapshot'
     releaseSnapshot.resolve();
     await untilAborted(cancelling, t.signal);
 
-    const overlapped = await Promise.race([
-      successorStarted.promise.then(() => true),
-      sleep(1_200).then(() => false),
-    ]);
+    await probe.claimed(t);
+    firstActive = false;
     releaseFirst.resolve();
     assert.equal(
       lateActiveSignalAborted,
@@ -1538,20 +1628,24 @@ test('delivers cancellation to a local handler registered after cancel returns',
           claimed.resolve();
           await registerHandler.promise;
         }
-        return handler(jobs);
+        await handler(jobs);
       }),
   );
 
   const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const releaseFirst: PromiseWithResolvers<void> = Promise.withResolvers();
   const successorStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  let firstActive = true;
+  let overlapped = false;
+  const probe = new ClaimProbe(queue);
   let firstSignalAborted = false;
   let worker: AsyncDisposable | undefined;
   let otherWorker: AsyncDisposable | undefined;
   try {
-    worker = await queue.consume(
+    worker = await probe.consume(
       async (turn, context) => {
         if (turn.streamId !== first.streamId) {
+          overlapped ||= firstActive;
           successorStarted.resolve();
           return;
         }
@@ -1575,10 +1669,8 @@ test('delivers cancellation to a local handler registered after cancel returns',
       true,
       'the cancellation tombstone aborts a late local registration',
     );
-    const overlapped = await Promise.race([
-      successorStarted.promise.then(() => true),
-      sleep(1_200).then(() => false),
-    ]);
+    await probe.claimed(t);
+    firstActive = false;
     releaseFirst.resolve();
     assert.equal(overlapped, false);
     await untilAborted(successorStarted.promise, t.signal);
@@ -1643,7 +1735,7 @@ test('a worker keeps a cancel intent only as long as the existing queue lets a j
     );
     await runningWorker[Symbol.asyncDispose]();
     runningWorker = undefined;
-    await sleep(1_500);
+    await deliveredLater(boss, 2, t.signal);
 
     cancellingWorker = await cancelling.consume(async (_turn, context) => {
       reopenedAborted.resolve(context.signal.aborted);

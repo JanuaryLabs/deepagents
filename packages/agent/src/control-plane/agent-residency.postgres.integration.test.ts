@@ -179,76 +179,76 @@ async function runRootTurn(
   );
 }
 
-// Twenty rounds of two full admissions each: on a database server shared with
-// the whole suite a round takes seconds, past the suite's per-test limit.
-test(
-  'two hosts with their own PgBoss on one database admit exactly one of two concurrent turns to idle sub-agents at a limit of 2, every time',
-  { timeout: 600_000 },
-  async (t) => {
-    await using resources = new AsyncDisposableStack();
-    const database = resources.use(await testPostgres.database());
-    const first = await hostOn(
-      resources,
-      database,
-      rootSpawning(['a', 'b']),
-      2,
-    );
-    const second = await hostOn(resources, database, rootSpawning([]), 2);
-    {
-      // Arrange two idle children: each spawn runs to completion before the next.
-      await using worker = await first.runtime.work();
-      for (const id of ['spawn-a', 'spawn-b']) {
-        await runRootTurn(first.runtime, id, t.signal);
-        await waitFor(
-          async () => {
-            const children = (await first.runtime.listHistory(ROOT.userId))
-              .find((item) => item.chatId === ROOT.chatId)
-              ?.children?.map((child) => child.state);
-            assert.ok(children?.length);
-            assert.ok(children.every((state) => state === 'completed'));
-          },
-          { signal: t.signal },
-        );
-      }
-    }
-    const tree = await treeOf(first.runtime);
-    const a = tree.get('/root/a');
-    const b = tree.get('/root/b');
-    assert.ok(a);
-    assert.ok(b);
+/** Waits until the root has children and each of them has completed. */
+async function childrenCompleted(
+  runtime: AgentHost,
+  signal: AbortSignal,
+): Promise<void> {
+  await waitFor(
+    async () => {
+      const states =
+        (await runtime.listHistory(ROOT.userId))
+          .find((item) => item.chatId === ROOT.chatId)
+          ?.children?.map((child) => child.state) ?? [];
+      assert.notEqual(states.length, 0);
+      assert.ok(states.every((state) => state === 'completed'));
+    },
+    { signal },
+  );
+}
 
-    const rounds: string[] = [];
-    for (let round = 0; round < 20; round++) {
-      const outcomes = await Promise.allSettled([
-        first.runtime.enqueue(a, userTurn(`a-${round}`, 'go')),
-        second.runtime.enqueue(b, userTurn(`b-${round}`, 'go')),
-      ]);
-      rounds.push(
-        outcomes
-          .map((outcome) =>
-            outcome.status === 'fulfilled'
-              ? 'admitted'
-              : outcome.reason instanceof AgentThreadLimitError
-                ? 'refused'
-                : String(outcome.reason),
-          )
-          .toSorted()
-          .join(','),
-      );
-      for (const [index, outcome] of outcomes.entries()) {
-        if (outcome.status !== 'fulfilled') continue;
-        await (index === 0 ? first : second).runtime
-          .observe(index === 0 ? a : b)
-          .cancel(outcome.value.id);
-      }
+// The twenty rounds share one database, two hosts and two children, so the
+// resident count must stay right while the cancelled turns pile up.
+test('two hosts with their own PgBoss on one database admit exactly one of two concurrent turns to idle sub-agents at a limit of 2, every time', async (t) => {
+  await using resources = new AsyncDisposableStack();
+  const database = resources.use(await testPostgres.database());
+  const first = await hostOn(resources, database, rootSpawning(['a', 'b']), 2);
+  const second = await hostOn(resources, database, rootSpawning([]), 2);
+  {
+    // Arrange two idle children: each spawn runs to completion before the next.
+    await using worker = await first.runtime.work();
+    for (const id of ['spawn-a', 'spawn-b']) {
+      await runRootTurn(first.runtime, id, t.signal);
+      await childrenCompleted(first.runtime, t.signal);
     }
+  }
+  const tree = await treeOf(first.runtime);
+  const a = tree.get('/root/a');
+  const b = tree.get('/root/b');
+  assert.ok(a);
+  assert.ok(b);
 
-    assert.deepStrictEqual(
-      rounds,
-      Array.from({ length: 20 }, () => 'admitted,refused'),
+  const rounds: string[] = [];
+  for (let round = 0; round < 20; round++) {
+    const outcomes = await Promise.allSettled([
+      first.runtime.enqueue(a, userTurn(`a-${round}`, 'go')),
+      second.runtime.enqueue(b, userTurn(`b-${round}`, 'go')),
+    ]);
+    rounds.push(
+      outcomes
+        .map((outcome) =>
+          outcome.status === 'fulfilled'
+            ? 'admitted'
+            : outcome.reason instanceof AgentThreadLimitError
+              ? 'refused'
+              : String(outcome.reason),
+        )
+        .toSorted()
+        .join(','),
     );
-  },
-);
+    for (const [index, outcome] of outcomes.entries()) {
+      if (outcome.status !== 'fulfilled') continue;
+      await (index === 0 ? first : second).runtime
+        .observe(index === 0 ? a : b)
+        .cancel(outcome.value.id);
+    }
+  }
+
+  assert.deepStrictEqual(
+    rounds,
+    Array.from({ length: 20 }, () => 'admitted,refused'),
+  );
+});
 
 test('a session terminated in the middle of a spawn admission leaves no child chat, stream or job, and a retried spawn creates the child', async (t) => {
   await using resources = new AsyncDisposableStack();

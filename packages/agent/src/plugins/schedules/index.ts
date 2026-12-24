@@ -2,6 +2,7 @@ import { isToolUIPart } from 'ai';
 import type { JobPollingOptions, PgBoss } from 'pg-boss';
 import { z } from 'zod';
 
+import { isRecord } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
 
 import {
@@ -433,10 +434,8 @@ function executionConversation(
   };
 }
 
-function normalizeExecutionConfig(
-  value: ScheduleExecutionConfig,
-): ScheduleExecutionConfig {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+function normalizeExecutionConfig(value: unknown): ScheduleExecutionConfig {
+  if (!isRecord(value)) {
     throw new ScheduledTasksError(
       'invalid-input',
       'task',
@@ -451,15 +450,17 @@ function normalizeExecutionConfig(
     );
   }
   const { target } = value;
-  if (!target || target.kind === 'new-conversation') return {};
-  if (target.kind !== 'existing-conversation') {
+  const targeted = Boolean(target);
+  if (!targeted) return {};
+  if (isRecord(target) && target.kind === 'new-conversation') return {};
+  if (!isRecord(target) || target.kind !== 'existing-conversation') {
     throw new ScheduledTasksError(
       'invalid-input',
       'task',
       'Schedule target kind is invalid',
     );
   }
-  const chatId = target.chatId.trim();
+  const chatId = typeof target.chatId === 'string' ? target.chatId.trim() : '';
   if (!chatId) {
     throw new ScheduledTasksError(
       'invalid-input',

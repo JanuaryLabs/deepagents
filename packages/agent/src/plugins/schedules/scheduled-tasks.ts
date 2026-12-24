@@ -1,5 +1,9 @@
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { type PostgresQueryable, mapDriverError } from '@zukhruf/sql/postgres';
+import {
+  type PostgresQueryable,
+  type PostgresRow,
+  mapDriverError,
+} from '@zukhruf/sql/postgres';
 import { CronExpressionParser } from 'cron-parser';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -133,7 +137,11 @@ function queryable(
     async query(sql, parameters, options) {
       options?.signal?.throwIfAborted();
       try {
-        return (await database.executeSql(sql, [...parameters])).rows;
+        const { rows }: { rows: PostgresRow[] } = await database.executeSql(
+          sql,
+          [...parameters],
+        );
+        return rows;
       } catch (error) {
         throw mapDriverError(error);
       }
@@ -1015,7 +1023,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     const workOptions = { ...options, includeMetadata: true as const };
     const workerId = await this.#boss.work<
       ScheduledJob,
-      void,
+      undefined,
       { includeMetadata: true }
     >(
       this.#queue,
@@ -1045,8 +1053,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     await this.#transaction(async (database) => {
       const row = await this.#taskRow(database, job.taskId, job.ownerId, true);
       if (
-        !row ||
-        row.status !== 'active' ||
+        row?.status !== 'active' ||
         Number(row.generation) !== job.generation ||
         toMillis(row.next_run_at) !== job.occurrenceAt ||
         row.next_wake_id !== jobId
@@ -1083,7 +1090,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
           now,
         ],
       );
-      if (!rows[0]) await this.#cancelJob(database, dispatchJobId);
+      if (rows.length === 0) await this.#cancelJob(database, dispatchJobId);
 
       const nextRunAt = nextOccurrence(
         task.recurrence,
@@ -1127,7 +1134,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       job.ownerId,
       false,
     );
-    if (!row || row.status !== 'dispatching' || row.dispatch_job_id !== jobId) {
+    if (row?.status !== 'dispatching' || row.dispatch_job_id !== jobId) {
       return;
     }
     const run = this.#run(row);
@@ -1150,8 +1157,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       await this.#transaction(async (database) => {
         const current = await this.#runRow(database, run.id, run.ownerId, true);
         if (
-          !current ||
-          current.status !== 'dispatching' ||
+          current?.status !== 'dispatching' ||
           current.dispatch_job_id !== jobId
         ) {
           return;
@@ -1171,8 +1177,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     const bound = await this.#transaction(async (database) => {
       const current = await this.#runRow(database, run.id, run.ownerId, true);
       if (
-        !current ||
-        current.status !== 'dispatching' ||
+        current?.status !== 'dispatching' ||
         current.dispatch_job_id !== jobId
       ) {
         return false;
@@ -1221,8 +1226,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       false,
     );
     if (
-      !row ||
-      row.status !== 'running' ||
+      row?.status !== 'running' ||
       row.reconciliation_job_id !== job.id ||
       row.external_execution_id === null ||
       row.external_execution_id === ''
@@ -1248,8 +1252,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       await this.#transaction(async (database) => {
         const current = await this.#runRow(database, run.id, run.ownerId, true);
         if (
-          !current ||
-          current.status !== 'running' ||
+          current?.status !== 'running' ||
           current.reconciliation_job_id !== job.id
         ) {
           return;
@@ -1282,8 +1285,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     await this.#transaction(async (database) => {
       const current = await this.#runRow(database, run.id, run.ownerId, true);
       if (
-        !current ||
-        current.status !== 'running' ||
+        current?.status !== 'running' ||
         current.reconciliation_job_id !== job.id
       ) {
         return;
@@ -1317,8 +1319,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     await this.#transaction(async (database) => {
       const current = await this.#runRow(database, run.id, run.ownerId, true);
       if (
-        !current ||
-        current.status !== 'running' ||
+        current?.status !== 'running' ||
         current.reconciliation_job_id !== jobId
       ) {
         return;
@@ -1543,8 +1544,8 @@ function normalizeCreate<ExecutionConfig extends object>(
   };
 }
 
-function serializeExecutionConfig(value: object): string {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+function serializeExecutionConfig(value: unknown): string {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new ScheduledTasksError(
       'invalid-input',
       'task',
@@ -1645,7 +1646,8 @@ function nextOccurrence(
       );
     }
   }
-  const embeddedTimezone = start[1] ?? (start[2]?.endsWith('Z') ? 'UTC' : null);
+  const embeddedTimezone =
+    start.at(1) ?? (start.at(2)?.endsWith('Z') === true ? 'UTC' : null);
   if (embeddedTimezone !== timezone) {
     throw new ScheduledTasksError(
       'invalid-input',
@@ -1703,7 +1705,7 @@ function localWallTimeToInstant(wallTime: Date): Date {
 }
 
 function validateJob(value: unknown): ScheduledJob {
-  if (!value || typeof value !== 'object') {
+  if (typeof value !== 'object' || value === null) {
     throw new Error('Scheduled Tasks job payload must be an object');
   }
   const job = scheduledJobSchema.safeParse(value);
@@ -1821,7 +1823,7 @@ function requiredRow<Row>(
   operation: string,
 ): Row {
   const row = schema.optional().parse(rows[0]);
-  if (!row)
+  if (row === undefined)
     throw new Error(`Scheduled Tasks ${operation} did not return a row`);
   return row;
 }

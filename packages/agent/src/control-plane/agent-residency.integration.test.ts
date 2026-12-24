@@ -64,7 +64,7 @@ class HeldTurnQueue extends ControlledTurnQueue {
   async runNextFor(chatId: string): Promise<void> {
     const index = this.turns.findIndex((turn) => turn.chatId === chatId);
     assert.notEqual(index, -1, `expected a queued turn for ${chatId}`);
-    const [turn] = this.turns.splice(index, 1);
+    const turn = this.turns.splice(index, 1).at(0);
     assert.ok(turn);
     await this.deliver(turn, this.consumer);
   }
@@ -230,7 +230,11 @@ test('two spawn_agent calls in one step at a limit of 2 admit one child and refu
   await host.queue.runNextFor(ROOT.chatId);
 
   const paths = await treePaths(host.store);
-  assert.equal(paths.length, 2, `one child besides the root: ${paths}`);
+  assert.equal(
+    paths.length,
+    2,
+    `one child besides the root: ${paths.join(', ')}`,
+  );
   assert.deepStrictEqual(
     {
       refusals: toolResults.filter((result) =>

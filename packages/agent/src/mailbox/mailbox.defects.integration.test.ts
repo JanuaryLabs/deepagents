@@ -287,12 +287,13 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       releaseFirstSampling.resolve();
       await executing;
 
+      const fallbacks = h.queue.turns.map(({ kind }) => kind);
       assert.ok(
-        h.queue.turns.length >= 1,
+        fallbacks.length >= 1,
         'at least one serialized fallback survives the durable handoff',
       );
-      assert.ok(h.queue.turns.every((turn) => turn.kind === 'mailbox'));
-      while (h.queue.turns.length > 0) await h.queue.runNext();
+      assert.ok(fallbacks.every((kind) => kind === 'mailbox'));
+      while (h.queue.turns.at(0) !== undefined) await h.queue.runNext();
 
       assert.equal(prompts.length, 2);
       assert.equal(maxActive, 1);
@@ -365,12 +366,13 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       releaseFirstSampling.resolve();
       await executing;
 
+      const fallbacks = queue.turns.map(({ kind }) => kind);
       assert.ok(
-        queue.turns.length >= 1,
+        fallbacks.length >= 1,
         'at least one durable fallback survives the append-to-wake boundary',
       );
-      assert.ok(queue.turns.every((turn) => turn.kind === 'mailbox'));
-      while (queue.turns.length > 0) await queue.runNext();
+      assert.ok(fallbacks.every((kind) => kind === 'mailbox'));
+      while (queue.turns.at(0) !== undefined) await queue.runNext();
       assert.equal(prompts.length, 2);
       assert.match(
         JSON.stringify(prompts[1]),

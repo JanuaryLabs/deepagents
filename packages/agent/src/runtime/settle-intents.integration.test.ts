@@ -120,6 +120,13 @@ function lastUserText(prompt: LanguageModelV4Prompt): string {
 }
 
 /**
+ * The scheduling clock's start. pg-boss compares each wake's due time with the
+ * database's own clock, so in the far future no wake comes due by itself and
+ * only the settle follow-up can dispatch an occurrence.
+ */
+const AFTER_PG_BOSS_CLOCK = Date.UTC(2100, 0, 1);
+
+/**
  * Answers every turn, and calls CronCreate once on the turn that asks for it.
  * Once the cron exists, that turn runs on past its first occurrence, so the
  * occurrence falls due while the chat is busy.
@@ -350,7 +357,7 @@ void suite.each(storages, ({ name, open }) =>
       test("a turn's follow-up that its worker never finished runs on another runtime on the same storage: the cron occurrence that fell due while the turn ran dispatches there", async (t) => {
         await using resources = new AsyncDisposableStack();
         const { storage, boss } = await open(resources);
-        const clock = createClock(Date.now());
+        const clock = createClock(AFTER_PG_BOSS_CLOCK);
         const plugin = conversationScheduling();
         const conversation = { chatId: 'crash-window', userId: 'u1' };
         const seen: string[] = [];
@@ -389,7 +396,7 @@ void suite.each(storages, ({ name, open }) =>
       test('an availability follow-up that fails once with an ordinary error is retried, and the cron occurrence that fell due while the turn ran dispatches', async (t) => {
         await using resources = new AsyncDisposableStack();
         const { storage, boss } = await open(resources);
-        const clock = createClock(Date.now());
+        const clock = createClock(AFTER_PG_BOSS_CLOCK);
         const plugin = conversationScheduling();
         const conversation = { chatId: 'retried', userId: 'u1' };
         const seen: string[] = [];

@@ -91,7 +91,7 @@ export class ControlledTurnQueue extends TurnQueue {
   }
 
   protected get consumer(): TurnConsumer {
-    const [consumer] = this.#consumers;
+    const consumer = [...this.#consumers].at(0);
     assert.ok(consumer, 'expected a running worker');
     return consumer;
   }
@@ -100,12 +100,12 @@ export class ControlledTurnQueue extends TurnQueue {
     turn: TurnRef,
     consumer: TurnConsumer,
   ): Promise<void> {
-    let parked = false;
+    const delivery = { parked: false };
     try {
       await consumer.handler(turn, {
         signal: new AbortController().signal,
         park: async () => {
-          parked = true;
+          delivery.parked = true;
           await this.park();
         },
       });
@@ -115,7 +115,7 @@ export class ControlledTurnQueue extends TurnQueue {
         Error.isError(error) ? error.message : String(error),
       );
     }
-    if (!parked) await consumer.options.onSettled(turn);
+    if (!delivery.parked) await consumer.options.onSettled(turn);
   }
 
   protected async park(): Promise<void> {

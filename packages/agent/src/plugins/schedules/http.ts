@@ -105,9 +105,12 @@ const updateBodySchema = z
     timezone: definitionSchema.timezone.optional(),
     target: targetSchema.optional(),
   })
-  .refine((body) => Object.values(body).some((value) => value !== undefined), {
-    error: 'At least one field must be provided',
-  });
+  .refine(
+    (body) => Object.values<unknown>(body).some((value) => value !== undefined),
+    {
+      error: 'At least one field must be provided',
+    },
+  );
 
 const limitBody = bodyLimit({
   maxSize: MAX_BODY_BYTES,

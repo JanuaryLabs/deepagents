@@ -82,7 +82,7 @@ export class PluginBindings {
         }
         bindingNames.add(binding.capability.name);
         const required = capabilities.get(binding.capability.name);
-        if (!required || required.capability !== binding.capability) {
+        if (required?.capability !== binding.capability) {
           throw new Error(
             `AgentRuntime: unused binding for capability "${binding.capability.name}"`,
           );

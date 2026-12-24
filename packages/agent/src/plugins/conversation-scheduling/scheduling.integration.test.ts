@@ -121,9 +121,7 @@ function messageText(turn: Extract<TurnRef, { kind: 'message' }>): string {
 }
 
 function last<T>(values: readonly T[]): T {
-  const value = values.at(-1);
-  assert.ok(value);
-  return value;
+  return values.at(-1) ?? assert.fail('expected a value');
 }
 
 /** Runs each turn, then the settle follow-ups its completion recorded. */
@@ -400,7 +398,8 @@ const cronSchedulingMetadataSchema = z.looseObject({
 
 function functionToolNames(tools: unknown): string[] {
   if (!Array.isArray(tools)) return [];
-  return tools
+  const candidates: unknown[] = tools;
+  return candidates
     .filter(
       (tool): tool is LanguageModelV4FunctionTool =>
         typeof tool === 'object' &&
@@ -440,13 +439,16 @@ function schedulingBindings(
   return [
     conversationSchedulingCapabilities.scheduler.bind(scheduler),
     conversationSchedulingCapabilities.timezone.bind(timezone),
-    conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+    conversationSchedulingCapabilities.clock.bind(
+      createClock(Date.UTC(2026, 0, 1)),
+    ),
   ];
 }
 
 function lastUserText(prompt: unknown): string {
   if (!Array.isArray(prompt)) return '';
-  const message = prompt
+  const candidates: unknown[] = prompt;
+  const message = candidates
     .filter(
       (
         candidate,
@@ -564,7 +566,9 @@ test('configured runtime injects top-level Claude-compatible scheduling tools', 
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
@@ -585,9 +589,13 @@ test('configured runtime injects top-level Claude-compatible scheduling tools', 
     'CronList',
     'ScheduleWakeup',
   ]);
-  for (const schedulingTool of schedulingTools) {
-    assert.equal(schedulingTool.providerOptions?.openai?.namespace, undefined);
-  }
+  assert.deepEqual(
+    schedulingTools.map(({ providerOptions = {} }) => {
+      const byProvider: Partial<typeof providerOptions> = providerOptions;
+      return byProvider.openai?.namespace;
+    }),
+    [undefined, undefined, undefined, undefined],
+  );
 });
 
 test('CronCreate, CronList, and CronDelete run through the model loop in one conversation', async () => {
@@ -619,7 +627,9 @@ test('CronCreate, CronList, and CronDelete run through the model loop in one con
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('Asia/Amman'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack2);
@@ -876,7 +886,9 @@ test('parallel model tool calls preserve concurrent cron creates and deletes', a
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack4);
@@ -951,10 +963,10 @@ test('ScheduleWakeup fires an ask and persists scheduled provenance', async () =
   assert.equal(wake.runAt.toISOString(), '2026-08-12T10:10:00.000Z');
   await scheduler.fire(wake.id);
   assert.equal(h.queue.turns.length, 1);
-  const scheduledTurn = h.queue.turns[0];
+  const scheduledTurn = h.queue.turns.at(0);
   assert.strictEqual(scheduledTurn?.kind, 'message');
   assert.equal(
-    scheduledOriginSchema.parse(scheduledTurn.message?.metadata).zukhruf.origin,
+    scheduledOriginSchema.parse(scheduledTurn.message.metadata).zukhruf.origin,
     'scheduled',
   );
   assert.equal(messageText(scheduledTurn), 'scheduled prompt');
@@ -1007,7 +1019,9 @@ test('ScheduleWakeup rejects delays outside its supported window', async () => {
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack6);
@@ -1099,20 +1113,24 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
     userTurn('queued-user-turn', 'queued user turn'),
   );
 
+  const whileBusy: string[][] = [];
   for (let occurrence = 1; occurrence <= 3; occurrence++) {
     await clock.tickAsync(10 * 60_000);
     const due = scheduler.wakes
       .values()
       .find(({ runAt }) => runAt.getTime() <= clock.Date.now());
     if (due) await scheduler.fire(due.id);
-    assert.deepEqual(
+    whileBusy.push(
       h.queue.turns.map((turn) =>
         turn.kind === 'message' ? messageText(turn) : turn.kind,
       ),
-      ['queued user turn'],
-      `tick ${occurrence} does not materialize scheduled work while busy`,
     );
   }
+  assert.deepEqual(
+    whileBusy,
+    [['queued user turn'], ['queued user turn'], ['queued user turn']],
+    'no tick materializes scheduled work while busy',
+  );
 
   await clock.tickAsync(5 * 60_000);
   finishFirst.resolve();
@@ -1207,7 +1225,9 @@ test('runtime rejects an invalid scheduling timezone during initialization', asy
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('Not/A_Timezone'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   await assert.rejects(
@@ -1327,7 +1347,9 @@ test('failed wake insertion does not commit a cron definition', async () => {
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack8);
@@ -1429,7 +1451,9 @@ test('retry after enqueue-before-dispatch-clear executes one scheduled turn', as
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack9);
@@ -1519,7 +1543,9 @@ test('retry after claim-before-enqueue executes one scheduled turn', async (t) =
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack10);
@@ -1589,7 +1615,9 @@ test('deleting a claimed cron before materialization prevents its scheduled ask'
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack11);
@@ -1597,10 +1625,11 @@ test('deleting a claimed cron before materialization prevents its scheduled ask'
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'create deletion race');
   const wake = [...scheduler.wakes.values()][0];
-  assert.ok(wake.data.definitionId);
+  const definitionId = wake.data.definitionId ?? '';
+  assert.notEqual(definitionId, '');
   commands.set('delete claimed cron', {
     name: 'CronDelete',
-    input: { id: wake.data.definitionId },
+    input: { id: definitionId },
   });
 
   const gate = h.queue.pauseNextActivityRead();
@@ -1645,7 +1674,9 @@ test('deleting a claimed cron during successor insertion prevents its scheduled 
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack12);
@@ -1653,10 +1684,11 @@ test('deleting a claimed cron during successor insertion prevents its scheduled 
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'create successor race');
   const wake = [...scheduler.wakes.values()][0];
-  assert.ok(wake.data.definitionId);
+  const definitionId = wake.data.definitionId ?? '';
+  assert.notEqual(definitionId, '');
   commands.set('delete successor race', {
     name: 'CronDelete',
-    input: { id: wake.data.definitionId },
+    input: { id: definitionId },
   });
 
   const gate = scheduler.pauseNextSchedule();
@@ -1672,7 +1704,7 @@ test('deleting a claimed cron during successor insertion prevents its scheduled 
     ),
     [],
   );
-  const staleSuccessor = [...scheduler.wakes.values()][0];
+  const staleSuccessor = [...scheduler.wakes.values()].at(0);
   assert.ok(staleSuccessor);
   await scheduler.fire(staleSuccessor.id);
   assert.equal(h.queue.turns.length, 0);
@@ -1706,7 +1738,9 @@ test('failed successor insertion leaves the current cron retryable', async () =>
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack13);
@@ -1770,7 +1804,9 @@ test('pg-boss can retry successor insertion through a prolonged outage', async (
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack14);
@@ -1783,8 +1819,10 @@ test('pg-boss can retry successor insertion through a prolonged outage', async (
     new Error('simulated wake insertion outage'),
     new Error('simulated wake insertion outage'),
   );
-  await assert.rejects(scheduler.fire(first.id), /wake insertion outage/);
-  await assert.rejects(scheduler.fire(first.id), /wake insertion outage/);
+  const firstAttempt = scheduler.fire(first.id);
+  await assert.rejects(firstAttempt, /wake insertion outage/);
+  const secondAttempt = scheduler.fire(first.id);
+  await assert.rejects(secondAttempt, /wake insertion outage/);
   await scheduler.fire(first.id);
 
   assert.ok(
@@ -1845,7 +1883,9 @@ test('ScheduleWakeup replacement and stop leave cron definitions active', async 
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack15);
@@ -1914,7 +1954,9 @@ test('a queued scheduled turn can be cancelled through AgentObservation', async 
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack16);
@@ -1922,7 +1964,7 @@ test('a queued scheduled turn can be cancelled through AgentObservation', async 
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'schedule cancellable');
   await scheduler.fire([...scheduler.wakes.keys()][0]);
-  const scheduled = h.queue.turns[0];
+  const scheduled = h.queue.turns.at(0);
   assert.ok(scheduled);
 
   await runtime.observe(conversation).cancel(scheduled.streamId);
@@ -1978,10 +2020,10 @@ test('cancelling the last queued user turn materializes one overdue occurrence',
   await runtime.observe(conversation).cancel(queued.id);
   await h.settleQueues.drain();
   assert.equal(h.queue.turns.length, 1);
-  const catchUp = h.queue.turns[0];
+  const catchUp = h.queue.turns.at(0);
   assert.strictEqual(catchUp?.kind, 'message');
   assert.equal(
-    scheduledOriginSchema.parse(catchUp.message?.metadata).zukhruf.origin,
+    scheduledOriginSchema.parse(catchUp.message.metadata).zukhruf.origin,
     'scheduled',
   );
   assert.equal(messageText(catchUp), 'cancel catch-up');
@@ -2040,10 +2082,10 @@ test('an overdue occurrence waits for approval before materializing', async () =
 
   await submitApproval(runtime, conversation, 'call-publish-needs approval');
   await h.queue.runNext();
-  const [catchUp] = h.queue.turns;
+  const catchUp = h.queue.turns.at(0);
   assert.strictEqual(catchUp?.kind, 'message');
   assert.equal(
-    scheduledOriginSchema.parse(catchUp.message?.metadata).zukhruf.origin,
+    scheduledOriginSchema.parse(catchUp.message.metadata).zukhruf.origin,
     'scheduled',
   );
   assert.equal(messageText(catchUp), 'approval catch-up');
@@ -2080,7 +2122,9 @@ test('a non-recurring cron fires once and removes its definition', async () => {
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack19);
@@ -2265,7 +2309,9 @@ test('scheduling tools bind to the current root, child, and sibling conversation
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack21);
@@ -2273,19 +2319,19 @@ test('scheduling tools bind to the current root, child, and sibling conversation
   await using _worker = await runtime.work();
 
   await runTurn(runtime, h.queue, root, 'spawn owner');
-  const ownerTurn = h.queue.turns[0];
+  const ownerTurn = h.queue.turns.at(0);
   assert.ok(ownerTurn);
   assert.strictEqual(ownerTurn.kind, 'message');
   const owner = { chatId: ownerTurn.chatId, userId: ownerTurn.userId };
   await h.queue.runNext();
   const ownerWake = [...scheduler.wakes.values()][0];
   assert.deepEqual(ownerWake.data.conversation, owner);
-  const definitionId = ownerWake.data.definitionId;
-  assert.ok(definitionId);
+  const definitionId = ownerWake.data.definitionId ?? '';
+  assert.notEqual(definitionId, '');
 
   while (h.queue.turns.length > 0) await h.queue.runNext();
   await runTurn(runtime, h.queue, root, 'spawn sibling');
-  const siblingTurn = h.queue.turns[0];
+  const siblingTurn = h.queue.turns.at(0);
   assert.ok(siblingTurn);
   assert.strictEqual(siblingTurn.kind, 'message');
   const sibling = { chatId: siblingTurn.chatId, userId: siblingTurn.userId };
@@ -2337,7 +2383,9 @@ test('resume ignores scheduling metadata while scheduling tools fail closed', as
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack22);
@@ -2353,7 +2401,9 @@ test('resume ignores scheduling metadata while scheduling tools fail closed', as
     },
   }));
   const warnings: string[] = [];
-  const record = (warning: Error) => warnings.push(warning.message);
+  const record = (warning: Error) => {
+    warnings.push(warning.message);
+  };
   process.on('warning', record);
   try {
     await using _worker = await runtime.work();
@@ -2426,7 +2476,9 @@ test('CronCreate rejects six-field and unreachable expressions', async () => {
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack23);
@@ -2469,13 +2521,15 @@ test('CronCreate enforces the 50-definition conversation cap', async () => {
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(scheduler),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(createClock(Date.now())),
+      conversationSchedulingCapabilities.clock.bind(
+        createClock(Date.UTC(2026, 0, 1)),
+      ),
     ],
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack24);
   const conversation = { chatId: 'cron-cap', userId: 'user-1' };
   await runtime.createSession(conversation);
-  const now = Date.now();
+  const now = Date.UTC(2026, 0, 1);
   const cron = Object.fromEntries(
     Array.from({ length: 50 }, (_, index) => {
       const id = crypto.randomUUID();

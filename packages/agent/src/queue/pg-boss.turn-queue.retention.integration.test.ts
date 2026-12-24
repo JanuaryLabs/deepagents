@@ -61,7 +61,7 @@ describe('PgBossTurnQueue retention (postgres)', () => {
     await waitFor(
       async () => {
         await boss.supervise(queue.queue);
-        const [job] = await boss.findJobs(queue.queue, { key: 'parked' });
+        const job = (await boss.findJobs(queue.queue, { key: 'parked' })).at(0);
         assert.ok(job, 'the parked job exists');
         assert.ok(
           job.keepUntil.getTime() < Date.now() - 1_000,
@@ -80,12 +80,13 @@ describe('PgBossTurnQueue retention (postgres)', () => {
 
     await queue.resumeParked('parked');
 
-    const controlId = await boss.send(
-      queue.queue,
-      { control: true },
-      { singletonKey: 'control', retentionSeconds: 1 },
-    );
-    assert.ok(controlId);
+    const controlId =
+      (await boss.send(
+        queue.queue,
+        { control: true },
+        { singletonKey: 'control', retentionSeconds: 1 },
+      )) ?? '';
+    assert.notEqual(controlId, '');
     await waitFor(
       async () => {
         await boss.supervise(queue.queue);

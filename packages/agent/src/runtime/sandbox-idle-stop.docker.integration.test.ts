@@ -1,4 +1,4 @@
-import { Latch } from '@zukhruf/async';
+import { Latch, untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
@@ -8,8 +8,8 @@ import { type UIMessage, type UIMessageChunk, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
+import { z } from 'zod';
 
 import {
   type AdmissionScope,
@@ -37,6 +37,7 @@ import {
   createInterAgentCommunication,
 } from '@deepagents/team';
 
+import { deliveredLater } from '../testing/delivered-later.fixture.ts';
 import {
   textResult,
   toolCallResult,
@@ -140,7 +141,9 @@ function bashEachTurn(...commands: (string | HeldCommand)[]) {
     doStream: async ({ prompt }) => {
       if (prompt.at(-1)?.role === 'tool') return textResult('done');
       const next = pending.shift();
-      assert.ok(next, 'the test scripts a command for every turn');
+      if (next === undefined) {
+        assert.fail('the test scripts a command for every turn');
+      }
       const command = typeof next === 'string' ? next : next.command;
       if (typeof next !== 'string') await next.after;
       return toolCallResult({
@@ -215,8 +218,11 @@ async function namespaceContainers(namespace: string, chatId?: string) {
 
 /** The one container of the chat in the namespace, found by its labels. */
 async function chatContainer(namespace: string, chatId = conversation.chatId) {
-  const [summary, ...others] = await namespaceContainers(namespace, chatId);
-  assert.ok(summary?.Id, 'the chat has a container');
+  const containers = await namespaceContainers(namespace, chatId);
+  const summary = containers.at(0);
+  const others = containers.slice(1);
+  assert.ok(summary, 'the chat has a container');
+  assert.notEqual(summary.Id, '');
   assert.deepStrictEqual(others, [], 'the chat has one container');
   const found = await (await testbed.client()).containers.find(summary.Id);
   assert.ok(found, `container ${summary.Id} exists`);
@@ -227,7 +233,6 @@ async function chatContainer(namespace: string, chatId = conversation.chatId) {
 async function removeNamespace(namespace: string): Promise<void> {
   const client = await testbed.client();
   for (const { Id } of await namespaceContainers(namespace)) {
-    if (Id === undefined) continue;
     const container = await client.containers.find(Id);
     // Unpausing a running container fails with Docker's generic 500, so the
     // container's own state decides.
@@ -239,6 +244,9 @@ async function removeNamespace(namespace: string): Promise<void> {
 async function containerStatus(namespace: string) {
   return (await (await chatContainer(namespace)).inspect()).State?.Status;
 }
+
+/** The time of an engine event. */
+const dieEventSchema = z.looseObject({ timeNano: z.number().optional() });
 
 /** The die events of the chat's container in the namespace, from now on. */
 async function dieEvents(namespace: string, chatId: string, t: TestContext) {
@@ -304,8 +312,10 @@ async function nextDie(
   waitingFor: string,
 ) {
   using _ = reportAtLimit(t, () => waitingFor);
-  assert.ok(
-    await events.find(() => true),
+  const die: unknown = await events.find(() => true);
+  assert.notEqual(
+    die,
+    undefined,
     'the stream of events ended before the container stopped',
   );
 }
@@ -368,7 +378,7 @@ async function idleJobStatesDuring(boss: PgBoss, ms: number, t: TestContext) {
     },
     { signal: t.signal },
   );
-  await setTimeout(ms, undefined, { signal: t.signal });
+  await deliveredLater(boss, new Date(Date.now() + ms), t.signal);
   waited = true;
   await watching;
   return [...seen];
@@ -384,8 +394,9 @@ async function dueAfterFinish(
   stop: SandboxIdleWake,
   dueAt: Date,
 ) {
-  assert.ok(stop.turnId, 'the stop is keyed on a turn');
-  const finishedAt = (await storage.streams.store.getStream(stop.turnId))
+  const turnId = stop.turnId ?? '';
+  assert.notEqual(turnId, '', 'the stop is keyed on a turn');
+  const finishedAt = (await storage.streams.store.getStream(turnId))
     ?.finishedAt;
   assert.equal(typeof finishedAt, 'number', "the stop's turn has finished");
   return dueAt.getTime() - Number(finishedAt);
@@ -467,7 +478,7 @@ class RecordedWakes extends WakeScheduler<SandboxIdleWake> {
   /** The `nth` stop armed, counted from 0, once it is scheduled. */
   armed(t: TestContext, nth = 0) {
     return waitUntil(t, `stop ${nth} to be armed`, () => {
-      const stop = this.scheduled[nth];
+      const stop = this.scheduled.at(nth);
       assert.ok(stop, `${this.scheduled.length} stops are armed`);
       return stop;
     });
@@ -939,7 +950,7 @@ void describe.each(storages, ({ name, open }) =>
       const looked: PromiseWithResolvers<void> = Promise.withResolvers();
       try {
         await using resources = new AsyncDisposableStack();
-        const { storage } = await open(resources);
+        const { storage, boss } = await open(resources);
         const root = defineAgent({
           name: 'root',
           // The later turn runs its command once the earlier stop's due time
@@ -975,10 +986,10 @@ void describe.each(storages, ({ name, open }) =>
         const beforeLater = (await (await chatContainer(namespace)).inspect())
           .State;
         await held.sandboxIdleWakes.cancelled(t, earlier);
-        await setTimeout(
-          Math.max(0, earlier.runAt.getTime() - Date.now()) + 1_000,
-          undefined,
-          { signal: t.signal },
+        await deliveredLater(
+          boss,
+          new Date(earlier.runAt.getTime() + 1_000),
+          t.signal,
         );
         looked.resolve();
         const second = await bashOutput(later);
@@ -1057,7 +1068,7 @@ void describe.each(storages, ({ name, open }) =>
         );
         // Opened once the later turn is queued, so a stop that the earlier
         // wake made before that (the chat was idle then) is not counted.
-        const dies: { timeNano?: number }[] = [];
+        const dies: z.infer<typeof dieEventSchema>[] = [];
         const dieEvents = await (
           await testbed.client()
         ).watch({
@@ -1074,14 +1085,12 @@ void describe.each(storages, ({ name, open }) =>
           // Until the die of the exit that the container shows: events come in
           // order, so every earlier die has come too.
           for await (const event of dieEvents) {
-            dies.push(event);
+            const die = dieEventSchema.parse(event);
+            dies.push(die);
             const state = (await (await chatContainer(namespace)).inspect())
               .State;
             const finishedAt = Date.parse(state?.FinishedAt ?? '') * 1e6;
-            if (
-              state?.Status === 'exited' &&
-              (event.timeNano ?? 0) >= finishedAt
-            )
+            if (state?.Status === 'exited' && (die.timeNano ?? 0) >= finishedAt)
               break;
           }
         } finally {
@@ -1148,7 +1157,7 @@ void describe.each(storages, ({ name, open }) =>
         assert.deepStrictEqual(
           {
             afterUpload,
-            dueAfterUpload: due >= uploading + 10_000 && due <= upload + 10_000,
+            dueAfterUpload: due - uploading >= 10_000 && due - upload <= 10_000,
             first,
             container: (await chatContainer(namespace)).id,
           },
@@ -1196,10 +1205,10 @@ void describe.each(storages, ({ name, open }) =>
         // the container.
         await held.sandboxIdleWakes.release(settled);
         // A third of the way through the settled turn's window.
-        await setTimeout(
-          Math.max(0, settled.runAt.getTime() - 20_000 - Date.now()),
-          undefined,
-          { signal: t.signal },
+        await deliveredLater(
+          boss,
+          new Date(settled.runAt.getTime() - 20_000),
+          t.signal,
         );
         const uploading = Date.now();
         await host.plugin(uploadsPlugin).write(uploadScope, {
@@ -1208,22 +1217,22 @@ void describe.each(storages, ({ name, open }) =>
         });
         const upload = Date.now();
         const uploadStop = await held.sandboxIdleWakes.armed(t, 1);
-        await setTimeout(
-          Math.max(0, settled.runAt.getTime() - Date.now()) + 1_000,
-          undefined,
-          { signal: t.signal },
+        await deliveredLater(
+          boss,
+          new Date(settled.runAt.getTime() + 1_000),
+          t.signal,
         );
         // Cancelled, or delivered by now, the stop having run.
         const settledStop = await waitUntil(
           t,
           `the settled turn's stop ${settled.id} to be cancelled or delivered`,
           async () => {
-            const [job] = await boss.findJobs(IDLE_QUEUE, { id: settled.id });
-            assert.ok(
-              job?.state !== 'created' && job?.state !== 'active',
-              `the stop is ${job?.state}`,
-            );
-            return job?.state;
+            const state = (
+              await boss.findJobs(IDLE_QUEUE, { id: settled.id })
+            ).at(0)?.state;
+            assert.notEqual(state, 'created');
+            assert.notEqual(state, 'active');
+            return state;
           },
         );
         const pastSettledStop = {
@@ -1241,9 +1250,9 @@ void describe.each(storages, ({ name, open }) =>
             uploadStop: {
               turnId: uploadStop.data.turnId,
               dueAfterUpload:
-                due >= uploading + 30_000 && due <= upload + 30_000,
+                due - uploading >= 30_000 && due - upload <= 30_000,
             },
-            stoppedAfterUploadWindow: stopped >= uploading + 30_000,
+            stoppedAfterUploadWindow: stopped - uploading >= 30_000,
           },
           {
             pastSettledStop: { settledStop: 'cancelled', container: 'running' },
@@ -1321,7 +1330,7 @@ void describe.each(storages, ({ name, open }) =>
             // which is after the upload ended.
             stops: held.sandboxIdleWakes.scheduled.map(({ data, runAt }) => ({
               turnId: data.turnId,
-              afterTurn: runAt.getTime() > upload + 20_000,
+              afterTurn: runAt.getTime() - upload > 20_000,
             })),
           },
           {
@@ -1517,18 +1526,20 @@ void describe.each(storages, ({ name, open }) =>
           t,
           "the turn's settle to begin arming its stop",
           () => {
-            const [stop] = gated.sandboxIdleWakes.arming;
+            const stop = gated.sandboxIdleWakes.arming.at(0);
             assert.ok(stop, 'no stop is being armed');
             return stop;
           },
         );
         // The archive runs while the settle is held in the middle of arming,
         // and waits for the tree's admission the settle holds.
-        const archiving = host.archiveSession(conversation);
-        const whileArming = await Promise.race([
-          archiving.then(() => 'archived' as const),
-          setTimeout(5_000, 'waiting' as const, { signal: t.signal }),
-        ]);
+        let gateOpened = false;
+        let whileArming: 'archived' | 'waiting' = 'waiting';
+        const archiving = host.archiveSession(conversation).then(() => {
+          if (!gateOpened) whileArming = 'archived';
+        });
+        await deliveredLater(boss, 5, t.signal);
+        gateOpened = true;
         gated.sandboxIdleWakes.gate.open();
         assert.equal(
           whileArming,
@@ -1540,8 +1551,8 @@ void describe.each(storages, ({ name, open }) =>
         await gated.sandboxIdleWakes.armed(t);
         await containerExited(namespace, t);
 
-        const [job] = await boss.findJobs(IDLE_QUEUE, { id: settleStop.id });
-        assert.equal(job?.state, 'cancelled');
+        const jobs = await boss.findJobs(IDLE_QUEUE, { id: settleStop.id });
+        assert.equal(jobs.at(0)?.state, 'cancelled');
       } finally {
         await removeNamespace(namespace);
       }
@@ -1570,13 +1581,8 @@ void describe.each(storages, ({ name, open }) =>
               });
             }
             holding.resolve();
-            return new Promise<never>((_resolve, reject) => {
-              abortSignal?.addEventListener(
-                'abort',
-                () => reject(abortSignal.reason),
-                { once: true },
-              );
-            });
+            assert.ok(abortSignal, 'the model call carries an abort signal');
+            return untilAborted(new Promise<never>(() => {}), abortSignal);
           },
         });
         const root = defineAgent({
@@ -1691,8 +1697,8 @@ void describe.each(storages, ({ name, open }) =>
           t,
           'the worker to complete with its turns idle',
           async () => {
-            const [session] = await host.listHistory(conversation.userId);
-            const [worker] = session?.children ?? [];
+            const session = (await host.listHistory(conversation.userId)).at(0);
+            const worker = session?.children?.at(0);
             assert.ok(worker, 'the session has no worker yet');
             const found = {
               chatId: worker.chatId,
@@ -1842,10 +1848,10 @@ test("postgres: a chat's idle stop, delivered by a worker that never ran its tur
     await aWorking[Symbol.asyncDispose]();
     // In the queue only once the turn's worker has stopped working.
     await a.wakes.release(stop);
-    await setTimeout(
-      Math.max(0, stop.runAt.getTime() - Date.now()) + 1_000,
-      undefined,
-      { signal: t.signal },
+    await deliveredLater(
+      a.boss,
+      new Date(stop.runAt.getTime() + 1_000),
+      t.signal,
     );
     const dueWithNoWorker = {
       container: await containerStatus(namespace),

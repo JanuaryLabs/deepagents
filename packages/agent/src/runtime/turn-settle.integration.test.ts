@@ -5,7 +5,6 @@ import { Postgres } from '@zukhruf/testing/postgres';
 import { type UIMessage, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import { setTimeout } from 'node:timers/promises';
 import { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 
@@ -26,6 +25,7 @@ import {
 } from '@deepagents/agent';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
+import { deliveredLater } from '../testing/delivered-later.fixture.ts';
 import {
   textResult,
   toolCallResult,
@@ -142,33 +142,41 @@ class OrphanRecordingStorage extends AgentStorage {
   }
 }
 
+interface OpenedStorage {
+  storage: AgentStorage;
+  /** The pg-boss the storage's queues run on. */
+  boss: PgBoss;
+}
+
 const storages = [
   {
     name: 'embedded',
-    open: async (resources: AsyncDisposableStack): Promise<AgentStorage> => {
+    open: async (resources: AsyncDisposableStack): Promise<OpenedStorage> => {
       const directory = resources.use(
         await new TemporaryFiles().directory('zukhruf-'),
       );
-      return resources.use(
+      const storage = resources.use(
         await openEmbeddedStorage({ directory: directory.path }),
       );
+      return { storage, boss: storage.boss };
     },
   },
   {
     name: 'postgres',
-    open: async (resources: AsyncDisposableStack): Promise<AgentStorage> => {
+    open: async (resources: AsyncDisposableStack): Promise<OpenedStorage> => {
       const database = resources.use(await testPostgres.database());
       const boss = new PgBoss({ connectionString: database.connectionString });
       boss.on('error', () => {});
       await boss.start();
       resources.defer(() => boss.stop({ graceful: false }));
-      return resources.use(
+      const storage = resources.use(
         await openPostgresStorage({
           pool: database.pool(),
           boss,
           queue: { pollingIntervalSeconds: 0.5 },
         }),
       );
+      return { storage, boss };
     },
   },
 ];
@@ -226,7 +234,8 @@ void suite.each(storages, ({ name, open }) =>
   suite(`a settle follow-up that fails (${name})`, () => {
     test('an approval continuation that completes is not orphaned, and no recovery runs its model again', async (t) => {
       await using resources = new AsyncDisposableStack();
-      const storage = new OrphanRecordingStorage(await open(resources));
+      const opened = await open(resources);
+      const storage = new OrphanRecordingStorage(opened.storage);
       const settled: string[] = [];
       const calls: string[] = [];
       const conversation = {
@@ -306,7 +315,7 @@ void suite.each(storages, ({ name, open }) =>
         });
         // Give what follows a failed follow-up the time to show: an orphan
         // report and the recovery it may push.
-        await setTimeout(2_000);
+        await deliveredLater(opened.boss, 2, t.signal);
 
         assert.deepStrictEqual(
           {
@@ -336,7 +345,8 @@ void suite.each(storages, ({ name, open }) =>
 
     test('an orphaned turn is reconciled once, and its settle still runs once', async (t) => {
       await using resources = new AsyncDisposableStack();
-      const storage = new OrphanRecordingStorage(await open(resources));
+      const opened = await open(resources);
+      const storage = new OrphanRecordingStorage(opened.storage);
       const settled: string[] = [];
       const conversation = { chatId: `settled-orphan-${name}`, userId: 'u1' };
       const runtime = resources.use(
@@ -371,7 +381,7 @@ void suite.each(storages, ({ name, open }) =>
         });
         // Give the follow-up, and a re-run of the reconciliation (pg-boss
         // retries a rejected dead-letter job right away), the time to show.
-        await setTimeout(2_000);
+        await deliveredLater(opened.boss, 2, t.signal);
 
         assert.deepStrictEqual(
           {

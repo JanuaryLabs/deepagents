@@ -145,16 +145,8 @@ export class PluginManager implements AsyncDisposable {
   /** One settle follow-up per plugin that implements `conversationAvailable`, named after the plugin. */
   get settleFollowUps(): SettleFollowUp[] {
     return this.#running.flatMap(({ definition, running }) => {
-      const { conversationAvailable } = running;
-      return conversationAvailable
-        ? [
-            {
-              name: definition.name,
-              run: (conversation: ConversationId) =>
-                conversationAvailable.call(running, conversation),
-            },
-          ]
-        : [];
+      const run = running.conversationAvailable?.bind(running);
+      return run ? [{ name: definition.name, run }] : [];
     });
   }
 
