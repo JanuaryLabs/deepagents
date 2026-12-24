@@ -34,14 +34,14 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/async": "^0.8.755"
+    "@zukhruf/async": "^0.8.767"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",
-    "@zukhruf/parameterized-test": "^0.8.755",
-    "@zukhruf/testing": "^0.8.755",
+    "@zukhruf/parameterized-test": "^0.8.767",
+    "@zukhruf/testing": "^0.8.767",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
