@@ -235,7 +235,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
   }
 
   async function fail(owner: string, signIn: PendingSignIn, message: string) {
-    if (!(await store.takeSignIn(PROVIDER, owner, signIn.state))) {
+    if ((await store.takeSignIn(PROVIDER, owner, signIn.state)) === undefined) {
       return publish(owner);
     }
     return emit(owner, { status: 'error', message });
@@ -284,7 +284,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
       });
     }
     const callback = parseCallback(input);
-    if (!callback || callback.state !== signIn.state) {
+    if (callback?.state !== signIn.state) {
       return keepPending(
         owner,
         signIn,
@@ -577,8 +577,10 @@ function parseCallback(input: string) {
     if (code !== null && code !== '' && state !== null && state !== '')
       return { code, state };
   }
-  const [code, state, extra] = trimmed.split('#');
-  if (code && state && extra === undefined) return { code, state };
+  const parts = trimmed.split('#');
+  const code = parts.at(0) ?? '';
+  const state = parts.at(1) ?? '';
+  if (parts.length === 2 && code !== '' && state !== '') return { code, state };
   const query = new URLSearchParams(trimmed);
   const queryCode = query.get('code');
   const queryState = query.get('state');

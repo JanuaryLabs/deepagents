@@ -189,7 +189,8 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
     error: unknown,
   ): Promise<CodexConnectionState | undefined> {
     try {
-      if (!(await store.takeSignIn(PROVIDER, owner, state))) return undefined;
+      if ((await store.takeSignIn(PROVIDER, owner, state)) === undefined)
+        return undefined;
     } catch (storeError) {
       // Nothing can end the sign-in, so its report is the store's failure.
       return {

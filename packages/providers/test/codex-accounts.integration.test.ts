@@ -1,10 +1,13 @@
 import { untilAborted } from '@zukhruf/async';
+import { waitFor } from '@zukhruf/testing/async';
 import { Msw } from '@zukhruf/testing/msw';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { generateText } from 'ai';
 import { http } from 'msw';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Pool } from 'pg';
+import { z } from 'zod';
 
 import {
   CodexAuthError,
@@ -35,8 +38,10 @@ interface WireRequest {
   url: string;
   headers: Headers;
   signal: AbortSignal;
-  body: Record<string, any> | undefined;
+  body: Record<string, unknown> | undefined;
 }
+
+const jsonObject = z.record(z.string(), z.unknown());
 
 const msw = new Msw();
 
@@ -56,7 +61,7 @@ function interceptWire(
           body: !body
             ? undefined
             : request.headers.get('content-type')?.includes('json')
-              ? JSON.parse(body)
+              ? jsonObject.parse(JSON.parse(body))
               : Object.fromEntries(new URLSearchParams(body)),
         };
         requests.push(wire);
@@ -74,6 +79,38 @@ function abortOf(signal: AbortSignal) {
   if (signal.aborted) return Promise.resolve();
   return new Promise<void>((resolve) =>
     signal.addEventListener('abort', () => resolve(), { once: true }),
+  );
+}
+
+/**
+ * Resolves when `pool` has got back `count` more connections; each read of an
+ * account borrows one. Mirror a fix in claude-accounts.integration.test.ts.
+ */
+function connectionsReturned(pool: Pool, count: number) {
+  const returned: PromiseWithResolvers<void> = Promise.withResolvers();
+  let seen = 0;
+  pool.on('release', () => {
+    seen++;
+    if (seen === count) returned.resolve();
+  });
+  return returned.promise;
+}
+
+/**
+ * Resolves when a host waits for an owner's lock that another host holds.
+ * Mirror a fix in claude-accounts.integration.test.ts.
+ */
+async function lockWaited(pool: Pool, signal: AbortSignal) {
+  await waitFor(
+    async () => {
+      const waiting = await pool.query(
+        `SELECT 1 FROM pg_locks
+         WHERE locktype = 'advisory' AND NOT granted
+           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+      );
+      assert.equal(waiting.rowCount, 1);
+    },
+    { signal },
   );
 }
 
@@ -241,14 +278,14 @@ test('device sign-in connects the account and authenticates its models', async (
     );
     const exchange = requests.find((request) => request.url === TOKEN_URL);
     assert.equal(exchange?.body?.grant_type, 'authorization_code');
-    assert.equal(exchange?.body?.code, 'authorization-1');
-    assert.equal(exchange?.body?.code_verifier, 'verifier-1');
+    assert.equal(exchange.body.code, 'authorization-1');
+    assert.equal(exchange.body.code_verifier, 'verifier-1');
     assert.equal(result.text, 'hi');
     const modelRequest = requests.find(
       (request) => request.url === RESPONSES_URL,
     );
     assert.equal(modelRequest?.headers.get('authorization'), 'Bearer access-1');
-    assert.equal(modelRequest?.headers.get('chatgpt-account-id'), 'account-1');
+    assert.equal(modelRequest.headers.get('chatgpt-account-id'), 'account-1');
   } finally {
     await accounts.cancel('owner-a');
   }
@@ -461,13 +498,15 @@ test('a revoked refresh token disconnects the account and reports it', async () 
   }
 });
 
-test('concurrent requests on an expiring token refresh once and keep the account connected', async () => {
+test('concurrent requests on an expiring token refresh once and keep the account connected', async (t) => {
   await using db = await testPostgres.database();
+  const pool = db.pool();
   const { accounts, signIn } = connectedAccounts(
-    await openAccountStore({ pool: db.pool() }),
+    await openAccountStore({ pool }),
   );
   let validRefreshToken = 'refresh-1';
   let refreshes = 0;
+  const overlapping: PromiseWithResolvers<void> = Promise.withResolvers();
   await using requests = interceptWire(async (request) => {
     if (
       request.url === TOKEN_URL &&
@@ -485,7 +524,7 @@ test('concurrent requests on an expiring token refresh once and keep the account
         );
       }
       validRefreshToken = 'refresh-2';
-      await new Promise((resolve) => void setTimeout(resolve, 20));
+      await overlapping.promise;
       return tokens('access-2', 'refresh-2');
     }
     if (request.url === RESPONSES_URL) return reply('hi');
@@ -494,11 +533,17 @@ test('concurrent requests on an expiring token refresh once and keep the account
 
   try {
     await signIn('owner-a');
-    const results = await Promise.all([
+    // Each request reads the expiring token, and the one that refreshes reads it
+    // again under the lock: then all three have seen the old token.
+    const allRead = connectionsReturned(pool, 4);
+    const asking = Promise.all([
       ask(accounts, 'owner-a'),
       ask(accounts, 'owner-a'),
       ask(accounts, 'owner-a'),
     ]);
+    await untilAborted(allRead, t.signal);
+    overlapping.resolve();
+    const results = await asking;
 
     assert.deepStrictEqual(
       results.map((result) => result.text),
@@ -660,7 +705,7 @@ test('models are listed for the connected account', async () => {
     assert.deepStrictEqual(models, ['gpt-5.5', 'gpt-5.5-mini']);
     const listing = requests.find((request) => request.url === MODELS_URL);
     assert.equal(listing?.headers.get('authorization'), 'Bearer access-1');
-    assert.equal(listing?.headers.get('chatgpt-account-id'), 'account-1');
+    assert.equal(listing.headers.get('chatgpt-account-id'), 'account-1');
   } finally {
     await accounts.cancel('owner-a');
   }
@@ -755,9 +800,10 @@ test('a connection without an account identifier fails model requests before sen
   }
 });
 
-test('two hosts refreshing one owner at once spend its refresh token once', async () => {
+test('two hosts refreshing one owner at once spend its refresh token once', async (t) => {
   await using db = await testPostgres.database();
-  const hostA = connectedAccounts(await openAccountStore({ pool: db.pool() }));
+  const pool = db.pool();
+  const hostA = connectedAccounts(await openAccountStore({ pool }));
   const hostB = createCodexAccounts({
     store: await openAccountStore({ pool: db.pool() }),
   });
@@ -780,7 +826,8 @@ test('two hosts refreshing one owner at once spend its refresh token once', asyn
         );
       }
       validRefreshToken = 'refresh-2';
-      await new Promise((resolve) => void setTimeout(resolve, 20));
+      // The other host waits for the owner's lock while this one refreshes.
+      await lockWaited(pool, t.signal);
       return tokens('access-2', 'refresh-2');
     }
     if (request.url === RESPONSES_URL) return reply('hi');

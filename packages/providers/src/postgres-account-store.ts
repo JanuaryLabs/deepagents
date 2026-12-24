@@ -155,13 +155,13 @@ export class PostgresAccountStore {
 
   /** The stored tokens (`null` when disconnected) and the fence of their last write. */
   async account(provider: AccountProvider, owner: string) {
-    const [row] = await this.#database.rows(
+    const rows = await this.#database.rows(
       accountRow,
       `SELECT tokens, fence::text AS fence FROM ${this.#accounts}
        WHERE provider = $1 AND owner = $2`,
       [provider, owner],
     );
-    return row ?? { tokens: null, fence: 0n };
+    return rows.at(0) ?? { tokens: null, fence: 0n };
   }
 
   /** Runs `task` while this process holds the owner's lock on every host. */
@@ -234,7 +234,7 @@ export class PostgresAccountStore {
     provider: AccountProvider,
     owner: string,
   ): Promise<string | undefined> {
-    const [row] = await this.#database.rows(
+    const rows = await this.#database.rows(
       stateRow,
       `WITH cleared AS (
          UPDATE ${this.#accounts}
@@ -246,19 +246,20 @@ export class PostgresAccountStore {
        RETURNING state`,
       [provider, owner],
     );
-    return row?.state;
+    return rows.at(0)?.state;
   }
 
   async signIn(
     provider: AccountProvider,
     owner: string,
   ): Promise<StoredSignIn | undefined> {
-    const [row] = await this.#database.rows(
+    const rows = await this.#database.rows(
       signInRow,
       `SELECT state, pending, fence::text AS fence, expires_at::text AS expires_at
        FROM ${this.#signIns} WHERE provider = $1 AND owner = $2`,
       [provider, owner],
     );
+    const row = rows.at(0);
     return (
       row && {
         state: row.state,
@@ -316,14 +317,14 @@ export class PostgresAccountStore {
     owner: string,
     state?: string,
   ): Promise<string | undefined> {
-    const [row] = await this.#database.rows(
+    const rows = await this.#database.rows(
       stateRow,
       `DELETE FROM ${this.#signIns}
        WHERE provider = $1 AND owner = $2 AND ($3::text IS NULL OR state = $3)
        RETURNING state`,
       [provider, owner, state ?? null],
     );
-    return row?.state;
+    return rows.at(0)?.state;
   }
 }
 

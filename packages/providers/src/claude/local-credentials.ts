@@ -38,8 +38,11 @@ export async function getLocalClaudeAuth(
   // treats an empty value as unset. The token has no refresh token.
   const token = env.CLAUDE_CODE_OAUTH_TOKEN;
   if (token !== undefined && token !== '') return token;
+  const configured = configuredFolder(env);
   const directory = (
-    configuredFolder(env) || join(homedir(), '.claude')
+    configured !== undefined && configured !== ''
+      ? configured
+      : join(homedir(), '.claude')
   ).normalize('NFC');
   const home = await realpath(directory).catch((error: unknown) => {
     if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
@@ -167,6 +170,7 @@ function claudeCodeService(env: NodeJS.ProcessEnv) {
 
 /** $USER, else the OS user name, or claude-code-user when it holds a character outside [A-Za-z0-9._-]. */
 function claudeCodeAccount(env: NodeJS.ProcessEnv) {
-  const user = env.USER || userInfo().username;
+  const user =
+    env.USER !== undefined && env.USER !== '' ? env.USER : userInfo().username;
   return /^[\w.-]+$/.test(user) ? user : 'claude-code-user';
 }

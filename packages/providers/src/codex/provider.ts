@@ -13,19 +13,22 @@ export function codexProvider(fetch: typeof globalThis.fetch) {
     fetch,
   });
 
-  return createLanguageModelProvider(provider.responses, [
-    {
-      specificationVersion: 'v4',
-      // Set this before the OpenAI provider encodes history, otherwise it can
-      // replace prior content with server-side references that Codex cannot use.
-      transformParams: async ({ params }) => ({
-        ...params,
-        providerOptions: {
-          ...params.providerOptions,
-          openai: { ...params.providerOptions?.openai, store: false },
-        },
-      }),
-    },
-    generateFromStreamMiddleware(),
-  ]);
+  return createLanguageModelProvider(
+    (modelId) => provider.responses(modelId),
+    [
+      {
+        specificationVersion: 'v4',
+        // Set this before the OpenAI provider encodes history, otherwise it can
+        // replace prior content with server-side references that Codex cannot use.
+        transformParams: async ({ params }) => ({
+          ...params,
+          providerOptions: {
+            ...params.providerOptions,
+            openai: { ...params.providerOptions?.openai, store: false },
+          },
+        }),
+      },
+      generateFromStreamMiddleware(),
+    ],
+  );
 }

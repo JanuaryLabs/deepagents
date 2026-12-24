@@ -7,8 +7,11 @@ import { generateText } from 'ai';
 import { http } from 'msw';
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import type { Pool } from 'pg';
+import { z } from 'zod';
 
 import {
   ClaudeAuthError,
@@ -37,8 +40,10 @@ interface WireRequest {
   url: string;
   authorization: string | null;
   apiKey: string | null;
-  body: Record<string, any> | undefined;
+  body: Record<string, unknown> | undefined;
 }
+
+const jsonObject = z.record(z.string(), z.unknown());
 
 const msw = new Msw();
 
@@ -56,7 +61,7 @@ function interceptWire(
           apiKey: request.headers.get('x-api-key'),
           body:
             body && request.headers.get('content-type')?.includes('json')
-              ? JSON.parse(body)
+              ? jsonObject.parse(JSON.parse(body))
               : undefined,
         };
         requests.push(wire);
@@ -67,6 +72,38 @@ function interceptWire(
   return Object.assign(requests, {
     [Symbol.asyncDispose]: interception.cleanup,
   });
+}
+
+/**
+ * Resolves when `pool` has got back `count` more connections; each read of an
+ * account borrows one. Mirror a fix in codex-accounts.integration.test.ts.
+ */
+function connectionsReturned(pool: Pool, count: number) {
+  const returned: PromiseWithResolvers<void> = Promise.withResolvers();
+  let seen = 0;
+  pool.on('release', () => {
+    seen++;
+    if (seen === count) returned.resolve();
+  });
+  return returned.promise;
+}
+
+/**
+ * Resolves when a host waits for an owner's lock that another host holds.
+ * Mirror a fix in codex-accounts.integration.test.ts.
+ */
+async function lockWaited(pool: Pool, signal: AbortSignal) {
+  await waitFor(
+    async () => {
+      const waiting = await pool.query(
+        `SELECT 1 FROM pg_locks
+         WHERE locktype = 'advisory' AND NOT granted
+           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+      );
+      assert.equal(waiting.rowCount, 1);
+    },
+    { signal },
+  );
 }
 
 /** Fails the request at the network level, as an unreachable host would. */
@@ -103,14 +140,20 @@ function message(text: string) {
   });
 }
 
+function signInState(authorizationUrl: string) {
+  return z.string().parse(new URL(authorizationUrl).searchParams.get('state'));
+}
+
 async function signIn(
   accounts: ReturnType<typeof createClaudeAccounts>,
   owner: string,
 ) {
   const pending = await accounts.connect(owner);
   assert.strictEqual(pending.status, 'pending');
-  const state = new URL(pending.authorizationUrl).searchParams.get('state');
-  return accounts.complete(owner, `code-${owner}#${state}`);
+  return accounts.complete(
+    owner,
+    `code-${owner}#${signInState(pending.authorizationUrl)}`,
+  );
 }
 
 function ask(accounts: ReturnType<typeof createClaudeAccounts>, owner: string) {
@@ -140,7 +183,7 @@ test('signing in with the pasted code connects the account and authenticates its
   const authorization = new URL(pending.authorizationUrl);
   const connected = await accounts.complete(
     'owner-a',
-    `pasted-code#${authorization.searchParams.get('state')}`,
+    `pasted-code#${signInState(pending.authorizationUrl)}`,
   );
   const result = await ask(accounts, 'owner-a');
 
@@ -154,26 +197,25 @@ test('signing in with the pasted code connects the account and authenticates its
   );
   const exchange = requests.find((request) => request.url === TOKEN_URL)?.body;
   assert.equal(exchange?.grant_type, 'authorization_code');
-  assert.equal(exchange?.code, 'pasted-code');
-  assert.equal(exchange?.state, authorization.searchParams.get('state'));
+  assert.equal(exchange.code, 'pasted-code');
+  assert.equal(exchange.state, authorization.searchParams.get('state'));
+  assert.equal(exchange.client_id, authorization.searchParams.get('client_id'));
   assert.equal(
-    exchange?.client_id,
-    authorization.searchParams.get('client_id'),
-  );
-  assert.equal(
-    exchange?.redirect_uri,
+    exchange.redirect_uri,
     authorization.searchParams.get('redirect_uri'),
   );
   assert.equal(
-    hash('sha256', exchange?.code_verifier, 'base64url'),
+    hash('sha256', z.string().parse(exchange.code_verifier), 'base64url'),
     authorization.searchParams.get('code_challenge'),
   );
   assert.equal(result.text, 'hi');
   const modelRequest = requests.find((request) => request.url === MESSAGES_URL);
   assert.equal(modelRequest?.authorization, 'Bearer access-1');
-  assert.equal(modelRequest?.apiKey, null);
+  assert.equal(modelRequest.apiKey, null);
   assert.equal(
-    modelRequest?.body?.system[0].text,
+    z
+      .array(z.looseObject({ text: z.string() }))
+      .parse(modelRequest.body?.system)[0].text,
     "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
   );
 });
@@ -197,14 +239,11 @@ test('a code from another sign-in attempt keeps the sign-in pending without cont
   );
   const accepted = await accounts.complete(
     'owner-a',
-    `https://platform.claude.com/oauth/code/callback?code=pasted-code&state=${new URL(pending.authorizationUrl).searchParams.get('state')}`,
+    `https://platform.claude.com/oauth/code/callback?code=pasted-code&state=${signInState(pending.authorizationUrl)}`,
   );
 
   assert.equal(rejected.status, 'pending');
-  assert.match(
-    rejected.status === 'pending' ? (rejected.message ?? '') : '',
-    /another sign-in attempt/,
-  );
+  assert.match(rejected.message ?? '', /another sign-in attempt/);
   assert.equal(accepted.status, 'connected');
   assert.equal(requests.length, 1);
 });
@@ -229,7 +268,7 @@ test('Anthropic throttling keeps the sign-in retryable', async () => {
   assert.strictEqual(pending.status, 'pending');
   const connected = await accounts.complete(
     'owner-a',
-    `pasted-code#${new URL(pending.authorizationUrl).searchParams.get('state')}`,
+    `pasted-code#${signInState(pending.authorizationUrl)}`,
   );
 
   assert.equal(throttled.status, 'pending');
@@ -288,14 +327,16 @@ test('disconnecting while the code exchange is in flight saves nothing', async (
   assert.ok(changes.every((change) => change.status !== 'error'));
 });
 
-test('concurrent requests on an expiring token refresh once and keep the account connected', async () => {
+test('concurrent requests on an expiring token refresh once and keep the account connected', async (t) => {
   await using db = await testPostgres.database();
+  const pool = db.pool();
   const accounts = createClaudeAccounts({
-    store: await openAccountStore({ pool: db.pool() }),
+    store: await openAccountStore({ pool }),
     clock: createClock(),
   });
   let validRefreshToken = 'refresh-1';
   let refreshes = 0;
+  const overlapping: PromiseWithResolvers<void> = Promise.withResolvers();
   await using requests = interceptWire(async (request) => {
     if (
       request.url === TOKEN_URL &&
@@ -310,7 +351,7 @@ test('concurrent requests on an expiring token refresh once and keep the account
         return Response.json({ error: 'invalid_grant' }, { status: 400 });
       }
       validRefreshToken = 'refresh-2';
-      await new Promise((resolve) => void setTimeout(resolve, 20));
+      await overlapping.promise;
       return tokens('access-2', 'refresh-2');
     }
     if (request.url === MESSAGES_URL) return message('hi');
@@ -318,11 +359,17 @@ test('concurrent requests on an expiring token refresh once and keep the account
   });
 
   await signIn(accounts, 'owner-a');
-  const results = await Promise.all([
+  // Each request reads the expiring token, and the one that refreshes reads it
+  // again under the lock: then all three have seen the old token.
+  const allRead = connectionsReturned(pool, 4);
+  const asking = Promise.all([
     ask(accounts, 'owner-a'),
     ask(accounts, 'owner-a'),
     ask(accounts, 'owner-a'),
   ]);
+  await untilAborted(allRead, t.signal);
+  overlapping.resolve();
+  const results = await asking;
 
   assert.deepStrictEqual(
     results.map((result) => result.text),
@@ -380,8 +427,9 @@ test('a revoked refresh token fails the request only after reporting the disconn
   await using db = await testPostgres.database();
   const pool = db.pool();
   const changes: ClaudeConnectionState[] = [];
+  const clock = createClock();
   const accounts = createClaudeAccounts({
-    clock: createClock(),
+    clock,
     store: await openAccountStore({ pool }),
     onChange: (_owner, state) => void changes.push(state),
   });
@@ -405,7 +453,12 @@ test('a revoked refresh token fails the request only after reporting the disconn
     });
     await signIn(accounts, 'owner-a');
 
-    const failing = ask(accounts, 'owner-a').catch((error: unknown) => error);
+    let settled = false;
+    const failing = ask(accounts, 'owner-a')
+      .catch((error: unknown) => error)
+      .finally(() => {
+        settled = true;
+      });
     await waitFor(
       async () => {
         const waiting = await pool.query(
@@ -416,10 +469,12 @@ test('a revoked refresh token fails the request only after reporting the disconn
       },
       { signal: t.signal },
     );
-    const settledWhileReportWaits = await Promise.race([
-      failing.then(() => true),
-      sleep(1_000).then(() => false),
-    ]);
+    // The report is seen waiting in the database, so a request that did not
+    // wait for it has settled by now. The hour on the accounts' clock ends any
+    // limit that they set on that wait.
+    await clock.tickAsync(3_600_000);
+    await nextTurn();
+    const settledWhileReportWaits = settled;
     await reader.query('COMMIT');
     const failure = await failing;
 
@@ -545,9 +600,16 @@ test('a request aborted while another request refreshes the token stops waiting 
       maxRetries: 0,
       abortSignal: controller.signal,
     });
-    // Nothing outside the provider shows that a request waits for the
-    // refresh, so the request gets time to reach the wait before the abort.
-    await sleep(100);
+    // The request listens to its signal only while it waits for the refresh:
+    // it has read the login, and it has sent nothing yet.
+    await waitFor(
+      () =>
+        assert.notEqual(
+          getEventListeners(controller.signal, 'abort').length,
+          0,
+        ),
+      { signal: t.signal },
+    );
     controller.abort();
     await untilAborted(
       assert.rejects(waitingRequest, { name: 'AbortError' }),
@@ -571,8 +633,9 @@ test('a request aborted while another request refreshes the token stops waiting 
 
 test('a retry aborted while another retry refreshes a rejected token stops waiting for that refresh', async (t) => {
   await using db = await testPostgres.database();
+  const pool = db.pool();
   const accounts = createClaudeAccounts({
-    store: await openAccountStore({ pool: db.pool() }),
+    store: await openAccountStore({ pool }),
     clock: createClock(),
   });
   const waitingAtApi: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -620,10 +683,12 @@ test('a retry aborted while another retry refreshes a rejected token stops waiti
   const refreshingRequest = ask(accounts, 'owner-a');
   try {
     await refreshing.promise;
+    const accountRead = connectionsReturned(pool, 1);
     rejectWaiting.resolve();
-    // Nothing outside the provider shows that the retry waits for the
-    // refresh, so the retry gets time to reach the wait before the abort.
-    await sleep(100);
+    // The retry reads the account and then joins the line for the refresh in
+    // the same turn of the event loop.
+    await untilAborted(accountRead, t.signal);
+    await nextTurn();
     controller.abort();
     await untilAborted(
       assert.rejects(waitingRequest, { name: 'AbortError' }),
@@ -844,11 +909,11 @@ test('owners sign in independently at the same time', async () => {
   assert.strictEqual(second.status, 'pending');
   const connectedB = await accounts.complete(
     'owner-b',
-    `code-owner-b#${new URL(second.authorizationUrl).searchParams.get('state')}`,
+    `code-owner-b#${signInState(second.authorizationUrl)}`,
   );
   const connectedA = await accounts.complete(
     'owner-a',
-    `code-owner-a#${new URL(first.authorizationUrl).searchParams.get('state')}`,
+    `code-owner-a#${signInState(first.authorizationUrl)}`,
   );
 
   assert.deepStrictEqual(connectedA, {
@@ -876,7 +941,7 @@ test("disconnecting one owner does not disturb another owner's refresh", async (
       request.url === TOKEN_URL &&
       request.body?.grant_type === 'authorization_code'
     ) {
-      const owner = String(request.body?.code).replace('code-', '');
+      const owner = String(request.body.code).replace('code-', '');
       return tokens(`access-${owner}`, `refresh-${owner}`, {
         expires_in: owner === 'owner-b' ? 30 : 3600,
       });
@@ -954,7 +1019,7 @@ test('an abandoned sign-in expires after ten minutes', async () => {
   await clock.tickAsync(10 * 60 * 1000 + 1);
   const expired = await accounts.complete(
     'owner-a',
-    `pasted-code#${new URL(pending.authorizationUrl).searchParams.get('state')}`,
+    `pasted-code#${signInState(pending.authorizationUrl)}`,
   );
 
   assert.equal(expired.status, 'error');
@@ -1057,10 +1122,11 @@ test('a store that cannot save ends the sign-in with an error instead of throwin
   });
 });
 
-test('two hosts refreshing one owner at once spend its refresh token once', async () => {
+test('two hosts refreshing one owner at once spend its refresh token once', async (t) => {
   await using db = await testPostgres.database();
+  const pool = db.pool();
   const hostA = createClaudeAccounts({
-    store: await openAccountStore({ pool: db.pool() }),
+    store: await openAccountStore({ pool }),
     clock: createClock(),
   });
   const hostB = createClaudeAccounts({
@@ -1083,7 +1149,8 @@ test('two hosts refreshing one owner at once spend its refresh token once', asyn
         return Response.json({ error: 'invalid_grant' }, { status: 400 });
       }
       validRefreshToken = 'refresh-2';
-      await sleep(20);
+      // The other host waits for the owner's lock while this one refreshes.
+      await lockWaited(pool, t.signal);
       return tokens('access-2', 'refresh-2');
     }
     if (request.url === MESSAGES_URL) return message('hi');
@@ -1187,7 +1254,7 @@ test('a sign-in started on one host completes on another', async () => {
   const seenOnB = await hostB.state('owner-a');
   const connected = await hostB.complete(
     'owner-a',
-    `pasted-code#${new URL(pending.authorizationUrl).searchParams.get('state')}`,
+    `pasted-code#${signInState(pending.authorizationUrl)}`,
   );
   await ask(hostA, 'owner-a');
 
@@ -1198,8 +1265,12 @@ test('a sign-in started on one host completes on another', async () => {
       verifierMatches:
         hash(
           'sha256',
-          requests.find((request) => request.url === TOKEN_URL)?.body
-            ?.code_verifier,
+          z
+            .string()
+            .parse(
+              requests.find((request) => request.url === TOKEN_URL)?.body
+                ?.code_verifier,
+            ),
           'base64url',
         ) ===
         new URL(pending.authorizationUrl).searchParams.get('code_challenge'),

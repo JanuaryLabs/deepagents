@@ -2,6 +2,7 @@ import { NoSuchModelError } from '@ai-sdk/provider';
 import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { waitFor } from '@zukhruf/testing/async';
 import {
   createProviderRegistry,
   defaultSettingsMiddleware,
@@ -13,15 +14,15 @@ import {
 } from 'ai';
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, mock } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { type TestContext, getTestContext, mock } from 'node:test';
 import { z } from 'zod';
 
 import { codex, createCodex } from '@deepagents/providers/codex';
 
-import { TestLocal } from './helpers/test-local.ts';
+import { TestLocal } from '../src/testing/per-test-local.fixture.ts';
 
 // The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
 // the provider reads process.env, globalThis.fetch and @napi-rs/keyring
@@ -43,19 +44,22 @@ const real = {
   keyring: (await import('@napi-rs/keyring')).AsyncEntry,
 };
 Object.defineProperty(process, 'env', {
-  get: () => env.get() ?? real.env,
+  get: () => env.get(getTestContext()) ?? real.env,
   configurable: true,
 });
-globalThis.fetch = (input, init) => (fetches.get() ?? real.fetch)(input, init);
+globalThis.fetch = (input, init) =>
+  (fetches.get(getTestContext()) ?? real.fetch)(input, init);
 mock.module('@napi-rs/keyring', {
   exports: {
-    AsyncEntry: class {
-      constructor(...args: ConstructorParameters<Keyring>) {
-        return new (keyrings.get() ?? real.keyring)(...args);
-      }
+    AsyncEntry: function AsyncEntry(...args: ConstructorParameters<Keyring>) {
+      return new (keyrings.get(getTestContext()) ?? real.keyring)(...args);
     },
   },
 });
+
+function jsonBody(init: RequestInit | undefined): unknown {
+  return JSON.parse(z.string().parse(init?.body));
+}
 
 function fakeEnv(t: TestContext, fake: NodeJS.ProcessEnv) {
   env.set(t, fake);
@@ -63,12 +67,14 @@ function fakeEnv(t: TestContext, fake: NodeJS.ProcessEnv) {
 
 function fakeFetch(
   t: TestContext,
-  implementation: (
-    input: string | URL | Request,
-    init?: RequestInit,
-  ) => Promise<Response>,
+  implementation: (url: string, init?: RequestInit) => Promise<Response>,
 ) {
-  const fetch = t.mock.fn(implementation);
+  const fetch = t.mock.fn((input: string | URL | Request, init?: RequestInit) =>
+    implementation(
+      input instanceof Request ? input.url : input.toString(),
+      init,
+    ),
+  );
   fetches.set(t, fetch);
   return fetch;
 }
@@ -76,6 +82,18 @@ function fakeFetch(
 function fakeKeyring(t: TestContext, keyring: Keyring) {
   keyrings.set(t, keyring);
 }
+
+const responsesRequest = z.record(z.string(), z.unknown());
+
+const savedLogin = z.looseObject({
+  extra: z.unknown(),
+  tokens: z.looseObject({
+    access_token: z.string(),
+    refresh_token: z.string(),
+    id_token: z.string(),
+    account_id: z.string(),
+  }),
+});
 
 /** Responses API `input` items; message items may omit `type`. */
 const responsesInput = z.array(z.looseObject({ type: z.string().optional() }));
@@ -202,8 +220,8 @@ function response(text: string, toolCall = false) {
 test('AI SDK registry and middleware share the callable provider contract', async (t) => {
   await using _home = await localHome(t);
   const requests: Record<string, unknown>[] = [];
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body));
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
+    const body = responsesRequest.parse(jsonBody(init));
     requests.push(body);
     assert.equal(body.model, 'account-specific-model');
     assert.equal(body.store, false);
@@ -251,26 +269,29 @@ test('AI SDK registry and middleware share the callable provider contract', asyn
   ]) {
     assert.throws(getModel, (error) => NoSuchModelError.isInstance(error));
   }
-  assert.equal(provider.files, undefined);
-  assert.equal(provider.skills, undefined);
+  assert.equal(typeof provider.files, 'undefined');
+  assert.equal(typeof provider.skills, 'undefined');
   assert.equal(requests.length, 3);
 });
 
 test('the public model keeps host tool execution and stateless follow-up history', async (t) => {
   await using _home = await localHome(t);
   const requests: Record<string, unknown>[] = [];
-  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-    assert.equal(new URL(input.toString()).origin, 'https://chatgpt.com');
+  fakeFetch(t, async (url: string, init?: RequestInit) => {
+    assert.equal(new URL(url).origin, 'https://chatgpt.com');
     const headers = new Headers(init?.headers);
-    const authorization = headers.get('authorization');
-    assert.ok(authorization);
-    assert.match(authorization, /^Bearer header\./);
+    assert.match(headers.get('authorization') ?? '', /^Bearer header\./);
     assert.equal(headers.get('chatgpt-account-id'), 'account-a');
-    const body = JSON.parse(String(init?.body));
+    const body = responsesRequest.parse(jsonBody(init));
     requests.push(body);
     assert.equal(body.store, false);
     assert.equal(body.stream, true);
-    assert.ok(body.include.includes('reasoning.encrypted_content'));
+    assert.ok(
+      z
+        .array(z.string())
+        .parse(body.include)
+        .includes('reasoning.encrypted_content'),
+    );
     assert.equal(body.max_output_tokens, undefined);
     return response(
       requests.length === 3 ? 'The previous marker was blue.' : 'blue',
@@ -437,9 +458,11 @@ test('authentication is lazy, notices account changes, and never uses an API key
   );
   const model = codex('gpt-5.5');
   const accounts: string[] = [];
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
-    const account = new Headers(init?.headers).get('chatgpt-account-id');
-    assert.ok(account);
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
+    const account = z
+      .string()
+      .min(1)
+      .parse(new Headers(init?.headers).get('chatgpt-account-id'));
     accounts.push(account);
     return response('ok');
   });
@@ -462,7 +485,7 @@ test('authentication is lazy, notices account changes, and never uses an API key
 });
 
 void test.each([true, false], (rotate) =>
-  test(`concurrent providers refresh once and preserve native fields (rotate=${rotate})`, async (t) => {
+  test(`concurrent providers refresh once and preserve native fields when the server ${rotate ? 'rotates' : 'keeps'} the refresh token`, async (t) => {
     await using home = await localHome(t);
     await writeFile(
       join(home.path, 'auth.json'),
@@ -470,11 +493,11 @@ void test.each([true, false], (rotate) =>
     );
     let refreshes = 0;
     const freshAccessToken = accessToken(Date.now() + 7_200_000);
-    fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-      if (new URL(input.toString()).hostname === 'auth.openai.com') {
+    fakeFetch(t, async (url: string, init?: RequestInit) => {
+      if (new URL(url).hostname === 'auth.openai.com') {
         refreshes++;
         assert.equal(
-          JSON.parse(String(init?.body)).refresh_token,
+          responsesRequest.parse(jsonBody(init)).refresh_token,
           'refresh-account-a',
         );
         return Response.json({
@@ -498,8 +521,8 @@ void test.each([true, false], (rotate) =>
         }),
       ),
     );
-    const saved = JSON.parse(
-      await readFile(join(home.path, 'auth.json'), 'utf8'),
+    const saved = savedLogin.parse(
+      JSON.parse(await readFile(join(home.path, 'auth.json'), 'utf8')),
     );
     assert.equal(refreshes, 1);
     assert.equal(
@@ -529,8 +552,8 @@ test('a request aborted while another request refreshes the login stops waiting 
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let refreshes = 0;
   const freshAccessToken = accessToken(Date.now() + 7_200_000);
-  fakeFetch(t, async (input: string | URL | Request) => {
-    if (new URL(input.toString()).hostname === 'auth.openai.com') {
+  fakeFetch(t, async (url: string) => {
+    if (new URL(url).hostname === 'auth.openai.com') {
       refreshes++;
       refreshing.resolve();
       await release.promise;
@@ -556,9 +579,16 @@ test('a request aborted while another request refreshes the login stops waiting 
       maxRetries: 0,
       abortSignal: controller.signal,
     });
-    // Nothing outside the provider shows that a request waits for the
-    // refresh, so the request gets time to reach the wait before the abort.
-    await sleep(100);
+    // The request listens to its signal only while it waits for the refresh:
+    // it has read the login, and it has sent nothing yet.
+    await waitFor(
+      () =>
+        assert.notEqual(
+          getEventListeners(controller.signal, 'abort').length,
+          0,
+        ),
+      { signal: t.signal },
+    );
     controller.abort();
     await untilAborted(
       assert.rejects(waitingRequest, { name: 'AbortError' }),
@@ -572,7 +602,7 @@ test('a request aborted while another request refreshes the login stops waiting 
 
   assert.equal((await refreshingRequest).text, 'ok');
   assert.equal(refreshes, 1);
-  const saved = JSON.parse(await readFile(path, 'utf8'));
+  const saved = savedLogin.parse(JSON.parse(await readFile(path, 'utf8')));
   assert.equal(saved.tokens.access_token, freshAccessToken);
 });
 
@@ -582,8 +612,8 @@ test('a refresh cannot replace a newer native login', async (t) => {
     join(home.path, 'auth.json'),
     JSON.stringify(login('account-a', 0)),
   );
-  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-    if (new URL(input.toString()).hostname === 'auth.openai.com') {
+  fakeFetch(t, async (url: string, init?: RequestInit) => {
+    if (new URL(url).hostname === 'auth.openai.com') {
       await writeFile(
         join(home.path, 'auth.json'),
         JSON.stringify(login('account-b')),
@@ -606,8 +636,9 @@ test('a refresh cannot replace a newer native login', async (t) => {
     maxRetries: 0,
   });
   assert.equal(
-    JSON.parse(await readFile(join(home.path, 'auth.json'), 'utf8')).tokens
-      .refresh_token,
+    savedLogin.parse(
+      JSON.parse(await readFile(join(home.path, 'auth.json'), 'utf8')),
+    ).tokens.refresh_token,
     'refresh-account-b',
   );
 });
@@ -643,7 +674,7 @@ test('keyring mode uses the Codex service and canonical-home account', async (t)
       }
     },
   );
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
     assert.equal(
       new Headers(init?.headers).get('chatgpt-account-id'),
       'keyring-account',
@@ -672,7 +703,7 @@ test('auto mode reads auth.json when the keyring has no Codex item', async (t) =
       }
     },
   );
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
     assert.equal(
       new Headers(init?.headers).get('chatgpt-account-id'),
       'account-a',
@@ -709,7 +740,7 @@ test('ephemeral mode does not reuse an older auth.json', async (t) => {
 test('cancellation reaches the model request', async (t) => {
   await using _home = await localHome(t);
   const controller = new AbortController();
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
     controller.abort();
     init?.signal?.throwIfAborted();
     throw new Error('abort signal was not forwarded');

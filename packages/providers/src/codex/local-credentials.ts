@@ -26,6 +26,9 @@ const nativeLogin = z.looseObject({
   }),
 });
 const storageMode = z.enum(['file', 'keyring', 'auto', 'ephemeral']);
+const nativeConfig = z.looseObject({
+  cli_auth_credentials_store: storageMode.default('file'),
+});
 const signInMessage =
   'No usable local ChatGPT login. Run `codex login` on this machine.';
 
@@ -134,15 +137,15 @@ async function snapshot(home: string) {
   if (!parsed.success) throw new Error(signInMessage);
   const value = parsed.data;
   const expiresAt = getTokenExpiry(value.tokens.access_token);
-  const accountId =
-    value.tokens.account_id ||
-    deriveAccountId(value.tokens.id_token) ||
-    deriveAccountId(value.tokens.access_token);
+  const accountId = [
+    value.tokens.account_id,
+    deriveAccountId(value.tokens.id_token),
+    deriveAccountId(value.tokens.access_token),
+  ].find((id) => id !== undefined && id !== '');
   if (
     expiresAt === undefined ||
     !Number.isFinite(expiresAt) ||
-    accountId === undefined ||
-    accountId === ''
+    accountId === undefined
   )
     throw new Error(signInMessage);
   return {
@@ -163,11 +166,10 @@ async function credentialStore(home: string): Promise<CredentialStore> {
   const configuration = await readOptionalFile(join(home, 'config.toml'));
   let mode: z.infer<typeof storageMode>;
   try {
-    mode = storageMode.parse(
+    mode =
       configuration !== undefined && configuration !== ''
-        ? (parse(configuration).cli_auth_credentials_store ?? 'file')
-        : 'file',
-    );
+        ? nativeConfig.parse(parse(configuration)).cli_auth_credentials_store
+        : 'file';
   } catch {
     throw new Error(
       'Cannot read cli_auth_credentials_store from the local Codex config.toml.',

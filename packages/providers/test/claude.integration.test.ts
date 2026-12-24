@@ -2,6 +2,7 @@ import { NoSuchModelError } from '@ai-sdk/provider';
 import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { waitFor } from '@zukhruf/testing/async';
 import {
   createProviderRegistry,
   generateText,
@@ -11,15 +12,15 @@ import {
 } from 'ai';
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, mock } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { type TestContext, getTestContext, mock } from 'node:test';
 import { z } from 'zod';
 
 import { claude, createClaude } from '@deepagents/providers/claude';
 
-import { TestLocal } from './helpers/test-local.ts';
+import { TestLocal } from '../src/testing/per-test-local.fixture.ts';
 
 // The tests of this file run at the same time (ADR 0026 of @zukhruf/nx), and
 // the provider reads process.env, process.platform, globalThis.fetch and
@@ -42,23 +43,27 @@ const real = {
   fetch: globalThis.fetch,
   keyring: (await import('@napi-rs/keyring')).AsyncEntry,
 };
-Object.defineProperties(process, {
-  env: { get: () => env.get() ?? real.env, configurable: true },
-  platform: {
-    get: () => platform.get() ?? real.platform,
-    configurable: true,
-  },
+Object.defineProperty(process, 'env', {
+  get: () => env.get(getTestContext()) ?? real.env,
+  configurable: true,
 });
-globalThis.fetch = (input, init) => (fetches.get() ?? real.fetch)(input, init);
+Object.defineProperty(process, 'platform', {
+  get: () => platform.get(getTestContext()) ?? real.platform,
+  configurable: true,
+});
+globalThis.fetch = (input, init) =>
+  (fetches.get(getTestContext()) ?? real.fetch)(input, init);
 mock.module('@napi-rs/keyring', {
   exports: {
-    AsyncEntry: class {
-      constructor(...args: ConstructorParameters<Keyring>) {
-        return new (keyrings.get() ?? real.keyring)(...args);
-      }
+    AsyncEntry: function AsyncEntry(...args: ConstructorParameters<Keyring>) {
+      return new (keyrings.get(getTestContext()) ?? real.keyring)(...args);
     },
   },
 });
+
+function jsonBody(init: RequestInit | undefined): unknown {
+  return JSON.parse(z.string().parse(init?.body));
+}
 
 function fakeEnv(t: TestContext, fake: NodeJS.ProcessEnv) {
   env.set(t, fake);
@@ -70,12 +75,14 @@ function fakePlatform(t: TestContext, fake: NodeJS.Platform) {
 
 function fakeFetch(
   t: TestContext,
-  implementation: (
-    input: string | URL | Request,
-    init?: RequestInit,
-  ) => Promise<Response>,
+  implementation: (url: string, init?: RequestInit) => Promise<Response>,
 ) {
-  const fetch = t.mock.fn(implementation);
+  const fetch = t.mock.fn((input: string | URL | Request, init?: RequestInit) =>
+    implementation(
+      input instanceof Request ? input.url : input.toString(),
+      init,
+    ),
+  );
   fetches.set(t, fetch);
   return fetch;
 }
@@ -83,6 +90,29 @@ function fakeFetch(
 function fakeKeyring(t: TestContext, keyring: Keyring) {
   keyrings.set(t, keyring);
 }
+
+const messagesRequest = z.looseObject({
+  stream: z.boolean().optional(),
+  cache_control: z.unknown(),
+  system: z.array(z.looseObject({ text: z.string() })),
+  tools: z.array(z.looseObject({ name: z.string() })).optional(),
+  messages: z.array(
+    z.looseObject({
+      content: z.array(
+        z.looseObject({ type: z.string(), name: z.string().optional() }),
+      ),
+    }),
+  ),
+});
+
+const savedLogin = z.looseObject({
+  extra: z.unknown(),
+  claudeAiOauth: z.looseObject({
+    accessToken: z.string(),
+    refreshToken: z.string(),
+    subscriptionType: z.string(),
+  }),
+});
 
 function login(accessToken = 'access-a', expiresAt = Date.now() + 3_600_000) {
   return {
@@ -185,19 +215,14 @@ function response(text: string, stream = false, toolCall = false) {
 void test.each([true, false], (streaming) =>
   test(`native Anthropic ${streaming ? 'streaming' : 'generation'} preserves host tools, caching and follow-up history`, async (t) => {
     await using _home = await localHome(t);
-    const requests: {
-      cache_control: unknown;
-      system: { text: string }[];
-      tools: { name: string }[];
-      messages: { content: { name?: string; type: string }[] }[];
-    }[] = [];
-    fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-      assert.equal(String(input), 'https://api.anthropic.com/v1/messages');
+    const requests: z.infer<typeof messagesRequest>[] = [];
+    fakeFetch(t, async (url: string, init?: RequestInit) => {
+      assert.equal(url, 'https://api.anthropic.com/v1/messages');
       const headers = new Headers(init?.headers);
       assert.equal(headers.get('authorization'), 'Bearer access-a');
       assert.equal(headers.get('x-api-key'), null);
       assert.match(headers.get('anthropic-beta') ?? '', /oauth-2025-04-20/);
-      const body = JSON.parse(String(init?.body));
+      const body = messagesRequest.parse(jsonBody(init));
       requests.push(body);
       return response(
         requests.length === 3 ? 'The marker was blue.' : 'blue',
@@ -238,13 +263,13 @@ void test.each([true, false], (streaming) =>
       ttl: '1h',
     });
     assert.deepEqual(
-      requests[0].system.map((part: { text: string }) => part.text),
+      requests[0].system.map((part) => part.text),
       [
         "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
         'Keep the caller instructions.',
       ],
     );
-    assert.equal(requests[0].tools[0].name, 'ReadMarker');
+    assert.equal(requests[0].tools?.[0].name, 'ReadMarker');
     assert.equal(requests[1].messages[1].content[0].name, 'ReadMarker');
     assert.equal(requests[1].messages[2].content[0].type, 'tool_result');
     const followup = await generateText({
@@ -270,7 +295,7 @@ test('authentication is lazy and observes account changes without using API cred
   await using home = await localHome(t);
   const model = claude('claude-sonnet-4-6');
   const tokens: (string | null)[] = [];
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
     tokens.push(new Headers(init?.headers).get('authorization'));
     return response('ok');
   });
@@ -296,11 +321,12 @@ test('a Claude Code OAuth token in the environment authenticates each request in
   const path = join(home.path, '.credentials.json');
   const stored = JSON.stringify(login('stored', Date.now() - 1000));
   await writeFile(path, stored);
-  const requests: string[] = [];
-  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-    requests.push(
-      `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
-    );
+  const requests: { url: string; authorization: string | null }[] = [];
+  fakeFetch(t, async (url: string, init?: RequestInit) => {
+    requests.push({
+      url,
+      authorization: new Headers(init?.headers).get('authorization'),
+    });
     return response('ok');
   });
   const model = createClaude({
@@ -312,8 +338,14 @@ test('a Claude Code OAuth token in the environment authenticates each request in
   await generateText({ model, prompt: 'hello', maxRetries: 0 });
   await generateText({ model, prompt: 'hello', maxRetries: 0 });
   assert.deepEqual(requests, [
-    'https://api.anthropic.com/v1/messages Bearer sk-ant-oat01-setup-token',
-    'https://api.anthropic.com/v1/messages Bearer sk-ant-oat01-setup-token',
+    {
+      url: 'https://api.anthropic.com/v1/messages',
+      authorization: 'Bearer sk-ant-oat01-setup-token',
+    },
+    {
+      url: 'https://api.anthropic.com/v1/messages',
+      authorization: 'Bearer sk-ant-oat01-setup-token',
+    },
   ]);
   assert.equal(await readFile(path, 'utf8'), stored);
 });
@@ -321,11 +353,12 @@ test('a Claude Code OAuth token in the environment authenticates each request in
 test('a Claude Code OAuth token in the environment authenticates requests on a machine with no stored login', async (t) => {
   await using home = await localHome(t);
   await rm(join(home.path, '.credentials.json'));
-  const requests: string[] = [];
-  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-    requests.push(
-      `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
-    );
+  const requests: { url: string; authorization: string | null }[] = [];
+  fakeFetch(t, async (url: string, init?: RequestInit) => {
+    requests.push({
+      url,
+      authorization: new Headers(init?.headers).get('authorization'),
+    });
     return response('ok');
   });
   const result = await generateText({
@@ -340,18 +373,22 @@ test('a Claude Code OAuth token in the environment authenticates requests on a m
   });
   assert.equal(result.text, 'ok');
   assert.deepEqual(requests, [
-    'https://api.anthropic.com/v1/messages Bearer sk-ant-oat01-setup-token',
+    {
+      url: 'https://api.anthropic.com/v1/messages',
+      authorization: 'Bearer sk-ant-oat01-setup-token',
+    },
   ]);
 });
 
 test('a rejected Claude Code OAuth token fails the request', async (t) => {
   await using home = await localHome(t);
   await rm(join(home.path, '.credentials.json'));
-  const requests: string[] = [];
-  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-    requests.push(
-      `${String(input)} ${new Headers(init?.headers).get('authorization')}`,
-    );
+  const requests: { url: string; authorization: string | null }[] = [];
+  fakeFetch(t, async (url: string, init?: RequestInit) => {
+    requests.push({
+      url,
+      authorization: new Headers(init?.headers).get('authorization'),
+    });
     // Only the status matters here; the body is not load-bearing.
     return new Response('rejected', { status: 401 });
   });
@@ -369,14 +406,17 @@ test('a rejected Claude Code OAuth token fails the request', async (t) => {
     { statusCode: 401 },
   );
   assert.deepEqual(requests, [
-    'https://api.anthropic.com/v1/messages Bearer sk-ant-oat01-revoked-token',
+    {
+      url: 'https://api.anthropic.com/v1/messages',
+      authorization: 'Bearer sk-ant-oat01-revoked-token',
+    },
   ]);
 });
 
 test('an empty Claude Code OAuth token variable uses the stored login', async (t) => {
   await using _home = await localHome(t);
   const tokens: (string | null)[] = [];
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
     tokens.push(new Headers(init?.headers).get('authorization'));
     return response('ok');
   });
@@ -391,15 +431,15 @@ test('an empty Claude Code OAuth token variable uses the stored login', async (t
 });
 
 void test.each([true, false], (rotate) =>
-  test(`concurrent providers refresh once and preserve native fields (rotate=${rotate})`, async (t) => {
+  test(`concurrent providers refresh once and preserve native fields when the server ${rotate ? 'rotates' : 'keeps'} the refresh token`, async (t) => {
     await using home = await localHome(t);
     const path = join(home.path, '.credentials.json');
     await writeFile(path, JSON.stringify(login('old', Date.now() + 30_000)));
     let refreshes = 0;
-    fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).endsWith('/oauth/token')) {
+    fakeFetch(t, async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/oauth/token')) {
         refreshes++;
-        assert.deepEqual(JSON.parse(String(init?.body)), {
+        assert.deepEqual(jsonBody(init), {
           grant_type: 'refresh_token',
           refresh_token: 'refresh-a',
           client_id: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
@@ -426,7 +466,7 @@ void test.each([true, false], (rotate) =>
         }),
       ),
     );
-    const saved = JSON.parse(await readFile(path, 'utf8'));
+    const saved = savedLogin.parse(JSON.parse(await readFile(path, 'utf8')));
     assert.equal(refreshes, 1);
     assert.equal(
       saved.claudeAiOauth.refreshToken,
@@ -443,8 +483,8 @@ test('refresh cannot overwrite a newer native login', async (t) => {
   const path = join(home.path, '.credentials.json');
   await writeFile(path, JSON.stringify(login('old', Date.now() - 1000)));
   const newer = JSON.stringify(login('new-login'));
-  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-    if (String(input).endsWith('/oauth/token')) {
+  fakeFetch(t, async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/oauth/token')) {
       await writeFile(path, newer);
       return Response.json({
         access_token: 'stale-refresh',
@@ -491,8 +531,8 @@ test('macOS uses the configured home keychain first and falls back only when abs
     },
   );
   const tokens: (string | null)[] = [];
-  fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
-    if (String(input).endsWith('/oauth/token'))
+  fakeFetch(t, async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/oauth/token'))
       return Response.json({
         access_token: 'keychain-fresh',
         refresh_token: 'rotated',
@@ -507,7 +547,10 @@ test('macOS uses the configured home keychain first and falls back only when abs
     maxRetries: 0,
   });
   assert.ok(password);
-  assert.equal(JSON.parse(password).claudeAiOauth.refreshToken, 'rotated');
+  assert.equal(
+    savedLogin.parse(JSON.parse(password)).claudeAiOauth.refreshToken,
+    'rotated',
+  );
   password = null;
   await generateText({
     model: claude('claude-sonnet-4-6'),
@@ -551,7 +594,7 @@ test('macOS reads the keychain item of CLAUDE_SECURESTORAGE_CONFIG_DIR and falls
     },
   );
   const tokens: (string | null)[] = [];
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
     tokens.push(new Headers(init?.headers).get('authorization'));
     return response('ok');
   });
@@ -585,7 +628,7 @@ test('macOS reads the keychain item of account claude-code-user when USER has a 
     },
   );
   const tokens: (string | null)[] = [];
-  fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
     tokens.push(new Headers(init?.headers).get('authorization'));
     return response('ok');
   });
@@ -632,7 +675,7 @@ void test.each([true, false], (refresh) =>
         JSON.stringify(login('old', Date.now() - 1000)),
       );
     const controller = new AbortController();
-    fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
+    fakeFetch(t, async (_url: string, init?: RequestInit) => {
       controller.abort();
       init?.signal?.throwIfAborted();
       throw new Error('abort signal was not forwarded');
@@ -665,8 +708,8 @@ test('a request aborted while another request refreshes the login stops waiting 
   const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let refreshes = 0;
-  fakeFetch(t, async (input: string | URL | Request) => {
-    if (String(input).endsWith('/oauth/token')) {
+  fakeFetch(t, async (url: string) => {
+    if (url.endsWith('/oauth/token')) {
       refreshes++;
       refreshing.resolve();
       await release.promise;
@@ -689,9 +732,16 @@ test('a request aborted while another request refreshes the login stops waiting 
       maxRetries: 0,
       abortSignal: controller.signal,
     });
-    // Nothing outside the provider shows that a request waits for the
-    // refresh, so the request gets time to reach the wait before the abort.
-    await sleep(100);
+    // The request listens to its signal only while it waits for the refresh:
+    // it has read the login, and it has sent nothing yet.
+    await waitFor(
+      () =>
+        assert.notEqual(
+          getEventListeners(controller.signal, 'abort').length,
+          0,
+        ),
+      { signal: t.signal },
+    );
     controller.abort();
     await untilAborted(
       assert.rejects(waitingRequest, { name: 'AbortError' }),
@@ -705,6 +755,6 @@ test('a request aborted while another request refreshes the login stops waiting 
 
   assert.equal((await refreshingRequest).text, 'ok');
   assert.equal(refreshes, 1);
-  const saved = JSON.parse(await readFile(path, 'utf8'));
+  const saved = savedLogin.parse(JSON.parse(await readFile(path, 'utf8')));
   assert.equal(saved.claudeAiOauth.accessToken, 'fresh');
 });

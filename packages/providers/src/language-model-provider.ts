@@ -13,5 +13,8 @@ export function createLanguageModelProvider(
     languageModelMiddleware: middleware,
   });
 
-  return Object.assign(provider.languageModel, provider);
+  return Object.assign(
+    (modelId: string) => provider.languageModel(modelId),
+    provider,
+  );
 }

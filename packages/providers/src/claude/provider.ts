@@ -17,29 +17,32 @@ export function claudeProvider(fetch: typeof globalThis.fetch) {
     fetch,
   });
 
-  return createLanguageModelProvider(provider.languageModel, [
-    {
-      specificationVersion: 'v4',
-      transformParams: async ({ params }) => ({
-        ...params,
-        prompt: [
-          {
-            role: 'system',
-            content:
-              "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
-          },
-          ...params.prompt,
-        ],
-      }),
-    },
-    defaultSettingsMiddleware({
-      settings: {
-        providerOptions: {
-          anthropic: { cacheControl: { type: 'ephemeral' } },
-        },
+  return createLanguageModelProvider(
+    (modelId) => provider.languageModel(modelId),
+    [
+      {
+        specificationVersion: 'v4',
+        transformParams: async ({ params }) => ({
+          ...params,
+          prompt: [
+            {
+              role: 'system',
+              content:
+                "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+            },
+            ...params.prompt,
+          ],
+        }),
       },
-    }),
-  ]);
+      defaultSettingsMiddleware({
+        settings: {
+          providerOptions: {
+            anthropic: { cacheControl: { type: 'ephemeral' } },
+          },
+        },
+      }),
+    ],
+  );
 }
 
 export function withBearer(
