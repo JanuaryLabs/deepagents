@@ -1,6 +1,6 @@
 # @deepagents/mcp-server
 
-> **Design ruled on 2026-12-24 (#10096).** The package is being built: it is private until its first release. The decisions are in [docs/adr](./docs/adr).
+> **Design ruled on 2026-12-24 (#10096).** The code lives in this package. The decisions are in [docs/adr](./docs/adr).
 
 Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each handler run. The package is a layer over the official SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk) 2.6.0, and adds four things the SDK lacks: a primitive as a value at module scope, typed request values in the handler, one access rule for all three kinds, and one report for each handler run.
 

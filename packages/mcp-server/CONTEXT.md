@@ -1,6 +1,6 @@
 # MCP server: glossary
 
-> Design ruled on 2026-12-24 (#10096). The package is being built: it is private until its first release.
+> Design ruled on 2026-12-24 (#10096). The code lives in this package.
 
 - **Primitive** (`McpServerPrimitive`): the MCP specification's word for a tool, a prompt or a resource. Here it is a value at module scope: the SDK's registration config, an access rule and a handler.
 - **Tool** (`McpServerTool`): a primitive the model calls, through `tools/call`.

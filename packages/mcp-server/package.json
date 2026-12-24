@@ -1,7 +1,6 @@
 {
   "name": "@deepagents/mcp-server",
   "version": "7.16.0",
-  "private": true,
   "description": "Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each handler run.",
   "license": "MIT",
   "repository": {
