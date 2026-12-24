@@ -14,6 +14,7 @@ import {
   createUIMessageStream,
   isToolUIPart,
 } from 'ai';
+import type { EmptyObject } from 'type-fest';
 
 import type { AgentSandbox } from '@deepagents/sandbox';
 
@@ -51,7 +52,7 @@ export interface ChatStreamResult {
   readonly reminders?: ReminderSession;
 }
 
-export interface ChatAgentLike<TOOLS extends ToolSet = Record<never, never>> {
+export interface ChatAgentLike<TOOLS extends ToolSet = EmptyObject> {
   context?: ContextEngine;
   sandbox: AgentSandbox;
   tools?: TOOLS;

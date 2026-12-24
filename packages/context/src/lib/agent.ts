@@ -30,6 +30,7 @@ import {
   toUIMessageStream,
   tool,
 } from 'ai';
+import type { EmptyObject } from 'type-fest';
 import z from 'zod';
 
 import { withHostOnlyToolMetadata } from '@deepagents/sandbox';
@@ -135,7 +136,7 @@ export interface AgentStream<TOOLS extends ToolSet> {
 }
 
 export interface CreateAgent<
-  TOOLS extends ToolSet = Record<never, never>,
+  TOOLS extends ToolSet = EmptyObject,
   SANDBOX_TOOLS extends SandboxTools = SandboxTools,
 > extends AgentControls<AgentModelTools<TOOLS, SANDBOX_TOOLS>> {
   name: string;
@@ -519,7 +520,7 @@ class Agent<TOOLS extends ToolSet, SANDBOX_TOOLS extends SandboxTools> {
 }
 
 export function agent<
-  const TOOLS extends ToolSet = Record<never, never>,
+  const TOOLS extends ToolSet = EmptyObject,
   SANDBOX_TOOLS extends SandboxTools = SandboxTools,
 >(options: CreateAgent<TOOLS, SANDBOX_TOOLS>): Agent<TOOLS, SANDBOX_TOOLS> {
   return new Agent(options);
@@ -530,7 +531,7 @@ export function agent<
  */
 export interface StructuredOutputOptions<
   TSchema extends FlexibleSchema,
-  TOOLS extends ToolSet = Record<never, never>,
+  TOOLS extends ToolSet = EmptyObject,
 > extends AgentControls<PreparedTools<TOOLS>> {
   context?: ContextEngine;
   model?: AgentModel;
@@ -598,7 +599,7 @@ export interface StructuredOutputResult<
 
 export function structuredOutput<
   TSchema extends FlexibleSchema,
-  const TOOLS extends ToolSet = Record<never, never>,
+  const TOOLS extends ToolSet = EmptyObject,
 >(
   options: StructuredOutputOptions<TSchema, TOOLS>,
 ): StructuredOutputResult<TSchema, TOOLS> {
