@@ -8,7 +8,10 @@ import {
   createVirtualSandbox,
 } from '@deepagents/sandbox/virtual';
 
-import { every, outcomes } from './helpers/chat-sandbox-outcomes.ts';
+import {
+  every,
+  outcomes,
+} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
 
 describe('createVirtualSandbox', () => {
   it('executes normal bash commands directly', async () => {

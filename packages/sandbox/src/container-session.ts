@@ -23,6 +23,7 @@ import type {
 import {
   chatSandboxHandle,
   collect,
+  commandTimeoutIfSet,
   controlProcess,
   resolveIn,
   streamCalls,
@@ -270,6 +271,7 @@ function managedCommand(
   controlFile: string,
   commandTimeout: number | undefined,
 ): string {
+  const timeout = commandTimeoutIfSet(commandTimeout);
   return [
     'set -m',
     'control=',
@@ -282,12 +284,12 @@ function managedCommand(
     `bash -lc ${quote(command)} &`,
     'pid=$!',
     'printf \'%s\\n\' "$pid" > "$control"',
-    ...(commandTimeout
+    ...(timeout !== undefined
       ? [
           // Keep the deadline on the engine host: SSH setup/round trips must not
           // let the command run past its execution budget.
           '(',
-          `sleep ${commandTimeout / 1000} &`,
+          `sleep ${timeout / 1000} &`,
           'alarm=$!',
           'trap \'kill "$alarm" 2>/dev/null || :; wait "$alarm" 2>/dev/null || :; exit 0\' TERM',
           'wait "$alarm" || exit',
@@ -339,7 +341,7 @@ async function terminate(
     'while group_alive; do sleep 0.01; done',
   ].join('\n');
 
-  while (true) {
+  for (;;) {
     const { stdout } = await container.exec(['bash', '-c', killGroup]);
     if (stdout) return;
     if (await Promise.race([exited, delay(10).then(() => false)])) return;
@@ -439,10 +441,11 @@ export function containerSession(
     run: async (options) => {
       const { command, abortSignal, maxOutputLength } = options;
       abortSignal?.throwIfAborted();
+      const timeout = commandTimeoutIfSet(container.commandTimeout);
       // exec buffers the whole output, so a bounded run streams through spawn.
       if (
         !abortSignal &&
-        !container.commandTimeout &&
+        timeout === undefined &&
         maxOutputLength === undefined
       ) {
         return container.exec(['bash', '-lc', command], scope(options));

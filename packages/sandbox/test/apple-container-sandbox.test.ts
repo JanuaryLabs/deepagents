@@ -16,11 +16,11 @@ import {
   useAppleContainerSandbox,
 } from '@deepagents/sandbox/apple-container';
 
-import { appleContainerUnavailable } from './helpers/apple-container.ts';
+import { appleContainerUnavailable } from '../src/testing/apple-container.fixture.ts';
 import {
   everySessionOperation,
   sessionOutcomes,
-} from './helpers/chat-sandbox-outcomes.ts';
+} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
 
 const temporaryFiles = new TemporaryFiles();
 
@@ -32,7 +32,7 @@ async function readStream(stream: ReadableStream<Uint8Array>): Promise<string> {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (value) chunks.push(value);
+    chunks.push(value);
   }
   return Buffer.concat(chunks).toString('utf-8');
 }
@@ -125,13 +125,9 @@ describe('appleEngine.runArgs', () => {
   });
 });
 
-describe('Apple container sandbox (runtime)', async () => {
-  const unavailable = await appleContainerUnavailable();
-  if (unavailable !== undefined && unavailable !== '') {
-    console.log(`Skipping Apple container runtime tests: ${unavailable}`);
-    return;
-  }
+const unavailable = await appleContainerUnavailable();
 
+describe('Apple container sandbox (runtime)', { skip: unavailable }, () => {
   it('runs a command and captures stdout/exit code', async () => {
     await using sandbox = await createAppleContainerSandbox();
     const result = await sandbox.run({ command: 'echo hello' });
@@ -257,7 +253,11 @@ describe('Apple container sandbox (runtime)', async () => {
 
   it('streams output via spawn()', async () => {
     await using sandbox = await createAppleContainerSandbox();
-    assert.ok(sandbox.spawn, 'backend should expose spawn');
+    assert.strictEqual(
+      typeof sandbox.spawn,
+      'function',
+      'backend should expose spawn',
+    );
     const proc = await sandbox.spawn({
       command: 'for i in 1 2 3; do echo "line$i"; done',
     });
@@ -385,7 +385,8 @@ describe('Apple container sandbox (runtime)', async () => {
 
 /** The CLI makes a container's hostname its name. */
 async function containerName(sandbox: DisposableSandbox): Promise<string> {
-  const name = (await sandbox.readTextFile({ path: '/etc/hostname' }))?.trim();
-  assert.ok(name, 'the sandbox has a hostname');
+  const name =
+    (await sandbox.readTextFile({ path: '/etc/hostname' }))?.trim() ?? '';
+  assert.notStrictEqual(name, '', 'the sandbox has a hostname');
   return name;
 }

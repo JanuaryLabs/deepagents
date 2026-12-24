@@ -1,9 +1,8 @@
+import spawn from 'nano-spawn';
 import assert from 'node:assert';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { text as streamText } from 'node:stream/consumers';
 import { describe, it } from 'node:test';
-import { promisify } from 'node:util';
 
 import { type SandboxSession, createBashTool } from '@deepagents/sandbox';
 import {
@@ -18,19 +17,18 @@ import {
 import {
   everySessionOperation,
   sessionOutcomes,
-} from './helpers/chat-sandbox-outcomes.ts';
+} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
 import {
   importMicrosandboxSdk,
   isMicrosandboxUsable,
-} from './helpers/microsandbox.ts';
-import { readFirstChunk } from './helpers/read-first-chunk.ts';
-
-const execFileAsync = promisify(execFile);
+} from '../src/testing/microsandbox.fixture.ts';
+import { readFirstChunk } from '../src/testing/read-first-chunk.fixture.ts';
 
 /** The name of a sandbox's VM, which the VM gives as its hostname. */
 async function vmName(sandbox: SandboxSession): Promise<string> {
-  const name = (await sandbox.readTextFile({ path: '/etc/hostname' }))?.trim();
-  assert.ok(name, 'the VM has a hostname');
+  const name =
+    (await sandbox.readTextFile({ path: '/etc/hostname' }))?.trim() ?? '';
+  assert.notStrictEqual(name, '', 'the VM has a hostname');
   return name;
 }
 
@@ -44,15 +42,15 @@ async function destroyVm(name: string): Promise<void> {
   await handle?.destroy();
 }
 
-describe('Microsandbox Sandbox', async () => {
-  const usable = await isMicrosandboxUsable();
+const usable = await isMicrosandboxUsable();
+const sdkInstalled = (await importMicrosandboxSdk()) !== undefined;
+
+describe('Microsandbox Sandbox', () => {
   if (!usable) {
     console.log(
       'Skipping microsandbox live tests: runtime unavailable (requires the microsandbox package and Apple silicon or Linux with KVM)',
     );
   }
-
-  const sdkInstalled = (await importMicrosandboxSdk()) !== undefined;
 
   describe('runtime availability', { skip: !sdkInstalled }, () => {
     // The SDK keeps the runtime it resolved for its first VM, and the
@@ -74,7 +72,7 @@ describe('Microsandbox Sandbox', async () => {
         }
       `;
 
-      const { stdout } = await execFileAsync(
+      const { stdout } = await spawn(
         process.execPath,
         ['--no-warnings', '--input-type=module', '--eval', program],
         {
@@ -474,7 +472,7 @@ describe('Microsandbox Sandbox', async () => {
 
     it('removes the VM and rethrows when the hook fails', async () => {
       const sdk = await import('microsandbox');
-      let name: string | undefined;
+      let name = '';
       await assert.rejects(
         createMicrosandboxSandbox({
           readiness: async (booting) => {
@@ -486,7 +484,7 @@ describe('Microsandbox Sandbox', async () => {
         /daemon never came up/,
       );
 
-      assert.ok(name, 'the readiness hook read the VM name');
+      assert.notStrictEqual(name, '', 'the readiness hook read the VM name');
       await assert.rejects(sdk.Sandbox.get(name), sdk.SandboxNotFoundError);
     });
   });
@@ -502,8 +500,9 @@ describe('Microsandbox Sandbox', async () => {
           sandbox: backend,
           workingDirectory: MICROSANDBOX_DEFAULT_DESTINATION,
         });
-        assert.ok(
-          agent.sandbox.spawn,
+        assert.strictEqual(
+          typeof agent.sandbox.spawn,
+          'function',
           'createBashTool must forward spawn from the backend',
         );
 
@@ -608,7 +607,7 @@ describe('Microsandbox Sandbox', async () => {
           sandbox: backend,
           workingDirectory: MICROSANDBOX_DEFAULT_DESTINATION,
         });
-        assert.ok(agent.sandbox.spawn);
+        assert.strictEqual(typeof agent.sandbox.spawn, 'function');
         const child = await agent.sandbox.spawn({
           command: 'printf "hi\\n"; sleep 2; printf "bye\\n"',
         });

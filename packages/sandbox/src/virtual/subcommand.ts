@@ -124,8 +124,10 @@ export function buildSubcommandRepair(
     }
 
     const [, prefix, argsPart] = match;
-    const sub = prefix.trim().split(/\s+/).pop()!;
-    const repairFn = subcommands[sub]?.repair;
+    const sub = prefix.trim().split(/\s+/).at(-1) ?? '';
+    const repairFn = Object.hasOwn(subcommands, sub)
+      ? subcommands[sub].repair
+      : undefined;
     if (!repairFn) return raw;
 
     const repairedArgs = repairFn(argsPart);

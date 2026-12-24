@@ -3,10 +3,10 @@ import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   type ChatSandbox,
@@ -16,7 +16,10 @@ import {
 } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 
-import { every, outcomes } from './helpers/chat-sandbox-outcomes.ts';
+import {
+  every,
+  outcomes,
+} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
 
 const temporaryFiles = new TemporaryFiles();
 const testbed = new DockerTestbed({ environment: process.env });
@@ -46,9 +49,15 @@ async function chatContainers(namespace: string, chatId?: string) {
 
 /** The one container of the chat, found by its labels. */
 async function chatContainer(namespace: string, chatId: string) {
-  const [summary, ...others] = await chatContainers(namespace, chatId);
-  assert.ok(summary?.Id, `chat "${chatId}" must have a container`);
-  assert.deepStrictEqual(others, [], `chat "${chatId}" has one container`);
+  const summaries = await chatContainers(namespace, chatId);
+  const summary = summaries.at(0);
+  assert.ok(summary, `chat "${chatId}" must have a container`);
+  assert.notStrictEqual(summary.Id, '');
+  assert.deepStrictEqual(
+    summaries.slice(1),
+    [],
+    `chat "${chatId}" has one container`,
+  );
   const found = await (await testbed.client()).containers.find(summary.Id);
   assert.ok(found, `container ${summary.Id} must exist`);
   return found;
@@ -63,13 +72,12 @@ async function status(namespace: string, chatId: string) {
 async function removeNamespace(namespace: string): Promise<void> {
   const client = await testbed.client();
   for (const { Id } of await chatContainers(namespace)) {
-    if (Id === undefined) continue;
     await (await client.containers.find(Id))?.remove({ force: true });
   }
 }
 
 describe('DockerSandboxEnvironment', () => {
-  it("keeps the chat's container running under another handle's command when the handle that created it closes", async () => {
+  it("keeps the chat's container running under another handle's command when the handle that created it closes", async (t) => {
     const namespace = uniqueNamespace();
     const thisWorker = new DockerSandboxEnvironment({ namespace, container });
     const otherWorker = new DockerSandboxEnvironment({ namespace, container });
@@ -78,13 +86,23 @@ describe('DockerSandboxEnvironment', () => {
       await using sibling = await thisWorker.open(chat('c'));
       await using other = await otherWorker.open(chat('c'));
 
-      const commands = [sibling, other].map((sandbox) =>
+      const commands = [sibling, other].map((sandbox, index) =>
         sandbox.run({
-          command: 'sleep 3; echo done',
+          command: `echo started > started-${index}.txt; sleep 3; echo done`,
           abortSignal: new AbortController().signal,
         }),
       );
-      await delay(1_000);
+      await waitFor(
+        async () =>
+          assert.deepStrictEqual(
+            await Promise.all([
+              sibling.readTextFile({ path: 'started-0.txt' }),
+              sibling.readTextFile({ path: 'started-1.txt' }),
+            ]),
+            ['started\n', 'started\n'],
+          ),
+        { signal: t.signal },
+      );
       await creator.close();
 
       const results = await Promise.all(commands);
@@ -140,8 +158,8 @@ describe('DockerSandboxEnvironment', () => {
       await using replaced = await environment.open(chat('c'));
       const original = await chatContainer(namespace, 'c');
       const client = await testbed.client();
-      const { Name: name, Config: created } = await original.inspect();
-      assert.ok(name, 'the container has a name');
+      const { Name: name = '', Config: created } = await original.inspect();
+      assert.notStrictEqual(name, '', 'the container has a name');
       await original.remove({ force: true });
       // Platform setup no operation exposes: another container takes the name.
       await using replacement = await testbed.start(
@@ -268,7 +286,7 @@ describe('DockerSandboxEnvironment', () => {
         signal: t.signal,
       });
       controller.abort();
-      await assert.rejects(command);
+      await assert.rejects(command, { name: 'AbortError' });
 
       await waitFor(async () => assert.strictEqual(await sleeps(), ''), {
         signal: t.signal,
@@ -384,8 +402,8 @@ describe('DockerSandboxEnvironment', () => {
       const first = await environment.open(chat('c'));
       await first.close();
       const original = await chatContainer(namespace, 'c');
-      const { Name: name, Config } = await original.inspect();
-      assert.ok(name, 'the container has a name');
+      const { Name: name = '', Config } = await original.inspect();
+      assert.notStrictEqual(name, '', 'the container has a name');
       await original.remove({ force: true });
       const client = await testbed.client();
       // Platform setup no operation exposes: a container created, never started.
@@ -408,7 +426,7 @@ describe('DockerSandboxEnvironment', () => {
     }
   });
 
-  it('connects to no engine before the first open', async () => {
+  it('connects to no engine before the first open', async (t) => {
     await using directory = await temporaryFiles.directory('sandbox-env-');
     const socket = join(directory.path, 'engine.sock');
     let connections = 0;
@@ -423,11 +441,18 @@ describe('DockerSandboxEnvironment', () => {
         container,
         environment: { DOCKER_HOST: `unix://${socket}` },
       });
-      await delay(100);
-      assert.strictEqual(connections, 0);
+      // The server accepts connections in the order they are made, so once it
+      // served the probe it has counted each one the environment made.
+      await using probe = connect(socket);
+      probe.resume();
+      await once(probe, 'close', { signal: t.signal });
+      const beforeOpen = connections;
+      assert.strictEqual(beforeOpen, 1, 'only the probe has connected');
 
-      await assert.rejects(environment.open(chat('c')));
-      assert.ok(connections > 0, 'open connects to the engine');
+      await assert.rejects(environment.open(chat('c')), {
+        name: 'DockerNotAvailableError',
+      });
+      assert.ok(connections > beforeOpen, 'open connects to the engine');
     } finally {
       await new Promise((resolve) => void engine.close(resolve));
     }
@@ -548,13 +573,15 @@ describe('DockerSandboxEnvironment', () => {
           otherWorker.open(chat('c')),
         ])),
       );
-      const [first, ...rest] = handles;
+      const first = handles.at(0);
       assert.ok(first);
       await first.writeTextFile({ path: 'note.txt', content: 'one' });
 
       assert.deepStrictEqual(
         await Promise.all(
-          rest.map((handle) => handle.readTextFile({ path: 'note.txt' })),
+          handles
+            .slice(1)
+            .map((handle) => handle.readTextFile({ path: 'note.txt' })),
         ),
         ['one', 'one'],
       );

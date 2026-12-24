@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { createDockerSandbox } from '@deepagents/sandbox/docker';
 
-import { execEvents, execsOf } from './exec-events.ts';
+import { execEvents, execsOf } from './exec-events.fixture.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
 const defaults = { container: await testbed.defaults() };

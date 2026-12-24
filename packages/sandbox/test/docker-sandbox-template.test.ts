@@ -1,8 +1,9 @@
+import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert';
 import { randomUUID } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { describe, it } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   type ChatSandbox,
@@ -30,7 +31,6 @@ async function removeNamespace(namespace: string): Promise<void> {
     filters: { label: [`deepagents.sandbox.namespace=${namespace}`] },
   });
   for (const { Id } of containers) {
-    if (Id === undefined) continue;
     await (await client.containers.find(Id))?.remove({ force: true });
   }
 }
@@ -158,16 +158,28 @@ describe('DockerSandboxEnvironment templates', () => {
       const calls: string[] = [];
       const prepare = async (sandbox: ChatSandbox) => {
         calls.push('prepare');
-        await delay(1_000);
+        // The other two builds wait for this one, each on its own signal, so
+        // the build ends only once both have found it in progress.
+        await waitFor(
+          () =>
+            assert.strictEqual(
+              signals.filter(
+                (signal) => getEventListeners(signal, 'abort').length > 0,
+              ).length,
+              2,
+            ),
+          { signal: t.signal },
+        );
         await sandbox.writeTextFile({ path: 'once.txt', content: 'once' });
       };
-      const { signal } = t;
+      const workers = [thisWorker, thisWorker, otherWorker];
+      const signals = workers.map(() => AbortSignal.any([t.signal]));
 
-      const built = await Promise.all([
-        thisWorker.buildTemplate({ key, prepare, signal }),
-        thisWorker.buildTemplate({ key, prepare, signal }),
-        otherWorker.buildTemplate({ key, prepare, signal }),
-      ]);
+      const built = await Promise.all(
+        workers.map((worker, index) =>
+          worker.buildTemplate({ key, prepare, signal: signals[index] }),
+        ),
+      );
       templates.push(...built);
 
       const [template] = built;

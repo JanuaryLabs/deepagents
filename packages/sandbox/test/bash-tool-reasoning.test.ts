@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { createBashTool } from '@deepagents/sandbox';
 import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
-import { usage } from './helpers/usage.ts';
+import { usage } from '../src/testing/usage.fixture.ts';
 
 function createBashToolCallModel(input: string) {
   return new MockLanguageModelV4({
@@ -82,7 +82,11 @@ describe('bash tool reasoning contract', () => {
     assert.ok(toolResult, 'Expected bash tool call to succeed');
     assert.strictEqual(toolResult.type, 'tool-result');
     assert.ok(!toolResult.dynamic, 'Expected the static bash tool result');
-    assert.ok(toolResult.output, 'Expected bash tool output');
+    assert.strictEqual(
+      typeof toolResult.output,
+      'object',
+      'Expected bash tool output',
+    );
     assert.strictEqual(toolResult.output.exitCode, 0);
     assert.strictEqual(toolResult.output.stderr, '');
     assert.ok(toolResult.output.stdout.includes('hello'));

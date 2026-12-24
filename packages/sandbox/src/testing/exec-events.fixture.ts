@@ -1,7 +1,6 @@
 import type { EngineApi } from '@zukhruf/docker';
 import type { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert';
-import type { Readable } from 'node:stream';
 
 import type { DisposableSandbox } from '@deepagents/sandbox';
 
@@ -16,10 +15,9 @@ export async function execEvents(
   sandbox: Pick<DisposableSandbox, 'readTextFile'>,
   signal: AbortSignal,
 ) {
-  const hostname = (
-    await sandbox.readTextFile({ path: '/etc/hostname' })
-  )?.trim();
-  assert.ok(hostname, 'the sandbox has a hostname');
+  const hostname =
+    (await sandbox.readTextFile({ path: '/etc/hostname' }))?.trim() ?? '';
+  assert.notStrictEqual(hostname, '', 'the sandbox has a hostname');
   return (await testbed.client()).watch({
     filters: {
       type: ['container'],
@@ -38,7 +36,10 @@ export async function execEvents(
  * any part of it. The exec_die names no command, so it is matched by the
  * execID of the exec_create. Both reject when the stream ends or fails first.
  */
-export function execsOf(events: Readable, ...markers: string[]) {
+export function execsOf(
+  events: AsyncIterable<EngineApi.EventMessage>,
+  ...markers: string[]
+) {
   const execs: {
     marker: string;
     id?: string;
@@ -46,13 +47,13 @@ export function execsOf(events: Readable, ...markers: string[]) {
     ended: PromiseWithResolvers<string | undefined>;
   }[] = markers.map((marker) => ({
     marker,
-    started: Promise.withResolvers<void>(),
+    started: Promise.withResolvers(),
     ended: Promise.withResolvers<string | undefined>(),
   }));
   void (async () => {
     let running = execs.length;
     for await (const event of events) {
-      const { Action = '', Actor }: EngineApi.EventMessage = event;
+      const { Action = '', Actor } = event;
       const id = Actor?.Attributes?.execID;
       for (const exec of execs) {
         if (Action.startsWith('exec_create') && Action.includes(exec.marker)) {

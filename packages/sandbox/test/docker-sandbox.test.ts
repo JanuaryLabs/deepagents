@@ -1,12 +1,12 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { DockerTestbed } from '@zukhruf/testing/docker';
+import spawn from 'nano-spawn';
 import assert from 'node:assert';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { symlink, writeFile } from 'node:fs/promises';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { promisify } from 'node:util';
 import { z } from 'zod';
 
 import {
@@ -38,11 +38,10 @@ import {
 import {
   everySessionOperation,
   sessionOutcomes,
-} from './helpers/chat-sandbox-outcomes.ts';
-import { readFirstChunk } from './helpers/read-first-chunk.ts';
+} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
+import { readFirstChunk } from '../src/testing/read-first-chunk.fixture.ts';
 
 const temporaryFiles = new TemporaryFiles();
-const execFileAsync = promisify(execFile);
 
 const testbed = new DockerTestbed({ environment: process.env });
 const defaults = { container: await testbed.defaults() };
@@ -58,10 +57,9 @@ function testVolumeName(prefix: string): string {
 
 /** The container of a one-off sandbox, found through its hostname: the start of the container's id. */
 async function containerOf(sandbox: DisposableSandbox) {
-  const hostname = (
-    await sandbox.readTextFile({ path: '/etc/hostname' })
-  )?.trim();
-  assert.ok(hostname, 'the sandbox has a hostname');
+  const hostname =
+    (await sandbox.readTextFile({ path: '/etc/hostname' }))?.trim() ?? '';
+  assert.notStrictEqual(hostname, '', 'the sandbox has a hostname');
   const container = await (await testbed.client()).containers.find(hostname);
   assert.ok(container, `a container has the id ${hostname}`);
   return container;
@@ -959,13 +957,10 @@ describe('Docker Sandbox', () => {
         );
 
         const container = await (await containerOf(sandbox)).inspect();
-        assert.strictEqual(
-          container.Config?.Labels?.['com.example.role'],
-          'sandbox-test',
-        );
-        for (const [key, value] of Object.entries(defaults.container.Labels)) {
-          assert.strictEqual(container.Config?.Labels?.[key], value);
-        }
+        assert.partialDeepStrictEqual(container.Config?.Labels, {
+          ...defaults.container.Labels,
+          'com.example.role': 'sandbox-test',
+        });
       });
 
       // DeviceRequests, Devices, CpuShares, CpusetCpus and MemorySwap pass
@@ -1237,7 +1232,7 @@ await createDockerSandbox({ ...options, dockerfile }).then(
             encoding: 'utf8',
             env: {
               ...process.env,
-              PATH: `${dir.path}${delimiter}${process.env.PATH}`,
+              PATH: `${dir.path}${delimiter}${process.env.PATH ?? ''}`,
             },
           },
         );
@@ -1319,7 +1314,7 @@ await createDockerSandbox({ ...options, dockerfile }).then(
         const marker = crypto.randomUUID();
 
         // Only a process of its own shows what reaches the terminal.
-        const { stdout, stderr } = await execFileAsync(
+        const { stdout, stderr } = await spawn(
           process.execPath,
           [
             '--input-type=module',
@@ -1350,7 +1345,7 @@ await createDockerSandbox({ ...options, dockerfile, showBuildLogs: true }).then(
           join(dir.path, 'ssh'),
         );
 
-        const { stdout } = await execFileAsync(
+        const { stdout } = await spawn(
           process.execPath,
           [
             '--input-type=module',
@@ -1366,7 +1361,9 @@ await createDockerSandbox({ ...options, dockerfile }).then(
           { env: { ...process.env, PATH: dir.path }, signal: t.signal },
         );
 
-        const { name, message } = JSON.parse(stdout.trim());
+        const { name, message } = z
+          .object({ name: z.string(), message: z.string() })
+          .parse(JSON.parse(stdout.trim()));
         assert.strictEqual(name, 'DockerfileBuildError', message);
         assert.match(message, /ENOENT/);
       });
@@ -1418,10 +1415,9 @@ await createDockerSandbox({ ...options, dockerfile }).then(
         const sandbox = await createDockerSandbox(
           withContainer({ HostConfig: { CapAdd: ['LINUX_IMMUTABLE'] } }),
         );
-        const containerName = (
-          await (await containerOf(sandbox)).inspect()
-        ).Name?.slice(1);
-        assert.ok(containerName, 'the container has a name');
+        const containerName =
+          (await (await containerOf(sandbox)).inspect()).Name?.slice(1) ?? '';
+        assert.notStrictEqual(containerName, '', 'the container has a name');
         // /etc/hosts is a bind of a file in the engine's directory of the
         // container, so an immutable flag makes the engine's removal fail.
         // @zukhruf/docker's ContainerInspectResponse does not declare the
@@ -1472,14 +1468,14 @@ await createDockerSandbox({ ...options, dockerfile }).then(
 
       it('rejects every operation with an error that names the sandbox once it is disposed, never with SandboxNotFoundError', async () => {
         const sandbox = await createDockerSandbox(defaults);
-        const { Name } = await (await containerOf(sandbox)).inspect();
+        const { Name = '' } = await (await containerOf(sandbox)).inspect();
 
         await sandbox.dispose();
 
         assert.deepStrictEqual(
           await sessionOutcomes(sandbox),
           everySessionOperation(
-            `Error: The sandbox "${Name?.slice(1)}" is disposed.`,
+            `Error: The sandbox "${Name.slice(1)}" is disposed.`,
           ),
         );
       });
@@ -1538,12 +1534,10 @@ await createDockerSandbox({ ...options, dockerfile }).then(
       });
 
       try {
-        assert.ok(bash);
-        assert.ok(tools);
-        assert.ok(tools.bash);
-        assert.ok(tools.readFile);
-        assert.ok(tools.writeFile);
-        assert.ok(sandbox);
+        assert.strictEqual(typeof bash.execute, 'function');
+        assert.strictEqual(typeof tools.bash.execute, 'function');
+        assert.strictEqual(typeof tools.readFile.execute, 'function');
+        assert.strictEqual(typeof tools.writeFile.execute, 'function');
         assert.strictEqual(typeof sandbox.dispose, 'function');
       } finally {
         await sandbox.dispose();

@@ -80,8 +80,9 @@ function toJSONValue(value: unknown): JSONValue {
   if (isJSONValue(value)) {
     return value;
   }
-  const serialized: string | undefined = JSON.stringify(value);
-  if (serialized === undefined) {
+  // Typed as a string, but a function or `undefined` has no JSON.
+  const serialized: unknown = JSON.stringify(value);
+  if (typeof serialized !== 'string') {
     return null;
   }
   const parsed: unknown = JSON.parse(serialized);

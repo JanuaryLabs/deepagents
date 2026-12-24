@@ -347,8 +347,9 @@ function fileLayout(
   config: EngineApi.ContainerConfig | undefined,
   hostConfig: EngineApi.HostConfig | undefined,
 ): FileLayout {
+  const workdir = config?.WorkingDir ?? '';
   return {
-    workdir: config?.WorkingDir || '/',
+    workdir: workdir === '' ? '/' : workdir,
     execOnly: [...KERNEL_FILESYSTEMS, ...Object.keys(hostConfig?.Tmpfs ?? {})],
   };
 }
@@ -507,7 +508,7 @@ class DockerContainer implements EngineContainer {
     signal: AbortSignal | undefined,
   ): Promise<{ path: string; stat: EngineApi.ContainerPathStat } | undefined> {
     let target = path;
-    while (true) {
+    for (;;) {
       const stat = await this.#container.stat(target, { signal });
       if (!stat) return undefined;
       if (stat.linkTarget === '') return { path: target, stat };
@@ -1118,7 +1119,7 @@ export class ComposeStrategy extends ContainerSandboxStrategy<DockerCommonOption
     }
 
     const { containers } = this.dockerEngine.docker;
-    const [summary] = await containers.list({
+    const summaries = await containers.list({
       filters: {
         label: [
           `com.docker.compose.project=${this.projectName}`,
@@ -1126,6 +1127,7 @@ export class ComposeStrategy extends ContainerSandboxStrategy<DockerCommonOption
         ],
       },
     });
+    const summary = summaries.at(0);
     const container = summary && (await containers.find(summary.Id));
     if (!container) {
       await using down = new AsyncDisposableStack();

@@ -190,9 +190,10 @@ export abstract class ContainerSandboxStrategy<
    */
   async buildTemplate(
     this: ContainerSandboxStrategy<TOpts, TemplateContainerEngine<TOpts>>,
-    { key, prepare, signal }: SandboxTemplateOptions,
+    input: SandboxTemplateOptions,
     identity: string | undefined,
   ): Promise<string> {
+    const { key, signal } = input;
     const image = await this.getImage();
     const digest = hash(
       'sha256',
@@ -228,7 +229,7 @@ export abstract class ContainerSandboxStrategy<
           container.name,
           async () => {},
         );
-        await prepare(sandbox);
+        await input.prepare(sandbox);
       }
       signal?.throwIfAborted();
       await container.stop();

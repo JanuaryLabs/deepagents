@@ -19,8 +19,8 @@ import {
   withStraceFileChanges,
 } from '@deepagents/sandbox/strace';
 
-import { execEvents, execsOf } from './helpers/exec-events.ts';
-import { readFirstChunk } from './helpers/read-first-chunk.ts';
+import { execEvents, execsOf } from '../src/testing/exec-events.fixture.ts';
+import { readFirstChunk } from '../src/testing/read-first-chunk.fixture.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
 const defaults = { container: await testbed.defaults() };
@@ -475,7 +475,8 @@ describe('strace file-change tracking (docker backend)', () => {
       const isolatedTwo = paths.some(
         (p) => p.includes(`${ROOT}/two.txt`) && !p.includes(`${ROOT}/one.txt`),
       );
-      assert.ok(isolatedOne && isolatedTwo, JSON.stringify(paths));
+      assert.ok(isolatedOne, JSON.stringify(paths));
+      assert.ok(isolatedTwo, JSON.stringify(paths));
     });
   });
 
@@ -592,7 +593,11 @@ describe('strace file-change tracking (docker backend)', () => {
 
   it('traces spawn — change reported when the process exits', async () => {
     await withSandbox(async (s, rec) => {
-      assert.ok(s.sandbox.spawn, 'docker sandbox should expose spawn');
+      assert.strictEqual(
+        typeof s.sandbox.spawn,
+        'function',
+        'docker sandbox should expose spawn',
+      );
       const child = await s.sandbox.spawn({
         command: `echo spawned > ${ROOT}/sp.txt`,
       });
@@ -791,7 +796,7 @@ describe('strace file-change tracking (docker backend)', () => {
       stopWhen: isStepCount(2),
     });
 
-    const [toolResult] = res.toolResults;
+    const toolResult = res.toolResults.at(0);
     assert.ok(toolResult);
     assert.ok(!toolResult.dynamic);
     assert.strictEqual(toolResult.toolName, 'bash');
@@ -1010,7 +1015,7 @@ describe('onFileChanges failure handling (docker backend)', () => {
 
       // The model sees a failed RESULT (the caller's format()), not a thrown
       // tool call.
-      const [result] = res.toolResults;
+      const result = res.toolResults.at(0);
       assert.ok(result);
       assert.ok(!result.dynamic);
       assert.strictEqual(result.toolName, 'writeFile');
@@ -1055,7 +1060,7 @@ describe('onFileChanges failure handling (docker backend)', () => {
         stopWhen: isStepCount(2),
       });
 
-      const [result] = res.toolResults;
+      const result = res.toolResults.at(0);
       assert.ok(result);
       assert.ok(!result.dynamic);
       assert.strictEqual(result.toolName, 'bash');
@@ -1141,7 +1146,11 @@ describe('onFileChanges failure handling (docker backend)', () => {
       workingDirectory: ROOT,
     });
     try {
-      assert.ok(s.sandbox.spawn, 'docker sandbox should expose spawn');
+      assert.strictEqual(
+        typeof s.sandbox.spawn,
+        'function',
+        'docker sandbox should expose spawn',
+      );
       const child = await s.sandbox.spawn({
         command: `echo hi > ${ROOT}/sp.txt`,
       });
@@ -1176,7 +1185,11 @@ describe('onFileChanges failure handling (docker backend)', () => {
       workingDirectory: ROOT,
     });
     try {
-      assert.ok(s.sandbox.spawn, 'docker sandbox should expose spawn');
+      assert.strictEqual(
+        typeof s.sandbox.spawn,
+        'function',
+        'docker sandbox should expose spawn',
+      );
       const child = await s.sandbox.spawn({
         command: `echo hi > ${ROOT}/sp-err.txt`,
       });

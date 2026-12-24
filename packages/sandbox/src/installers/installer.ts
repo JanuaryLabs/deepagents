@@ -68,7 +68,7 @@ export function createInstallerContext(
   const ensuredTools = new Set<string>();
   let aptUpdated = false;
 
-  const { exec } = shell;
+  const exec = (command: string) => shell.exec(command);
 
   const arch = async (): Promise<string> => {
     if (!archPromise) {

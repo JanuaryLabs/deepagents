@@ -8,7 +8,6 @@ import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { relative } from 'node:path';
 import type { TestContext } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import { type SandboxContext, SandboxNotFoundError } from '@deepagents/sandbox';
 import {
@@ -19,8 +18,11 @@ import {
 import { mxc } from '@deepagents/sandbox/mxc';
 import { srt } from '@deepagents/sandbox/srt';
 
-import { every, outcomes } from './helpers/chat-sandbox-outcomes.ts';
-import { hostSandboxUnavailable } from './helpers/host-sandbox.ts';
+import {
+  every,
+  outcomes,
+} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
+import { hostSandboxUnavailable } from '../src/testing/host-sandbox.fixture.ts';
 
 const temporaryFiles = new TemporaryFiles();
 
@@ -46,7 +48,9 @@ async function runInOwnProcess(t: TestContext, script: string[]) {
     (chunk: Buffer) => void stderr.push(chunk.toString()),
   );
   try {
-    const [code] = await once(child, 'exit', { signal: t.signal });
+    const code = await once(child, 'exit', { signal: t.signal }).then(
+      ([exitCode]: Array<number | null>) => exitCode,
+    );
     return { code, stderr: stderr.join('') };
   } finally {
     child.kill('SIGKILL');
@@ -487,7 +491,12 @@ void describe.each(
           const result = await sandbox.run({
             command: '(sleep 1; echo late > late.txt) & echo started',
           });
-          await delay(2_000);
+          // It starts after the first command's sleep and lasts longer, so a
+          // surviving process has written its file once it ends.
+          assert.strictEqual(
+            (await sandbox.run({ command: 'sleep 2' })).exitCode,
+            0,
+          );
 
           assert.deepStrictEqual(
             { result, late: await sandbox.readTextFile({ path: 'late.txt' }) },

@@ -1,4 +1,5 @@
 import { createBashTool } from '@ai-sdk/tool-bash';
+import { untilAborted } from '@zukhruf/async';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
@@ -8,7 +9,6 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { text } from 'node:stream/consumers';
 import type { TestContext } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import { type DisposableSandbox } from '@deepagents/sandbox';
 import { createAppleContainerSandbox } from '@deepagents/sandbox/apple-container';
@@ -23,10 +23,10 @@ import { mxc } from '@deepagents/sandbox/mxc';
 import { srt } from '@deepagents/sandbox/srt';
 import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
-import { appleContainerUnavailable } from './helpers/apple-container.ts';
-import { execEvents, execsOf } from './helpers/exec-events.ts';
-import { hostSandboxUnavailable } from './helpers/host-sandbox.ts';
-import { readFirstChunk } from './helpers/read-first-chunk.ts';
+import { appleContainerUnavailable } from '../src/testing/apple-container.fixture.ts';
+import { execEvents, execsOf } from '../src/testing/exec-events.fixture.ts';
+import { hostSandboxUnavailable } from '../src/testing/host-sandbox.fixture.ts';
+import { readFirstChunk } from '../src/testing/read-first-chunk.fixture.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
 const dockerDefaults = { container: await testbed.defaults() };
@@ -106,17 +106,10 @@ async function daytonaUnavailable(): Promise<string | undefined> {
   const client = await daytonaClient();
   const deadline = AbortSignal.timeout(DAYTONA_PROBE_MS);
   try {
-    await Promise.race([
-      client.list({ limit: 1 }),
-      new Promise<never>((_, reject) => {
-        deadline.addEventListener('abort', () => reject(deadline.reason), {
-          once: true,
-        });
-      }),
-    ]);
+    await untilAborted(client.list({ limit: 1 }), deadline);
     return undefined;
   } catch (error) {
-    if (deadline.aborted) {
+    if (error === deadline.reason) {
       return `the Daytona API did not answer within ${DAYTONA_PROBE_MS / 1000} s`;
     }
     throw error;
@@ -257,18 +250,17 @@ const backends: Backend[] = [
 ];
 
 async function hostname(sandbox: DisposableSandbox): Promise<string> {
-  const name = (await sandbox.readTextFile({ path: '/etc/hostname' }))?.trim();
-  assert.ok(name, 'the sandbox has a hostname');
+  const name =
+    (await sandbox.readTextFile({ path: '/etc/hostname' }))?.trim() ?? '';
+  assert.notEqual(name, '', 'the sandbox has a hostname');
   return name;
 }
 
-const LATER_WRITE_DELAY_MS = 3_500;
 const LATE_WRITE = 'echo late > late.txt';
 /** Long enough for a stop to land on a remote engine, where one exec takes seconds. */
 const STOPPABLE_COMMAND = `echo started > started.txt; sleep 10; ${LATE_WRITE}`;
 /** The same command, which also says on stdout that it started. */
 const STOPPABLE_SPAWN_COMMAND = `echo started > started.txt; echo started; sleep 10; ${LATE_WRITE}`;
-const STOP_WINDOW_MS = 10_500;
 
 /**
  * The end of the stoppable command, after which it can no longer write
@@ -279,10 +271,14 @@ async function stoppableCommandEnd(
   sandbox: DisposableSandbox,
   signal: AbortSignal,
 ): Promise<{ ended: () => Promise<unknown> } & AsyncDisposable> {
-  // Only the docker engine reports an exec's death; the other backends have no such event, so they wait out a window longer than the command.
+  // Only the docker engine reports an exec's death. In the other backends a
+  // later command that sleeps longer, on the same sandbox's clock, ends after
+  // the stoppable one could still write.
   if (backend !== 'docker') {
     return {
-      ended: () => sleep(STOP_WINDOW_MS),
+      ended: async () => {
+        assert.equal((await sandbox.run({ command: 'sleep 11' })).exitCode, 0);
+      },
       [Symbol.asyncDispose]: async () => undefined,
     };
   }
@@ -441,7 +437,8 @@ void describe.each(
             ),
             (error) => error === reason,
           );
-          await sleep(LATER_WRITE_DELAY_MS);
+          // A refused command that started anyway did so before this one.
+          assert.equal((await sandbox.run({ command: 'sleep 3' })).exitCode, 0);
 
           assert.equal(
             await sandbox.readTextFile({ path: 'started.txt' }),
@@ -724,7 +721,11 @@ void describe.each(
               ),
               /stdin/i,
             );
-            await sleep(LATER_WRITE_DELAY_MS);
+            // A refused command that started anyway did so before this one.
+            assert.equal(
+              (await sandbox.run({ command: 'sleep 3' })).exitCode,
+              0,
+            );
 
             assert.equal(
               await sandbox.readTextFile({ path: 'started.txt' }),

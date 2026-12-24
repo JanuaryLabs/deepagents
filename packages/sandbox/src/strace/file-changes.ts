@@ -243,13 +243,18 @@ export async function withStraceFileChanges(
       ...spawnOptions,
       command: buildStraceCommand(spawnOptions.command, traceFile, traceDir),
     });
-    // collectSpawn is the isolation boundary: never let it (e.g. a throwing
-    // onError) reject and mask the real exit result.
-    const exit = Promise.resolve(child.wait()).finally(() =>
-      collectSpawn(traceFile).catch((error: unknown) => {
-        process.emitWarning(new OnErrorWarning(error, traceFile));
-      }),
-    );
+    const exited = child.wait();
+    const exit = (async () => {
+      try {
+        return await exited;
+      } finally {
+        // collectSpawn is the isolation boundary: never let it (e.g. a throwing
+        // onError) reject and mask the real exit result.
+        await collectSpawn(traceFile).catch((error: unknown) => {
+          process.emitWarning(new OnErrorWarning(error, traceFile));
+        });
+      }
+    })();
     // An abort rejects `exit` before the caller asks for it.
     exit.catch(() => {});
     return {

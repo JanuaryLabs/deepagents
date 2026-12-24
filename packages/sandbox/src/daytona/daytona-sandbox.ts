@@ -23,6 +23,7 @@ import {
   chatSandboxLabels,
   chatSandboxName,
   collect,
+  commandTimeoutIfSet,
   controlProcess,
   createByteReadable,
   guardSession,
@@ -218,7 +219,7 @@ export class DaytonaSandboxEnvironment implements SandboxEnvironment {
       ) {
         throw error;
       }
-      const [existing] = await this.#client.findByName(name);
+      const existing = (await this.#client.findByName(name)).at(0);
       if (!existing) throw error;
       sandbox = existing;
     }
@@ -234,7 +235,7 @@ export class DaytonaSandboxEnvironment implements SandboxEnvironment {
   async resume(chat: SandboxContext): Promise<ChatSandbox> {
     const sdk = await import('@daytona/sdk/v2');
     const name = this.#name(chat);
-    const [found] = await this.#client.findByName(name);
+    const found = (await this.#client.findByName(name)).at(0);
     if (!found) throw new SandboxNotFoundError(name);
     return this.#handle(sdk, chat, found, this.#options);
   }
@@ -344,7 +345,10 @@ function exitCodeOf(result: WaitResult): number {
       if (result.exitCode !== undefined) return result.exitCode;
       break;
     case 'signaled': {
-      const number = SIGNAL_NUMBERS.get(`SIG${result.signal}`);
+      const number =
+        result.signal === undefined
+          ? undefined
+          : SIGNAL_NUMBERS.get(`SIG${result.signal}`);
       if (number !== undefined) return 128 + number;
       break;
     }
@@ -384,7 +388,8 @@ function daytonaSession(args: {
   workdir: string;
   commandTimeout?: number;
 }): SandboxSession {
-  const { sdk, sandbox, workdir, commandTimeout } = args;
+  const { sdk, sandbox, workdir } = args;
+  const timeout = commandTimeoutIfSet(args.commandTimeout);
 
   // The SDK takes absolute paths and an absolute `cwd` only.
   const resolve = (path: string) => resolveIn(workdir, path);
@@ -397,8 +402,8 @@ function daytonaSession(args: {
     login: true,
     cwd: workingDirectory === undefined ? workdir : resolve(workingDirectory),
     ...(env ? { env } : {}),
-    ...(commandTimeout
-      ? { executionTimeoutSeconds: Math.ceil(commandTimeout / 1000) }
+    ...(timeout !== undefined
+      ? { executionTimeoutSeconds: Math.ceil(timeout / 1000) }
       : {}),
   });
 

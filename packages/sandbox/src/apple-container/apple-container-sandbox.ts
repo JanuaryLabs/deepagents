@@ -211,7 +211,7 @@ function getCliErrorMessage(error: unknown): string {
 
 function safeParseArray(stdout: string): unknown[] {
   try {
-    const parsed = JSON.parse(stdout || '[]');
+    const parsed: unknown = JSON.parse(stdout || '[]');
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -285,7 +285,9 @@ function engineProcess(child: ChildProcessWithoutNullStreams): EngineProcess {
   return {
     stdout: drained(child.stdout),
     stderr: drained(child.stderr),
-    exitCode: once(child, 'close').then(([code]) => code ?? 1),
+    exitCode: once(child, 'close').then(
+      ([code]: Array<number | null>) => code ?? 1,
+    ),
   };
 }
 

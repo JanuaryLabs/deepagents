@@ -159,11 +159,12 @@ function stitchLines(raw: string): string[] {
 }
 
 function parseCall(line: string): ParsedCall | null {
-  const m = line.match(
-    /^\s*(?:\d+\s+)?([a-z_][a-z0-9_]*)\((.*)\)\s*=\s*(.+?)\s*$/,
-  );
+  const m = line
+    .trimStart()
+    .match(/^(?:\d+\s+)?([a-z_][a-z0-9_]*)\((.*)\)\s*=([\s\S]+)$/);
   if (!m) return null;
-  const [, syscall, args, rest] = m;
+  const [, syscall, args, result] = m;
+  const rest = result.trim();
   const errnoMatch = rest.match(/^(-?\d+)\s+([A-Z][A-Z0-9_]*)/);
   if (errnoMatch) {
     return { syscall, args, retval: errnoMatch[1], errno: errnoMatch[2] };
@@ -171,7 +172,7 @@ function parseCall(line: string): ParsedCall | null {
   return { syscall, args, retval: rest.split(/\s+/)[0] };
 }
 
-const STRACE_ESCAPE: Record<string, number> = {
+const STRACE_ESCAPE: Partial<Record<string, number>> = {
   n: 0x0a,
   t: 0x09,
   r: 0x0d,

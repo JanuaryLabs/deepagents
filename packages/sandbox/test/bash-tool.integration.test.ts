@@ -22,7 +22,7 @@ import {
 } from '@deepagents/sandbox';
 import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
-import { usage } from './helpers/usage.ts';
+import { usage } from '../src/testing/usage.fixture.ts';
 
 // typescript-eslint's no-deprecated reports `type` in a literal whose
 // contextual type is the whole content union, whose file-data and image-data
@@ -144,6 +144,7 @@ describe('bash toolkit', () => {
         { path: 'excluded.log' },
         'read-excluded-file',
       ),
+      /File not found: excluded\.log/,
     );
   });
 
@@ -188,9 +189,10 @@ describe('bash toolkit', () => {
       (await sandbox.stat({ path: '/tmp/bash-tool' }))?.type,
       'directory',
     );
-    assert.ok(result.teeFiles?.length);
+    const teeFiles = result.teeFiles ?? [];
+    assert.notStrictEqual(teeFiles.length, 0);
     assert.ok(
-      result.teeFiles.every(({ stdoutFile }) =>
+      teeFiles.every(({ stdoutFile }) =>
         stdoutFile.startsWith('/tmp/bash-tool/'),
       ),
     );
@@ -678,12 +680,13 @@ describe('session-backed toolkit', () => {
       files,
     });
 
-    for (const [name, content] of Object.entries(files)) {
-      assert.strictEqual(
+    const uploaded = await Promise.all(
+      Object.keys(files).map(async (name) => [
+        name,
         await sandbox.readTextFile({ path: `/workspace/${name}` }),
-        content,
-      );
-    }
+      ]),
+    );
+    assert.deepStrictEqual(Object.fromEntries(uploaded), files);
     assert.strictEqual(peak, 20);
   });
 });
@@ -779,9 +782,9 @@ describe('readFile tool', () => {
       }),
       expected,
     );
-    const [forwarded] = toolResultOutputs(model.doGenerateCalls[1].prompt);
+    const forwarded = toolResultOutputs(model.doGenerateCalls[1].prompt).at(0);
     assert.strictEqual(forwarded?.type, 'content');
-    const [filePart] = forwarded.value;
+    const filePart = forwarded.value.at(0);
     assert.strictEqual(filePart?.type, 'file');
     assert.strictEqual(filePart.mediaType, 'image/png');
     assert.strictEqual(filePart.filename, 'pixel.png');
@@ -904,22 +907,25 @@ describe('readFile tool', () => {
       ),
     );
 
-    for (const { path, content, mediaType } of files) {
-      assert.deepStrictEqual(
-        await executeReadFile(tools.readFile, { path }, `read-${path}`),
-        {
-          type: 'content',
-          value: [
-            {
-              type: 'file',
-              data: { type: 'data', data: content.toString('base64') },
-              mediaType,
-              filename: path,
-            },
-          ],
-        },
-      );
-    }
+    const outputs = await Promise.all(
+      files.map(({ path }) =>
+        executeReadFile(tools.readFile, { path }, `read-${path}`),
+      ),
+    );
+    assert.deepStrictEqual(
+      outputs,
+      files.map(({ path, content, mediaType }) => ({
+        type: 'content',
+        value: [
+          {
+            type: 'file',
+            data: { type: 'data', data: content.toString('base64') },
+            mediaType,
+            filename: path,
+          },
+        ],
+      })),
+    );
   });
 
   it('hands XLSX, DOCX, and PPTX files to the model as attachments', async () => {
@@ -945,36 +951,37 @@ describe('readFile tool', () => {
       ),
     );
 
-    for (const [path, mediaType] of Object.entries(mediaTypes)) {
-      const output = await executeReadFile(
-        tools.readFile,
-        { path },
-        `read-${path}`,
-      );
-      const expected = {
-        type: 'content',
-        value: [
-          {
-            type: 'file',
-            data: { type: 'data', data: bytes.toString('base64') },
-            mediaType,
-            filename: path,
-          } satisfies FileContent,
-        ],
-      } satisfies ToolResultOutput;
-      assert.deepStrictEqual(output, expected);
-
-      const toModelOutput = tools.readFile.toModelOutput;
-      assert.ok(toModelOutput);
-      assert.deepStrictEqual(
-        await toModelOutput({
-          toolCallId: `read-${path}`,
-          input: { path },
+    const toModelOutput = tools.readFile.toModelOutput;
+    assert.ok(toModelOutput);
+    const results = await Promise.all(
+      Object.keys(mediaTypes).map(async (path) => {
+        const toolCallId = `read-${path}`;
+        const input = { path };
+        const output = await executeReadFile(tools.readFile, input, toolCallId);
+        return {
           output,
-        }),
-        expected,
-      );
-    }
+          modelOutput: await toModelOutput({ toolCallId, input, output }),
+        };
+      }),
+    );
+
+    assert.deepStrictEqual(
+      results,
+      Object.entries(mediaTypes).map(([path, mediaType]) => {
+        const expected = {
+          type: 'content',
+          value: [
+            {
+              type: 'file',
+              data: { type: 'data', data: bytes.toString('base64') },
+              mediaType,
+              filename: path,
+            } satisfies FileContent,
+          ],
+        } satisfies ToolResultOutput;
+        return { output: expected, modelOutput: expected };
+      }),
+    );
   });
 
   it('returns oversized attachments as model-facing errors', async () => {
@@ -1070,17 +1077,16 @@ describe('readFile tool', () => {
 
     // A read that reached the sandbox would fail on the missing file; the
     // abort reason proves the read never started.
-    await assert.rejects(async () => {
-      const result = await execute(
-        { path: 'missing.txt' },
-        {
-          ...executionOptions('read-aborted-file'),
-          abortSignal: AbortSignal.abort(new Error('read cancelled')),
-        },
-      );
-      if (isAsyncIterable(result)) {
-        assert.fail('expected a buffered file result');
-      }
-    }, /read cancelled/);
+    await assert.rejects(
+      async () =>
+        execute(
+          { path: 'missing.txt' },
+          {
+            ...executionOptions('read-aborted-file'),
+            abortSignal: AbortSignal.abort(new Error('read cancelled')),
+          },
+        ),
+      /read cancelled/,
+    );
   });
 });

@@ -1,17 +1,21 @@
 import { TemporaryFiles } from '@zukhruf/fs';
+import { waitFor } from '@zukhruf/testing/async';
 import spawn from 'nano-spawn';
 import assert from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
+import { z } from 'zod';
 
 import { type ChatSandbox, type SandboxContext } from '@deepagents/sandbox';
 import { AppleContainerSandboxEnvironment } from '@deepagents/sandbox/apple-container';
 
-import { appleContainerUnavailable } from './helpers/apple-container.ts';
-import { every, outcomes } from './helpers/chat-sandbox-outcomes.ts';
+import { appleContainerUnavailable } from '../src/testing/apple-container.fixture.ts';
+import {
+  every,
+  outcomes,
+} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
 
 const temporaryFiles = new TemporaryFiles();
 
@@ -23,15 +27,17 @@ function uniqueNamespace(): string {
   return `test-${randomUUID()}`;
 }
 
-interface ListedContainer {
-  configuration: {
-    id: string;
-    image: { reference: string };
-    labels?: Record<string, string>;
-    useInit?: boolean;
-  };
-  status: { state: string };
-}
+const listedContainer = z.object({
+  configuration: z.object({
+    id: z.string(),
+    image: z.object({ reference: z.string() }),
+    labels: z.record(z.string(), z.string()).optional(),
+    useInit: z.boolean().optional(),
+  }),
+  status: z.object({ state: z.string() }),
+});
+
+type ListedContainer = z.infer<typeof listedContainer>;
 
 /** The containers that carry the namespace's labels, and the chat's when given. */
 async function chatContainers(
@@ -44,7 +50,7 @@ async function chatContainers(
     '--format',
     'json',
   ]);
-  const listed: ListedContainer[] = JSON.parse(stdout);
+  const listed = z.array(listedContainer).parse(JSON.parse(stdout));
   return listed.filter(({ configuration: { labels = {} } }) => {
     return (
       labels['deepagents.sandbox.namespace'] === namespace &&
@@ -58,9 +64,14 @@ async function chatContainer(
   namespace: string,
   chatId: string,
 ): Promise<ListedContainer> {
-  const [found, ...others] = await chatContainers(namespace, chatId);
+  const containers = await chatContainers(namespace, chatId);
+  const found = containers.at(0);
   assert.ok(found, `chat "${chatId}" must have a container`);
-  assert.deepStrictEqual(others, [], `chat "${chatId}" has one container`);
+  assert.deepStrictEqual(
+    containers.slice(1),
+    [],
+    `chat "${chatId}" has one container`,
+  );
   return found;
 }
 
@@ -281,7 +292,7 @@ describe(
       }
     });
 
-    it("keeps the chat's container running under another handle's command when the handle that created it closes", async () => {
+    it("keeps the chat's container running under another handle's command when the handle that created it closes", async (t) => {
       const namespace = uniqueNamespace();
       const thisWorker = new AppleContainerSandboxEnvironment({ namespace });
       const otherWorker = new AppleContainerSandboxEnvironment({ namespace });
@@ -290,13 +301,23 @@ describe(
         await using sibling = await thisWorker.open(chat('c'));
         await using other = await otherWorker.open(chat('c'));
 
-        const commands = [sibling, other].map((sandbox) =>
+        const commands = [sibling, other].map((sandbox, index) =>
           sandbox.run({
-            command: 'sleep 3; echo done',
+            command: `echo started > started-${index}.txt; sleep 3; echo done`,
             abortSignal: new AbortController().signal,
           }),
         );
-        await delay(1_000);
+        await waitFor(
+          async () =>
+            assert.deepStrictEqual(
+              await Promise.all([
+                sibling.readTextFile({ path: 'started-0.txt' }),
+                sibling.readTextFile({ path: 'started-1.txt' }),
+              ]),
+              ['started\n', 'started\n'],
+            ),
+          { signal: t.signal },
+        );
         await creator.close();
 
         const results = await Promise.all(commands);
@@ -328,13 +349,15 @@ describe(
             otherWorker.open(chat('c')),
           ])),
         );
-        const [first, ...rest] = handles;
+        const first = handles.at(0);
         assert.ok(first);
         await first.writeTextFile({ path: 'note.txt', content: 'one' });
 
         assert.deepStrictEqual(
           await Promise.all(
-            rest.map((handle) => handle.readTextFile({ path: 'note.txt' })),
+            handles
+              .slice(1)
+              .map((handle) => handle.readTextFile({ path: 'note.txt' })),
           ),
           ['one', 'one'],
         );

@@ -9,7 +9,7 @@ function firstArg(command: string): WordNode {
   const script = parse(command);
   const commandNode = script.statements[0].pipelines[0].commands[0];
   assert.equal(commandNode.type, 'SimpleCommand');
-  const arg = commandNode.args[0];
+  const arg = commandNode.args.at(0);
   assert.ok(arg);
   return arg;
 }

@@ -1,21 +1,22 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
+import spawn from 'nano-spawn';
 import assert from 'node:assert';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
-import { promisify } from 'node:util';
 
 import { type ChatSandbox, type SandboxContext } from '@deepagents/sandbox';
 import { MicrosandboxSandboxEnvironment } from '@deepagents/sandbox/microsandbox';
 
-import { every, outcomes } from './helpers/chat-sandbox-outcomes.ts';
-import { isMicrosandboxUsable } from './helpers/microsandbox.ts';
+import {
+  every,
+  outcomes,
+} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
+import { isMicrosandboxUsable } from '../src/testing/microsandbox.fixture.ts';
 
 const temporaryFiles = new TemporaryFiles();
-const execFileAsync = promisify(execFile);
 
 function chat(chatId: string): SandboxContext {
   return { chatId, userId: 'user-1' };
@@ -39,10 +40,11 @@ async function chatVms(namespace: string, chatId?: string) {
 
 /** The one VM of the chat, found by its labels. */
 async function chatVm(namespace: string, chatId: string) {
-  const [vm, ...others] = await chatVms(namespace, chatId);
+  const vms = await chatVms(namespace, chatId);
+  const vm = vms.at(0);
   assert.ok(vm, `chat "${chatId}" must have a VM`);
   assert.deepStrictEqual(
-    others.map(({ name }) => name),
+    vms.slice(1).map(({ name }) => name),
     [],
     `chat "${chatId}" has one VM`,
   );
@@ -63,8 +65,9 @@ async function removeNamespace(namespace: string): Promise<void> {
   }
 }
 
-describe('MicrosandboxSandboxEnvironment', async () => {
-  const usable = await isMicrosandboxUsable();
+const usable = await isMicrosandboxUsable();
+
+describe('MicrosandboxSandboxEnvironment', () => {
   if (!usable) {
     console.log(
       'Skipping microsandbox environment tests: runtime unavailable (requires the microsandbox package and Apple silicon or Linux with KVM)',
@@ -413,16 +416,18 @@ describe('MicrosandboxSandboxEnvironment', async () => {
             otherWorker.open(chat('c')),
           ])),
         );
-        const [first, ...rest] = handles;
+        const first = handles.at(0);
         assert.ok(first);
         await first.writeTextFile({ path: 'note.txt', content: 'one' });
 
-        for (const handle of rest) {
-          assert.strictEqual(
-            await handle.readTextFile({ path: 'note.txt' }),
-            'one',
-          );
-        }
+        assert.deepStrictEqual(
+          await Promise.all(
+            handles
+              .slice(1)
+              .map((handle) => handle.readTextFile({ path: 'note.txt' })),
+          ),
+          ['one', 'one'],
+        );
         await chatVm(namespace, 'c');
       } finally {
         for (const handle of handles) await handle.close();
@@ -440,7 +445,7 @@ describe('MicrosandboxSandboxEnvironment', async () => {
         process.exit(0);
       `;
       try {
-        await execFileAsync(
+        await spawn(
           process.execPath,
           ['--no-warnings', '--input-type=module', '--eval', program],
           {

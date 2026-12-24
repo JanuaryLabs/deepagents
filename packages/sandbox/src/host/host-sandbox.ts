@@ -482,26 +482,27 @@ function hostSession(
     // drops its rest and leaves its reader waiting: wait() can resolve before
     // stderr ends.
     const outputsEnded = Promise.all(
-      outputs.map(
-        (output) =>
-          output &&
+      outputs
+        .filter((output) => output !== null)
+        .map((output) =>
           finished(output).catch((error: unknown) => {
             // A kill ends an output without its end: that output is done too.
             if (errorCode(error) !== 'ERR_STREAM_PREMATURE_CLOSE') throw error;
           }),
-      ),
+        ),
     );
     let settled = false;
-    const exitCode = child
-      .wait()
-      .then(({ exitCode, timedOut }) =>
-        timedOut ? COMMAND_TIMEOUT_EXIT_CODE : exitCode,
-      )
-      .finally(async () => {
+    const exited = child.wait();
+    const exitCode = (async () => {
+      try {
+        const { exitCode, timedOut } = await exited;
+        return timedOut ? COMMAND_TIMEOUT_EXIT_CODE : exitCode;
+      } finally {
         await outputsEnded;
         settled = true;
         child.release();
-      });
+      }
+    })();
     const control = controlProcess({
       exitCode,
       kill: async () => {

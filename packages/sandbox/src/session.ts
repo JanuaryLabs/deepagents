@@ -20,6 +20,18 @@ import type {
 // Microsandbox and Daytona sessions. How each backend kills, stats, lists and
 // deletes stays with the backend.
 
+/**
+ * The `commandTimeout` when one is set: any number but 0 and NaN, so a negative
+ * one counts too.
+ */
+export function commandTimeoutIfSet(
+  commandTimeout: number | undefined,
+): number | undefined {
+  return commandTimeout === 0 || Number.isNaN(commandTimeout)
+    ? undefined
+    : commandTimeout;
+}
+
 /** The native name of a chat's sandbox: one per namespace and chat, valid on every backend. */
 export function chatSandboxName(
   namespace: string,

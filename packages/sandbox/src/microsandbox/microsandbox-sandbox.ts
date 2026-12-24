@@ -24,6 +24,7 @@ import {
   chatSandboxLabels,
   chatSandboxName,
   collect,
+  commandTimeoutIfSet,
   controlProcess,
   createByteReadable,
   guardSession,
@@ -65,6 +66,9 @@ class TimeoutKillWarning extends Error {
 const NOT_FOUND_MESSAGE = /\(os error (?:2|20)\)$/;
 
 type MicrosandboxSdk = typeof import('microsandbox');
+// The SDK types the argument of `patch` and `volume` callbacks as `any`.
+type PatchBuilder = InstanceType<MicrosandboxSdk['PatchBuilder']>;
+type MountBuilder = InstanceType<MicrosandboxSdk['MountBuilder']>;
 type WithVm = <T>(operation: (vm: MicrosandboxVm) => Promise<T>) => Promise<T>;
 
 export interface MicrosandboxSandboxOptions extends SandboxReadinessOptions {
@@ -157,7 +161,7 @@ export async function createMicrosandboxSandbox(
     // directory, so patch it into the rootfs first.
     let builder = sdk.Sandbox.builder(name)
       .image(MICROSANDBOX_DEFAULT_IMAGE)
-      .patch((patch) => patch.mkdir(workdir));
+      .patch((patch: PatchBuilder) => patch.mkdir(workdir));
     if (options.configure) builder = options.configure(builder);
     // Set after `configure`, so that `dispose` stops and removes the VM: a
     // detached one would outlive it, and a persisted one its stop.
@@ -290,12 +294,12 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
     const workdir = this.#options.workdir ?? MICROSANDBOX_DEFAULT_DESTINATION;
     // `workdir()` alone fails boot validation when the image lacks the
     // directory, so patch it into the rootfs first.
-    let builder = sdk.Sandbox.builder(this.#name(chat)).patch((patch) =>
-      patch.mkdir(workdir),
+    let builder = sdk.Sandbox.builder(this.#name(chat)).patch(
+      (patch: PatchBuilder) => patch.mkdir(workdir),
     );
     if (configure) builder = configure(builder);
     for (const volume of volumes?.(chat) ?? []) {
-      builder = builder.volume(volume.containerPath, (mount) => {
+      builder = builder.volume(volume.containerPath, (mount: MountBuilder) => {
         const source =
           volume.type === 'bind'
             ? mount.bind(volume.hostPath)
@@ -669,13 +673,14 @@ function microsandboxSession({
     // The exec builder's `timeout()` stops a streamed command too, but its exit
     // code is -1, as for any signal, so the deadline is kept here to tell a
     // timeout apart.
-    if (commandTimeout) {
+    const timeout = commandTimeoutIfSet(commandTimeout);
+    if (timeout !== undefined) {
       timer = setTimeout(() => {
         timedOut = true;
         void control.kill().catch((error: unknown) => {
           process.emitWarning(new TimeoutKillWarning(error, command));
         });
-      }, commandTimeout).unref();
+      }, timeout).unref();
     }
 
     return {
