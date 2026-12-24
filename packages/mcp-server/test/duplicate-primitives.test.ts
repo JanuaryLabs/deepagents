@@ -131,13 +131,10 @@ describe('duplicate primitives', () => {
           (error) => {
             assert.ok(error instanceof McpDuplicatePrimitiveError);
             assert.match(error.message, /resource/);
-            for (const part of [
-              `ticket_view (${uri})`,
-              `ticket_page (${sameUri})`,
-              new URL(uri).href,
-            ]) {
-              assert.ok(error.message.includes(part), error.message);
-            }
+            assert.equal(
+              error.message,
+              `The resources ticket_view (${uri}) and ticket_page (${sameUri}) have the same URI ${new URL(uri).href}`,
+            );
             return true;
           },
         );

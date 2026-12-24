@@ -135,15 +135,14 @@ async function answersTo(
   return answers;
 }
 
-/** Collects the warnings about one thrown value, until it is disposed. */
-function warningsAbout(failure: unknown) {
+/** Collects the observer warnings that match, or all of them, until it is disposed. */
+function observerWarnings(
+  matches: (warning: McpObserverFailedWarning) => boolean = () => true,
+) {
   const warnings: McpObserverFailedWarning[] = [];
   const first = Promise.withResolvers<undefined>();
   const collect = (warning: Error) => {
-    if (
-      warning instanceof McpObserverFailedWarning &&
-      warning.cause === failure
-    ) {
+    if (warning instanceof McpObserverFailedWarning && matches(warning)) {
       warnings.push(warning);
       first.resolve(undefined);
     }
@@ -161,6 +160,10 @@ function warningsAbout(failure: unknown) {
     },
   };
 }
+
+/** Collects the warnings about one thrown value, until it is disposed. */
+const warningsAbout = (failure: unknown) =>
+  observerWarnings(({ cause }) => cause === failure);
 
 /** Two observers that write to one log, one for each side of a failing observer. */
 function witnesses() {
@@ -184,7 +187,7 @@ describe('a failing observer', () => {
   void it.each(runs, (run) =>
     it(`that throws at the start costs only its own report, for a ${run.kind} ${run.connection}`, async (t) => {
       const failure = new Error('the log is down');
-      using emitted = warningsAbout(failure);
+      using emitted = observerWarnings();
       const { told, earlier, later } = witnesses();
       const failing: McpObserver = () => {
         throw failure;
@@ -206,6 +209,7 @@ describe('a failing observer', () => {
       assert.equal(warning.name, 'McpObserverFailedWarning');
       assert.equal(warning.code, 'DEEPAGENTS_MCP_SERVER_OBSERVER_FAILED');
       assert.equal(warning.detail, `${run.kind}: find_ticket`);
+      assert.equal(warning.cause, failure);
       assert.equal(
         warning.message,
         'An observer failed, and the call goes on without it: the log is down',
