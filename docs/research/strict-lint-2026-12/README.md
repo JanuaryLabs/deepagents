@@ -6,14 +6,14 @@
 
 ## Conclusion
 
-- The repo has 3,959 lint errors under `@zukhruf/eslint` 0.8.755. `packages/mcp-server` was not measured.
+- The repo had 3,959 lint errors under `@zukhruf/eslint` 0.8.755 when it was measured on 2026-12-24. `packages/mcp-server` was not measured. Since pass 1 (commit 7110f5d8) it has about 2,655, of which 625 are in `packages/text2sql`.
 - Autofix alone leaves 3,577, the same count as the pre-push gate, file by file.
 - A codemod before autofix leaves 2,488 errors on the strict scale, plus 68 type errors in 22 files. The strict scale counts `no-explicit-any` and `no-non-null-assertion` as errors; today they are warnings.
 - The codemod must run first. Autofix turns `void worker;` into `worker;`, which `no-unused-expressions` then reports 319 times.
 - The remainder by project: context 538, agent 453, text2sql 391, genai 236, sandbox 164, eve 144, providers 127, input 107, trajectory 90, evals 79, the rest 159.
 - The root lint covers every project, so it stays red until every folder is clean.
 - The presets have no project-by-project adoption: `lint:overrides` compares each rule's severity and options, and keeps no list of projects that may lag.
-- The counts were measured in memory. No tests ran on the changed code, and fixing one finding can reveal another.
+- The counts of the measurement were taken in memory, before any file changed, and fixing one finding can reveal another. Pass 1 is applied since: after it, the tests of agent, context, react-genai, sandbox and eve ran, and the pass had caused three failures, all from one `void`, which is repaired.
 
 ## Decisions, in order
 
@@ -24,8 +24,8 @@
 
 ## Plan
 
-1. **Codemod, then autofix, then Prettier**, on everything except `packages/text2sql` and `packages/mcp-server`. Fix the type errors in the same slice. The script to start from is `codemod2.mjs` in [codemod.md](./codemod.md).
-2. **The two rules at warn and the test helpers.** Delete the two lines in `eslint.config.mjs` that set `no-explicit-any` and `no-non-null-assertion` to warn. Move the 19 helper files out of the `test/` folders, where Node runs every file as a test; the new folder must stay out of `tsconfig.lib` and the published package. The move clears 86 errors (an estimate, not tried).
+1. **Done on 2026-12-25 (commit 7110f5d8), on some 250 files: codemod, then autofix, then Prettier**, on everything except `packages/text2sql` and `packages/mcp-server`. Fix the type errors in the same slice. The script to start from is `codemod2.mjs` in [codemod.md](./codemod.md).
+2. **The two rules at warn and the test helpers.** The helper files move with each project in step 3; the two lines go when every project is clean. Delete the two lines in `eslint.config.mjs` that set `no-explicit-any` and `no-non-null-assertion` to warn. Move the 19 helper files out of the `test/` folders, where Node runs every file as a test; the new folder must stay out of `tsconfig.lib` and the published package. The move clears 86 errors (an estimate, not tried).
 3. **Agents by project, largest first.** Each project ends with 0 errors in its folder, and its typecheck and tests pass.
 
 The report numbers its passes differently: its passes 1 and 2 are both in step 1 here.
