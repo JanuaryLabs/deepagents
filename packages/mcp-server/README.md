@@ -100,8 +100,9 @@ export interface StaffContext extends RequestContext {
   user: User;
 }
 
-export const everyone = (context: RequestContext): context is RequestContext =>
-  true;
+export const everyone = (
+  _context: RequestContext,
+): _context is RequestContext => true;
 
 export const staff = (context: RequestContext): context is StaffContext =>
   context.user !== undefined && context.user.staff;
@@ -335,6 +336,10 @@ type Schema = StandardSchemaWithJSON | undefined;
 type Input<S extends Schema> = S extends StandardSchemaWithJSON
   ? StandardSchemaWithJSON.InferOutput<S>
   : undefined;
+// Type arguments that name an input schema make `inputSchema` required.
+type RequiredInputSchema<I extends Schema> = undefined extends I
+  ? unknown
+  : { inputSchema: I };
 type Answer<T> = T | InputRequiredResult | Promise<T | InputRequiredResult>;
 
 // The SDK's own registration configs, without the fields the classes type themselves.
@@ -351,11 +356,18 @@ type SdkResourceConfig = Omit<
   'description'
 >;
 
+/** Puts one admitted primitive on the server of one request. Not exported. */
+type McpRegistration = (server: McpServer) => void;
+
 export abstract class McpServerPrimitive<Context> {
   abstract readonly kind: 'tool' | 'prompt' | 'resource';
   abstract readonly name: string;
-  /** Internal: the set calls it. It carries `Context`, the base context of the rule. */
-  abstract readonly admit: (context: Context) => unknown;
+  /** Internal: the set calls it. It gives the registration only when the rule admits the context. */
+  abstract readonly admit: (context: Context) => McpRegistration | undefined;
+  /** Internal: the server capability that offers this kind. */
+  abstract readonly capability: 'tools' | 'prompts' | 'resources';
+  /** Internal: registers a primitive of this kind and removes it at once, so that a kind with nobody admitted answers an empty list. */
+  abstract registerPlaceholder(server: McpServer): void;
 }
 
 export class McpServerTool<
@@ -366,7 +378,9 @@ export class McpServerTool<
 > extends McpServerPrimitive<Context> {
   readonly kind: 'tool';
   readonly name: string;
-  readonly admit: (context: Context) => unknown;
+  readonly admit: (context: Context) => McpRegistration | undefined;
+  readonly capability: 'tools';
+  registerPlaceholder(server: McpServer): void;
   constructor(
     config: SdkToolConfig & {
       name: string;
@@ -378,7 +392,7 @@ export class McpServerTool<
         input: Input<I>,
         extra: McpHandlerExtra<Admitted>,
       ) => Answer<ToolResultFor<O>>;
-    },
+    } & RequiredInputSchema<I>,
   );
 }
 
@@ -389,7 +403,9 @@ export class McpServerPrompt<
 > extends McpServerPrimitive<Context> {
   readonly kind: 'prompt';
   readonly name: string;
-  readonly admit: (context: Context) => unknown;
+  readonly admit: (context: Context) => McpRegistration | undefined;
+  readonly capability: 'prompts';
+  registerPlaceholder(server: McpServer): void;
   constructor(
     config: SdkPromptConfig & {
       name: string;
@@ -410,7 +426,9 @@ export class McpServerResource<
 > extends McpServerPrimitive<Context> {
   readonly kind: 'resource';
   readonly name: string;
-  readonly admit: (context: Context) => unknown;
+  readonly admit: (context: Context) => McpRegistration | undefined;
+  readonly capability: 'resources';
+  registerPlaceholder(server: McpServer): void;
   constructor(
     config: SdkResourceConfig & {
       name: string;
@@ -443,7 +461,7 @@ export type McpObserver = (
   operation: McpOperation,
 ) => (end: McpOperationEnd) => void;
 
-export class McpServerPrimitives<Context> {
+export class McpServerPrimitives<in Context> {
   constructor(
     primitives: readonly McpServerPrimitive<Context>[],
     options?: {
@@ -468,7 +486,7 @@ export class McpObserverFailedWarning extends Error {
 }
 ```
 
-`admit` is a property and not a method, because TypeScript compares a method's parameters in both directions: as a method, a set declared with too small a context would compile.
+`admit` is a property and not a method, because TypeScript compares a method's parameters in both directions: as a method, a set declared with too small a context would compile. `McpServerPrimitives` says `in Context` for the same reason, because its `registerAll` is a method: a set passed where a smaller context is expected does not compile.
 
 The SDK does not export its tool and prompt config types, so the package derives them from `registerTool` and `registerPrompt`. A field that a later SDK adds passes through when the SDK adds it to the overload the types are derived from. For tools and prompts that is the deprecated raw-shape overload, so each SDK bump in this repo needs a check.
 
@@ -483,13 +501,13 @@ The SDK does not export its tool and prompt config types, so the package derives
 
 ## Errors
 
-| Error                                                                              | When                                                                                                                                                                                                                | What the caller does                                                                                            |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `McpDuplicatePrimitiveError`                                                       | `new McpServerPrimitives`: two primitives of one kind share a name, or two resources share a URI                                                                                                                    | rename one; it fails when the module loads, before any request                                                  |
-| the SDK's `Error`, "Tool find_ticket is already registered"                        | `registerAll` on a server that already has a tool or prompt of that name, or a resource of that URI ("Resource x://1 is already registered"), from this set, another set or the host. The package does not catch it | build a new server for each request; give two sets different tool and prompt names, and different resource URIs |
-| your rule's own error                                                              | a rule throws in `registerAll`; the package does not catch it. Over `createMcpHandler` the client gets HTTP 500 and `onerror` gets the same error                                                                   | fix the rule: it returns `false` for a caller it refuses                                                        |
-| the SDK's `SdkError`, "Cannot register capabilities after connecting to transport" | `registerAll` after `server.connect`, when the set holds a kind the server has not declared                                                                                                                         | register first, then connect                                                                                    |
-| `McpObserverFailedWarning`, a process warning and never thrown                     | an observer throws, or the promise its end function returns rejects. One warning for each failure; the call goes on unchanged                                                                                       | listen with `process.on('warning', …)` and fix the observer; without a listener Node prints it to stderr        |
+| Error                                                                              | When                                                                                                                                                                                                                                               | What the caller does                                                                                            |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `McpDuplicatePrimitiveError`                                                       | `new McpServerPrimitives`: two primitives of one kind share a name, or two resources share a URI                                                                                                                                                   | rename one; it fails when the module loads, before any request                                                  |
+| the SDK's `Error`, "Tool find_ticket is already registered"                        | `registerAll` on a server that already has a tool or prompt of that name, or a resource of that URI ("Resource x://1 is already registered"), from this set, another set or the host. The package does not catch it                                | build a new server for each request; give two sets different tool and prompt names, and different resource URIs |
+| your rule's or your description function's own error                               | a rule or a `description` function throws in `registerAll`; the package does not catch it, so the whole `registerAll` fails for that caller, not one primitive. Over `createMcpHandler` the client gets HTTP 500 and `onerror` gets the same error | fix the function: a rule returns `false` for a caller it refuses                                                |
+| the SDK's `SdkError`, "Cannot register capabilities after connecting to transport" | `registerAll` after `server.connect`, when the set holds a kind the server has not declared                                                                                                                                                        | register first, then connect                                                                                    |
+| `McpObserverFailedWarning`, a process warning and never thrown                     | an observer throws, or the promise its end function returns rejects. One warning for each failure; the call goes on unchanged                                                                                                                      | listen with `process.on('warning', …)` and fix the observer; without a listener Node prints it to stderr        |
 
 An error a handler throws is not the package's. Its message reaches the client word for word, as the SDK sends it: in the tool result with `isError`, or in the JSON-RPC error of a prompt or a resource. The exception is a tool that throws the SDK's `ProtocolError` with the code `UrlElicitationRequired` or, on 2026-07-28, `MissingRequiredClientCapability`: it stays a JSON-RPC error, and on 2026-07-28 the SDK writes its own text for the first. Catch what the client must not read. An observer gets the thrown value for your log. Nothing it returns or throws reaches the client; only a change to the thrown error object does, so do not change it. The Go SDK does the same; the C# SDK, Effect and langfuse mask the message ([ADR 0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)).
 

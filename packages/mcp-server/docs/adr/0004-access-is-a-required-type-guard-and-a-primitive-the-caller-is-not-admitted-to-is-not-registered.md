@@ -28,7 +28,7 @@ The answer on the SDK's [issue 836](https://github.com/modelcontextprotocol/type
 
 - `access` is required on every primitive. It is a type guard over the host's request context, `(context: Context) => context is Admitted`. It is a Specification (Evans): a predicate as a value, which says who satisfies it.
 - The guard narrows `context` in the handler and in `description: (context) => …`. A handler behind a `staff` guard reads `context.user.email` with no check of its own.
-- A rule that lets everyone in is written out: `(c: Ctx): c is Ctx => true`. There is no default.
+- A rule that lets everyone in is written out: `(_context: RequestContext): _context is RequestContext => true`. There is no default.
 - `registerAll` runs each rule once and registers only what it admits. Hide and refuse are this one act. The caller gets the SDK's own "not found".
 - The rule is synchronous. The host finds out who the caller is before it calls `registerAll`. A plain boolean function and an async rule do not compile, so a promise can never count as "admitted".
 - The package does not catch what a rule throws. Over `createMcpHandler` the client gets HTTP 500 and `onerror` gets the same error object.

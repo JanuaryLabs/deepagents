@@ -1,0 +1,369 @@
+import {
+  Client,
+  InMemoryTransport,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
+import {
+  McpServer,
+  SdkError,
+  type ServerCapabilities,
+  createMcpHandler,
+} from '@modelcontextprotocol/server';
+import { describe, it } from '@zukhruf/parameterized-test';
+import assert from 'node:assert/strict';
+
+import { McpServerPrimitives, McpServerTool } from '@deepagents/mcp-server';
+
+type Context = { email: string; staff: boolean };
+type StaffContext = Context & { staff: true };
+
+const signedIn = (context: Context): context is Context =>
+  context.email.includes('@');
+const staff = (context: Context): context is StaffContext => context.staff;
+
+describe('registerAll', () => {
+  void it.each(['2025-11-25', '2026-07-28'], (revision) =>
+    it(`lets the error of a rule through: HTTP 500 for the client and the same error for onerror, on ${revision}`, async () => {
+      await using resources = new AsyncDisposableStack();
+      const failure = new Error('the staff directory is down');
+      const listTickets = new McpServerTool({
+        name: 'list_tickets',
+        access: signedIn,
+        handler: () => ({ content: [] }),
+      });
+      const closeTicket = new McpServerTool({
+        name: 'close_ticket',
+        access: (context: Context): context is StaffContext => {
+          if (context.staff) {
+            throw failure;
+          }
+          return false;
+        },
+        handler: () => ({ content: [] }),
+      });
+      const primitives = new McpServerPrimitives([listTickets, closeTicket]);
+      const thrown: unknown[] = [];
+      const reported: Error[] = [];
+      const statuses: number[] = [];
+      const handler = createMcpHandler(
+        () => {
+          const server = new McpServer({ name: 'support', version: '1.0.0' });
+          try {
+            primitives.registerAll(server, {
+              email: 'agent@example.test',
+              staff: true,
+            });
+          } catch (error) {
+            thrown.push(error);
+            throw error;
+          }
+          return server;
+        },
+        {
+          legacy: 'stateless',
+          responseMode: 'json',
+          onerror: (error) => {
+            reported.push(error);
+          },
+        },
+      );
+      resources.defer(() => handler.close());
+      const client = new Client(
+        { name: 'host', version: '1.0.0' },
+        {
+          versionNegotiation: {
+            mode: revision === '2026-07-28' ? { pin: revision } : 'legacy',
+          },
+        },
+      );
+      resources.defer(() => client.close());
+
+      await assert.rejects(
+        client.connect(
+          new StreamableHTTPClientTransport(
+            new URL('http://support.test/mcp'),
+            {
+              fetch: async (input, init) => {
+                const response = await handler.fetch(new Request(input, init));
+                statuses.push(response.status);
+                return response;
+              },
+            },
+          ),
+        ),
+        { name: 'SdkHttpError', status: 500 },
+      );
+
+      assert.deepStrictEqual(statuses, [500]);
+      assert.equal(thrown.length, 1);
+      assert.equal(thrown[0], failure);
+      assert.equal(reported.length, 1);
+      assert.equal(reported[0], failure);
+    }),
+  );
+
+  it('runs each rule and each description function once, for the admitted and the refused, also after the client lists and calls', async () => {
+    await using resources = new AsyncDisposableStack();
+    const runs: string[] = [];
+    const listTickets = new McpServerTool({
+      name: 'list_tickets',
+      access: (context: Context): context is Context => {
+        runs.push('list_tickets');
+        return signedIn(context);
+      },
+      handler: () => ({ content: [] }),
+    });
+    const findTicket = new McpServerTool({
+      name: 'find_ticket',
+      access: (context: Context): context is Context => {
+        runs.push('find_ticket');
+        return signedIn(context);
+      },
+      description: ({ email }) => {
+        runs.push('describe find_ticket');
+        return `Find a ticket ${email} may read.`;
+      },
+      handler: () => ({ content: [] }),
+    });
+    const closeTicket = new McpServerTool({
+      name: 'close_ticket',
+      access: (context: Context): context is StaffContext => {
+        runs.push('close_ticket');
+        return staff(context);
+      },
+      description: () => {
+        runs.push('describe close_ticket');
+        return 'Close a ticket.';
+      },
+      handler: () => ({ content: [] }),
+    });
+    const primitives = new McpServerPrimitives([
+      listTickets,
+      findTicket,
+      closeTicket,
+    ]);
+    const server = new McpServer({ name: 'support', version: '1.0.0' });
+    const client = new Client({ name: 'host', version: '1.0.0' });
+    resources.defer(() => client.close());
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+
+    primitives.registerAll(server, {
+      email: 'visitor@example.test',
+      staff: false,
+    });
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    const { tools } = await client.listTools();
+    await client.callTool({ name: 'find_ticket' });
+
+    assert.equal(tools.length, 2);
+    assert.deepStrictEqual(runs.toSorted(), [
+      'close_ticket',
+      'describe find_ticket',
+      'find_ticket',
+      'list_tickets',
+    ]);
+  });
+
+  it('registers the primitives the set was built with, also after the array changed', async () => {
+    await using resources = new AsyncDisposableStack();
+    const tool = (name: string) =>
+      new McpServerTool({
+        name,
+        access: signedIn,
+        handler: () => ({ content: [] }),
+      });
+    const tools = [tool('find_ticket'), tool('list_tickets')];
+    const primitives = new McpServerPrimitives(tools);
+    const server = new McpServer({ name: 'support', version: '1.0.0' });
+    const client = new Client({ name: 'host', version: '1.0.0' });
+    resources.defer(() => client.close());
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+
+    tools.splice(0, 1, tool('close_ticket'), tool('list_tickets'));
+    primitives.registerAll(server, {
+      email: 'agent@example.test',
+      staff: true,
+    });
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    const listed = await client.listTools();
+
+    assert.deepStrictEqual(
+      listed.tools.map(({ name }) => name),
+      ['find_ticket', 'list_tickets'],
+    );
+  });
+
+  it("gives the SDK's own error on a connected server that did not declare the kind, and leaves nothing behind for a registration after the close", async () => {
+    await using resources = new AsyncDisposableStack();
+    const findTicket = new McpServerTool({
+      name: 'find_ticket',
+      access: signedIn,
+      handler: () => ({ content: [] }),
+    });
+    const primitives = new McpServerPrimitives([findTicket]);
+    const server = new McpServer({ name: 'support', version: '1.0.0' });
+    const agent = { email: 'agent@example.test', staff: true };
+    const connect = async () => {
+      const client = new Client({ name: 'host', version: '1.0.0' });
+      resources.defer(() => client.close());
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverSide);
+      await client.connect(clientSide);
+      return client;
+    };
+    await connect();
+
+    assert.throws(
+      () => {
+        primitives.registerAll(server, agent);
+      },
+      (error) => {
+        assert.ok(error instanceof SdkError);
+        assert.equal(
+          error.message,
+          'Cannot register capabilities after connecting to transport',
+        );
+        return true;
+      },
+    );
+    await server.close();
+    primitives.registerAll(server, agent);
+    const client = await connect();
+    const { tools } = await client.listTools();
+
+    assert.deepStrictEqual(
+      tools.map(({ name }) => name),
+      ['find_ticket'],
+    );
+  });
+
+  it('declares tools without listChanged and answers an empty list to a caller admitted to none', async () => {
+    await using resources = new AsyncDisposableStack();
+    const closeTicket = new McpServerTool({
+      name: 'close_ticket',
+      access: staff,
+      handler: () => ({ content: [] }),
+    });
+    const primitives = new McpServerPrimitives([closeTicket]);
+    const connect = async (context: Context) => {
+      const server = new McpServer({ name: 'support', version: '1.0.0' });
+      const client = new Client({ name: 'host', version: '1.0.0' });
+      resources.defer(() => client.close());
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      primitives.registerAll(server, context);
+      await server.connect(serverSide);
+      await client.connect(clientSide);
+      return client;
+    };
+
+    const visitor = await connect({
+      email: 'visitor@example.test',
+      staff: false,
+    });
+    const agent = await connect({ email: 'agent@example.test', staff: true });
+
+    const declared = { tools: { listChanged: false } };
+    assert.deepStrictEqual(visitor.getServerCapabilities(), declared);
+    assert.deepStrictEqual(agent.getServerCapabilities(), declared);
+    const visitorList = await visitor.listTools();
+    const agentList = await agent.listTools();
+    assert.deepStrictEqual(visitorList.tools, []);
+    assert.deepStrictEqual(
+      agentList.tools.map(({ name }) => name),
+      ['close_ticket'],
+    );
+  });
+
+  it('keeps a capability the host declared, and declares no kind the set does not hold', async () => {
+    await using resources = new AsyncDisposableStack();
+    const findTicket = new McpServerTool({
+      name: 'find_ticket',
+      access: signedIn,
+      handler: () => ({ content: [] }),
+    });
+    const agent = { email: 'agent@example.test', staff: true };
+    const declareOver = async (
+      declaredByHost: ServerCapabilities,
+      primitives: McpServerPrimitives<Context>,
+    ) => {
+      const server = new McpServer(
+        { name: 'support', version: '1.0.0' },
+        { capabilities: declaredByHost },
+      );
+      const client = new Client({ name: 'host', version: '1.0.0' });
+      resources.defer(() => client.close());
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      primitives.registerAll(server, agent);
+      await server.connect(serverSide);
+      await client.connect(clientSide);
+      return client.getServerCapabilities();
+    };
+
+    const kept = await declareOver(
+      { tools: { listChanged: true }, logging: {} },
+      new McpServerPrimitives([findTicket]),
+    );
+    const nothingHeld = await declareOver({}, new McpServerPrimitives([]));
+
+    assert.deepStrictEqual(kept, { tools: { listChanged: true }, logging: {} });
+    assert.deepStrictEqual(nothingHeld, {});
+  });
+
+  it("serves two sets on one server, and lets the SDK's own error through for a name the server has", async () => {
+    await using resources = new AsyncDisposableStack();
+    const tool = (name: string) =>
+      new McpServerTool({
+        name,
+        access: signedIn,
+        handler: () => ({ content: [{ type: 'text', text: `ran ${name}` }] }),
+      });
+    const agent = { email: 'agent@example.test', staff: true };
+    const tickets = new McpServerPrimitives([tool('find_ticket')]);
+    const invoices = new McpServerPrimitives([tool('find_invoice')]);
+    const ticketsAgain = new McpServerPrimitives([tool('find_ticket')]);
+    const repeatsTheHost = new McpServerPrimitives([tool('ping')]);
+    const server = new McpServer({ name: 'support', version: '1.0.0' });
+    server.registerTool('ping', {}, () => ({
+      content: [{ type: 'text', text: 'pong' }],
+    }));
+    const client = new Client({ name: 'host', version: '1.0.0' });
+    resources.defer(() => client.close());
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+
+    tickets.registerAll(server, agent);
+    invoices.registerAll(server, agent);
+    assert.throws(
+      () => {
+        ticketsAgain.registerAll(server, agent);
+      },
+      { name: 'Error', message: 'Tool find_ticket is already registered' },
+    );
+    assert.throws(
+      () => {
+        repeatsTheHost.registerAll(server, agent);
+      },
+      { name: 'Error', message: 'Tool ping is already registered' },
+    );
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    const { tools } = await client.listTools();
+    const answers = await Promise.all(
+      tools.map(({ name }) => client.callTool({ name })),
+    );
+
+    assert.deepStrictEqual(
+      tools.map(({ name }) => name),
+      ['ping', 'find_ticket', 'find_invoice'],
+    );
+    assert.deepStrictEqual(
+      answers.map(({ content }) => content),
+      [
+        [{ type: 'text', text: 'pong' }],
+        [{ type: 'text', text: 'ran find_ticket' }],
+        [{ type: 'text', text: 'ran find_invoice' }],
+      ],
+    );
+  });
+});
