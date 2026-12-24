@@ -48,7 +48,7 @@ export function mergeElements<T extends ElementDescriptor>(base: T[], extras: T[
 export const RESERVED_ELEMENT_ATTRIBUTES: Set<string>;
 
 // @public (undocumented)
-export function toDescriptor<T extends ElementDescriptor>(element: T): ElementDescriptor;
+export function toDescriptor(element: ElementDescriptor): ElementDescriptor;
 
 // (No @packageDocumentation comment for this package)
 

@@ -357,7 +357,7 @@ export interface UpdateScheduledTaskInput<ExecutionConfig extends object> {
 
 // Warnings were encountered during analysis:
 //
-// src/plugins/schedules/index.ts:88:35 - (ae-forgotten-export) The symbol "AgentPluginCapability" needs to be exported by the entry point index.d.ts
+// src/plugins/schedules/index.ts:89:35 - (ae-forgotten-export) The symbol "AgentPluginCapability" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

@@ -573,7 +573,9 @@ export class DirectMessaging implements Capability {
 export class DirectTools extends ToolExposure {
     constructor(namespace?: ToolNamespace);
     // (undocumented)
-    callerContext(): Record<never, never>;
+    callerContext(): {
+        code_mode?: never;
+    };
     // (undocumented)
     callLine(toolNames: readonly string[]): string;
     // (undocumented)

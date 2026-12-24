@@ -979,7 +979,7 @@ export class TomlRenderer extends ContextRenderer {
     // (undocumented)
     protected renderObject(key: string, obj: FragmentObject, ctx: RenderContext): string;
     // (undocumented)
-    protected renderPrimitive(key: string, value: string, ctx: RenderContext): string;
+    protected renderPrimitive(key: string, value: string): string;
     protected renderValue(key: string, value: unknown, ctx: RenderContext): string;
 }
 

@@ -303,7 +303,7 @@ export type ComposerRootProps = {
     children?: ReactNode;
     dictation?: ComposerDictation;
     validateSubmission?: (event: ComposerSubmission) => string | null;
-    onSubmit?: (event: ComposerSubmission, context: ComposerSubmitContext) => void | Promise<unknown>;
+    onSubmit?: (event: ComposerSubmission, context: ComposerSubmitContext) => void | Promise<void>;
     onStateChange?: (state: ComposerState, preparedPayload: ComposerPreparedPayload) => void;
 };
 
@@ -675,25 +675,25 @@ export function useDictationContext(componentName: string): DictationApi;
 //
 // src/lib/Composer.tsx:214:3 - (ae-forgotten-export) The symbol "ComposerShortcutGroup" needs to be exported by the entry point browser.d.ts
 // src/lib/Composer.tsx:215:3 - (ae-forgotten-export) The symbol "ComposerShortcutAction" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2465:22 - (ae-forgotten-export) The symbol "ComposerRoot" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2466:7 - (ae-forgotten-export) The symbol "ComposerTrigger" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2467:10 - (ae-forgotten-export) The symbol "ComposerCommand" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2468:10 - (ae-forgotten-export) The symbol "ComposerMention" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2469:10 - (ae-forgotten-export) The symbol "ComposerContent" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2470:10 - (ae-forgotten-export) The symbol "ComposerToolbar" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2471:10 - (ae-forgotten-export) The symbol "ComposerAttachments" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2472:14 - (ae-forgotten-export) The symbol "ComposerEditor" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2473:9 - (ae-forgotten-export) The symbol "ComposerError" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2474:8 - (ae-forgotten-export) The symbol "ComposerPopup" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2475:8 - (ae-forgotten-export) The symbol "ComposerShortcuts" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2476:12 - (ae-forgotten-export) The symbol "ComposerFooter" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2477:9 - (ae-forgotten-export) The symbol "ComposerAttachFiles" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2478:14 - (ae-forgotten-export) The symbol "ComposerInsertPaste" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2479:14 - (ae-forgotten-export) The symbol "ComposerInsertRichLink" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2480:17 - (ae-forgotten-export) The symbol "ComposerDictate" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2481:10 - (ae-forgotten-export) The symbol "ComposerCancelDictation" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2482:18 - (ae-forgotten-export) The symbol "ComposerSubmit" needs to be exported by the entry point browser.d.ts
-// src/lib/Composer.tsx:2483:9 - (ae-forgotten-export) The symbol "ComposerReset" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2469:22 - (ae-forgotten-export) The symbol "ComposerRoot" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2470:7 - (ae-forgotten-export) The symbol "ComposerTrigger" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2471:10 - (ae-forgotten-export) The symbol "ComposerCommand" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2472:10 - (ae-forgotten-export) The symbol "ComposerMention" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2473:10 - (ae-forgotten-export) The symbol "ComposerContent" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2474:10 - (ae-forgotten-export) The symbol "ComposerToolbar" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2475:10 - (ae-forgotten-export) The symbol "ComposerAttachments" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2476:14 - (ae-forgotten-export) The symbol "ComposerEditor" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2477:9 - (ae-forgotten-export) The symbol "ComposerError" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2478:8 - (ae-forgotten-export) The symbol "ComposerPopup" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2479:8 - (ae-forgotten-export) The symbol "ComposerShortcuts" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2480:12 - (ae-forgotten-export) The symbol "ComposerFooter" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2481:9 - (ae-forgotten-export) The symbol "ComposerAttachFiles" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2482:14 - (ae-forgotten-export) The symbol "ComposerInsertPaste" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2483:14 - (ae-forgotten-export) The symbol "ComposerInsertRichLink" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2484:17 - (ae-forgotten-export) The symbol "ComposerDictate" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2485:10 - (ae-forgotten-export) The symbol "ComposerCancelDictation" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2486:18 - (ae-forgotten-export) The symbol "ComposerSubmit" needs to be exported by the entry point browser.d.ts
+// src/lib/Composer.tsx:2487:9 - (ae-forgotten-export) The symbol "ComposerReset" needs to be exported by the entry point browser.d.ts
 // src/lib/ComposerTypes.ts:18:3 - (ae-forgotten-export) The symbol "TokenKind" needs to be exported by the entry point browser.d.ts
 // src/lib/ComposerTypes.ts:140:3 - (ae-forgotten-export) The symbol "ComposerAttachmentMedia" needs to be exported by the entry point browser.d.ts
 // src/lib/dictation/Dictation.tsx:83:23 - (ae-forgotten-export) The symbol "DictationRoot" needs to be exported by the entry point browser.d.ts

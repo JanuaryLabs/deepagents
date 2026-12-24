@@ -36,7 +36,7 @@ export interface CaseRow {
     // (undocumented)
     error: string | null;
     // (undocumented)
-    expected: unknown | null;
+    expected: unknown;
     // (undocumented)
     id: string;
     // (undocumented)

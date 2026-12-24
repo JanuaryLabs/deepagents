@@ -222,7 +222,7 @@ export interface AgentPluginInstance<Running extends object = object> {
     // (undocumented)
     configure?(root: AgentDeclaration): AgentDeclaration;
     // (undocumented)
-    initialize?(host: AgentPluginHost): Promise<void | (AgentPluginInitialization & Running)>;
+    initialize?(host: AgentPluginHost): Promise<(AgentPluginInitialization & Running) | undefined>;
     readonly runtimeContext?: Readonly<Record<string, unknown>>;
     readonly skills?: readonly (string | URL)[];
     telemetry?(context: TurnContext): Telemetry;

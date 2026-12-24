@@ -114,8 +114,8 @@ export interface TaskResult {
 
 // Warnings were encountered during analysis:
 //
-// src/engine/index.ts:32:5 - (ae-forgotten-export) The symbol "ScorerResult" needs to be exported by the entry point index.d.ts
-// src/engine/index.ts:39:31 - (ae-forgotten-export) The symbol "RunSummary" needs to be exported by the entry point index.d.ts
+// src/engine/index.ts:33:5 - (ae-forgotten-export) The symbol "ScorerResult" needs to be exported by the entry point index.d.ts
+// src/engine/index.ts:40:31 - (ae-forgotten-export) The symbol "RunSummary" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

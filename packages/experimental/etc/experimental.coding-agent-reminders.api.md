@@ -64,7 +64,7 @@ export type ClaudeBatchToolCall = {
 
 // @public (undocumented)
 export type ClaudeHookInput = {
-    hook_event_name: HookEventName | string;
+    hook_event_name: string;
     session_id?: string;
     prompt_id?: string;
     transcript_path?: string;

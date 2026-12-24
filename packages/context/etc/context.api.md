@@ -6,7 +6,9 @@
 
 import type { AgentSandbox } from '@deepagents/sandbox';
 import { Backoff } from '@zukhruf/async';
+import type { Context } from '@ai-sdk/provider-utils';
 import type { DatabaseSync } from 'node:sqlite';
+import type { EmptyObject } from 'type-fest';
 import { FlexibleSchema } from 'ai';
 import { generateText } from 'ai';
 import { GenerateTextResult } from 'ai';
@@ -83,7 +85,7 @@ export function afterTurn(n: number): WhenPredicate;
 // Warning: (ae-forgotten-export) The symbol "Agent" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export function agent<const TOOLS extends ToolSet = Record<never, never>, SANDBOX_TOOLS extends SandboxTools = SandboxTools>(options: CreateAgent<TOOLS, SANDBOX_TOOLS>): Agent<TOOLS, SANDBOX_TOOLS>;
+export function agent<const TOOLS extends ToolSet = EmptyObject, SANDBOX_TOOLS extends SandboxTools = SandboxTools>(options: CreateAgent<TOOLS, SANDBOX_TOOLS>): Agent<TOOLS, SANDBOX_TOOLS>;
 
 // @public (undocumented)
 export type AgentControls<TOOLS extends ToolSet = ToolSet> = Pick<ToolLoopAgentSettings<never, TOOLS>, 'reasoning' | 'maxOutputTokens' | 'timeout' | 'toolCallConcurrency' | 'toolApproval' | 'experimental_toolApprovalSecret'>;
@@ -251,7 +253,7 @@ export interface BranchInfo {
 export function chat<const TOOLS extends ToolSet>(agent: ChatAgentLike<TOOLS>, ...args: ToolCallArguments<NoInfer<TOOLS>, ChatConfig<NoInfer<TOOLS>>>): Promise<ReadableStream<InferUIMessageChunk<UIMessage<unknown, UIDataTypes, UITools>>>>;
 
 // @public (undocumented)
-export interface ChatAgentLike<TOOLS extends ToolSet = Record<never, never>> {
+export interface ChatAgentLike<TOOLS extends ToolSet = EmptyObject> {
     // (undocumented)
     context?: ContextEngine;
     // (undocumented)
@@ -548,7 +550,7 @@ export type CountSpec = {
 // Warning: (ae-forgotten-export) The symbol "AgentModelTools" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export interface CreateAgent<TOOLS extends ToolSet = Record<never, never>, SANDBOX_TOOLS extends SandboxTools = SandboxTools> extends AgentControls<AgentModelTools<TOOLS, SANDBOX_TOOLS>> {
+export interface CreateAgent<TOOLS extends ToolSet = EmptyObject, SANDBOX_TOOLS extends SandboxTools = SandboxTools> extends AgentControls<AgentModelTools<TOOLS, SANDBOX_TOOLS>> {
     // (undocumented)
     context?: ContextEngine;
     // (undocumented)
@@ -1801,7 +1803,7 @@ export class StreamManager {
     // (undocumented)
     monitorCancellation(streamId: string, onCancelDetected: NonNullable<PersistStreamOptions['onCancelDetected']>): AsyncDisposable;
     // (undocumented)
-    persist(stream: ReadableStream, streamId: string, options?: PersistStreamOptions): Promise<{
+    persist(stream: ReadableStream<StreamPart>, streamId: string, options?: PersistStreamOptions): Promise<{
         streamId: string;
     }>;
     // (undocumented)
@@ -1920,12 +1922,12 @@ export function stripTextByRanges(text: string, ranges: Array<{
 }>): string;
 
 // @public (undocumented)
-export function structuredOutput<TSchema extends FlexibleSchema, const TOOLS extends ToolSet = Record<never, never>>(options: StructuredOutputOptions<TSchema, TOOLS>): StructuredOutputResult<TSchema, TOOLS>;
+export function structuredOutput<TSchema extends FlexibleSchema, const TOOLS extends ToolSet = EmptyObject>(options: StructuredOutputOptions<TSchema, TOOLS>): StructuredOutputResult<TSchema, TOOLS>;
 
 // Warning: (ae-forgotten-export) The symbol "PreparedTools" needs to be exported by the entry point index.d.ts
 //
 // @public
-export interface StructuredOutputOptions<TSchema extends FlexibleSchema, TOOLS extends ToolSet = Record<never, never>> extends AgentControls<PreparedTools<TOOLS>> {
+export interface StructuredOutputOptions<TSchema extends FlexibleSchema, TOOLS extends ToolSet = EmptyObject> extends AgentControls<PreparedTools<TOOLS>> {
     // (undocumented)
     context?: ContextEngine;
     // (undocumented)
@@ -1949,7 +1951,7 @@ export interface StructuredOutputResult<TSchema extends FlexibleSchema, TOOLS ex
     // (undocumented)
     generate(...args: ToolCallArguments<PreparedTools<TOOLS>, GenerateOptions>): Promise<InferSchema<TSchema>>;
     // (undocumented)
-    stream(...args: ToolCallArguments<PreparedTools<TOOLS>, StreamOptions<PreparedTools<TOOLS>>>): Promise<StreamTextResult<PreparedTools<TOOLS>, any, Output.Output<unknown, unknown, unknown>>>;
+    stream(...args: ToolCallArguments<PreparedTools<TOOLS>, StreamOptions<PreparedTools<TOOLS>>>): Promise<StreamTextResult<PreparedTools<TOOLS>, Context, Output.Output<unknown, unknown, unknown>>>;
 }
 
 // @public
@@ -2034,7 +2036,7 @@ export class TomlRenderer extends ContextRenderer {
     // (undocumented)
     protected renderObject(key: string, obj: FragmentObject, ctx: RenderContext): string;
     // (undocumented)
-    protected renderPrimitive(key: string, value: string, ctx: RenderContext): string;
+    protected renderPrimitive(key: string, value: string): string;
     protected renderValue(key: string, value: unknown, ctx: RenderContext): string;
 }
 
@@ -2267,8 +2269,8 @@ export function yearReminder(options?: TemporalReminderOptions): ContextFragment
 //
 // src/lib/fragments/plan.ts:214:18 - (ae-forgotten-export) The symbol "instructions" needs to be exported by the entry point index.d.ts
 // src/lib/fragments/plan.ts:214:18 - (ae-forgotten-export) The symbol "review" needs to be exported by the entry point index.d.ts
-// src/lib/fragments/socratic-plan.ts:296:26 - (ae-forgotten-export) The symbol "instructions_2" needs to be exported by the entry point index.d.ts
-// src/lib/fragments/socratic-plan.ts:296:26 - (ae-forgotten-export) The symbol "review_2" needs to be exported by the entry point index.d.ts
+// src/lib/fragments/socratic-plan.ts:300:26 - (ae-forgotten-export) The symbol "instructions_2" needs to be exported by the entry point index.d.ts
+// src/lib/fragments/socratic-plan.ts:300:26 - (ae-forgotten-export) The symbol "review_2" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
