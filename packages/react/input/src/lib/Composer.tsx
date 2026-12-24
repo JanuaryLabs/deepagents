@@ -159,7 +159,7 @@ export type ComposerRootProps = {
   onSubmit?: (
     event: ComposerSubmission,
     context: ComposerSubmitContext,
-  ) => void | Promise<unknown>;
+  ) => void | Promise<void>;
   onStateChange?: (
     state: ComposerState,
     preparedPayload: ComposerPreparedPayload,

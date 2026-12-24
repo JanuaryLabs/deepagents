@@ -19,7 +19,7 @@ function DraftScenario({
   send = () => Promise.resolve(),
 }: {
   draftKey: string;
-  send?: () => Promise<unknown>;
+  send?: () => Promise<void>;
 }) {
   return (
     <Composer.Root {...rootWords} draftKey={draftKey} onSubmit={() => send()}>
