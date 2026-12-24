@@ -573,7 +573,7 @@ function hasCurrentCompactNodeGroup(
   message: UIMessage | undefined,
   debugMode: boolean | undefined,
 ) {
-  if (!message || message.role !== 'assistant') return false;
+  if (message?.role !== 'assistant') return false;
 
   const { segments } = buildMessageTrajectory(message.parts);
   return buildCompactRenderItems(segments, debugMode).some(
@@ -898,19 +898,16 @@ function CompactTrajectorySegment({
   if (segment.kind === 'dynamic-tool') {
     return <Segment.DynamicTool segment={segment} />;
   }
-  if (segment.kind === 'preamble') {
-    // Narration that ends a running answer, with no step yet, is the
-    // thinking line until its step starts.
-    const held =
-      running &&
-      message.parts
-        .slice((segment.parts.at(-1)?.idx ?? 0) + 1)
-        .every(({ type }) => type === 'step-start');
-    return held ? null : (
-      <Segment.Preamble segment={segment} elements={elements} />
-    );
-  }
-  return null;
+  // Narration that ends a running answer, with no step yet, is the
+  // thinking line until its step starts.
+  const held =
+    running &&
+    message.parts
+      .slice((segment.parts.at(-1)?.idx ?? 0) + 1)
+      .every(({ type }) => type === 'step-start');
+  return held ? null : (
+    <Segment.Preamble segment={segment} elements={elements} />
+  );
 }
 
 export const CompactTrajectory = {

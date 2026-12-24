@@ -32,7 +32,7 @@ class IdleTransport implements ChatTransport<UIMessage> {
 
 function CompactHarness() {
   const { messages, status } = useAgentMessages();
-  const message = messages[0];
+  const message = messages.at(0);
   if (!message) return null;
   return (
     <CompactMessages.Root messages={messages} status={status}>

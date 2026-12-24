@@ -39,7 +39,9 @@ function HostNote({ message }: { message: UIMessage }) {
       </output>
       <output data-testid="host-sources">
         {sources
-          .map(({ number, title, url }) => `[${number}] ${title} — ${url}`)
+          .map(
+            ({ number, title, url }) => `[${number}] ${title ?? url} — ${url}`,
+          )
           .join('\n')}
       </output>
     </>
@@ -51,7 +53,7 @@ function hostNote() {
   const sources = screen.getByTestId('host-sources').textContent;
   return {
     copied: sources ? `${text}\n\n${sources}` : text,
-    pills: screen.getByTestId('host-pills').textContent?.split(','),
+    pills: screen.getByTestId('host-pills').textContent.split(','),
   };
 }
 
@@ -217,38 +219,24 @@ function drawn() {
       .queryAllByRole('button', { name: /^Source / })
       .map(
         (pill) =>
-          `${pill.getAttribute('aria-label')} in "${pill.parentElement?.closest('p, li, h1, h2, h3, h4, h5, h6')?.textContent}"`,
+          `${pill.getAttribute('aria-label') ?? 'unnamed pill'} in "${pill.parentElement?.closest('p, li, h1, h2, h3, h4, h5, h6')?.textContent ?? 'no block'}"`,
       ),
   };
 }
 
-function stubClipboard(stack: DisposableStack) {
-  const copied: string[] = [];
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: {
-      writeText: (text: string) => {
-        copied.push(text);
-        return Promise.resolve();
-      },
-    },
-  });
-  stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
-  return copied;
-}
-
-async function copyAnswer(copied: string[]) {
+/** Clicks Copy and gives the text the clipboard then holds. */
+async function copyMessage() {
+  await navigator.clipboard.writeText('');
   await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
-  return copied.at(-1);
+  return navigator.clipboard.readText();
 }
 
 /** The one-part answer, drawn and copied as stored history: what the split answer must match. */
 async function oneBlockAnswer(parts: UIMessage['parts']) {
   using stack = new DisposableStack();
   stack.defer(cleanup);
-  const copied = stubClipboard(stack);
   renderStatic(parts);
-  return { drawn: drawn(), copied: await copyAnswer(copied) };
+  return { drawn: drawn(), copied: await copyMessage() };
 }
 
 // @ai-sdk/anthropic gives a cited span its own text block and puts the
@@ -333,12 +321,11 @@ describe.each(citedAnswers)(
     it('gives a host, through extractAnswer and markCitations, the copy and the pill numbers in static mode (#6384)', async () => {
       using stack = new DisposableStack();
       stack.defer(cleanup);
-      const copied = stubClipboard(stack);
 
       renderStatic(perParagraph);
 
       expect(hostNote()).toEqual({
-        copied: await copyAnswer(copied),
+        copied: await copyMessage(),
         pills: pillNames(),
       });
     });
@@ -366,11 +353,10 @@ describe.each(citedAnswers)(
       const expected = await oneBlockAnswer(oneBlock);
       using stack = new DisposableStack();
       stack.defer(cleanup);
-      const copied = stubClipboard(stack);
 
       renderStatic(perParagraph);
 
-      expect(await copyAnswer(copied)).toBe(expected.copied);
+      expect(await copyMessage()).toBe(expected.copied);
     });
   },
 );
@@ -412,11 +398,10 @@ describe('consecutive text parts of one answer draw as one Markdown document (#6
   it('an Anthropic cited span copies inside its sentence, its [n] at the span’s end', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const copied = stubClipboard(stack);
 
     renderStatic(anthropicSplit);
 
-    expect(await copyAnswer(copied)).toBe(
+    expect(await copyMessage()).toBe(
       [
         'For most walls wait **5 hours between coats**; wait *2.5 more hours* when two of humidity ≥80%, temperature ≤10 °C or coat ≥1.5 mm apply[1]. A fan alone does not shorten the wait.',
         '',
@@ -428,7 +413,6 @@ describe('consecutive text parts of one answer draw as one Markdown document (#6
   it('a tool step between two text parts still ends the first document, on screen and in the copy', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const copied = stubClipboard(stack);
 
     // The first text cites its source, so it is answer text, not the
     // narration of the tool call after it.
@@ -458,7 +442,7 @@ describe('consecutive text parts of one answer draw as one Markdown document (#6
 
     expect({
       documents: drawn().documents,
-      copied: await copyAnswer(copied),
+      copied: await copyMessage(),
     }).toEqual({
       documents: 2,
       copied: [

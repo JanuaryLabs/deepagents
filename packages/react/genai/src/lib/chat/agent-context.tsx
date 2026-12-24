@@ -6,7 +6,6 @@ import type {
   ChatTransport,
   UIMessage,
 } from 'ai';
-import { omit } from 'lodash-es';
 import {
   type ReactNode,
   createContext,
@@ -73,6 +72,7 @@ export interface AgentConfigContextValue {
 
 type AgentMessagesContextValue = Omit<
   UseChatHelpers<UIMessage>,
+  | 'addToolResult'
   | 'experimental_queuedMessages'
   | 'experimental_removeQueuedMessage'
   | 'experimental_sendQueuedMessageNow'
@@ -238,14 +238,49 @@ export function AgentProvider({
   );
 
   // SDK methods change with the chat ID; snapshots stay stable until updated.
+  const {
+    id,
+    messages,
+    status,
+    error,
+    setMessages,
+    sendMessage,
+    regenerate,
+    stop,
+    resumeStream,
+    clearError,
+    addToolOutput,
+    addToolApprovalResponse,
+  } = agent;
   const messagesValue = useMemo<AgentMessagesContextValue>(
-    () =>
-      omit(agent, [
-        'experimental_queuedMessages',
-        'experimental_removeQueuedMessage',
-        'experimental_sendQueuedMessageNow',
-      ]),
-    [agent.id, agent.messages, agent.status, agent.error],
+    () => ({
+      id,
+      messages,
+      status,
+      error,
+      setMessages,
+      sendMessage,
+      regenerate,
+      stop,
+      resumeStream,
+      clearError,
+      addToolOutput,
+      addToolApprovalResponse,
+    }),
+    [
+      id,
+      messages,
+      status,
+      error,
+      setMessages,
+      sendMessage,
+      regenerate,
+      stop,
+      resumeStream,
+      clearError,
+      addToolOutput,
+      addToolApprovalResponse,
+    ],
   );
 
   const queuedMessages = agent.experimental_queuedMessages;

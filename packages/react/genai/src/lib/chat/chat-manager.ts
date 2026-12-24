@@ -237,7 +237,7 @@ export class ChatManager {
   /** Sends the first queued message, which releases the queue's hold; the rest follow it in order. */
   resumeQueue(): Promise<void> {
     return this.run(async () => {
-      const [first] = this.chat.experimental_queuedMessages;
+      const first = this.chat.experimental_queuedMessages.at(0);
       this.onQueueInterrupted(false);
       if (first) void this.chat.experimental_sendQueuedMessageNow(first.id);
     });
@@ -455,7 +455,7 @@ export class ChatManager {
    */
   consumePrefill(chatId: string): void {
     const prefill = readPrefill();
-    if (!prefill || prefill.targetChatId !== chatId) return;
+    if (prefill?.targetChatId !== chatId) return;
     const currentChatId = this.chat.id;
     const { messageId, prompt, persistedPrompt, uploads, metadata } = prefill;
     const draftClears = this.draftClears;
@@ -480,7 +480,7 @@ export class ChatManager {
         msg.parts.some((p) => 'toolCallId' in p && p.toolCallId === toolCallId),
     );
     if (idx <= 0) return null;
-    const userMsg = messages[idx - 1];
+    const userMsg = messages.at(idx - 1);
     return userMsg?.role === 'user' ? userMsg : null;
   }
 

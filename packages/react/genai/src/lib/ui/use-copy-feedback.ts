@@ -17,7 +17,7 @@ export function useCopyFeedback(timeout = 2000) {
 
   useEffect(() => {
     return () => {
-      if (timerRef.current) clock.clearTimeout(timerRef.current);
+      if (timerRef.current !== null) clock.clearTimeout(timerRef.current);
     };
   }, [clock]);
 
@@ -33,7 +33,7 @@ export function useCopyFeedback(timeout = 2000) {
       return error instanceof Error ? error : new Error(String(error));
     }
     setCopied(true);
-    if (timerRef.current) clock.clearTimeout(timerRef.current);
+    if (timerRef.current !== null) clock.clearTimeout(timerRef.current);
     timerRef.current = clock.setTimeout(() => setCopied(false), timeout);
     return undefined;
   };

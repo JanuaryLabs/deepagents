@@ -5,11 +5,14 @@ import {
   type UIMessageChunk,
 } from 'ai';
 import { expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import {
   type SerializedToolRegistry,
   ZukhrufChatTransport,
 } from '@deepagents/react-genai';
+
+import { requestUrl } from './request-url.ts';
 
 const api = '/zukhruf/v1/session';
 const capabilities = {
@@ -29,6 +32,9 @@ const tools = {
   },
 } satisfies SerializedToolRegistry;
 
+/** A request body the transport posts: JSON text. */
+const postedJson = z.string().transform((body): unknown => JSON.parse(body));
+
 it('creates, continues, streams, and cancels a session', async () => {
   const requests: Array<{
     url: string;
@@ -40,12 +46,12 @@ it('creates, continues, streams, and cancels a session', async () => {
     const method = init?.method ?? 'GET';
     const headers = new Headers(init?.headers);
     requests.push({
-      url: String(input),
+      url: requestUrl(input),
       method,
       headers,
-      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      body: init?.body === undefined ? undefined : postedJson.parse(init.body),
     });
-    if (method === 'POST' && !String(input).endsWith('/cancel')) {
+    if (method === 'POST' && !requestUrl(input).endsWith('/cancel')) {
       return Response.json(
         { ok: true, sessionId, turnId: crypto.randomUUID() },
         { status: 202 },
@@ -157,7 +163,7 @@ it('creates, continues, streams, and cancels a session', async () => {
 it('reconnects the AgentProvider chat ID without transport session state', async () => {
   const requests: string[] = [];
   const request: typeof fetch = async (input) => {
-    requests.push(String(input));
+    requests.push(requestUrl(input));
     return new Response('data: [DONE]\n\n', {
       headers: {
         'content-type': 'text/event-stream',
@@ -205,7 +211,7 @@ it('serializes element descriptors into the request body without client fields',
   const bodies: unknown[] = [];
   const request: typeof fetch = async (_input, init) => {
     if (init?.method === 'POST') {
-      bodies.push(JSON.parse(String(init.body)));
+      bodies.push(postedJson.parse(init.body));
       return Response.json(
         { ok: true, sessionId, turnId: crypto.randomUUID() },
         { status: 202 },
@@ -312,7 +318,7 @@ it('uploads a file to the session uploads endpoint and returns the receipt', asy
   const transport = new ZukhrufChatTransport({
     capabilities,
     fetch: async (input, init) => {
-      requests.push({ url: String(input), init });
+      requests.push({ url: requestUrl(input), init });
       return Response.json(receipt, { status: 201 });
     },
   });
@@ -480,8 +486,8 @@ it("rejects an opened session whose messages are malformed with the AI SDK's Typ
 it('reads history at the href GET /info serves, not one derived from the chat href', async () => {
   const requests: string[] = [];
   const request: typeof fetch = async (input) => {
-    requests.push(String(input));
-    if (String(input) === '/info') {
+    requests.push(requestUrl(input));
+    if (requestUrl(input) === '/info') {
       return Response.json({
         capabilities: {
           chat: { href: '/a/s' },

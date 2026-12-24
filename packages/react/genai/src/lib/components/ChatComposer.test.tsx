@@ -2,7 +2,8 @@ import { createClock } from '@sinonjs/fake-timers';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { ClockProvider } from '@zukhruf/ui';
-import { expect, test, vi } from 'vitest';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { expect, test } from 'vitest';
 
 import {
   AgentProvider,
@@ -125,34 +126,43 @@ test('a file over maxUploadBytes is refused with the size in words and attaches 
   }
 });
 
+/** The platform of the machine a test's page runs on. */
+const platforms = new AsyncLocalStorage<string>();
+const ownPlatform = navigator.platform;
+Object.defineProperty(navigator, 'platform', {
+  configurable: true,
+  get: () => platforms.getStore() ?? ownPlatform,
+});
+
 test.each(['MacIntel', 'Win32'])(
   'on %s the Dictate tooltip names no shortcut while dictation is unavailable',
   (platform) => {
-    using _platform = vi
-      .spyOn(navigator, 'platform', 'get')
-      .mockReturnValue(platform);
     try {
-      render(
-        <ClockProvider clock={createClock()}>
-          <AgentProvider
-            chatId="chat-1"
-            transport={new ZukhrufChatTransport({ capabilities })}
-            onResetChat={() => {}}
-          >
-            <ChatComposer.Provider
-              dictation={{ transcribe: async () => ({ text: 'never heard' }) }}
+      platforms.run(platform, () =>
+        render(
+          <ClockProvider clock={createClock()}>
+            <AgentProvider
+              chatId="chat-1"
+              transport={new ZukhrufChatTransport({ capabilities })}
+              onResetChat={() => {}}
             >
-              <ChatComposer.Root>
-                <ChatComposer.Content>
-                  <ChatComposer.Editor placeholder="Message" />
-                </ChatComposer.Content>
-                <ChatComposer.Toolbar>
-                  <ChatComposer.Dictate />
-                </ChatComposer.Toolbar>
-              </ChatComposer.Root>
-            </ChatComposer.Provider>
-          </AgentProvider>
-        </ClockProvider>,
+              <ChatComposer.Provider
+                dictation={{
+                  transcribe: async () => ({ text: 'never heard' }),
+                }}
+              >
+                <ChatComposer.Root>
+                  <ChatComposer.Content>
+                    <ChatComposer.Editor placeholder="Message" />
+                  </ChatComposer.Content>
+                  <ChatComposer.Toolbar>
+                    <ChatComposer.Dictate />
+                  </ChatComposer.Toolbar>
+                </ChatComposer.Root>
+              </ChatComposer.Provider>
+            </AgentProvider>
+          </ClockProvider>,
+        ),
       );
 
       const dictate = screen.getByRole('button', {

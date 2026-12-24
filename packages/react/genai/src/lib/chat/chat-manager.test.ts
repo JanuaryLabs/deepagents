@@ -4,6 +4,7 @@ import { StreamHarness, type StreamSource } from '@zukhruf/testing/streams';
 import type { ChatStatus, ChatTransport, UIMessage, UIMessageChunk } from 'ai';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { admissionTransport } from './admission-transport.ts';
 import {
@@ -13,7 +14,7 @@ import {
   persistedPromptOf,
 } from './chat-manager.ts';
 import { useAgentChatSetup } from './chat.tsx';
-import { type PendingPrefill, writePrefill } from './prefill.ts';
+import { writePrefill } from './prefill.ts';
 
 type TestChatHelpers = UseChatHelpers<UIMessage>;
 
@@ -201,7 +202,7 @@ function isBusy(status: ChatStatus): boolean {
 
 function textOf(message: UIMessage): string | undefined {
   const part = message.parts.find((p) => p.type === 'text');
-  return part && part.type === 'text' ? part.text : undefined;
+  return part?.text;
 }
 
 function userTexts(messages: readonly UIMessage[]): string[] {
@@ -855,7 +856,13 @@ describe('ChatManager', () => {
 
         const raw = sessionStorage.getItem(PREFILL_STORAGE_KEY);
         expect(raw).not.toBeNull();
-        const prefill: PendingPrefill = JSON.parse(raw ?? '');
+        const prefill = z
+          .object({
+            prompt: z.string(),
+            persistedPrompt: z.string(),
+            targetChatId: z.string(),
+          })
+          .parse(JSON.parse(raw ?? ''));
         expect(prefill.prompt).toBe('my expanded prompt');
         expect(prefill.persistedPrompt).toBe('my prompt');
         expect(prefill.targetChatId).toBe(receivedChatId);

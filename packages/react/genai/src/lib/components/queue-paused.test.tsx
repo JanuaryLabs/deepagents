@@ -2,7 +2,7 @@ import { createClock } from '@sinonjs/fake-timers';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { Toaster } from '@zukhruf/shadcn';
-import { Msw } from '@zukhruf/testing/msw';
+import { Msw, type MswInterception } from '@zukhruf/testing/msw';
 import { ClockProvider } from '@zukhruf/ui';
 import type { ChatStatus, UIMessage } from 'ai';
 import { HttpResponse, http } from 'msw';
@@ -18,6 +18,8 @@ import {
   useAgentStatus,
   useMessageQueue,
 } from '@deepagents/react-genai';
+
+import { laterRequestAnswered } from '../../testing/later-request-answered.ts';
 
 const msw = new Msw();
 const zukhrufApi = new URL('/zukhruf/v1/session', location.href).href;
@@ -235,10 +237,9 @@ const queued = () =>
     screen.queryByRole('list', { name: 'queue' })?.querySelectorAll('li') ?? [],
     (item) => item.textContent,
   );
-const settle = () => new Promise((resolve) => void setTimeout(resolve, 100));
 
 /** Sends 'first', queues 'second' while it streams, and presses Stop. */
-async function stopWithQueuedMessage() {
+async function stopWithQueuedMessage(interception: MswInterception) {
   const chat = renderChat();
   await chat.send('first');
   await vi.waitFor(() => expect(status()).toBe('streaming'));
@@ -246,7 +247,7 @@ async function stopWithQueuedMessage() {
   await vi.waitFor(() => expect(queued()).toEqual(['second']));
   await chat.user.click(screen.getByRole('button', { name: 'Stop streaming' }));
   await vi.waitFor(() => expect(status()).toBe('ready'));
-  await settle();
+  await laterRequestAnswered(interception);
   return chat;
 }
 
@@ -255,7 +256,7 @@ describe('A queue held after an interrupt (#6395)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const posted: string[] = [];
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(),
       acceptCancel(),
@@ -278,17 +279,17 @@ describe('A queue held after an interrupt (#6395)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const posted: string[] = [];
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(),
       acceptCancel(),
     );
 
-    await stopWithQueuedMessage();
+    await stopWithQueuedMessage(interception);
 
     expect({
-      header: screen.getByText(pausedHeader) !== null,
-      resume: screen.getByRole('button', { name: 'Resume' }) !== null,
+      header: screen.queryByText(pausedHeader) !== null,
+      resume: screen.queryByRole('button', { name: 'Resume' }) !== null,
       queued: queued(),
       posted,
     }).toEqual({
@@ -303,7 +304,7 @@ describe('A queue held after an interrupt (#6395)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const posted: string[] = [];
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(undefined, 2),
       acceptCancel(),
@@ -319,11 +320,11 @@ describe('A queue held after an interrupt (#6395)', () => {
       screen.getByRole('button', { name: 'Stop streaming' }),
     );
     await vi.waitFor(() => expect(status()).toBe('ready'));
-    await settle();
+    await laterRequestAnswered(interception);
     await chat.user.click(screen.getByRole('button', { name: 'Resume' }));
     await vi.waitFor(() => expect(posted).toHaveLength(2));
     await vi.waitFor(() => expect(status()).toBe('streaming'));
-    await settle();
+    await laterRequestAnswered(interception);
 
     expect({
       header: screen.queryByText(pausedHeader),
@@ -341,7 +342,7 @@ describe('A queue held after an interrupt (#6395)', () => {
     stack.defer(cleanup);
     const posted: string[] = [];
     const firstEnds = Promise.withResolvers<FirstTurnEnd>();
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(firstEnds.promise),
       acceptCancel(),
@@ -354,7 +355,7 @@ describe('A queue held after an interrupt (#6395)', () => {
     await vi.waitFor(() => expect(queued()).toEqual(['second']));
     firstEnds.resolve({ type: 'finish', finishReason: 'interrupted' });
     await vi.waitFor(() => expect(status()).toBe('ready'));
-    await settle();
+    await laterRequestAnswered(interception);
 
     expect({
       header: screen.queryByText(pausedHeader) !== null,
@@ -367,7 +368,7 @@ describe('A queue held after an interrupt (#6395)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const posted: string[] = [];
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       approvalRequestStreams(),
       acceptCancel(),
@@ -384,7 +385,7 @@ describe('A queue held after an interrupt (#6395)', () => {
     await chat.user.click(
       screen.getByRole('button', { name: 'Stop streaming' }),
     );
-    await settle();
+    await laterRequestAnswered(interception);
 
     expect({
       header: screen.queryByText(pausedHeader) !== null,
@@ -398,7 +399,7 @@ describe('A queue held after an interrupt (#6395)', () => {
     stack.defer(cleanup);
     const posted: string[] = [];
     const firstEnds = Promise.withResolvers<FirstTurnEnd>();
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(firstEnds.promise),
       acceptCancel(),
@@ -411,7 +412,7 @@ describe('A queue held after an interrupt (#6395)', () => {
     await vi.waitFor(() => expect(queued()).toEqual(['second']));
     firstEnds.resolve({ type: 'error', errorText: 'The model failed.' });
     await vi.waitFor(() => expect(status()).toBe('error'));
-    await settle();
+    await laterRequestAnswered(interception);
 
     expect({
       header: screen.queryByText(pausedHeader),
@@ -426,13 +427,13 @@ describe('A send while the queue is held (#6395)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const posted: string[] = [];
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(),
       acceptCancel(),
     );
 
-    const chat = await stopWithQueuedMessage();
+    const chat = await stopWithQueuedMessage(interception);
     await chat.send('third');
     const dialog = await screen.findByRole('alertdialog');
     const asked = {
@@ -463,13 +464,13 @@ describe('A send while the queue is held (#6395)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const posted: string[] = [];
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(),
       acceptCancel(),
     );
 
-    const chat = await stopWithQueuedMessage();
+    const chat = await stopWithQueuedMessage(interception);
     await chat.send('third');
     const dialog = await screen.findByRole('alertdialog');
     await chat.user.click(
@@ -477,7 +478,7 @@ describe('A send while the queue is held (#6395)', () => {
     );
     await vi.waitFor(() => expect(posted).toHaveLength(2));
     await vi.waitFor(() => expect(status()).toBe('ready'));
-    await settle();
+    await laterRequestAnswered(interception);
 
     expect({
       posted,
@@ -490,20 +491,20 @@ describe('A send while the queue is held (#6395)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const posted: string[] = [];
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(),
       acceptCancel(),
     );
 
-    const chat = await stopWithQueuedMessage();
+    const chat = await stopWithQueuedMessage(interception);
     await chat.send('third');
     await screen.findByRole('alertdialog');
     await chat.user.keyboard('{Escape}');
     await vi.waitFor(() =>
       expect(screen.queryByRole('alertdialog')).toBeNull(),
     );
-    await settle();
+    await laterRequestAnswered(interception);
 
     expect({
       draft: chat.editor.textContent,
@@ -525,8 +526,7 @@ describe('A send while the queue is held (#6395)', () => {
     stack.defer(cleanup);
     const posted: string[] = [];
     const answer: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(answer.resolve);
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(posted),
       turnStreams(),
       http.post(`${zukhrufApi}/:sessionId/cancel`, async () => {
@@ -534,8 +534,10 @@ describe('A send while the queue is held (#6395)', () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
+    using held = new DisposableStack();
+    held.defer(answer.resolve);
 
-    const chat = await stopWithQueuedMessage();
+    const chat = await stopWithQueuedMessage(interception);
     await chat.send('third');
     const dialog = await screen.findByRole('alertdialog', {}, { timeout: 500 });
 

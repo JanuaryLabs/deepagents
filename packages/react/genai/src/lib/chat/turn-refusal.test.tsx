@@ -14,6 +14,7 @@ import { APICallError } from 'ai';
 import { HttpResponse, http } from 'msw';
 import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import {
   AgentProvider,
@@ -30,6 +31,9 @@ import {
   writePrefill,
 } from '@deepagents/react-genai';
 import { clearStoredDrafts } from '@deepagents/react-input/browser';
+
+import { laterRequestAnswered } from '../../testing/later-request-answered.ts';
+import { postedMessage } from '../../testing/posted-message.ts';
 
 const msw = new Msw();
 const zukhrufApi = new URL('/zukhruf/v1/session', location.href).href;
@@ -88,9 +92,8 @@ function accepted(sessionId: string) {
 
 /** The text of the user message a POST carried. */
 async function postedText(request: Request) {
-  const body: { message: { parts: { type: string; text?: string }[] } } =
-    await request.clone().json();
-  return body.message.parts.map((part) => part.text ?? '').join('');
+  const { parts } = await postedMessage(request);
+  return parts.map((part) => (part.type === 'text' ? part.text : '')).join('');
 }
 
 function Chat({
@@ -212,10 +215,8 @@ const composerAlert = () =>
 
 /** The `metadata.uploads` of the user message a POST carried. */
 async function postedUploads(request: Request) {
-  const body: { message: { metadata?: { uploads?: unknown } } } = await request
-    .clone()
-    .json();
-  return body.message.metadata?.uploads;
+  const { metadata } = await postedMessage<{ uploads?: unknown }>(request);
+  return metadata?.uploads;
 }
 
 const uploadsHref = `${zukhrufApi}/${chatId}/uploads`;
@@ -250,10 +251,10 @@ const tiles = () =>
     .map((tile) => tile.getAttribute('aria-label') ?? tile.getAttribute('alt'));
 
 /** A prefill with a photo and a voice note whose first POST the server refuses, and whose resend it accepts. */
-async function refusedPrefillWithUploads() {
+function refusedPrefillWithUploads() {
   const posts: Request[] = [];
   const uploads: Request[] = [];
-  const interception = await msw.intercept(
+  const interception = msw.intercept(
     http.post(uploadsHref, ({ request }) => {
       uploads.push(request);
       return HttpResponse.json(chartReceipt);
@@ -419,7 +420,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
     expect({
       apiCallError: APICallError.isInstance(cause),
       statusCode: cause?.statusCode,
-      body: JSON.parse(cause?.responseBody ?? 'null'),
+      body: z.unknown().parse(JSON.parse(cause?.responseBody ?? 'null')),
     }).toEqual({ apiCallError: true, statusCode: 400, body: invalidMessage });
   });
 
@@ -433,6 +434,8 @@ describe('a turn the server refuses before any stream (#6509)', () => {
         return HttpResponse.json(invalidMessage, { status: 400 });
       }),
     );
+    using held = new DisposableStack();
+    held.defer(refuse.resolve);
     renderChat(<Chat />);
 
     const user = await ask('hello');
@@ -543,7 +546,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
     first.unmount();
 
     renderChat(<Chat />);
-    await new Promise((resolve) => void setTimeout(resolve, 50));
+    await laterRequestAnswered(interception);
 
     expect(posts()).toBe(1);
   });
@@ -597,6 +600,8 @@ describe('a turn the server refuses before any stream (#6509)', () => {
         return answer('First answer.');
       }),
     );
+    using held = new DisposableStack();
+    held.defer(firstEnds.resolve);
     renderChat(<Chat />);
 
     const user = await ask('first');
@@ -629,6 +634,8 @@ describe('a turn the server refuses before any stream (#6509)', () => {
         return answer('First answer.');
       }),
     );
+    using held = new DisposableStack();
+    held.defer(firstEnds.resolve);
     renderChat(<Chat />);
 
     const user = await ask('first');
@@ -728,7 +735,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     stack.defer(clearPrefill);
-    const { interception, posts, uploads } = await refusedPrefillWithUploads();
+    const { interception, posts, uploads } = refusedPrefillWithUploads();
     await using _ = interception;
     renderChat(<Chat />);
 
@@ -752,7 +759,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     stack.defer(clearPrefill);
-    const { interception, posts } = await refusedPrefillWithUploads();
+    const { interception, posts } = refusedPrefillWithUploads();
     await using _ = interception;
     renderChat(<Chat />);
     await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
@@ -770,7 +777,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     stack.defer(clearPrefill);
-    const { interception, posts, uploads } = await refusedPrefillWithUploads();
+    const { interception, posts, uploads } = refusedPrefillWithUploads();
     await using _ = interception;
     renderChat(<Chat />);
     await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
@@ -822,6 +829,8 @@ describe('a turn the server refuses before any stream (#6509)', () => {
         return answer('First answer.');
       }),
     );
+    using held = new DisposableStack();
+    held.defer(firstEnds.resolve);
     renderChat(<Chat />);
     const user = await ask('first');
     await vi.waitFor(() => expect(streams).toBe(1));
@@ -848,10 +857,10 @@ describe('a turn the server refuses before any stream (#6509)', () => {
 });
 
 /** Answers each upload with its receipt, refuses the first `refused` turn POSTs and accepts the rest. */
-async function refusingTurns(receipts: object[], refused = 1) {
+function refusingTurns(receipts: object[], refused = 1) {
   const posts: Request[] = [];
   const uploads: Request[] = [];
-  const interception = await msw.intercept(
+  const interception = msw.intercept(
     http.post(uploadsHref, ({ request }) => {
       uploads.push(request);
       return HttpResponse.json(receipts[uploads.length - 1]);
@@ -885,7 +894,7 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
   it('sends again the receipt a refused direct send uploaded: one upload request in the whole run', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const { interception, posts, uploads } = await refusingTurns([
+    const { interception, posts, uploads } = refusingTurns([
       chartReceipt,
       chartReceipt,
     ]);
@@ -915,7 +924,7 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
   it('shows the stored file as an uploaded tile before the text, with no image atom left in it', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const { interception } = await refusingTurns([chartReceipt]);
+    const { interception } = refusingTurns([chartReceipt]);
     await using _ = interception;
     renderChat(<Chat />);
     const user = userEvent.setup();
@@ -926,7 +935,7 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
     await vi.waitFor(() => expect(composerAlert()).toBe(sendRefused));
 
     expect({
-      composer: prompt().textContent?.trim(),
+      composer: prompt().textContent.trim(),
       tiles: tileSources(),
     }).toEqual({
       composer: 'look',
@@ -937,7 +946,7 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
   it('keeps a collapsed paste of a refused direct send, and its resend sends the pasted text with no new upload', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const { interception, posts, uploads } = await refusingTurns([
+    const { interception, posts, uploads } = refusingTurns([
       chartReceipt,
       chartReceipt,
     ]);
@@ -976,7 +985,7 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
   it('does not send a stored file whose tile the user removed, and uploads nothing again', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const { interception, posts, uploads } = await refusingTurns([
+    const { interception, posts, uploads } = refusingTurns([
       chartReceipt,
       chartReceipt,
     ]);
@@ -1003,7 +1012,7 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     stack.defer(clearPrefill);
-    const { interception, posts, uploads } = await refusingTurns(
+    const { interception, posts, uploads } = refusingTurns(
       [chartReceipt, chartReceipt],
       2,
     );
@@ -1048,7 +1057,7 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
     stack.defer(cleanup);
     const draftKey = `draft-${crypto.randomUUID()}`;
     stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
-    const { interception, posts, uploads } = await refusingTurns([
+    const { interception, posts, uploads } = refusingTurns([
       chartReceipt,
       chartReceipt,
     ]);
@@ -1097,6 +1106,8 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
       }),
       http.get(`${zukhrufApi}/:sessionId/stream`, () => answer('Seen.')),
     );
+    using held = new DisposableStack();
+    held.defer(answerFirst.resolve);
     function Toggled() {
       const [composer, setComposer] = useState(true);
       return (
@@ -1154,6 +1165,8 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
         return HttpResponse.json(invalidMessage, { status: 400 });
       }),
     );
+    using held = new DisposableStack();
+    held.defer(release.resolve);
     writePrefill({
       prompt: 'previous user secret',
       persistedPrompt: 'previous user secret',
@@ -1229,6 +1242,8 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
         return answer('First answer.');
       }),
     );
+    using held = new DisposableStack();
+    held.defer(firstEnds.resolve);
     renderChat(
       <>
         <Chat draftKey={draftKey} />
@@ -1268,7 +1283,6 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
     stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
     const firstEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     const uploadEnds: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(uploadEnds.resolve);
     const nextPosted: PromiseWithResolvers<void> = Promise.withResolvers();
     const posted: string[] = [];
     const uploadSignals: AbortSignal[] = [];
@@ -1291,6 +1305,9 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
         return answer('First answer.');
       }),
     );
+    using held = new DisposableStack();
+    held.defer(firstEnds.resolve);
+    held.defer(uploadEnds.resolve);
     renderChat(<Chat draftKey={draftKey} />);
     const user = await ask('first');
     await vi.waitFor(() => expect(streams).toBe(1));
@@ -1381,6 +1398,8 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
         return answer('First answer.');
       }),
     );
+    using held = new DisposableStack();
+    held.defer(firstEnds.resolve);
     renderChat(<Chat />);
     const user = await ask('first');
     await vi.waitFor(() => expect(streams).toBe(1));

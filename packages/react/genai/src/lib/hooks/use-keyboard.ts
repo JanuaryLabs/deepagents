@@ -24,15 +24,13 @@ function getKeyCombo(e: KeyboardEvent): string {
 export function useKeyboard({ enabled = true, handlers }: UseKeyboardOptions) {
   useEffect(() => {
     if (!enabled) return;
+    const bound: Partial<typeof handlers> = handlers;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const keyCombo = getKeyCombo(e);
       // Check for exact combo match first (e.g., "ctrl+i")
-      let handler = handlers[keyCombo];
       // Fall back to simple key match for non-modifier shortcuts
-      if (!handler) {
-        handler = handlers[e.key];
-      }
+      const handler = bound[keyCombo] ?? bound[e.key];
       if (handler) {
         e.preventDefault();
         e.stopPropagation();

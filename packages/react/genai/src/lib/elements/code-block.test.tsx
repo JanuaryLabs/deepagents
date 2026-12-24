@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Toaster } from '@zukhruf/shadcn';
 import { ClockProvider } from '@zukhruf/ui';
 import type { ChatTransport, UIMessage } from 'ai';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect, test, vi } from 'vitest';
 
 import {
@@ -12,6 +13,8 @@ import {
   CodeBlockCopyButton,
   CompactMessages,
 } from '@deepagents/react-genai';
+
+import { clipboardWritesOnClick } from '../../testing/clipboard-writes-on-click.ts';
 
 const idleTransport: ChatTransport<UIMessage> & {
   uploadFile: () => never;
@@ -115,28 +118,26 @@ test('a language the highlighter does not know still renders its text', () => {
 
 test('the copy button writes the code and shows its check for the timeout of the host clock, then the copy icon again', async () => {
   const clock = createClock();
-  const written: string[] = [];
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: {
-      writeText: (text: string) => {
-        written.push(text);
-        return Promise.resolve();
-      },
-    },
-  });
+  const copies: string[] = [];
   try {
     const { container } = render(
       <ClockProvider clock={clock}>
         <CodeBlock code="select 1" language="sql">
-          <CodeBlockCopyButton aria-label="Copy code" timeout={500} />
+          <CodeBlockCopyButton
+            aria-label="Copy code"
+            timeout={500}
+            onCopy={() => void copies.push('copied')}
+          />
         </CodeBlock>
       </ClockProvider>,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    const written = await clipboardWritesOnClick('Copy code');
 
-    expect(written).toEqual(['select 1']);
+    expect({ written, copies }).toEqual({
+      written: ['select 1'],
+      copies: ['copied'],
+    });
     expect(container.querySelector('svg.lucide-check')).toBeInTheDocument();
 
     act(() => {
@@ -152,16 +153,19 @@ test('the copy button writes the code and shows its check for the timeout of the
     expect(container.querySelector('svg.lucide-check')).toBeNull();
     expect(container.querySelector('svg.lucide-copy')).toBeInTheDocument();
   } finally {
-    Reflect.deleteProperty(navigator, 'clipboard');
     cleanup();
   }
 });
 
+/** Runs a click on a page with no Clipboard API. */
+const insecurePage = new AsyncLocalStorage<boolean>();
+const pageClipboard = navigator.clipboard;
+Object.defineProperty(navigator, 'clipboard', {
+  configurable: true,
+  get: () => (insecurePage.getStore() === true ? undefined : pageClipboard),
+});
+
 test('on a page with no Clipboard API, as an insecure origin is, the copy button shows Couldn’t copy to clipboard, keeps its copy icon and gives onError the TypeError (#6473)', async () => {
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: undefined,
-  });
   const errors: Error[] = [];
   const copies: string[] = [];
   try {
@@ -179,7 +183,9 @@ test('on a page with no Clipboard API, as an insecure origin is, the copy button
       </ClockProvider>,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    await insecurePage.run(true, () =>
+      userEvent.click(screen.getByRole('button', { name: 'Copy code' })),
+    );
 
     expect(
       await within(
@@ -192,7 +198,6 @@ test('on a page with no Clipboard API, as an insecure origin is, the copy button
       copyIcon: container.querySelector('svg.lucide-copy') !== null,
     }).toEqual({ typeErrors: [true], copies: [], copyIcon: true });
   } finally {
-    Reflect.deleteProperty(navigator, 'clipboard');
     cleanup();
   }
 });

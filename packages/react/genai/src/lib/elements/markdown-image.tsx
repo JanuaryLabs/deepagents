@@ -112,7 +112,7 @@ function UnavailableImage({ alt }: { alt: string | undefined }) {
   return (
     <span className={placeholderClassName}>
       <ImageOffIcon aria-hidden className="size-4 shrink-0" />
-      {alt || t('image.unavailable')}
+      {alt === undefined || alt === '' ? t('image.unavailable') : alt}
     </span>
   );
 }

@@ -196,7 +196,7 @@ function SegmentTool({
   const defaultOpen =
     toolPart.state === 'approval-requested' ||
     (toolEntry?.static === false &&
-      !!toolEntry?.requiresUserInput &&
+      !!toolEntry.requiresUserInput &&
       !activeClientInput);
 
   return (

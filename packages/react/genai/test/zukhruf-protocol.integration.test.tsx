@@ -6,13 +6,16 @@ import {
   APICallError,
   type UIMessage,
   type UIMessageChunk,
+  isStaticToolUIPart,
   simulateReadableStream,
 } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Window } from 'happy-dom';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
-import { StrictMode, act, createElement } from 'react';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { once } from 'node:events';
+import { StrictMode, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { test, vi } from 'vitest';
 import { z } from 'zod';
@@ -49,6 +52,8 @@ import type {
   ConversationOwnerEvent,
   SessionRead,
 } from '@deepagents/sessions';
+
+import { requestUrl } from '../src/lib/chat/request-url.ts';
 
 // Each test starts a runtime on SQLite and runs real turns.
 vi.setConfig({ testTimeout: 30_000 });
@@ -256,7 +261,7 @@ function texts(messages: readonly UIMessage[]) {
     parts: parts.flatMap((part) =>
       part.type === 'text'
         ? [`text:${part.text}`]
-        : part.type.startsWith('tool-') && 'state' in part
+        : isStaticToolUIPart(part)
           ? [`${part.type}:${part.state}`]
           : [],
     ),
@@ -489,6 +494,25 @@ test('open reports resume while a turn still runs, and the chat reconnects to it
   }
 });
 
+/** The page a test renders in: this file runs on Node, whose global has no DOM. */
+const page = new AsyncLocalStorage<Window>();
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  get: () => page.getStore(),
+});
+Object.defineProperty(globalThis, 'document', {
+  configurable: true,
+  get: () => page.getStore()?.document,
+});
+Object.defineProperty(globalThis, 'sessionStorage', {
+  configurable: true,
+  get: () => page.getStore()?.sessionStorage,
+});
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+  configurable: true,
+  get: () => page.getStore() !== undefined,
+});
+
 test('open of a conversation waiting on approval resumes, and the replayed answer keeps its parts once', async ({
   signal,
 }) => {
@@ -518,22 +542,13 @@ test('open of a conversation waiting on approval resumes, and the replayed answe
     capabilities: transport.capabilities,
     fetch: async (input, init) => {
       const response = await request(input, init);
-      if (String(input).endsWith('/stream')) {
+      if (requestUrl(input).endsWith('/stream')) {
         replays.push(response.clone().text());
       }
       return response;
     },
   });
 
-  const window = new Window();
-  const globals = {
-    window,
-    document: window.document,
-    sessionStorage: window.sessionStorage,
-    IS_REACT_ACT_ENVIRONMENT: true,
-  };
-  const previous = Object.getOwnPropertyDescriptors(globalThis);
-  Object.assign(globalThis, globals);
   const seen: { status: string; messages: UIMessage[] } = {
     status: '',
     messages: [],
@@ -543,54 +558,51 @@ test('open of a conversation waiting on approval resumes, and the replayed answe
     seen.status = useAgentStatus().status;
     return null;
   }
-  const root = createRoot(
-    document.body.appendChild(document.createElement('div')),
-  );
-  try {
-    await act(async () => {
-      root.render(
-        createElement(
-          StrictMode,
-          null,
-          createElement(AgentProvider, {
-            chatId,
-            transport: replaying,
-            initialMessages: session.messages,
-            resume: session.resume,
-            onResetChat() {},
-            children: createElement(Observe),
-          }),
-        ),
-      );
-    });
-    await waitFor(() => assert.notEqual(replays.length, 0), { signal });
-    await act(async () => {
-      await Promise.all(replays);
-    });
-    await waitFor(() => assert.equal(seen.status, 'ready'), { signal });
-
-    assert.deepStrictEqual(
-      { resume: session.resume, messages: texts(seen.messages) },
-      {
-        resume: true,
-        messages: [
-          { role: 'user', parts: ['text:Send the email'] },
-          {
-            role: 'assistant',
-            parts: ['text:sending ', 'tool-sendEmail:approval-requested'],
-          },
-        ],
-      },
+  const window = new Window();
+  resources.defer(() => window.happyDOM.close());
+  await page.run(window, async () => {
+    const root = createRoot(
+      document.body.appendChild(document.createElement('div')),
     );
-  } finally {
-    await act(async () => root.unmount());
-    await window.happyDOM.close();
-    for (const key of Object.keys(globals)) {
-      const descriptor = previous[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
+    try {
+      await act(async () => {
+        root.render(
+          <StrictMode>
+            <AgentProvider
+              chatId={chatId}
+              transport={replaying}
+              initialMessages={session.messages}
+              resume={session.resume}
+              onResetChat={() => {}}
+            >
+              <Observe />
+            </AgentProvider>
+          </StrictMode>,
+        );
+      });
+      await waitFor(() => assert.notEqual(replays.length, 0), { signal });
+      await act(async () => {
+        await Promise.all(replays);
+      });
+      await waitFor(() => assert.equal(seen.status, 'ready'), { signal });
+
+      assert.deepStrictEqual(
+        { resume: session.resume, messages: texts(seen.messages) },
+        {
+          resume: true,
+          messages: [
+            { role: 'user', parts: ['text:Send the email'] },
+            {
+              role: 'assistant',
+              parts: ['text:sending ', 'tool-sendEmail:approval-requested'],
+            },
+          ],
+        },
+      );
+    } finally {
+      await act(async () => root.unmount());
     }
-  }
+  });
 });
 
 test('open of an archived conversation carries archivedAt and resume false', async ({
@@ -780,7 +792,7 @@ test('the server types fit the client types without a cast', async ({
   const session = (
     served: Omit<SessionRead, 'status'>,
   ): Omit<ZukhrufSession, 'resume'> => served;
-  const [served] = await host.listHistory(USER);
+  const served = (await host.listHistory(USER)).at(0);
   assert.ok(served);
   const { status, ...read } = await host
     .observe({ chatId, userId: USER })
@@ -882,7 +894,7 @@ function subscribe(transport: ZukhrufChatTransport) {
 function counting(request: Fetch, href: string) {
   const calls = { count: 0 };
   const fetch: Fetch = (input, init) => {
-    if (String(input) === href) calls.count++;
+    if (requestUrl(input) === href) calls.count++;
     return request(input, init);
   };
   return { calls, fetch };
@@ -1017,7 +1029,7 @@ test.each([
     const opened = counting(request, href);
     const dropFirst: Fetch = async (input, init) => {
       const response = await opened.fetch(input, init);
-      if (String(input) !== href || opened.calls.count > 1) return response;
+      if (requestUrl(input) !== href || opened.calls.count > 1) return response;
       assert.ok(response.body);
       const reader = response.body.getReader();
       const { value } = await reader.read();
@@ -1067,7 +1079,7 @@ test('events reopens after a temporary status such as a proxy 502, yields ready,
   const href = transport.capabilities.events.href;
   let restarting = true;
   const opened = counting((input, init) => {
-    if (String(input) !== href || !restarting) return request(input, init);
+    if (requestUrl(input) !== href || !restarting) return request(input, init);
     restarting = false;
     return Promise.resolve(new Response('Bad Gateway', { status: 502 }));
   }, href);
@@ -1106,7 +1118,7 @@ test('events reopens as soon as a temporary status says retry-after: 0', async (
   const unavailable = new ZukhrufChatTransport({
     capabilities: transport.capabilities,
     fetch: (input, init) => {
-      if (String(input) !== href) return request(input, init);
+      if (requestUrl(input) !== href) return request(input, init);
       opens.push(performance.now());
       return opens.length > 1
         ? request(input, init)
@@ -1122,8 +1134,8 @@ test('events reopens as soon as a temporary status says retry-after: 0', async (
 
   assert.deepStrictEqual(await events.next(), { type: 'ready' });
 
+  assert.equal(opens.length, 2, String(opens));
   const [refused, reopened] = opens;
-  assert.ok(refused !== undefined && reopened !== undefined, String(opens));
   // The shortest computed wait is 1 s, so a reopen this soon took its wait from Retry-After.
   assert.ok(
     reopened - refused < 500,
@@ -1143,7 +1155,7 @@ test.for<{
   {
     statusCode: 403,
     refusing: (app, href) => (input, init) =>
-      String(input) === href
+      requestUrl(input) === href
         ? Promise.resolve(
             new Response('Two-factor authentication is required.', {
               status: 403,
@@ -1215,16 +1227,14 @@ test('events ends with no error when its signal aborts while it connects', async
   let connects = 0;
   const connecting = new ZukhrufChatTransport({
     capabilities: transport.capabilities,
-    fetch: (_input, init) => {
+    fetch: async (_input, init) => {
       connects++;
       const signal = init?.signal;
       assert.ok(signal);
       // As fetch does: an abort rejects the pending request with the signal's reason.
-      return new Promise((_resolve, reject) =>
-        signal.addEventListener('abort', () => reject(signal.reason), {
-          once: true,
-        }),
-      );
+      await once(signal, 'abort');
+      signal.throwIfAborted();
+      return Response.error();
     },
   });
   const abort = new AbortController();

@@ -64,7 +64,7 @@ function toFiniteToken(value: unknown): number | null {
 }
 
 export function parseUsage(source: unknown): UsageDisplay | null {
-  if (!source || typeof source !== 'object') return null;
+  if (typeof source !== 'object' || source === null) return null;
 
   const parsed: UsageDisplay = {
     inputTokens: null,

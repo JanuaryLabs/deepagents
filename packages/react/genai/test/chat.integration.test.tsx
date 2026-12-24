@@ -1,3 +1,4 @@
+import { act, render as renderPage } from '@testing-library/react';
 import {
   APICallError,
   DefaultChatTransport,
@@ -5,11 +6,10 @@ import {
   type UIMessageChunk,
   createUIMessageStreamResponse,
   simulateReadableStream,
+  validateUIMessages,
 } from 'ai';
-import { Window } from 'happy-dom';
 import assert from 'node:assert/strict';
-import { type ComponentProps, StrictMode, act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
+import { type ComponentProps, StrictMode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { test } from 'vitest';
 import { z } from 'zod';
@@ -21,6 +21,19 @@ import {
   useAgentMessages,
   useMessageQueue,
 } from '@deepagents/react-genai';
+
+import { requestUrl } from '../src/lib/chat/request-url.ts';
+
+/** A request body the transport posts: JSON text. */
+const postedJson = z.string().transform((body): unknown => JSON.parse(body));
+const postedTurn = postedJson.pipe(
+  z.object({
+    message: z.object({
+      parts: z.array(z.looseObject({ text: z.string() })),
+      metadata: z.unknown().optional(),
+    }),
+  }),
+);
 
 type ProviderProps = Omit<ComponentProps<typeof AgentProvider>, 'children'>;
 type Controls = ReturnType<typeof useAgent> &
@@ -38,17 +51,6 @@ function queuedTexts(controls: Controls): string[] {
 }
 
 async function mountChat(props: ProviderProps) {
-  const window = new Window();
-  const globals = {
-    window,
-    document: window.document,
-    IS_REACT_ACT_ENVIRONMENT: true,
-  };
-  const previous = Object.getOwnPropertyDescriptors(globalThis);
-  Object.assign(globalThis, globals);
-  const root = createRoot(
-    document.body.appendChild(document.createElement('div')),
-  );
   let controls: Controls;
   function Observe() {
     controls = {
@@ -56,89 +58,68 @@ async function mountChat(props: ProviderProps) {
       ...useAgentMessages(),
       queue: useMessageQueue(),
     };
-    return createElement(
-      'output',
-      null,
-      JSON.stringify({
-        messages: controls.messages,
-        queue: controls.queue.messages,
-      }),
+    return (
+      <output>
+        {JSON.stringify({
+          messages: controls.messages,
+          queue: controls.queue.messages,
+        })}
+      </output>
     );
   }
-  const render = async (next: ProviderProps) => {
-    await act(async () => {
-      root.render(
-        createElement(
-          StrictMode,
-          null,
-          createElement(AgentProvider, {
-            ...next,
-            children: createElement(Observe),
-          }),
-        ),
-      );
-    });
+  const page = (next: ProviderProps) => (
+    <StrictMode>
+      <AgentProvider {...next}>
+        <Observe />
+      </AgentProvider>
+    </StrictMode>
+  );
+  const view = await act(async () => renderPage(page(props)));
+  return {
+    get controls() {
+      return controls;
+    },
+    render: (next: ProviderProps) => act(async () => view.rerender(page(next))),
+    close: () => act(async () => view.unmount()),
   };
-  const close = async () => {
-    try {
-      await act(async () => root.unmount());
-    } finally {
-      await window.happyDOM.close();
-      for (const key of Object.keys(globals)) {
-        if (previous[key])
-          Object.defineProperty(globalThis, key, previous[key]);
-        else Reflect.deleteProperty(globalThis, key);
-      }
-    }
-  };
-  try {
-    await render(props);
-    return {
-      get controls() {
-        return controls;
-      },
-      render,
-      close,
-    };
-  } catch (error) {
-    await close();
-    throw error;
-  }
 }
 
 test('native chat helpers preserve initial messages during server rendering', () => {
   function History() {
     const { messages } = useAgentMessages();
-    return createElement(
-      'output',
-      null,
-      messages
-        .flatMap((m) => m.parts)
-        .filter((p) => p.type === 'text')
-        .map((p) => p.text)
-        .join(''),
+    return (
+      <output>
+        {messages
+          .flatMap((m) => m.parts)
+          .filter((p) => p.type === 'text')
+          .map((p) => p.text)
+          .join('')}
+      </output>
     );
   }
   const html = renderToString(
-    createElement(AgentProvider, {
-      chatId: 'server-render',
-      transport: new ZukhrufChatTransport({
-        capabilities: {
-          chat: { href: 'https://unused.test/session' },
-          history: { href: 'https://unused.test/history' },
-          events: { href: 'https://unused.test/events' },
-        },
-      }),
-      initialMessages: [
+    <AgentProvider
+      chatId="server-render"
+      transport={
+        new ZukhrufChatTransport({
+          capabilities: {
+            chat: { href: 'https://unused.test/session' },
+            history: { href: 'https://unused.test/history' },
+            events: { href: 'https://unused.test/events' },
+          },
+        })
+      }
+      initialMessages={[
         {
           id: 'previous',
           role: 'user',
           parts: [{ type: 'text', text: 'earlier question' }],
         },
-      ],
-      onResetChat() {},
-      children: createElement(History),
-    }),
+      ]}
+      onResetChat={() => {}}
+    >
+      <History />
+    </AgentProvider>,
   );
   assert.equal(html, '<output>earlier question</output>');
 });
@@ -166,9 +147,9 @@ test('a disconnect holds the queued send through the full replay, until the next
       events: { href: 'https://chat.test/events' },
     },
     fetch: async (input, init) => {
-      requests.push({ url: String(input), method: init?.method ?? 'GET' });
+      requests.push({ url: requestUrl(input), method: init?.method ?? 'GET' });
       if (init?.method === 'POST') {
-        sent.push(JSON.parse(String(init.body)));
+        sent.push(postedTurn.parse(init.body));
         return Response.json({
           ok: true,
           sessionId: 'replay',
@@ -310,7 +291,7 @@ test('resumption uses the latest transport and preserves explicit incremental se
       api: 'https://chat.test/latest',
       resumeStreamIsReplay: false,
       fetch: async (input) => {
-        requests.push(String(input));
+        requests.push(requestUrl(input));
         return createUIMessageStreamResponse({
           stream: simulateReadableStream({
             initialDelayInMs: null,
@@ -395,7 +376,7 @@ test('two same-tick sends queue the second until the first response finishes', a
     },
     fetch: async (_input, init) => {
       if (init?.method === 'POST') {
-        sent.push(JSON.parse(String(init.body)));
+        sent.push(postedTurn.parse(init.body));
         return Response.json({
           ok: true,
           sessionId: 'queue',
@@ -489,9 +470,9 @@ test('a text submission cannot overtake an image upload and queues behind its tu
       events: { href: 'https://chat.test/events' },
     },
     fetch: async (input, init) => {
-      if (String(input).endsWith('/uploads/uploads')) return upload.promise;
+      if (requestUrl(input).endsWith('/uploads/uploads')) return upload.promise;
       if (init?.method === 'POST') {
-        sent.push(JSON.parse(String(init.body)));
+        sent.push(postedTurn.parse(init.body));
         return Response.json({
           ok: true,
           sessionId: 'uploads',
@@ -571,9 +552,9 @@ test('a failed upload rejects its submission without blocking a following text s
       events: { href: 'https://chat.test/events' },
     },
     fetch: async (input, init) => {
-      if (String(input).endsWith('/uploads')) return upload.promise;
+      if (requestUrl(input).endsWith('/uploads')) return upload.promise;
       if (init?.method === 'POST') {
-        sent.push(JSON.parse(String(init.body)));
+        sent.push(postedTurn.parse(init.body));
         return Response.json({
           ok: true,
           sessionId: 'failure',
@@ -643,7 +624,7 @@ test('rapid sends with immediate responses drain in order without overlapping re
     },
     fetch: async (_input, init) => {
       if (init?.method === 'POST') {
-        sent.push(JSON.parse(String(init.body)).message.parts[0].text);
+        sent.push(postedTurn.parse(init.body).message.parts[0].text);
         peak = Math.max(peak, ++active);
         return Response.json({
           ok: true,
@@ -704,7 +685,7 @@ test('an explicit send after an error retries through the native SDK and drains 
     },
     fetch: async (_input, init) => {
       if (init?.method === 'POST') {
-        sent.push(JSON.parse(String(init.body)).message.parts[0].text);
+        sent.push(postedTurn.parse(init.body).message.parts[0].text);
         if (sent.length === 1)
           return new Response('temporarily unavailable', { status: 503 });
         return Response.json({
@@ -762,7 +743,7 @@ test('SDK ownership stops the old stream on chat changes and the current stream 
       events: { href: 'https://chat.test/events' },
     },
     fetch: async (input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       requests.push(url);
       if (url.endsWith('/cancel')) return Response.json({ ok: true });
       if (init?.method === 'POST') {
@@ -827,7 +808,7 @@ test('an upload finishing after a chat change rejects without sending to either 
       events: { href: 'https://chat.test/events' },
     },
     fetch: async (input) => {
-      requests.push(String(input));
+      requests.push(requestUrl(input));
       return upload.promise;
     },
   });
@@ -872,7 +853,10 @@ test('native client-tool completion uses the latest registry and finishes before
     new DefaultChatTransport({
       api: 'https://chat.test/tools',
       fetch: async (_input, init) => {
-        sent.push(JSON.parse(String(init?.body)));
+        const { messages } = postedJson
+          .pipe(z.object({ messages: z.unknown() }))
+          .parse(init?.body);
+        sent.push({ messages: await validateUIMessages({ messages }) });
         return createUIMessageStreamResponse({
           stream:
             sent.length === 2

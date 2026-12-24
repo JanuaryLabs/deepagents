@@ -281,7 +281,7 @@ function followupDirections(
       mode === 'static' ? undefined : { wrapper: AgentHarness },
     );
     const buttons = [...container.querySelectorAll('button')].filter((button) =>
-      button.textContent?.includes('الأبيكسابان'),
+      button.textContent.includes('الأبيكسابان'),
     );
     return {
       buttons: buttons.length,

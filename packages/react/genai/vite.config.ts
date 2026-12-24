@@ -51,7 +51,7 @@ export default defineConfig(() => ({
     maxWorkers: 2,
     execArgv: ['--no-experimental-webstorage'],
     setupFiles: ['@testing-library/jest-dom/vitest'],
-    include: ['src/**/*.{test,spec}.{ts,tsx}', 'test/**/*.test.ts'],
+    include: ['src/**/*.{test,spec}.{ts,tsx}', 'test/**/*.test.{ts,tsx}'],
     exclude: [
       ...configDefaults.exclude,
       'src/**/*.browser.{test,spec}.{ts,tsx}',

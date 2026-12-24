@@ -125,28 +125,26 @@ export const ToolOutput = ({
   ...props
 }: ToolOutputProps) => {
   const t = useGenaiMessages();
-  if (!(output || (errorText !== undefined && errorText !== ''))) {
+  const hasOutput = Boolean(output);
+  const hasError = errorText !== undefined && errorText !== '';
+  if (!hasOutput && !hasError) {
     return null;
   }
 
   return (
     <div className={cn('space-y-2 p-4', className)} {...props}>
       <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-        {t(
-          errorText !== undefined && errorText !== ''
-            ? 'tool.error'
-            : 'tool.result',
-        )}
+        {t(hasError ? 'tool.error' : 'tool.result')}
       </h4>
       <div
         className={cn(
           'overflow-x-auto rounded-md text-xs [&_table]:w-full',
-          errorText !== undefined && errorText !== ''
+          hasError
             ? 'bg-destructive/10 text-destructive'
             : 'bg-muted/50 text-foreground',
         )}
       >
-        {errorText !== undefined && errorText !== '' && <div>{errorText}</div>}
+        {hasError && <div>{errorText}</div>}
         {renderToolOutput(output)}
       </div>
     </div>

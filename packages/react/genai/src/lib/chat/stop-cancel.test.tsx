@@ -2,7 +2,7 @@ import { createClock } from '@sinonjs/fake-timers';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { Toaster } from '@zukhruf/shadcn';
-import { Msw } from '@zukhruf/testing/msw';
+import { Msw, type MswInterception } from '@zukhruf/testing/msw';
 import { ClockProvider } from '@zukhruf/ui';
 import type { ChatStatus } from 'ai';
 import { HttpResponse, http } from 'msw';
@@ -18,6 +18,8 @@ import {
   useAgentMessages,
   useAgentStatus,
 } from '@deepagents/react-genai';
+
+import { laterRequestAnswered } from '../../testing/later-request-answered.ts';
 
 const msw = new Msw();
 const zukhrufApi = new URL('/zukhruf/v1/session', location.href).href;
@@ -137,12 +139,12 @@ function Chat() {
   const { submit, stop } = useAgent();
   const { status, messages } = useAgentMessages();
   const { running } = useAgentStatus();
-  const [stopError, setStopError] = useState<unknown>();
+  const [stopError, setStopError] = useState<Error>();
   return (
     <>
       <output aria-label="status">{status}</output>
       <output aria-label="running">{String(running)}</output>
-      {stopError ? <p role="alert">{String(stopError)}</p> : null}
+      {stopError === undefined ? null : <p role="alert">{String(stopError)}</p>}
       <ol aria-label="messages">
         {messages.map((message) => (
           <li key={message.id}>
@@ -205,7 +207,9 @@ async function stopStreamingTurn() {
 /** Records every unhandled rejection the process sees until disposed. */
 function unhandledRejections() {
   const reasons: unknown[] = [];
-  const listener = (reason: unknown) => reasons.push(reason);
+  const listener = (reason: unknown) => {
+    reasons.push(reason);
+  };
   process.on('unhandledRejection', listener);
   return {
     reasons,
@@ -232,7 +236,9 @@ describe('Stop on a streaming Zukhruf turn whose cancel fails (#6222)', () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => void setTimeout(resolve, 50));
+    // The alert says the cancel's rejection reached the host.
+    await screen.findByRole('alert');
+    await laterRequestAnswered(interception);
 
     expect(rejections.reasons.map(String)).toEqual([]);
   });
@@ -294,7 +300,7 @@ describe('Stop on a streaming Zukhruf turn whose cancel fails (#6222)', () => {
     try {
       const user = await stopStreamingTurn();
       await user.click(screen.getByRole('button', { name: 'Ask second' }));
-      await new Promise((resolve) => void setTimeout(resolve, 100));
+      await laterRequestAnswered(interception);
 
       expect({
         status: status(),
@@ -448,7 +454,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => void setTimeout(resolve, 50));
+    await laterRequestAnswered(interception);
 
     expect({
       toastsShown,
@@ -482,8 +488,11 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
     await vi.waitFor(() =>
       expect(screen.getByText('Thinking it through.')).toBeInTheDocument(),
     );
-    // Past Base UI's 5-second default lifetime, with the turn still running.
-    await new Promise((resolve) => void setTimeout(resolve, 5500));
+    // Base UI's 5-second default lifetime ends with the turn still running.
+    await vi.waitFor(
+      () => expect(toasts().queryByText(stopFailed)).toBeNull(),
+      { timeout: 5_500 },
+    );
 
     expect({
       toast: toasts().queryByText(stopFailed),
@@ -505,7 +514,6 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
     stack.defer(cleanup);
     using rejections = unhandledRejections();
     const turnEnds: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(turnEnds.resolve);
     await using _ = msw.intercept(
       acceptTurns(),
       resumableTurn(turnEnds.promise),
@@ -513,6 +521,8 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
         HttpResponse.json({ error: 'Internal Server Error' }, { status: 500 }),
       ),
     );
+    using held = new DisposableStack();
+    held.defer(turnEnds.resolve);
 
     await stopInComposer();
     expect(await toasts().findByText(stopFailed)).toBeInTheDocument();
@@ -541,7 +551,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const answered: PromiseWithResolvers<void> = Promise.withResolvers();
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(),
       turnStreams(),
       http.post(`${zukhrufApi}/:sessionId/cancel`, () => {
@@ -552,7 +562,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
 
     await stopInComposer();
     await answered.promise;
-    await new Promise((resolve) => void setTimeout(resolve, 50));
+    await laterRequestAnswered(interception);
 
     expect({
       toast: toasts().queryByText(stopFailed),
@@ -587,7 +597,7 @@ describe('Leaving a streaming chat (#6222)', () => {
     } finally {
       view.unmount();
     }
-    await new Promise((resolve) => void setTimeout(resolve, 50));
+    await laterRequestAnswered(interception);
 
     expect(
       interception.requests.filter((request) =>
@@ -630,7 +640,6 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
     stack.defer(cleanup);
     using rejections = unhandledRejections();
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(release.resolve);
     const uploadSignals: AbortSignal[] = [];
     await using interception = msw.intercept(
       acceptTurns(),
@@ -654,6 +663,8 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
         );
       }),
     );
+    using held = new DisposableStack();
+    held.defer(release.resolve);
     const turnPosts = () =>
       interception.requests.filter(
         (request) =>
@@ -699,10 +710,10 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => void setTimeout(resolve, 100));
+    await laterRequestAnswered(interception);
     const uploadAborted = uploadSignals[0]?.aborted;
     release.resolve();
-    await new Promise((resolve) => void setTimeout(resolve, 200));
+    await laterRequestAnswered(interception);
 
     expect({
       uploadAborted,
@@ -727,7 +738,6 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
     stack.defer(cleanup);
     using rejections = unhandledRejections();
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(release.resolve);
     const uploadSignals: AbortSignal[] = [];
     await using interception = msw.intercept(
       acceptTurns(),
@@ -751,6 +761,8 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
         );
       }),
     );
+    using held = new DisposableStack();
+    held.defer(release.resolve);
     const turnPosts = () =>
       interception.requests.filter(
         (request) =>
@@ -797,9 +809,9 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => void setTimeout(resolve, 100));
+    await laterRequestAnswered(interception);
     release.resolve();
-    await new Promise((resolve) => void setTimeout(resolve, 200));
+    await laterRequestAnswered(interception);
 
     expect({
       paragraphs: Array.from(
@@ -898,20 +910,19 @@ function renderSampledChat(samples: StatusSample[]) {
 
 const cancelAsked = (requests: readonly Request[]) =>
   requests.some((request) => request.url.endsWith('/cancel'));
-const settle = (ms = 100) =>
-  new Promise((resolve) => void setTimeout(resolve, ms));
 
 describe('running holds until the server ends the turn (#6587)', () => {
   it('reads running from Stop until the server answers the cancel, then not', async () => {
     using stack = new DisposableStack();
     const answer: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(answer.resolve);
     stack.defer(cleanup);
     await using interception = msw.intercept(
       acceptTurns(),
       turnStreams(),
       heldCancel(answer.promise),
     );
+    using held = new DisposableStack();
+    held.defer(answer.resolve);
     const samples: StatusSample[] = [];
     const user = renderSampledChat(samples);
     await user.click(screen.getByRole('button', { name: 'Ask first' }));
@@ -922,7 +933,7 @@ describe('running holds until the server ends the turn (#6587)', () => {
     await vi.waitFor(() =>
       expect(cancelAsked(interception.requests)).toBe(true),
     );
-    await settle();
+    await laterRequestAnswered(interception);
     const whileHeld = samples.slice(stoppedAt);
     answer.resolve();
     await vi.waitFor(() =>
@@ -942,7 +953,6 @@ describe('running holds until the server ends the turn (#6587)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(release.resolve);
     await using interception = msw.intercept(
       acceptTurns(),
       turnStreams(),
@@ -960,6 +970,8 @@ describe('running holds until the server ends the turn (#6587)', () => {
         );
       }),
     );
+    using held = new DisposableStack();
+    held.defer(release.resolve);
     const samples: StatusSample[] = [];
     const user = renderSampledChat(samples);
 
@@ -972,7 +984,7 @@ describe('running holds until the server ends the turn (#6587)', () => {
         ),
       ).toBe(true),
     );
-    await settle();
+    await laterRequestAnswered(interception);
     const whileUploading = samples.at(-1);
     release.resolve();
     await vi.waitFor(() => expect(status()).toBe('streaming'));
@@ -996,7 +1008,7 @@ describe('running holds until the server ends the turn (#6587)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     using rejections = unhandledRejections();
-    await using _ = msw.intercept(
+    await using interception = msw.intercept(
       acceptTurns(),
       turnStreams(),
       http.post(`${zukhrufApi}/:sessionId/cancel`, () => HttpResponse.error()),
@@ -1008,7 +1020,7 @@ describe('running holds until the server ends the turn (#6587)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Stop' }));
     await screen.findByRole('alert');
-    await settle();
+    await laterRequestAnswered(interception);
 
     expect({
       last: samples.at(-1),
@@ -1022,13 +1034,14 @@ describe('running holds until the server ends the turn (#6587)', () => {
   it("stops animating the stopped answer's words while the cancel settles", async () => {
     using stack = new DisposableStack();
     const answer: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(answer.resolve);
     stack.defer(cleanup);
     await using interception = msw.intercept(
       acceptTurns(),
       turnStreams(),
       heldCancel(answer.promise),
     );
+    using held = new DisposableStack();
+    held.defer(answer.resolve);
     const user = renderSampledChat([]);
     await user.click(screen.getByRole('button', { name: 'Ask first' }));
     await vi.waitFor(() =>
@@ -1046,7 +1059,7 @@ describe('running holds until the server ends the turn (#6587)', () => {
     await vi.waitFor(() =>
       expect(cancelAsked(interception.requests)).toBe(true),
     );
-    await settle();
+    await laterRequestAnswered(interception);
 
     expect({
       streamingAnimated: whileStreaming > 0,
@@ -1091,7 +1104,7 @@ function GatedComposerChat() {
 }
 
 /** Sends 'first' in the gated composer, presses Stop while it streams, then types 'early' and Enter while the cancel is held. */
-async function sendWhileCancelSettles() {
+async function sendWhileCancelSettles(interception: MswInterception) {
   const user = userEvent.setup();
   render(
     <ClockProvider clock={createClock()}>
@@ -1112,10 +1125,11 @@ async function sendWhileCancelSettles() {
   await user.click(
     await screen.findByRole('button', { name: 'Stop streaming' }),
   );
-  await settle();
+  await vi.waitFor(() => expect(cancelAsked(interception.requests)).toBe(true));
+  await laterRequestAnswered(interception);
   await user.click(editor);
   await user.keyboard('early{Enter}');
-  await settle();
+  await laterRequestAnswered(interception);
   return { user, editor };
 }
 
@@ -1132,16 +1146,17 @@ describe('A host composer gated on running (#6587, Meddit #6570)', () => {
   it('refuses input while the cancel settles', async () => {
     using stack = new DisposableStack();
     const answer: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(answer.resolve);
     stack.defer(cleanup);
     await using interception = msw.intercept(
       acceptTurns(),
       turnStreams(),
       heldCancel(answer.promise),
     );
+    using held = new DisposableStack();
+    held.defer(answer.resolve);
 
     try {
-      const { editor } = await sendWhileCancelSettles();
+      const { editor } = await sendWhileCancelSettles(interception);
 
       expect({
         disabled: editor.getAttribute('aria-disabled'),
@@ -1152,22 +1167,28 @@ describe('A host composer gated on running (#6587, Meddit #6570)', () => {
     } finally {
       // Whatever the window let through is sent now, under this test's handlers.
       answer.resolve();
-      await settle(300);
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Stop streaming' }),
+        ).toBeNull(),
+      );
+      await laterRequestAnswered(interception);
     }
   });
 
   it('sends nothing typed in the window, and answers the follow-up sent once the cancel has answered', async () => {
     using stack = new DisposableStack();
     const answer: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(answer.resolve);
     stack.defer(cleanup);
     await using interception = msw.intercept(
       acceptTurns(),
       turnStreams(),
       heldCancel(answer.promise),
     );
+    using held = new DisposableStack();
+    held.defer(answer.resolve);
 
-    const { user, editor } = await sendWhileCancelSettles();
+    const { user, editor } = await sendWhileCancelSettles(interception);
     answer.resolve();
     await vi.waitFor(() =>
       expect(editor.getAttribute('aria-disabled')).toBe('false'),
@@ -1175,7 +1196,7 @@ describe('A host composer gated on running (#6587, Meddit #6570)', () => {
     await user.click(editor);
     await user.keyboard('follow up{Enter}');
     await vi.waitFor(() => expect(listed()).toContain('Second answer.'));
-    await settle(300);
+    await laterRequestAnswered(interception);
 
     expect({
       messages: listed(),

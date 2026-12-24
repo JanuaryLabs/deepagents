@@ -1,9 +1,10 @@
 import type { ToolUIPart } from 'ai';
-import { getStaticToolName, isStaticToolUIPart } from 'ai';
+import { isStaticToolUIPart } from 'ai';
 import { cn } from 'cn';
 import { Activity, type PropsWithChildren, useMemo } from 'react';
 
 import { useAgent, useAgentMessages } from '../chat/agent-context.tsx';
+import { resolveToolEntry } from '../tools/helpers.ts';
 import type { ComponentTool } from '../tools/registry.ts';
 
 export type ActivePendingTool = {
@@ -26,8 +27,8 @@ export function useActivePendingToolInput(): ActivePendingTool | null {
       if (!isStaticToolUIPart(part)) return [];
       if (part.state !== 'input-available') return [];
 
-      const entry = registry[getStaticToolName(part)];
-      if (!entry || entry.static !== false) return [];
+      const { toolEntry: entry } = resolveToolEntry(part, registry);
+      if (entry?.static !== false) return [];
       if (!entry.requiresUserInput) return [];
 
       return [{ part, entry }];

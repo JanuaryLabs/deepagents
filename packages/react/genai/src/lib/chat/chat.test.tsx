@@ -1,11 +1,18 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { Msw } from '@zukhruf/testing/msw';
-import type { ChatTransport, UIMessage, UIMessageChunk } from 'ai';
+import {
+  type ChatOnDataCallback,
+  type ChatOnFinishCallback,
+  type ChatTransport,
+  type UIMessage,
+  type UIMessageChunk,
+} from 'ai';
 import { HttpResponse, http } from 'msw';
 import { StrictMode, useState } from 'react';
 import { expect, test, vi } from 'vitest';
 
+import { postedMessage } from '../../testing/posted-message.ts';
 import {
   AgentProvider,
   useAgent,
@@ -332,8 +339,8 @@ test('resume reconnects through the injected transport once on mount', async () 
 
 test('forwards data and finish callbacks from the chat', async () => {
   const user = userEvent.setup();
-  const onData = vi.fn();
-  const onFinish = vi.fn();
+  const onData = vi.fn<ChatOnDataCallback<UIMessage>>();
+  const onFinish = vi.fn<ChatOnFinishCallback<UIMessage>>();
   const transport = new RecordingTransport([
     [
       { type: 'data-probe', data: { hit: 1 }, transient: true },
@@ -840,10 +847,7 @@ async function postedQuestions(requests: readonly Request[]) {
     (request) => request.method === 'POST' && !request.url.endsWith('/cancel'),
   );
   return Promise.all(
-    turns.map(async (request) => {
-      const body: { message: UIMessage } = await request.clone().json();
-      return textsOf([body.message]);
-    }),
+    turns.map(async (request) => textsOf([await postedMessage(request)])),
   );
 }
 
@@ -1031,10 +1035,9 @@ test('a prefill is sent under the same message id on every attempt, so Zukhruf d
     });
 
     const messageIds = await Promise.all(
-      interception.requests.map(async (request) => {
-        const body: { message: UIMessage } = await request.clone().json();
-        return body.message.id;
-      }),
+      interception.requests.map(
+        async (request) => (await postedMessage(request)).id,
+      ),
     );
     expect(messageIds).toEqual([stored?.messageId, stored?.messageId]);
   } finally {
@@ -1276,6 +1279,8 @@ test('a prefill accepted after the user starts a new chat with a question leaves
         }),
     ),
   );
+  using held = new DisposableStack();
+  held.defer(answer.resolve);
   writePrefill({
     prompt: 'first question',
     persistedPrompt: 'first question',
@@ -1479,12 +1484,9 @@ async function postedTurnMessages(requests: readonly Request[]) {
       !request.url.endsWith('/uploads'),
   );
   return Promise.all(
-    turns.map(async (request) => {
-      const body: {
-        message: UIMessage<{ uploads?: unknown; persistedPrompt: string }>;
-      } = await request.clone().json();
-      return body.message;
-    }),
+    turns.map((request) =>
+      postedMessage<{ uploads?: unknown; persistedPrompt: string }>(request),
+    ),
   );
 }
 

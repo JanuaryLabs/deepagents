@@ -12,6 +12,7 @@ import { useDirection } from '@zukhruf/shadcn';
 import { ClockProvider } from '@zukhruf/ui';
 import type { ChatStatus, UIMessage } from 'ai';
 import { Search } from 'lucide-react';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -319,19 +320,15 @@ function renderChat(
   );
 }
 
-function stubClipboard(stack: DisposableStack) {
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: () => Promise.resolve() },
-  });
-  stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
-}
+/** How many ms later than now a test runs its edits. */
+const pause = new AsyncLocalStorage<number>();
+const systemNow = Date.now.bind(Date);
+Date.now = () => systemNow() + (pause.getStore() ?? 0);
 
 describe('GenaiMessagesProvider with an Arabic catalog', () => {
   it('translates the step line, the message actions and the citation in static mode', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    stubClipboard(stack);
     const user = userEvent.setup();
 
     renderChat([answered], 'ready', (chat) => (
@@ -579,7 +576,7 @@ describe('GenaiMessagesProvider with an Arabic catalog across the chat', () => {
         <>
           <ChatComposer.Provider
             dictation={{ transcribe: () => Promise.resolve({ text: '' }) }}
-            onSubmit={() => Promise.reject('offline')}
+            onSubmit={() => Promise.reject(new Error('offline'))}
           >
             <Composer.Trigger trigger="/">
               <Composer.Command
@@ -834,8 +831,7 @@ describe('GenaiMessagesProvider with an Arabic catalog across the chat', () => {
       icon.getAttribute('class'),
     );
     // ProseMirror groups edits less than 500 ms apart into one undo step.
-    await new Promise((resolve) => void setTimeout(resolve, 600));
-    await user.click(remove);
+    await pause.run(600, () => user.click(remove));
     await user.click(prompt);
     await user.keyboard('{Control>}z{/Control}{Enter}');
 
@@ -899,9 +895,7 @@ describe('GenaiMessagesProvider with an Arabic catalog across the chat', () => {
       prompt.querySelectorAll('[data-composer-atom]'),
       (token) => token.textContent,
     );
-    const english = /\[(?:Pasted Content|Image #)/.test(
-      prompt.textContent ?? '',
-    );
+    const english = /\[(?:Pasted Content|Image #)/.test(prompt.textContent);
     await user.keyboard('{Enter}');
 
     expect({ tokens, english, prompt: submitted[0]?.prompt }).toEqual({

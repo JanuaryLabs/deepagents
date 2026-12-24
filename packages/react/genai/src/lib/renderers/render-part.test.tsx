@@ -69,7 +69,7 @@ const terminalErrorMessage: UIMessage = {
 
 function ApprovalHarness() {
   const { messages, status } = useAgentMessages();
-  const message = messages[0];
+  const message = messages.at(0);
   if (!message) return null;
 
   return (

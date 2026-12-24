@@ -1,9 +1,11 @@
 import { createClock } from '@sinonjs/fake-timers';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Toaster } from '@zukhruf/shadcn';
 import { ClockProvider } from '@zukhruf/ui';
 import type { Citation, UIMessage } from 'ai';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { setImmediate } from 'node:timers/promises';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -462,7 +464,7 @@ describe('CompactMessages.Error', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
 
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(
       <CompactMessages.Root messages={[]}>
         <CompactMessages.Error
@@ -486,7 +488,7 @@ describe('CompactMessages.Error', () => {
     stack.defer(cleanup);
 
     const user = userEvent.setup();
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(
       <CompactMessages.Root messages={[]}>
         <CompactMessages.Error error={new Error('fail')} onRetry={onRetry} />
@@ -734,17 +736,7 @@ describe('CompactMessages text citations (#5951)', () => {
   it('copies an answer without the markup of its declared elements, keeping a paired element’s words and code as written (#6048)', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    let copied = '';
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: (text: string) => {
-          copied = text;
-          return Promise.resolve();
-        },
-      },
-    });
-    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
+    await navigator.clipboard.writeText('');
 
     const first = 'Apixaban needs no change in mild impairment.';
     const text = `${first} <no-source passage="S1" reason="a > b" /> <passage-cite passage="p1">See the label</passage-cite> and \`<keep-this x="1" />\` stays.`;
@@ -791,7 +783,7 @@ describe('CompactMessages text citations (#5951)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
 
-    expect(copied).toBe(
+    expect(await navigator.clipboard.readText()).toBe(
       [
         'Apixaban needs no change in mild impairment.[1] See the label and `<keep-this x="1" />` stays.',
         '',
@@ -803,17 +795,7 @@ describe('CompactMessages text citations (#5951)', () => {
   it('copies an answer with each citation as [n] where it sits and the numbered sources after it (#5995)', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    let copied = '';
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: (text: string) => {
-          copied = text;
-          return Promise.resolve();
-        },
-      },
-    });
-    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
+    await navigator.clipboard.writeText('');
 
     const first = 'Apixaban needs no change in mild impairment.';
     const text = `${first} Use Cockcroft-Gault CrCl for dosing.`;
@@ -869,7 +851,7 @@ describe('CompactMessages text citations (#5951)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
 
-    expect(copied).toBe(
+    expect(await navigator.clipboard.readText()).toBe(
       [
         'Apixaban needs no change in mild impairment.[1] Use Cockcroft-Gault CrCl for dosing[2].',
         '',
@@ -891,7 +873,7 @@ describe('CompactMessages text citations (#5951)', () => {
         ]),
       ],
       ({ citation, index }) => (
-        <sup data-testid="host-cite">{`${index}:${citation.citedText}`}</sup>
+        <sup data-testid="host-cite">{`${index}:${citation.citedText ?? ''}`}</sup>
       ),
     );
 
@@ -939,17 +921,7 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
     elements: GenAIInteractiveElement[],
   ) {
     stack.defer(cleanup);
-    let copied = '';
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: (text: string) => {
-          copied = text;
-          return Promise.resolve();
-        },
-      },
-    });
-    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
+    await navigator.clipboard.writeText('');
     render(
       <ClockProvider clock={createClock()}>
         <CompactMessages.Root messages={[answer]} elements={elements}>
@@ -962,7 +934,7 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
       { wrapper: AgentHarness },
     );
     await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
-    return copied;
+    return navigator.clipboard.readText();
   }
 
   it.each([
@@ -1016,24 +988,36 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
   });
 });
 
+/** Runs a click on a page whose clipboard refuses every write. */
+const refusingPage = new AsyncLocalStorage<boolean>();
+const refusingClipboard = {
+  writeText: () =>
+    Promise.reject(
+      new DOMException('Document is not focused.', 'NotAllowedError'),
+    ),
+};
+const clickRefusedCopy = (name: string) =>
+  refusingPage.run(true, () =>
+    userEvent.click(screen.getByRole('button', { name })),
+  );
+/** Lets the event loop turn once, with what it settled drawn. */
+const turn = () => act(() => setImmediate());
+
 describe('CompactMessages copy the browser refuses (#6473)', () => {
-  /** Renders one answer with Copy, in the host's words and Toaster, on a clipboard that refuses every write. */
+  /** Renders one answer with Copy, in the host's words and Toaster. */
   function renderRefusedCopy(
     stack: DisposableStack,
     locale: string,
     words: Partial<GenaiMessages>,
   ) {
     stack.defer(cleanup);
+    // Here, not at the top of the file: userEvent.setup() of an earlier test puts its own clipboard on the page.
+    const pageClipboard = navigator.clipboard;
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
-      value: {
-        writeText: () =>
-          Promise.reject(
-            new DOMException('Document is not focused.', 'NotAllowedError'),
-          ),
-      },
+      get: () =>
+        refusingPage.getStore() === true ? refusingClipboard : pageClipboard,
     });
-    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
     const answer = makeAssistantMessage('The paint dries in an hour.');
     render(
       <ClockProvider clock={createClock()}>
@@ -1059,12 +1043,12 @@ describe('CompactMessages copy the browser refuses (#6473)', () => {
     using rejections = unhandledRejections();
     renderRefusedCopy(stack, 'en', {});
 
-    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    await clickRefusedCopy('Copy message');
 
     expect(
       await toasts().findByText('Couldn’t copy to clipboard'),
     ).toBeInTheDocument();
-    await new Promise((resolve) => void setTimeout(resolve, 50));
+    await turn();
     expect({
       copy: screen.queryByRole('button', { name: 'Copy message' }) !== null,
       copied: screen.queryByRole('button', { name: 'Copied' }),
@@ -1076,10 +1060,10 @@ describe('CompactMessages copy the browser refuses (#6473)', () => {
     using stack = new DisposableStack();
     renderRefusedCopy(stack, 'en', {});
 
-    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    await clickRefusedCopy('Copy message');
     await toasts().findByText('Couldn’t copy to clipboard');
-    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
-    await new Promise((resolve) => void setTimeout(resolve, 50));
+    await clickRefusedCopy('Copy message');
+    await turn();
 
     expect(document.querySelectorAll('[data-slot="toast"]')).toHaveLength(1);
   });
@@ -1091,7 +1075,7 @@ describe('CompactMessages copy the browser refuses (#6473)', () => {
       'clipboard.copyFailed': 'تعذّر النسخ إلى الحافظة',
     });
 
-    await userEvent.click(screen.getByRole('button', { name: 'انسخ الرسالة' }));
+    await clickRefusedCopy('انسخ الرسالة');
 
     expect(
       await toasts().findByText('تعذّر النسخ إلى الحافظة'),
@@ -1102,7 +1086,9 @@ describe('CompactMessages copy the browser refuses (#6473)', () => {
 /** Records every unhandled rejection the process sees until disposed. */
 function unhandledRejections() {
   const reasons: unknown[] = [];
-  const listener = (reason: unknown) => reasons.push(reason);
+  const listener = (reason: unknown) => {
+    reasons.push(reason);
+  };
   process.on('unhandledRejection', listener);
   return {
     reasons,

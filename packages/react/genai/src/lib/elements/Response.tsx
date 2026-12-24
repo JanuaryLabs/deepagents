@@ -18,7 +18,7 @@ interface ErrorBoundaryState {
 }
 
 class StreamdownErrorBoundary extends React.Component<
-  { children: React.ReactNode; fallback?: React.ReactNode },
+  { children: React.ReactNode },
   ErrorBoundaryState
 > {
   override state: ErrorBoundaryState = { hasError: false, error: null };
@@ -29,11 +29,7 @@ class StreamdownErrorBoundary extends React.Component<
 
   override render() {
     if (this.state.hasError) {
-      return (
-        this.props.fallback || (
-          <RenderFailure error={this.state.error?.message ?? ''} />
-        )
-      );
+      return <RenderFailure error={this.state.error?.message ?? ''} />;
     }
     return this.props.children;
   }

@@ -1,6 +1,5 @@
 import { createClock } from '@sinonjs/fake-timers';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { ClockProvider } from '@zukhruf/ui';
 import type { Citation, UIMessage } from 'ai';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +12,8 @@ import {
   NestedTrajectory,
   ReadOnlyChatTransport,
 } from '@deepagents/react-genai';
+
+import { clipboardWritesOnClick } from '../../testing/clipboard-writes-on-click.ts';
 
 class StoredMessages extends ReadOnlyChatTransport {
   uploadFile(): Promise<never> {
@@ -65,26 +66,10 @@ function renderAnswer(
   );
 }
 
-function stubClipboard(stack: DisposableStack) {
-  const copied: string[] = [];
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: {
-      writeText: (text: string) => {
-        copied.push(text);
-        return Promise.resolve();
-      },
-    },
-  });
-  stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
-  return copied;
-}
-
 describe('an answer’s citations', () => {
   it('an OpenAI commentary before its tool call is not copied, and the answer’s source is Source 1 (#6384, #6133)', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const copied = stubClipboard(stack);
 
     // OpenAI's Responses API marks the model's preamble before a tool call
     // with phase: 'commentary'; the chat folds it into the step group.
@@ -118,7 +103,7 @@ describe('an answer’s citations', () => {
         },
       ],
     });
-    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    const copied = await clipboardWritesOnClick('Copy message');
 
     expect({
       pills: screen
@@ -184,7 +169,6 @@ describe('an answer’s citations', () => {
   it('copies its text without the tags of an element the host declares (#6090)', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const copied = stubClipboard(stack);
 
     renderAnswer(
       {
@@ -207,7 +191,7 @@ describe('an answer’s citations', () => {
         ],
       },
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    const copied = await clipboardWritesOnClick('Copy message');
 
     expect(copied.map((text) => text.trimEnd())).toEqual([
       'The paint dries in an hour.',

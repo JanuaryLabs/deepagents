@@ -44,7 +44,9 @@ function extractUrlCitations(part: TextUIPart): UrlCitation[] {
 }
 
 function isCommentary(part: TextUIPart) {
-  return part.providerMetadata?.openai?.phase === 'commentary';
+  const providers: Partial<TextUIPart['providerMetadata']> =
+    part.providerMetadata;
+  return providers?.openai?.phase === 'commentary';
 }
 
 /**

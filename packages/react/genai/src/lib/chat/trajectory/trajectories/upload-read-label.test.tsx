@@ -185,7 +185,10 @@ test("a host label gets the read's upload receipt and its words win", () => {
           component: () => null,
           label: (_part, upload) => {
             seen.push(upload);
-            return { kind: 'sentence', text: `Looked at ${upload?.name}` };
+            return {
+              kind: 'sentence',
+              text: `Looked at ${upload?.name ?? 'no upload'}`,
+            };
           },
         },
       },

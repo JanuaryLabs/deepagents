@@ -426,12 +426,12 @@ function ProgressBreadcrumb({
       enabled={isRunning}
       className="text-muted-foreground min-w-0 flex-1 truncate text-xs"
     >
-      {segments.map((segment, idx) => (
+      {Array.from(segments.entries(), ([depth, segment]) => (
         <ProgressBreadcrumbSegment
-          key={idx}
+          key={depth}
           segment={segment}
-          index={idx}
-          isLast={idx === lastIdx}
+          index={depth}
+          isLast={depth === lastIdx}
         />
       ))}
     </TextShimmer>
@@ -568,6 +568,7 @@ function StickyScroll({
   );
 }
 
+// A run's events only append, so an event's place in its log names it.
 function SingleEventLog({
   events,
   className,
@@ -578,8 +579,8 @@ function SingleEventLog({
   return (
     <StickyScroll className={className}>
       <ul className="space-y-0.5">
-        {events.map((event, index) => (
-          <EventRow key={`${event.type}-${index}`} event={event} />
+        {Array.from(events.entries(), ([place, event]) => (
+          <EventRow key={`${event.type}-${place}`} event={event} />
         ))}
       </ul>
     </StickyScroll>
@@ -597,9 +598,12 @@ function GroupedEventLog({
     <StickyScroll className={className} contentClassName="space-y-2">
       {groupedEvents.globalEvents.length > 0 && (
         <ul className="space-y-0.5">
-          {groupedEvents.globalEvents.map((event, index) => (
-            <EventRow key={`${event.type}-${index}`} event={event} />
-          ))}
+          {Array.from(
+            groupedEvents.globalEvents.entries(),
+            ([place, event]) => (
+              <EventRow key={`${event.type}-${place}`} event={event} />
+            ),
+          )}
         </ul>
       )}
       {Array.from(groupedEvents.byAdapter.entries()).map(([name, events]) => (
@@ -620,8 +624,8 @@ function AdapterEventGroup({
     <div className="space-y-0.5">
       <div className="text-foreground/90">{name}</div>
       <ul className="space-y-0.5">
-        {events.map((event, index) => (
-          <EventRow key={`${event.type}-${index}`} event={event} />
+        {Array.from(events.entries(), ([place, event]) => (
+          <EventRow key={`${event.type}-${place}`} event={event} />
         ))}
       </ul>
     </div>

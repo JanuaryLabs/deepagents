@@ -80,9 +80,10 @@ test('the param attribute reaches the element verbatim through the sanitize pipe
       </InteractiveResponse>,
     );
 
-    expect(JSON.parse(screen.getByTestId('probe').textContent ?? '{}')).toEqual(
-      { param: 'state', label: 'State' },
-    );
+    expect(JSON.parse(screen.getByTestId('probe').textContent)).toEqual({
+      param: 'state',
+      label: 'State',
+    });
   } finally {
     cleanup();
   }
@@ -187,12 +188,13 @@ test('a sentence with one self-closing element renders as one <p> holding the el
     );
 
     const paragraphs = container.querySelectorAll('p');
+    const sentence = container.querySelector('p');
     const wrapper = screen.getByTestId('cite').parentElement;
     expect({
       paragraphs: paragraphs.length,
-      path: tagPath(paragraphs[0] ?? null, container),
-      holdsCite: paragraphs[0]?.contains(screen.getByTestId('cite')),
-      text: paragraphs[0]?.textContent,
+      path: tagPath(sentence, container),
+      holdsCite: sentence?.contains(screen.getByTestId('cite')),
+      text: sentence?.textContent,
       // A bare span, like the bare div of a block element: a tag such as <i>
       // or a class would restyle every citation.
       wrapper: {
@@ -226,13 +228,14 @@ test.each([
       );
 
       const paragraphs = container.querySelectorAll('p');
+      const sentence = container.querySelector('p');
       expect({
         paragraphs: paragraphs.length,
-        path: tagPath(paragraphs[0] ?? null, container),
+        path: tagPath(sentence, container),
         citesInside: screen
           .getAllByTestId('cite')
-          .map((cite) => paragraphs[0]?.contains(cite)),
-        text: paragraphs[0]?.textContent,
+          .map((cite) => sentence?.contains(cite)),
+        text: sentence?.textContent,
       }).toEqual({
         paragraphs: 1,
         path: plain,
@@ -266,10 +269,11 @@ test('while the chat streams the sentence with its slide-up animation, each pref
         </InteractiveResponse>,
       );
       const paragraphs = container.querySelectorAll('p');
+      const sentence = container.querySelector('p');
       return {
         paragraphs: paragraphs.length,
-        holdsCite: paragraphs[0]?.contains(screen.getByTestId('cite')),
-        text: paragraphs[0]?.textContent,
+        holdsCite: sentence?.contains(screen.getByTestId('cite')),
+        text: sentence?.textContent,
       };
     });
 
@@ -304,10 +308,11 @@ test('an element that opens a sentence stays in that sentence’s one <p>', () =
     );
 
     const paragraphs = container.querySelectorAll('p');
+    const sentence = container.querySelector('p');
     expect({
       paragraphs: paragraphs.length,
-      holdsCite: paragraphs[0]?.contains(screen.getByTestId('cite')),
-      text: paragraphs[0]?.textContent,
+      holdsCite: sentence?.contains(screen.getByTestId('cite')),
+      text: sentence?.textContent,
     }).toEqual({
       paragraphs: 1,
       holdsCite: true,
@@ -449,7 +454,7 @@ test.each([
       expect({
         bold: box.querySelector('[data-streamdown="strong"], strong')
           ?.textContent,
-        body: box.textContent?.trim(),
+        body: box.textContent.trim(),
         before: screen.queryByText('Before the box.')?.tagName,
         after: after?.tagName,
         afterInsideBox: box.contains(after),
@@ -485,12 +490,13 @@ test.each([
       );
 
       const paragraphs = container.querySelectorAll('p');
+      const sentence = container.querySelector('p');
       expect({
         paragraphs: paragraphs.length,
-        boldInside: paragraphs[0]?.querySelectorAll(
+        boldInside: sentence?.querySelectorAll(
           'strong, [data-streamdown="strong"]',
         ).length,
-        citeInside: paragraphs[0]?.contains(screen.getByTestId('cite')),
+        citeInside: sentence?.contains(screen.getByTestId('cite')),
         divs: container.querySelectorAll('p div, div > [data-testid="cite"]')
           .length,
       }).toEqual({ paragraphs: 1, boldInside: 3, citeInside: true, divs: 0 });
@@ -516,9 +522,10 @@ test.each([
     );
 
     const paragraphs = container.querySelectorAll('p');
+    const sentence = container.querySelector('p');
     expect({
       paragraphs: paragraphs.length,
-      text: paragraphs[0]?.textContent,
+      text: sentence?.textContent,
     }).toEqual({ paragraphs: 1, text });
   } finally {
     cleanup();
@@ -536,13 +543,14 @@ test('italic, a link and inline code beside a citation stay in the sentence’s 
     );
 
     const paragraphs = container.querySelectorAll('p');
+    const sentence = container.querySelector('p');
     expect({
       paragraphs: paragraphs.length,
       // streamdown draws a link as a <button data-streamdown="link">.
       holds: ['em', '[data-streamdown="link"]', 'code'].map(
-        (selector) => paragraphs[0]?.querySelector(selector) !== null,
+        (selector) => sentence?.querySelector(selector) !== null,
       ),
-      citeInside: paragraphs[0]?.contains(screen.getByTestId('cite')),
+      citeInside: sentence?.contains(screen.getByTestId('cite')),
     }).toEqual({ paragraphs: 1, holds: [true, true, true], citeInside: true });
   } finally {
     cleanup();
@@ -605,9 +613,10 @@ test('escaped quotes in a generic attribute survive the rendering pipeline', () 
       </InteractiveResponse>,
     );
 
-    expect(JSON.parse(screen.getByTestId('probe').textContent ?? '{}')).toEqual(
-      { param: 'state', label: 'Revenue by "region"' },
-    );
+    expect(JSON.parse(screen.getByTestId('probe').textContent)).toEqual({
+      param: 'state',
+      label: 'Revenue by "region"',
+    });
   } finally {
     cleanup();
   }
@@ -787,7 +796,7 @@ test.each([
       expect({
         passage: cite.dataset.passage,
         quote: cite.dataset.quote,
-        rawTagShown: container.textContent?.includes('passage-cite'),
+        rawTagShown: container.textContent.includes('passage-cite'),
         inSentence: cite.closest('p')?.textContent,
       }).toEqual({
         passage: 'pubmed:1',

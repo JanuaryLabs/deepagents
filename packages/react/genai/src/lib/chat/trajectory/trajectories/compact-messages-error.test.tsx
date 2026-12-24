@@ -69,7 +69,7 @@ function renderChat(chat: ReactNode) {
 }
 
 function visibleText() {
-  return document.body.textContent ?? '';
+  return document.body.textContent;
 }
 
 describe('CompactMessages.Error', () => {

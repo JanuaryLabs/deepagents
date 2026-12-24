@@ -28,9 +28,11 @@ function getSegmentCacheKey(segment: MessageTrajectorySegment, index: number) {
   ) {
     const error =
       segment.part.state === 'output-error' ? segment.part.errorText : '';
-    const preliminary =
-      'preliminary' in segment.part && segment.part.preliminary === true;
-    return `${prefix}:${segment.part.toolCallId}:${segment.part.state}:${preliminary}:${error}`;
+    const output =
+      'preliminary' in segment.part && segment.part.preliminary === true
+        ? 'preliminary'
+        : 'final';
+    return `${prefix}:${segment.part.toolCallId}:${segment.part.state}:${output}:${error}`;
   }
 
   if (segment.kind === 'file' && segment.part.type === 'file') {

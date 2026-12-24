@@ -37,8 +37,8 @@ export const CodeBlock = ({
     <CodeBlockContext value={{ code }}>
       <CodeBlockRoot size="sm" {...props}>
         <CodeBlockContent lineNumbers={showLineNumbers} wrap={wrap}>
-          {lines.map((line, index) => (
-            <CodeBlockLine key={index}>{line}</CodeBlockLine>
+          {Array.from(lines.entries(), ([number, line]) => (
+            <CodeBlockLine key={number}>{line}</CodeBlockLine>
           ))}
         </CodeBlockContent>
         {Boolean(children) && <CodeBlockActions>{children}</CodeBlockActions>}

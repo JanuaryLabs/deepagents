@@ -23,8 +23,6 @@ export function MessageMetadata({
   metadata: UIMessage['metadata'];
 }) {
   const t = useGenaiMessages();
-  if (!metadata) return null;
-
   const usage = parseMetadataUsage(metadata);
   if (!usage) return null;
 
@@ -39,17 +37,15 @@ function metadataField(message: UIMessage, key: string): unknown {
   return isRecord(message.metadata) ? message.metadata[key] : undefined;
 }
 
-function extractReminders(message: UIMessage): UserReminderMetadata[] {
-  const raw = metadataField(message, 'reminders');
+function parseReminders(raw: unknown): UserReminderMetadata[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((r): r is UserReminderMetadata => {
-    if (!r || typeof r !== 'object') return false;
-    const candidate: Partial<UserReminderMetadata> = r;
+    if (!isRecord(r)) return false;
     return (
-      typeof candidate.id === 'string' &&
-      candidate.id.length > 0 &&
-      typeof candidate.text === 'string' &&
-      candidate.text.trim().length > 0
+      typeof r.id === 'string' &&
+      r.id.length > 0 &&
+      typeof r.text === 'string' &&
+      r.text.trim().length > 0
     );
   });
 }
@@ -212,14 +208,14 @@ export function UserMessageContent({
 }: {
   message: UIMessage;
 }) {
-  const remindersRef = metadataField(rawMessage, 'reminders');
+  // Reminders change on screen only with a new message object: the React Compiler caches this read by rawMessage, so an array swapped in place on the same message is not seen.
+  const rawReminders = metadataField(rawMessage, 'reminders');
   const { message, reminders } = useMemo(
     () => ({
       message: stripReminders(rawMessage),
-      reminders: extractReminders(rawMessage),
+      reminders: parseReminders(rawReminders),
     }),
-    // remindersRef is the load-bearing change signal: rawMessage identity often stays stable while its `metadata.reminders` array swaps in place during streaming
-    [rawMessage, remindersRef],
+    [rawMessage, rawReminders],
   );
   const t = useGenaiMessages();
   const rawAlias = metadataField(rawMessage, 'alias');
@@ -250,9 +246,9 @@ export function UserMessageContent({
         <UserBubbleShell
           reminders={reminders}
           metadata={message.metadata}
-          body={words.map((text, index) => (
+          body={Array.from(words.entries(), ([place, text]) => (
             <div
-              key={`${message.id}-${index}-text`}
+              key={`${message.id}-${place}-text`}
               dir="auto"
               className="text-sm whitespace-pre-wrap"
             >

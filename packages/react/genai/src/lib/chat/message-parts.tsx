@@ -56,7 +56,10 @@ function FileAttachmentPart({
   url?: string;
 }) {
   const t = useGenaiMessages();
-  const name = filename || t('attachment.untitled');
+  const name =
+    filename === undefined || filename === ''
+      ? t('attachment.untitled')
+      : filename;
   const player = url?.startsWith('data:') ? null : url !== undefined &&
     url !== '' &&
     mediaType.startsWith('video/') ? (
@@ -118,7 +121,7 @@ export function MessageAttachmentPart({
 const CITATION_TAG = 'genai-citation';
 
 type TextCitations = {
-  citations: PlacedCitation[];
+  citations: readonly (PlacedCitation | undefined)[];
   HostCitation: MessagesContextValue['citation'];
 };
 
@@ -201,7 +204,7 @@ function isMarkerAt(
   const [open, tag, close, closeSpan] = children
     .slice(at, at + MARKER_HTML_LENGTH)
     .map((node) => (node.type === 'html' ? node.value : undefined));
-  const name = tag && OPENING_TAG.exec(tag)?.[1];
+  const name = tag === undefined ? undefined : OPENING_TAG.exec(tag)?.[1];
   return (
     open === '<span>' &&
     name !== undefined &&
@@ -237,7 +240,7 @@ function groupCitationRuns(
     while (isMarkerAt(children, end, names)) end += MARKER_HTML_LENGTH;
     if (end === at) continue;
     const grouped = children.slice(at, end);
-    const previous = children[at - 1];
+    const previous = at > 0 ? children.at(at - 1) : undefined;
     const word =
       previous?.type === 'text'
         ? LAST_WORD.exec(previous.value)?.[0]
@@ -252,7 +255,7 @@ function groupCitationRuns(
       previous.value = previous.value.slice(0, -word.length);
       if (!previous.value) at--;
     }
-    const next = children[end];
+    const next = children.at(end);
     const punctuation =
       next?.type === 'text'
         ? CLOSING_PUNCTUATION.exec(next.value)?.[0]

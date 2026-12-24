@@ -3,9 +3,9 @@ import type { UIMessage } from 'ai';
 import { extractAnswer, markCitations } from '../chat/citations.ts';
 import type { GenAIInteractiveElement } from '../elements/interactive-element.ts';
 
-// A quoted attribute value may hold '>'.
+// A quoted attribute value may hold a space or '>'; the last alternative reads any other value, quoted or not.
 const TAG =
-  /<\/?([a-z][\w-]*)(?:\s+[^\s"'>/=]+(?:=(?:"[^"]*"|'[^']*'|[^\s>]+))?)*\s*\/?>/gi;
+  /<\/?([a-z][\w-]*)(?:\s+[^\s"'>/=]+(?:=(?:"[^\s">]*[\s>][^"]*"|'[^\s'>]*[\s>][^']*'|[^\s>]+))?)*\s*\/?>/gi;
 const CODE = /(```[\s\S]*?```|`[^`\n]+`)/;
 
 // The screen draws a declared element as its component, so the copy drops its

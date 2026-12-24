@@ -170,7 +170,7 @@ function directiveAttribute(
   attribute: 'title' | 'description',
 ) {
   const value = directive.attributes?.[attribute]?.trim();
-  return value || undefined;
+  return value === '' ? undefined : value;
 }
 
 // Gives each table directive its title and description as text, and says
@@ -383,10 +383,14 @@ function MarkdownTablePanel({
   const { actions, controls } = React.use(MarkdownTableContext);
   const showCopy = isTableActionEnabled(controls, 'copy');
   const showDownload = isTableActionEnabled(controls, 'download');
-  const hasMetadata = Boolean(title || description);
+  const hasTitle = title !== undefined && title !== '';
+  const hasDescription = description !== undefined && description !== '';
+  const hasMetadata = hasTitle || hasDescription;
   const hasActions = Boolean(showCopy || showDownload || actions);
 
-  if (!children) return null;
+  const hasTable = Boolean(children);
+
+  if (!hasTable) return null;
 
   return (
     <TablePanel
@@ -397,11 +401,9 @@ function MarkdownTablePanel({
         <TablePanel.Header className={cn(!hasMetadata && 'justify-end')}>
           {hasMetadata && (
             <TablePanel.Heading>
-              {title !== undefined && title !== '' && (
-                <TablePanel.Title>{title}</TablePanel.Title>
-              )}
-              {description !== undefined && description !== '' && (
-                <TablePanel.Description className={cn(title && 'mt-1')}>
+              {hasTitle && <TablePanel.Title>{title}</TablePanel.Title>}
+              {hasDescription && (
+                <TablePanel.Description className={cn(hasTitle && 'mt-1')}>
                   {description}
                 </TablePanel.Description>
               )}

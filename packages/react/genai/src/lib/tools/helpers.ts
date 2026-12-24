@@ -32,7 +32,7 @@ export function isActiveClientInputTool(
 ): boolean {
   return (
     toolEntry?.static === false &&
-    !!toolEntry?.requiresUserInput &&
+    !!toolEntry.requiresUserInput &&
     state === 'input-available'
   );
 }

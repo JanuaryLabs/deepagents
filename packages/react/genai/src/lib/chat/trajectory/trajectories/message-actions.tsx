@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { Braces, Check, Copy, RefreshCw } from 'lucide-react';
-import { Children, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { ChatActionButton } from '../../../components/ChatAction.tsx';
 import { formatAnswerAsText } from '../../../copy/answer-text.ts';
@@ -21,6 +21,18 @@ function useMessageComplete() {
   return !(running || (isLastMessage && status === 'error'));
 }
 
+/** Whether React draws nothing for `node`: no value, a boolean, or a list of only these. */
+function isEmptyNode(node: ReactNode): boolean {
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return true;
+  }
+  return (
+    typeof node === 'object' &&
+    Symbol.iterator in node &&
+    Array.from(node).every(isEmptyNode)
+  );
+}
+
 export function MessagesActions({
   className,
   children,
@@ -29,7 +41,7 @@ export function MessagesActions({
   children: ReactNode;
 }) {
   const complete = useMessageComplete();
-  if (!complete || Children.toArray(children).length === 0) return null;
+  if (!complete || isEmptyNode(children)) return null;
 
   return (
     <div className={cn('mt-1 flex items-center gap-0.5', className)}>

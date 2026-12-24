@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { Msw } from '@zukhruf/testing/msw';
 import { ClockProvider } from '@zukhruf/ui';
-import type { UIMessage } from 'ai';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +19,8 @@ import {
   writePrefill,
 } from '@deepagents/react-genai';
 import { Composer } from '@deepagents/react-input/browser';
+
+import { postedMessage } from '../../testing/posted-message.ts';
 
 const msw = new Msw();
 const sessions = new URL('/sessions', location.href).href;
@@ -117,11 +118,7 @@ async function postedMessages(requests: readonly Request[]) {
       !request.url.endsWith('/uploads'),
   );
   return Promise.all(
-    turns.map(async (request) => {
-      const body: { message: UIMessage<{ persistedPrompt: string }> } =
-        await request.clone().json();
-      return body.message;
-    }),
+    turns.map((request) => postedMessage<{ persistedPrompt: string }>(request)),
   );
 }
 
@@ -273,7 +270,7 @@ describe.each(languages)(
       renderChat(chatId, locale);
 
       const bubble = await userBubbleText(question);
-      const [message] = await postedMessages(interception.requests);
+      const message = (await postedMessages(interception.requests)).at(0);
 
       expect({
         bubble,
@@ -334,7 +331,7 @@ describe('a user bubble shows what the user typed (#6316)', () => {
     });
     await user.keyboard('{Enter}');
     const bubble = await userBubbleText('لخّص');
-    const [message] = await postedMessages(interception.requests);
+    const message = (await postedMessages(interception.requests)).at(0);
 
     expect({
       bubble,

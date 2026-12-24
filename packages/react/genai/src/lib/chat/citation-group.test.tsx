@@ -124,17 +124,7 @@ describe('citation pills and the text around them (#6206)', () => {
   it('copies the answer with [n] where each citation sits and no markup of the group', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    let copied = '';
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        writeText: (value: string) => {
-          copied = value;
-          return Promise.resolve();
-        },
-      },
-    });
-    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
+    await navigator.clipboard.writeText('');
 
     render(
       <ClockProvider clock={createClock()}>
@@ -150,7 +140,7 @@ describe('citation pills and the text around them (#6206)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
 
-    expect(copied).toBe(
+    expect(await navigator.clipboard.readText()).toBe(
       [
         'ولا يُوصى به في القصور الكبدي الشديد[1][2]. Avoid apixaban in severe hepatic impairment (Child-Pugh C[3]).',
         '',

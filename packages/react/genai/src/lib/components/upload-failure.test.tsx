@@ -122,7 +122,7 @@ async function sendImage(attachLabel: string, editorLabel: string) {
   );
   await user.click(screen.getByRole('textbox', { name: editorLabel }));
   await user.keyboard('What is in this picture?{Enter}');
-  return (await screen.findByRole('alert')).textContent ?? '';
+  return (await screen.findByRole('alert')).textContent;
 }
 
 describe.each(failures)(

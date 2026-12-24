@@ -17,6 +17,8 @@ import {
   useAgentStatus,
 } from '@deepagents/react-genai';
 
+import { laterRequestAnswered } from '../../testing/later-request-answered.ts';
+
 const msw = new Msw();
 const zukhrufApi = new URL('/zukhruf/v1/session', location.href).href;
 const capabilities = {
@@ -169,7 +171,7 @@ function stopFailedToastsShown() {
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       for (const node of record.addedNodes) {
-        if (node instanceof Element && node.textContent?.includes(stopFailed)) {
+        if (node instanceof Element && node.textContent.includes(stopFailed)) {
           shown += 1;
         }
       }
@@ -197,7 +199,6 @@ describe('A second Stop after the server refused the first (#6340)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const turnEnds: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(turnEnds.resolve);
     let cancels = 0;
     await using interception = msw.intercept(
       acceptTurns(),
@@ -209,6 +210,8 @@ describe('A second Stop after the server refused the first (#6340)', () => {
           : new HttpResponse(null, { status: 204 });
       }),
     );
+    using held = new DisposableStack();
+    held.defer(turnEnds.resolve);
     const user = await stopRefusedOnce();
     expect(await toasts().findByText(stopFailed)).toBeInTheDocument();
 
@@ -216,8 +219,14 @@ describe('A second Stop after the server refused the first (#6340)', () => {
 
     await vi.waitFor(() => expect(cancelPosts(interception.requests)).toBe(2));
     await vi.waitFor(() => expect(toasts().queryByText(stopFailed)).toBeNull());
+    // The chat reads no more of a turn once Stop is gone.
+    await vi.waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Stop streaming' }),
+      ).toBeNull(),
+    );
     turnEnds.resolve();
-    await new Promise((resolve) => void setTimeout(resolve, 100));
+    await laterRequestAnswered(interception);
     expect({
       messages: within(screen.getByRole('list', { name: 'messages' }))
         .getAllByRole('listitem')
@@ -235,7 +244,6 @@ describe('A second Stop after the server refused the first (#6340)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const turnEnds: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(turnEnds.resolve);
     await using interception = msw.intercept(
       acceptTurns(),
       resumableTurn(turnEnds.promise),
@@ -243,6 +251,8 @@ describe('A second Stop after the server refused the first (#6340)', () => {
         HttpResponse.json({ error: 'Conflict' }, { status: 409 }),
       ),
     );
+    using held = new DisposableStack();
+    held.defer(turnEnds.resolve);
     using toastsShown = stopFailedToastsShown();
     const user = await stopRefusedOnce();
     expect(await toasts().findByText(stopFailed)).toBeInTheDocument();
@@ -262,7 +272,7 @@ describe('A second Stop after the server refused the first (#6340)', () => {
       ).toBeInTheDocument(),
     );
     await vi.waitFor(() => expect(toasts().queryByText(stopFailed)).toBeNull());
-    await new Promise((resolve) => void setTimeout(resolve, 100));
+    await laterRequestAnswered(interception);
     expect({
       cancelsWhileStreaming,
       toastWhileStreaming,
@@ -322,10 +332,8 @@ describe('useAgent().stop() pressed again before the first cancel answers (#6340
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const turnEnds: PromiseWithResolvers<void> = Promise.withResolvers();
-    stack.defer(turnEnds.resolve);
     const firstCancelAnswers: PromiseWithResolvers<void> =
       Promise.withResolvers();
-    stack.defer(firstCancelAnswers.resolve);
     let cancels = 0;
     await using interception = msw.intercept(
       acceptTurns(),
@@ -337,6 +345,9 @@ describe('useAgent().stop() pressed again before the first cancel answers (#6340
         return HttpResponse.json({ error: 'Conflict' }, { status: 409 });
       }),
     );
+    using held = new DisposableStack();
+    held.defer(turnEnds.resolve);
+    held.defer(firstCancelAnswers.resolve);
     const user = userEvent.setup();
     renderChat(<StopTwiceChat />);
     await user.click(screen.getByRole('button', { name: 'Ask first' }));
@@ -353,7 +364,7 @@ describe('useAgent().stop() pressed again before the first cancel answers (#6340
         'second Stop',
       ),
     );
-    await new Promise((resolve) => void setTimeout(resolve, 100));
+    await laterRequestAnswered(interception);
     expect({
       outcomes: screen.getByLabelText('outcomes').textContent,
       status: screen.getByLabelText('status').textContent,

@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { it } from 'vitest';
-
-const run = promisify(execFile);
 
 // Importing the package loads thousands of modules, which takes several
 // seconds cold and more on a busy CI runner, so the budget is the repo's 60 s.
@@ -19,7 +17,7 @@ it('loads the production JSX artifact with the React production runtime', async 
   assert.match(source, /react\/jsx-runtime/);
   assert.doesNotMatch(source, /react\/jsx-dev-runtime|\bjsxDEV\b/);
 
-  await run(
+  const child = spawn(
     process.execPath,
     [
       '--input-type=module',
@@ -30,6 +28,8 @@ it('loads the production JSX artifact with the React production runtime', async 
       cwd: import.meta.dirname,
       env: { ...process.env, NODE_ENV: 'production' },
       signal,
+      stdio: 'inherit',
     },
   );
+  assert.deepEqual(await once(child, 'close'), [0, null]);
 }, 60_000);

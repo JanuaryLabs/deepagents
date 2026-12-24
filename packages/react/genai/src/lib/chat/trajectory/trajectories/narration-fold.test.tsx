@@ -16,6 +16,8 @@ import {
   extractAnswer,
 } from '@deepagents/react-genai';
 
+import { clipboardWritesOnClick } from '../../../../testing/clipboard-writes-on-click.ts';
+
 class StoredMessages extends ReadOnlyChatTransport {
   uploadFile(): Promise<never> {
     return Promise.reject(new Error('This chat stores no files.'));
@@ -127,21 +129,6 @@ function groupLines() {
 
 function answerText() {
   return screen.getByTestId('answer').textContent;
-}
-
-function stubClipboard(stack: DisposableStack) {
-  const copied: string[] = [];
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: {
-      writeText: (text: string) => {
-        copied.push(text);
-        return Promise.resolve();
-      },
-    },
-  });
-  stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
-  return copied;
 }
 
 let call = 0;
@@ -308,7 +295,7 @@ describe('a narration folds into its step group (#6133)', () => {
 
     expect({
       closing: answerText().includes(closing),
-      host: screen.getByTestId('host-text').textContent?.includes(closing),
+      host: screen.getByTestId('host-text').textContent.includes(closing),
     }).toEqual({ closing: true, host: true });
   });
 
@@ -333,7 +320,7 @@ describe('a narration folds into its step group (#6133)', () => {
 
     expect({
       sourced: answerText().includes(sourced),
-      host: screen.getByTestId('host-text').textContent?.includes(sourced),
+      host: screen.getByTestId('host-text').textContent.includes(sourced),
     }).toEqual({ sourced: true, host: true });
   });
 
@@ -449,7 +436,7 @@ describe('a narration folds into its step group (#6133)', () => {
     ]);
 
     expect({
-      held: held?.includes(narrations[1]),
+      held: held.includes(narrations[1]),
       line: within(screen.getByTestId('answer')).getAllByRole('button')[0]
         .textContent,
       host: screen.getByTestId('host-text').textContent,
@@ -508,10 +495,9 @@ describe('a narration folds into its step group (#6133)', () => {
   it('Copy leaves every narration out and starts with the answer', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const copied = stubClipboard(stack);
 
     renderAnswer(recordedAnswer());
-    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    const copied = await clipboardWritesOnClick('Copy message');
 
     expect({
       starts: copied.at(-1)?.startsWith('## Short answer'),
@@ -522,7 +508,6 @@ describe('a narration folds into its step group (#6133)', () => {
   it('a narration before a sub-agent call alone stands as its own line, outside any group, and is not copied', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const copied = stubClipboard(stack);
 
     const note = 'I will ask the research agent to compare the labels.';
     renderAnswer([
@@ -540,7 +525,7 @@ describe('a narration folds into its step group (#6133)', () => {
       text(finalAnswer),
     ]);
     const shown = answerText().includes(note);
-    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    const copied = await clipboardWritesOnClick('Copy message');
 
     expect({ shown, lines: groupLines(), copied }).toEqual({
       shown: true,

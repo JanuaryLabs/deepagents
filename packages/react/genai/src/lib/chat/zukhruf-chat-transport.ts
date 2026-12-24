@@ -17,6 +17,7 @@ import {
 import { type ElementDescriptor, toDescriptor } from '@deepagents/elements';
 
 import type { GenAIInteractiveElement } from '../elements/interactive-element.ts';
+import { requestUrl } from './request-url.ts';
 import type { SerializedToolRegistry } from './tools-schema.ts';
 import { TurnRefusedError } from './turn-refused-error.ts';
 import {
@@ -109,7 +110,7 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
         // http() answers a turn it will not run with a 4xx before any write; a 5xx or a lost POST may have stored it.
         if (response.status >= 400 && response.status < 500) {
           throw new TurnRefusedError(
-            await refusal(response, String(input), 'The turn was refused.'),
+            await refusal(response, requestUrl(input), 'The turn was refused.'),
             { withdrawn: false, uploaded: [] },
           );
         }
@@ -117,11 +118,11 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
           return response;
         }
 
-        const accepted = await response.json();
+        const accepted: unknown = await response.json();
         if (!isAcceptedTurn(accepted)) {
           throw new Error('Zukhruf returned an invalid accepted-turn response');
         }
-        const sessionApi = trimTrailingSlash(String(input));
+        const sessionApi = trimTrailingSlash(requestUrl(input));
         const sessionId = decodeURIComponent(
           sessionApi.slice(sessionApi.lastIndexOf('/') + 1),
         );
@@ -136,7 +137,7 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
         });
       },
       prepareSendMessagesRequest: ({ id, messages, trigger }) => {
-        const message = messages[messages.length - 1];
+        const message = messages.at(-1);
         if (!message) throw new Error('A message is required');
         return {
           api: sessionApi(sessionsApi, id),
@@ -241,8 +242,10 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
   }): AsyncGenerator<ZukhrufEvent, void> {
     const url = this.capabilities.events.href;
     const firstWait = RECONNECT.firstMs + Math.random() * RECONNECT.jitterMs;
+    // Asked again after each await: the signal aborts meanwhile.
+    const ended = () => signal.aborted;
     let failures = 0;
-    while (!signal.aborted) {
+    while (!ended()) {
       let retryAfter: number | undefined;
       try {
         const response = await this.request(url, {
@@ -267,7 +270,7 @@ export class ZukhrufChatTransport extends DefaultChatTransport<UIMessage> {
           }
         }
       } catch (error) {
-        if (signal.aborted) return;
+        if (ended()) return;
         // Fetch reports a network error, before or during the body, as a TypeError.
         if (!(error instanceof TypeError)) throw error;
       }

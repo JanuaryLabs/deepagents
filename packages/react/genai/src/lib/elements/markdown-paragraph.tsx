@@ -49,12 +49,27 @@ function isBlock(child: React.ReactNode): boolean {
 // its own, such as **Dose adjustments**. Only the parsed node's shape counts,
 // never its words, so **Apixaban** (plain text) is not one.
 function isStrongOnly(node: Element | undefined): boolean {
-  const [only, ...rest] = (node?.children ?? []).filter(
+  const worded = (node?.children ?? []).filter(
     (child) => !(child.type === 'text' && child.value.trim() === ''),
   );
-  return (
-    rest.length === 0 && only?.type === 'element' && only.tagName === 'strong'
-  );
+  const only = worded.length === 1 ? worded.at(0) : undefined;
+  return only?.type === 'element' && only.tagName === 'strong';
+}
+
+/** The nodes React draws for `children`, nested lists opened and empty ones left out. */
+function* drawnNodes(children: React.ReactNode): Generator<React.ReactNode> {
+  if (
+    children === null ||
+    children === undefined ||
+    typeof children === 'boolean'
+  ) {
+    return;
+  }
+  if (typeof children === 'object' && Symbol.iterator in children) {
+    for (const child of children) yield* drawnNodes(child);
+    return;
+  }
+  yield children;
 }
 
 // A block inside a <p> is invalid HTML, so a paragraph that holds one becomes
@@ -69,9 +84,9 @@ export function MarkdownParagraph({
   dir?: string;
   node?: Element;
 }) {
-  const childArray = React.Children.toArray(children);
+  const drawn = [...drawnNodes(children)];
 
-  if (!childArray.some(isBlock)) {
+  if (!drawn.some(isBlock)) {
     return (
       <p dir={dir} data-strong-only={isStrongOnly(node) ? '' : undefined}>
         {children}
@@ -79,7 +94,7 @@ export function MarkdownParagraph({
     );
   }
 
-  if (childArray.every(isBlock)) {
+  if (drawn.every(isBlock)) {
     return children;
   }
 

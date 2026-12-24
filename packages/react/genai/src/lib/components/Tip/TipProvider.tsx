@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { z } from 'zod';
 
 import { useAgent, useAgentStatus } from '../../chat/agent-context.tsx';
 
@@ -27,11 +28,22 @@ export function useTipValue(): string {
 const HISTORY_KEY = 'tips:history';
 const SESSION_KEY = 'tips:session';
 
-type TipHistory = Record<string, number>;
+// An entry that is not a number reads as never shown and keeps the others.
+const tipHistorySchema = z.record(
+  z.string(),
+  z.number().optional().catch(undefined),
+);
+type TipHistory = z.infer<typeof tipHistorySchema>;
+// A value of the wrong shape reads as a new count, so the next write repairs it.
+const tipSessionSchema = z
+  .object({ id: z.string().catch(''), n: z.number().catch(0) })
+  .catch({ id: '', n: 0 });
 
 function readHistory(): TipHistory {
   try {
-    return JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}');
+    return tipHistorySchema.parse(
+      JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}'),
+    );
   } catch (error) {
     if (isStorageFailure(error)) return {};
     throw error;
@@ -51,14 +63,14 @@ function writeShown(tipId: string, session: number): void {
 function resolveSession(chatId: string): number {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
-    const state: { id: string; n: number } =
-      raw !== null && raw !== '' ? JSON.parse(raw) : { id: '', n: 0 };
-    if (state.id !== chatId) {
-      state.id = chatId;
-      state.n += 1;
-      localStorage.setItem(SESSION_KEY, JSON.stringify(state));
-    }
-    return state.n;
+    const state =
+      raw !== null && raw !== ''
+        ? tipSessionSchema.parse(JSON.parse(raw))
+        : { id: '', n: 0 };
+    if (state.id === chatId) return state.n;
+    const n = state.n + 1;
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ id: chatId, n }));
+    return n;
   } catch (error) {
     if (isStorageFailure(error)) return 0;
     throw error;
@@ -72,6 +84,7 @@ function resolveSession(chatId: string): number {
 function isStorageFailure(error: unknown): boolean {
   return (
     error instanceof SyntaxError ||
+    error instanceof z.ZodError ||
     (error instanceof DOMException &&
       (error.name === 'QuotaExceededError' || error.name === 'SecurityError'))
   );
@@ -83,7 +96,7 @@ function staleness(
   history: TipHistory,
 ): number {
   const lastShown = history[tipId];
-  if (lastShown == null) return Infinity;
+  if (lastShown === undefined) return Infinity;
   return session - lastShown;
 }
 
@@ -173,7 +186,7 @@ export function Tips<C>({
     <TipProvider
       tips={tips}
       running={running}
-      chatId={chatId ?? ''}
+      chatId={chatId}
       context={context}
     >
       {children}

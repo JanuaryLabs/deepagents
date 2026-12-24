@@ -586,6 +586,8 @@ describe('the running status at the chat and message grain (#6453)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     await using _ = new Msw().intercept(accept, streams);
+    using held = new DisposableStack();
+    held.defer(firstAdmitted.resolve);
     const user = userEvent.setup();
     render(
       <AgentProvider

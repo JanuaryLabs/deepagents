@@ -6,6 +6,7 @@ import { useAgent, useAgentMessages } from '../chat/agent-context.tsx';
 import { ToolOutput } from '../elements/Tool.tsx';
 import { useGenaiMessages } from '../i18n/provider.tsx';
 import { resolveToolEntry } from '../tools/helpers.ts';
+import type { ComponentRegistry } from '../tools/registry.ts';
 
 function ToolApproval({ part }: { part: ToolUIPart }) {
   const { addToolApprovalResponse } = useAgentMessages();
@@ -72,13 +73,15 @@ export function RenderPart({ part }: { part: ToolUIPart }) {
   const approval = <ToolApproval part={part} />;
 
   if (!registry) return approval;
+  const entries: Partial<ComponentRegistry> = registry;
+  const progress = entries.progress;
 
   const { toolEntry: customRenderer } = resolveToolEntry(part, registry);
   if (customRenderer) {
     const Renderer = customRenderer.component;
     return (
       <div className="space-y-2">
-        {registry.progress && <registry.progress.component part={part} />}
+        {progress && <progress.component part={part} />}
         <Renderer part={part} />
         {approval}
       </div>
@@ -86,7 +89,7 @@ export function RenderPart({ part }: { part: ToolUIPart }) {
   } else {
     return (
       <>
-        {registry.progress && <registry.progress.component part={part} />}
+        {progress && <progress.component part={part} />}
         {approval}
       </>
     );
