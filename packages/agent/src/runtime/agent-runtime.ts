@@ -207,7 +207,7 @@ export interface AgentPluginInstance<Running extends object = object> {
   configure?(root: AgentDeclaration): AgentDeclaration;
   initialize?(
     host: AgentPluginHost,
-  ): Promise<void | (AgentPluginInitialization & Running)>;
+  ): Promise<(AgentPluginInitialization & Running) | undefined>;
 }
 
 export interface AgentPluginDefinition<Running extends object = object> {
