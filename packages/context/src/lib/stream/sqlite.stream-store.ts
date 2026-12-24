@@ -66,7 +66,7 @@ export class SqliteStreamStore extends StreamStore {
   }
 
   async createStream(stream: StreamData): Promise<void> {
-    void this.#sql
+    this.#sql
       .run`INSERT INTO streams (id, status, createdAt, startedAt, finishedAt, cancelRequestedAt, error)
        VALUES (${stream.id}, ${stream.status}, ${stream.createdAt}, ${stream.startedAt}, ${stream.finishedAt}, ${stream.cancelRequestedAt}, ${stream.error})`;
   }
@@ -178,27 +178,25 @@ export class SqliteStreamStore extends StreamStore {
     const now = Date.now();
     switch (status) {
       case 'running':
-        void this.#sql
-          .run`UPDATE streams SET status = ${status}, startedAt = ${now}
+        this.#sql.run`UPDATE streams SET status = ${status}, startedAt = ${now}
             WHERE id = ${streamId} AND status = 'queued'`;
         break;
       case 'completed':
-        void this.#sql
-          .run`UPDATE streams SET status = ${status}, finishedAt = ${now}
+        this.#sql.run`UPDATE streams SET status = ${status}, finishedAt = ${now}
             WHERE id = ${streamId} AND status IN ('queued', 'running')`;
         break;
       case 'failed':
-        void this.#sql
+        this.#sql
           .run`UPDATE streams SET status = ${status}, finishedAt = ${now}, error = ${options?.error ?? null}
             WHERE id = ${streamId} AND status IN ('queued', 'running')`;
         break;
       case 'cancelled':
-        void this.#sql
+        this.#sql
           .run`UPDATE streams SET status = ${status}, cancelRequestedAt = ${now}, finishedAt = ${now}
             WHERE id = ${streamId} AND status IN ('queued', 'running')`;
         break;
       default:
-        void this.#sql.run`UPDATE streams SET status = ${status}
+        this.#sql.run`UPDATE streams SET status = ${status}
             WHERE id = ${streamId} AND status = 'queued'`;
     }
   }
@@ -210,7 +208,7 @@ export class SqliteStreamStore extends StreamStore {
       this.#db,
       () => {
         for (const chunk of chunks) {
-          void this.#sql
+          this.#sql
             .run`INSERT INTO stream_chunks (streamId, seq, data, createdAt)
            VALUES (${chunk.streamId}, ${chunk.seq}, ${JSON.stringify(chunk.data)}, ${chunk.createdAt})`;
         }
@@ -269,7 +267,7 @@ export class SqliteStreamStore extends StreamStore {
   }
 
   async deleteStream(streamId: string): Promise<void> {
-    void this.#sql.run`DELETE FROM streams WHERE id = ${streamId}`;
+    this.#sql.run`DELETE FROM streams WHERE id = ${streamId}`;
   }
 
   async reopenStream(streamId: string): Promise<StreamData> {
@@ -293,9 +291,9 @@ export class SqliteStreamStore extends StreamStore {
           );
         }
 
-        void this.#sql.run`DELETE FROM streams WHERE id = ${streamId}`;
+        this.#sql.run`DELETE FROM streams WHERE id = ${streamId}`;
         const now = Date.now();
-        void this.#sql
+        this.#sql
           .run`INSERT INTO streams (id, status, createdAt, startedAt, finishedAt, cancelRequestedAt, error)
          VALUES (${streamId}, 'queued', ${now}, NULL, NULL, NULL, NULL)`;
 

@@ -47,11 +47,9 @@ test('PgBossWakeScheduler delivers opaque data at or after its due time', async 
         otherTreeDeliveries.push(received);
       },
     );
-    void _otherTreeConsumer;
     await using _consumer = await scheduler.consume(async (received) => {
       delivered.resolve(received);
     });
-    void _consumer;
 
     assert.equal(
       await Promise.race([
@@ -132,7 +130,6 @@ test('PgBossWakeScheduler deduplicates equal wakes and rejects conflicting id re
   await using _consumer = await h.scheduler.consume(async (received) => {
     seen.push(received);
   });
-  void _consumer;
   await waitForCount(t, seen, 1, 'one equal wake is delivered');
   await waitFor(
     async () =>
@@ -156,7 +153,6 @@ test('PgBossWakeScheduler cancels a wake before it is claimed', async () => {
   await using _consumer = await h.scheduler.consume(async () => {
     delivered = true;
   });
-  void _consumer;
   await sleep(1_100);
   assert.equal(delivered, false);
   await h.scheduler.cancel(wake.id);
@@ -171,7 +167,6 @@ test('PgBossWakeScheduler retries a handler failure', async (t) => {
     attempts.push(data.value);
     if (attempts.length === 1) throw new Error('transient handler failure');
   });
-  void _consumer;
   await waitForCount(t, attempts, 2, 'failed handler is retried');
   assert.deepEqual(attempts, ['retry', 'retry']);
 });
@@ -179,8 +174,8 @@ test('PgBossWakeScheduler retries a handler failure', async (t) => {
 test('PgBossWakeScheduler cancellation after claim permits one handler but no redelivery', async (t) => {
   await using h = await pgliteHarness();
   const wake = dueWake('claim-race');
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const started: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const attempts: string[] = [];
   await h.scheduler.schedule(wake);
   await using _consumer = await h.scheduler.consume(async ({ data }) => {
@@ -188,7 +183,6 @@ test('PgBossWakeScheduler cancellation after claim permits one handler but no re
     started.resolve();
     await release.promise;
   });
-  void _consumer;
   await started.promise;
   await h.scheduler.cancel(wake.id);
   release.resolve();
@@ -211,7 +205,6 @@ test('PgBossWakeScheduler disposal stops claims and a replacement consumes the w
   await using _replacement = await h.scheduler.consume(async ({ data }) => {
     seen.push(data.value);
   });
-  void _replacement;
   await waitForCount(t, seen, 1, 'replacement receives backlog');
   assert.deepEqual(seen, ['after-dispose']);
 });
@@ -252,7 +245,6 @@ test('PgBossWakeScheduler keeps a future wake across a pg-boss restart', async (
     await using _consumer = await secondScheduler.consume(async (received) => {
       seen.push(received);
     });
-    void _consumer;
     await waitForCount(t, seen, 1, 'restarted scheduler receives wake');
     assert.deepEqual(seen, [wake]);
   } finally {
@@ -289,8 +281,8 @@ test('PgBossWakeScheduler preserves deduplication, retry, cancellation, and rest
   await consumer[Symbol.asyncDispose]();
 
   const claimed = dueWake('postgres-claim-race');
-  const claimedStarted = Promise.withResolvers<void>();
-  const releaseClaimed = Promise.withResolvers<void>();
+  const claimedStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseClaimed: PromiseWithResolvers<void> = Promise.withResolvers();
   const claimedAttempts: string[] = [];
   await firstScheduler.schedule(claimed);
   const claimedConsumer = await firstScheduler.consume(async ({ data }) => {
@@ -338,7 +330,6 @@ test('PgBossWakeScheduler preserves deduplication, retry, cancellation, and rest
         seen.push(data.value);
       },
     );
-    void _replacement;
     await waitForCount(t, seen, 2, 'replacement receives restart backlog');
     await sleep(700);
     assert.deepEqual(seen.toSorted(), [
@@ -384,7 +375,7 @@ test('PgBossWakeScheduler retries after a PostgreSQL worker dies mid-handler', a
   });
   await firstScheduler.initialize();
   await firstScheduler.schedule(dueWake('worker-death'));
-  const started = Promise.withResolvers<void>();
+  const started: PromiseWithResolvers<void> = Promise.withResolvers();
   await firstScheduler.consume(async () => {
     started.resolve();
     await new Promise<never>(() => {});
@@ -412,7 +403,6 @@ test('PgBossWakeScheduler retries after a PostgreSQL worker dies mid-handler', a
         seen.push(data.value);
       },
     );
-    void _replacement;
     await waitFor(() => assert.deepEqual(seen, ['worker-death']), {
       signal: t.signal,
       interval: 100,
@@ -424,8 +414,8 @@ test('PgBossWakeScheduler retries after a PostgreSQL worker dies mid-handler', a
 
 test('PgBossWakeScheduler consumer disposal waits for a claimed wake before releasing its resources', async () => {
   await using h = await pgliteHarness();
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await h.scheduler.schedule(dueWake('drain'));
   const worker = await h.scheduler.consume(async () => {
     entered.resolve();

@@ -1061,7 +1061,11 @@ export function activeEditorToken(
   const trigger = allTriggers.find((candidate) =>
     match.token.startsWith(candidate),
   );
-  if (!trigger || match.token.slice(trigger.length).includes(trigger)) {
+  if (
+    trigger === undefined ||
+    trigger === '' ||
+    match.token.slice(trigger.length).includes(trigger)
+  ) {
     return null;
   }
   return {
@@ -1180,7 +1184,11 @@ function expandSelectedRangeForAtomText(
   doc: ProseMirrorNode,
   range: SelectedPasteRange,
 ) {
-  if (!range.selectedText && !range.selectedAtomLabels?.length) {
+  if (
+    (range.selectedText === undefined || range.selectedText === '') &&
+    (range.selectedAtomLabels?.length === undefined ||
+      range.selectedAtomLabels.length === 0)
+  ) {
     return range;
   }
 
@@ -1708,7 +1716,7 @@ function isFileReference(path: string) {
     path.startsWith('/') ||
     path.startsWith('./') ||
     path.startsWith('../') ||
-    /^[A-Za-z]:[\\/]/.test(path)
+    /^[A-Z]:[\\/]/i.test(path)
   );
 }
 

@@ -34,9 +34,10 @@ export class PipInstaller extends Installer {
   async install(ctx: InstallerContext): Promise<void> {
     await ensurePythonRuntime(ctx, this.options.ensureRuntime ?? false);
 
-    const spec = this.options.version
-      ? `${this.packageName}${formatVersion(this.options.version)}`
-      : this.packageName;
+    const spec =
+      this.options.version !== undefined && this.options.version !== ''
+        ? `${this.packageName}${formatVersion(this.options.version)}`
+        : this.packageName;
 
     const flags =
       (this.options.breakSystemPackages ?? true)

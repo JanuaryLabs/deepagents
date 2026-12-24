@@ -292,7 +292,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
       );
     }
 
-    if (signIn.message) {
+    if (signIn.message !== undefined && signIn.message !== '') {
       signIn.message = undefined;
       await store.updateSignIn(
         PROVIDER,
@@ -363,7 +363,10 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
         throw error;
       }),
     );
-    if (!parsed.data?.refresh_token) {
+    if (
+      parsed.data?.refresh_token === undefined ||
+      parsed.data.refresh_token === ''
+    ) {
       return fail(
         owner,
         signIn,
@@ -376,7 +379,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
       accessToken: parsed.data.access_token,
       refreshToken: parsed.data.refresh_token,
       expiresAt: clock.Date.now() + parsed.data.expires_in * 1000,
-      ...(email && { user: { email } }),
+      ...(email !== undefined && email !== '' && { user: { email } }),
     };
     try {
       await store.exclusive(PROVIDER, owner, (lease) =>
@@ -408,7 +411,8 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
     do {
       const url = new URL(MODELS_URL);
       url.searchParams.set('limit', '1000');
-      if (after) url.searchParams.set('after_id', after);
+      if (after !== undefined && after !== '')
+        url.searchParams.set('after_id', after);
       const response = await fetch(url, {
         headers: {
           'anthropic-version': '2023-06-01',
@@ -432,7 +436,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
       }
       ids.push(...page.data.data.map((model) => model.id));
       after = page.data.has_more ? (page.data.last_id ?? undefined) : undefined;
-    } while (after);
+    } while (after !== undefined && after !== '');
     return ids;
   }
 
@@ -459,7 +463,11 @@ function pendingValue({
   verifier,
   message,
 }: z.infer<typeof pendingSignIn>): z.infer<typeof pendingSignIn> {
-  return { authorizationUrl, verifier, ...(message && { message }) };
+  return {
+    authorizationUrl,
+    verifier,
+    ...(message !== undefined && message !== '' && { message }),
+  };
 }
 
 function pending(signIn: PendingSignIn): ClaudeConnectionState {
@@ -467,7 +475,8 @@ function pending(signIn: PendingSignIn): ClaudeConnectionState {
     status: 'pending',
     authorizationUrl: signIn.authorizationUrl,
     expiresAt: new Date(signIn.expiresAt).toISOString(),
-    ...(signIn.message && { message: signIn.message }),
+    ...(signIn.message !== undefined &&
+      signIn.message !== '' && { message: signIn.message }),
   };
 }
 
@@ -553,7 +562,7 @@ async function fetchProfile(
     const profile = profileResponse.safeParse(await response.json());
     if (!profile.success) return undefined;
     const { email, display_name: name } = profile.data.account;
-    return name ? { email, name } : { email };
+    return name !== undefined && name !== '' ? { email, name } : { email };
   } catch {
     return undefined;
   }
@@ -565,14 +574,18 @@ function parseCallback(input: string) {
     const url = new URL(trimmed);
     const code = url.searchParams.get('code');
     const state = url.searchParams.get('state');
-    if (code && state) return { code, state };
+    if (code !== null && code !== '' && state !== null && state !== '')
+      return { code, state };
   }
   const [code, state, extra] = trimmed.split('#');
   if (code && state && extra === undefined) return { code, state };
   const query = new URLSearchParams(trimmed);
   const queryCode = query.get('code');
   const queryState = query.get('state');
-  return queryCode && queryState
+  return queryCode !== null &&
+    queryCode !== '' &&
+    queryState !== null &&
+    queryState !== ''
     ? { code: queryCode, state: queryState }
     : undefined;
 }

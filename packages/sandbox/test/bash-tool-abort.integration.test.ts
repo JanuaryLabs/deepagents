@@ -41,7 +41,10 @@ describe('createBashTool abort handling', () => {
       execOptions,
     );
 
-    assert.equal(await sandbox.readTextFile({ path: '/marker.txt' }), null);
+    assert.strictEqual(
+      await sandbox.readTextFile({ path: '/marker.txt' }),
+      null,
+    );
   });
 
   it('propagates a TimeoutError that its own signal did not raise', async () => {

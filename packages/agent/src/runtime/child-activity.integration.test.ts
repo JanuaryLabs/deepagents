@@ -155,7 +155,7 @@ test('child activity flows from worker operations through owner events and durab
   const abort = new AbortController();
   const consumers: Promise<void>[] = [];
   const errors: unknown[] = [];
-  boss.on('error', (error) => errors.push(error));
+  boss.on('error', (error) => void errors.push(error));
   try {
     await boss.start();
     const queue = await PgBossTurnQueue.create(boss, {
@@ -279,7 +279,6 @@ test('child activity flows from worker operations through owner events and durab
     const ownerReceived = await listen('owner');
     const otherEvents = await listen('other');
     await using worker = await runtime.work({ concurrency: 4 });
-    void worker;
     const project = { userId: 'owner', chatId: crypto.randomUUID() };
     const secondProject = { userId: 'owner', chatId: crypto.randomUUID() };
     const otherProject = { userId: 'other', chatId: crypto.randomUUID() };

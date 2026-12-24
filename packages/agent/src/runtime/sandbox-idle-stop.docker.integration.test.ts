@@ -762,7 +762,7 @@ void describe.each(storages, ({ name, open }) =>
     test(`${name}: a stop that falls due while the chat's next turn waits in the queue leaves its container running`, async (t) => {
       const namespace = `queued-${crypto.randomUUID()}`;
       const other = { chatId: 'other', userId: 'owner' };
-      const release = Promise.withResolvers<void>();
+      const release: PromiseWithResolvers<void> = Promise.withResolvers();
       try {
         await using resources = new AsyncDisposableStack();
         const { storage } = await open(resources);
@@ -936,7 +936,7 @@ void describe.each(storages, ({ name, open }) =>
 
     test(`${name}: a chat's next turn cancels the stop due for its earlier turn, its container keeps running through that turn past the earlier stop's due time, and stops once the later turn has been idle for idleTimeoutMs`, async (t) => {
       const namespace = `cancel-${crypto.randomUUID()}`;
-      const looked = Promise.withResolvers<void>();
+      const looked: PromiseWithResolvers<void> = Promise.withResolvers();
       try {
         await using resources = new AsyncDisposableStack();
         const { storage } = await open(resources);
@@ -1261,8 +1261,8 @@ void describe.each(storages, ({ name, open }) =>
 
     test(`${name}: a plugin's upload while the chat's turn runs arms no stop of its own, so the one stop due is the turn's, idleTimeoutMs after it ends`, async (t) => {
       const namespace = `busy-${crypto.randomUUID()}`;
-      const running = Promise.withResolvers<void>();
-      const uploaded = Promise.withResolvers<void>();
+      const running: PromiseWithResolvers<void> = Promise.withResolvers();
+      const uploaded: PromiseWithResolvers<void> = Promise.withResolvers();
       try {
         await using resources = new AsyncDisposableStack();
         const { storage } = await open(resources);
@@ -1549,7 +1549,7 @@ void describe.each(storages, ({ name, open }) =>
 
     test(`${name}: archiving a chat while its turn runs cancels the turn and stops its container, leaving no stop armed`, async (t) => {
       const namespace = `archive-running-${crypto.randomUUID()}`;
-      const holding = Promise.withResolvers<void>();
+      const holding: PromiseWithResolvers<void> = Promise.withResolvers();
       try {
         await using resources = new AsyncDisposableStack();
         const { storage, boss } = await open(resources);
@@ -1889,7 +1889,7 @@ test("postgres: a chat's idle stop, delivered by a worker that never ran its tur
 test("postgres: a child agent whose turn ends while its parent waits in wait_agent stops its own container after its idleTimeoutMs, while the parent's keeps running through the parent's turn, which stops its own once it has been idle that long", async (t) => {
   const rootNamespace = `parent-${crypto.randomUUID()}`;
   const childNamespace = `child-${crypto.randomUUID()}`;
-  const answer = Promise.withResolvers<void>();
+  const answer: PromiseWithResolvers<void> = Promise.withResolvers();
   try {
     await using resources = new AsyncDisposableStack();
     const { storage, boss } = await postgresStorage(

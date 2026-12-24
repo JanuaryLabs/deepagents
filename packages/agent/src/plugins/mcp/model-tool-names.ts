@@ -73,7 +73,7 @@ export function modelToolNames<T>(
 
 /** Every character outside [A-Za-z0-9_] becomes `_`; an empty name becomes `_`. */
 function sanitize(name: string): string {
-  return name.replaceAll(/[^A-Za-z0-9_]/gu, '_') || '_';
+  return name.replaceAll(/\W/gu, '_') || '_';
 }
 
 function hashSuffix(rawIdentity: string): string {

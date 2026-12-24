@@ -905,7 +905,7 @@ export class SessionMirror implements AsyncDisposable {
     stop: AbortSignal,
     release: () => void,
   ): AsyncGenerator<ConversationStatusEvent> {
-    let wake = Promise.withResolvers<void>();
+    let wake: PromiseWithResolvers<void> = Promise.withResolvers();
     const onNotification = () => wake.resolve();
     listener.on('notification', onNotification);
     try {
@@ -961,7 +961,7 @@ export class SessionMirror implements AsyncDisposable {
               process.emitWarning(new MirrorFollowWarning(sessionId, error));
             }
           })
-          .finally(() => following.delete(sessionId));
+          .finally(() => void following.delete(sessionId));
         following.set(sessionId, followed);
       }
       await Promise.race([

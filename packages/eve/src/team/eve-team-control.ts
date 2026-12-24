@@ -186,9 +186,10 @@ export function eveTeamControl(options: EveTeamControlOptions): TeamControl {
       deliver(actor, input, InterAgentCommunicationTypes.NewTask),
 
     async listAgents(actor, pathPrefix) {
-      const prefix = pathPrefix
-        ? actor.thread.path.resolve(pathPrefix)
-        : undefined;
+      const prefix =
+        pathPrefix !== undefined && pathPrefix !== ''
+          ? actor.thread.path.resolve(pathPrefix)
+          : undefined;
       const agents: ListedAgent[] = [];
       for (const thread of await mirror.members(actor.thread)) {
         if (prefix && !prefix.contains(thread.path)) continue;

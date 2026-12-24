@@ -177,7 +177,6 @@ void suite.each(turnQueueContracts, (contract) =>
       await using _consumer = await h.queue.consume(async (turn) => {
         seen.push(turn);
       }, unobserved);
-      void _consumer;
 
       await waitFor(t, () => seen.length === 1, 'late consumer receives turn');
       assert.deepStrictEqual(seen[0], pushed);
@@ -192,13 +191,12 @@ void suite.each(turnQueueContracts, (contract) =>
       await h.queue.push(turn);
       assert.equal(await h.queue.getTurnActivity(conversation), 'queued');
 
-      const started = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
+      const started: PromiseWithResolvers<void> = Promise.withResolvers();
+      const release: PromiseWithResolvers<void> = Promise.withResolvers();
       await using _consumer = await h.queue.consume(async () => {
         started.resolve();
         await release.promise;
       }, unobserved);
-      void _consumer;
       try {
         await untilAborted(started.promise, t.signal);
         assert.equal(await h.queue.getTurnActivity(conversation), 'running');
@@ -242,7 +240,6 @@ void suite.each(turnQueueContracts, (contract) =>
       await using _consumer = await h.queue.consume(async (turn) => {
         seen.push(turn);
       }, unobserved);
-      void _consumer;
       await waitFor(
         t,
         () => seen.length === 1,
@@ -258,10 +255,11 @@ void suite.each(turnQueueContracts, (contract) =>
       await h.queue.push(first);
       await h.queue.push(second);
 
-      const started = Promise.withResolvers<void>();
-      const aborted = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
-      const successorStarted = Promise.withResolvers<void>();
+      const started: PromiseWithResolvers<void> = Promise.withResolvers();
+      const aborted: PromiseWithResolvers<void> = Promise.withResolvers();
+      const release: PromiseWithResolvers<void> = Promise.withResolvers();
+      const successorStarted: PromiseWithResolvers<void> =
+        Promise.withResolvers();
       const seen: TurnRef[] = [];
       await using _consumer = await h.queue.consume(
         async (turn, context) => {
@@ -277,7 +275,6 @@ void suite.each(turnQueueContracts, (contract) =>
         },
         { ...unobserved, concurrency: 2 },
       );
-      void _consumer;
 
       try {
         await untilAborted(started.promise, t.signal);
@@ -348,7 +345,6 @@ void suite.each(turnQueueContracts, (contract) =>
         },
         { ...unobserved, concurrency: 4 },
       );
-      void _consumer;
 
       await waitFor(t, () => deliveries >= 1, 'turn delivered at least once');
       await sleep(1500);
@@ -374,7 +370,6 @@ void suite.each(turnQueueContracts, (contract) =>
         },
         { ...unobserved, concurrency: 4 },
       );
-      void _consumer;
 
       await waitFor(t, () => events.length === 6, 'all three turns finished');
       assert.deepStrictEqual(events, [
@@ -389,7 +384,7 @@ void suite.each(turnQueueContracts, (contract) =>
 
     test('turns in different chats can overlap', async (t) => {
       await using h = await contract.makeQueue();
-      const gate = Promise.withResolvers<void>();
+      const gate: PromiseWithResolvers<void> = Promise.withResolvers();
       const outcome: Record<string, string> = {};
 
       await h.queue.push(ref('over-a', 1));
@@ -409,7 +404,6 @@ void suite.each(turnQueueContracts, (contract) =>
         },
         { ...unobserved, concurrency: 2 },
       );
-      void _consumer;
 
       await waitFor(
         t,
@@ -428,7 +422,7 @@ void suite.each(turnQueueContracts, (contract) =>
       const active = ref('busy-chat', 1);
       const blockedSuccessor = ref('busy-chat', 2);
       const independent = ref('independent-chat', 3);
-      const releaseActive = Promise.withResolvers<void>();
+      const releaseActive: PromiseWithResolvers<void> = Promise.withResolvers();
       const started: TurnRef[] = [];
       let successorsQueued = false;
 
@@ -445,7 +439,6 @@ void suite.each(turnQueueContracts, (contract) =>
         },
         { ...unobserved, concurrency: 4 },
       );
-      void _consumer;
 
       try {
         await waitFor(t, () => successorsQueued, 'successors are queued');
@@ -482,7 +475,6 @@ void suite.each(turnQueueContracts, (contract) =>
         },
         { ...unobserved, concurrency: 2 },
       );
-      void _consumer;
 
       await waitFor(t, () => done === 6, 'all six chats processed');
       assert.ok(
@@ -512,7 +504,6 @@ void suite.each(turnQueueContracts, (contract) =>
           },
         },
       );
-      void _consumer;
 
       await waitFor(
         t,
@@ -552,7 +543,6 @@ void suite.each(turnQueueContracts, (contract) =>
           },
         },
       );
-      void _consumer;
 
       await waitFor(
         t,
@@ -587,7 +577,6 @@ void suite.each(turnQueueContracts, (contract) =>
           },
         },
       );
-      void _consumer;
 
       await h.queue.push(ref('gated', 1));
       await h.queue.push(ref('gated', 2));
@@ -633,7 +622,6 @@ void suite.each(turnQueueContracts, (contract) =>
       await using _consumer = await h.queue.consume(async (turn) => {
         ran.push(turn.kind);
       }, unobserved);
-      void _consumer;
 
       await waitFor(t, () => ran.length === 2, 'both delivered');
       assert.deepStrictEqual(
@@ -665,7 +653,6 @@ void suite.each(turnQueueContracts, (contract) =>
       await using _consumer = await h.queue.consume(async (turn) => {
         ran.push(turn);
       }, unobserved);
-      void _consumer;
 
       await waitFor(
         t,
@@ -696,7 +683,6 @@ void suite.each(turnQueueContracts, (contract) =>
       await using _consumer = await h.queue.consume(async (turn) => {
         ran.push(turn);
       }, unobserved);
-      void _consumer;
 
       await sleep(1500);
       assert.deepStrictEqual(ran, [], 'the parked turn waits for resumeParked');
@@ -722,8 +708,8 @@ void suite.each(turnQueueContracts, (contract) =>
       await gatekeeper[Symbol.asyncDispose]();
 
       await h.queue.push(recovery);
-      const started = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
+      const started: PromiseWithResolvers<void> = Promise.withResolvers();
+      const release: PromiseWithResolvers<void> = Promise.withResolvers();
       await using _consumer = await h.queue.consume(
         async (turn) => {
           ran.push(turn.streamId);
@@ -733,7 +719,6 @@ void suite.each(turnQueueContracts, (contract) =>
         },
         { ...unobserved, concurrency: 2 },
       );
-      void _consumer;
 
       try {
         await untilAborted(started.promise, t.signal);
@@ -772,7 +757,6 @@ void suite.each(turnQueueContracts, (contract) =>
           );
         },
       });
-      void _consumer;
 
       await waitFor(t, () => settled.length === 2, 'both turns settle');
       assert.deepStrictEqual(settled, [first.streamId, second.streamId]);
@@ -812,7 +796,6 @@ void suite.each(turnQueueContracts, (contract) =>
             }
           },
         });
-        void _consumer;
 
         await waitFor(t, () => settled.length === 2, 'both turns settle');
         await sleep(500);
@@ -876,7 +859,6 @@ void suite.each(turnQueueContracts, (contract) =>
             },
           },
         );
-        void _consumer;
 
         await waitFor(
           t,
@@ -910,8 +892,8 @@ void suite.each(turnQueueContracts, (contract) =>
       await using h = await contract.makeQueue();
       const active = ref('dispose-active', 1);
       const queued = ref('dispose-queued', 1);
-      const activeStarted = Promise.withResolvers<void>();
-      const releaseActive = Promise.withResolvers<void>();
+      const activeStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+      const releaseActive: PromiseWithResolvers<void> = Promise.withResolvers();
       const seen: string[] = [];
       let disposing: Promise<void> | undefined;
       let replacement: AsyncDisposable | undefined;
@@ -982,7 +964,6 @@ void suite.each(turnQueueContracts, (contract) =>
       await using _revived = await h.queue.consume(async () => {
         executions++;
       }, unobserved);
-      void _revived;
       await waitFor(
         t,
         () => executions === 1,
@@ -1077,7 +1058,6 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
     let paused: UIMessage | undefined;
     try {
       await using _worker = await first.work();
-      void _worker;
       ask = await first.enqueue(
         conversation,
         userTurn(crypto.randomUUID(), 'send it'),
@@ -1087,7 +1067,7 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
     } finally {
       await first[Symbol.asyncDispose]();
     }
-    assert.ok(paused?.role === 'assistant');
+    assert.strictEqual(paused?.role, 'assistant');
     assert.deepStrictEqual(
       paused.parts.filter(isToolUIPart).map((part) => part.state),
       ['approval-requested'],
@@ -1123,7 +1103,6 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
 
     await using restarted = await agentProcess(database, agent);
     await using _worker = await restarted.work();
-    void _worker;
     await pollFor(
       async () =>
         assert.equal(
@@ -1180,7 +1159,6 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
       },
       { ...unobserved, concurrency: 8 },
     );
-    void _consumer;
 
     await waitFor(
       t,
@@ -1279,9 +1257,9 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
     await using h = await postgresQueueHarness();
     const failing = ref('failure-isolation-a', 1);
     const healthy = ref('failure-isolation-b', 1);
-    const failingStarted = Promise.withResolvers<void>();
-    const healthyStarted = Promise.withResolvers<void>();
-    const releaseHealthy = Promise.withResolvers<void>();
+    const failingStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+    const healthyStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+    const releaseHealthy: PromiseWithResolvers<void> = Promise.withResolvers();
     const completed: string[] = [];
     const orphaned: string[] = [];
 
@@ -1308,7 +1286,6 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
         },
       },
     );
-    void _consumer;
 
     try {
       await Promise.all([failingStarted.promise, healthyStarted.promise]);
@@ -1331,7 +1308,7 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
       queue: { heartbeatSeconds: 10 },
     });
     const turns = [ref('heartbeat-a', 1), ref('heartbeat-b', 1)];
-    const release = Promise.withResolvers<void>();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
     const started = new Set<string>();
     const completed: string[] = [];
     const orphaned: string[] = [];
@@ -1351,7 +1328,6 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
         },
       },
     );
-    void _consumer;
 
     try {
       await waitFor(t, () => started.size === 2, 'both heartbeat turns active');
@@ -1445,8 +1421,8 @@ test('does not delete or overlap a turn claimed after the cancellation snapshot'
   await queue.push(second);
 
   const originalFindJobs = boss.findJobs.bind(boss);
-  const snapshotTaken = Promise.withResolvers<void>();
-  const releaseSnapshot = Promise.withResolvers<void>();
+  const snapshotTaken: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseSnapshot: PromiseWithResolvers<void> = Promise.withResolvers();
   const pauseSnapshot = t.mock.method(
     boss,
     'findJobs',
@@ -1465,9 +1441,9 @@ test('does not delete or overlap a turn claimed after the cancellation snapshot'
     },
   );
 
-  const firstStarted = Promise.withResolvers<void>();
-  const releaseFirst = Promise.withResolvers<void>();
-  const successorStarted = Promise.withResolvers<void>();
+  const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseFirst: PromiseWithResolvers<void> = Promise.withResolvers();
+  const successorStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   let lateActiveSignalAborted = false;
   let worker: AsyncDisposable | undefined;
   let cancelling: Promise<void> | undefined;
@@ -1546,8 +1522,8 @@ test('delivers cancellation to a local handler registered after cancel returns',
   const second = ref('late-registration', 2);
 
   const originalWork = boss.work.bind(boss);
-  const claimed = Promise.withResolvers<void>();
-  const registerHandler = Promise.withResolvers<void>();
+  const claimed: PromiseWithResolvers<void> = Promise.withResolvers();
+  const registerHandler: PromiseWithResolvers<void> = Promise.withResolvers();
   // Mirrors the calls PgBossTurnQueue.consume makes: one batch handler per queue.
   const holdFirstClaim = t.mock.method(
     boss,
@@ -1566,9 +1542,9 @@ test('delivers cancellation to a local handler registered after cancel returns',
       }),
   );
 
-  const firstStarted = Promise.withResolvers<void>();
-  const releaseFirst = Promise.withResolvers<void>();
-  const successorStarted = Promise.withResolvers<void>();
+  const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseFirst: PromiseWithResolvers<void> = Promise.withResolvers();
+  const successorStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   let firstSignalAborted = false;
   let worker: AsyncDisposable | undefined;
   let otherWorker: AsyncDisposable | undefined;
@@ -1642,8 +1618,8 @@ test('a worker keeps a cancel intent only as long as the existing queue lets a j
     expireInSeconds: 3600,
   });
   const cancelled = ref('stale-cancel-intent', 1);
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const started: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const reopenedAborted = Promise.withResolvers<boolean>();
   let runningWorker: AsyncDisposable | undefined;
   let cancellingWorker: AsyncDisposable | undefined;
@@ -1691,9 +1667,9 @@ test('a worker keeps a cancel intent only as long as the existing queue lets a j
 test('a consumer disposed while its claim is in flight hands the claimed turn to the next consumer', async (t) => {
   const pglite = new PGlite();
   const database = fromPglite(pglite);
-  const claimInFlight = Promise.withResolvers<void>();
-  const releaseClaim = Promise.withResolvers<void>();
-  const claimDone = Promise.withResolvers<void>();
+  const claimInFlight: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseClaim: PromiseWithResolvers<void> = Promise.withResolvers();
+  const claimDone: PromiseWithResolvers<void> = Promise.withResolvers();
   let claimHeld = false;
   const boss = new PgBoss({
     db: {

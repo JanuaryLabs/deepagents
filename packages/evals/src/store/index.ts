@@ -233,21 +233,26 @@ function toRun(row: RowOf<typeof runColumns>): RunRow {
     suite_id: row.suite_id,
     name: row.name,
     model: row.model,
-    config: row.config
-      ? parseJson(row.config, isRecord, `config of run ${row.id}`)
-      : null,
+    config:
+      row.config !== null && row.config !== ''
+        ? parseJson(row.config, isRecord, `config of run ${row.id}`)
+        : null,
     started_at: row.started_at,
     finished_at: row.finished_at,
     status: row.status,
-    summary: row.summary
-      ? parseJson(row.summary, isRunSummary, `summary of run ${row.id}`)
-      : null,
+    summary:
+      row.summary !== null && row.summary !== ''
+        ? parseJson(row.summary, isRunSummary, `summary of run ${row.id}`)
+        : null,
   };
 }
 
 function toCase(row: RowOf<typeof caseColumns>): CaseRow {
   const input: unknown = JSON.parse(row.input);
-  const expected: unknown = row.expected ? JSON.parse(row.expected) : null;
+  const expected: unknown =
+    row.expected !== null && row.expected !== ''
+      ? JSON.parse(row.expected)
+      : null;
   return {
     id: row.id,
     run_id: row.run_id,
@@ -434,13 +439,14 @@ export class RunStore {
   }
 
   listRuns(suiteId?: string): RunRow[] {
-    const rows = suiteId
-      ? this.#all(
-          runColumns,
-          'SELECT * FROM runs WHERE suite_id = ? ORDER BY started_at',
-          suiteId,
-        )
-      : this.#all(runColumns, 'SELECT * FROM runs ORDER BY started_at');
+    const rows =
+      suiteId !== undefined && suiteId !== ''
+        ? this.#all(
+            runColumns,
+            'SELECT * FROM runs WHERE suite_id = ? ORDER BY started_at',
+            suiteId,
+          )
+        : this.#all(runColumns, 'SELECT * FROM runs ORDER BY started_at');
     return rows.map(toRun);
   }
 
@@ -556,20 +562,21 @@ export class RunStore {
   }
 
   getLatestCompletedRun(suiteId: string, model?: string): RunRow | undefined {
-    const row = model
-      ? this.#get(
-          runColumns,
-          'SELECT * FROM runs WHERE suite_id = ? AND status = ? AND model = ? ORDER BY started_at DESC LIMIT 1',
-          suiteId,
-          'completed',
-          model,
-        )
-      : this.#get(
-          runColumns,
-          'SELECT * FROM runs WHERE suite_id = ? AND status = ? ORDER BY started_at DESC LIMIT 1',
-          suiteId,
-          'completed',
-        );
+    const row =
+      model !== undefined && model !== ''
+        ? this.#get(
+            runColumns,
+            'SELECT * FROM runs WHERE suite_id = ? AND status = ? AND model = ? ORDER BY started_at DESC LIMIT 1',
+            suiteId,
+            'completed',
+            model,
+          )
+        : this.#get(
+            runColumns,
+            'SELECT * FROM runs WHERE suite_id = ? AND status = ? ORDER BY started_at DESC LIMIT 1',
+            suiteId,
+            'completed',
+          );
     return row ? toRun(row) : undefined;
   }
 

@@ -224,7 +224,7 @@ describe('PostgreSQL StreamStore Integration', () => {
     await withStore(async (store) => {
       const stream = createStream();
       await store.createStream(stream);
-      assert.equal(
+      assert.strictEqual(
         (
           await store.updateStream(stream.id, ({ status }) =>
             status === 'queued'
@@ -234,7 +234,7 @@ describe('PostgreSQL StreamStore Integration', () => {
         ).updated,
         true,
       );
-      assert.equal(
+      assert.strictEqual(
         (
           await store.updateStream(stream.id, ({ status }) => {
             if (status !== 'queued' && status !== 'running') return undefined;
@@ -262,8 +262,8 @@ describe('PostgreSQL StreamStore Integration', () => {
       ]);
 
       const cancelled = await store.getStream(stream.id);
-      assert.equal(cancelled?.status, 'cancelled');
-      assert.equal(cancelled?.error, null);
+      assert.strictEqual(cancelled?.status, 'cancelled');
+      assert.strictEqual(cancelled?.error, null);
     }));
 
   it('allows exactly one caller to transition a queued stream', async () =>
@@ -279,8 +279,8 @@ describe('PostgreSQL StreamStore Integration', () => {
 
       const results = await Promise.all([transition(), transition()]);
 
-      assert.equal(results.filter(({ updated }) => updated).length, 1);
-      assert.equal(await store.getStreamStatus(stream.id), 'running');
+      assert.strictEqual(results.filter(({ updated }) => updated).length, 1);
+      assert.strictEqual(await store.getStreamStatus(stream.id), 'running');
     }));
 
   it('should append and read JSONB chunks with ordering, paging, and multi-stream batches', async () =>
@@ -702,8 +702,8 @@ describe('PostgreSQL StreamStore Integration', () => {
       await manager.persist(ReadableStream.from(parts), streamId);
       await store.updateStreamStatus(streamId, 'completed');
 
-      assert.equal((await store.getStream(streamId))?.status, 'failed');
-      assert.deepEqual(
+      assert.strictEqual((await store.getStream(streamId))?.status, 'failed');
+      assert.deepStrictEqual(
         (await store.getChunks(streamId)).map(({ data }) => data),
         parts,
       );

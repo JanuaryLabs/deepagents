@@ -224,7 +224,7 @@ async function streamed(origin: string, sessionId: string) {
   const response = await get(origin, `/session/${sessionId}/stream`, 'grace');
   assert.equal(response.status, 200, await response.clone().text());
   assert.equal(response.headers.get('x-vercel-ai-ui-message-stream'), 'v1');
-  assert.ok(response.body !== null);
+  assert.ok(response.body);
   const chunks: UIMessageChunk[] = [];
   const parsed = parseJsonEventStream({
     stream: response.body,
@@ -758,7 +758,8 @@ test('a regenerate through POST /session/:sessionId answers the latest question 
   assert.deepEqual(statuses, [202, 409]);
   const [winner] = both.filter((response) => response.status === 202);
   const [loser] = both.filter((response) => response.status === 409);
-  assert.ok(winner !== undefined && loser !== undefined);
+  assert.notStrictEqual(winner, undefined);
+  assert.notStrictEqual(loser, undefined);
   assert.deepEqual(await refused(loser), {
     status: 409,
     code: 'zukhruf/session-regenerate-refused',
@@ -1078,7 +1079,7 @@ async function ownerFeed(
   });
   // The body never ends, so the status is the whole check.
   assert.equal(response.status, 200);
-  assert.ok(response.body !== null);
+  assert.ok(response.body);
   const reader = parseJsonEventStream({
     stream: response.body,
     schema: ownerEventSchema,
@@ -1091,7 +1092,7 @@ async function ownerFeed(
     async until(done: (read: readonly OwnerFeedEvent[]) => boolean) {
       while (!done(events)) {
         const next = await reader.read();
-        assert.ok(next.done !== true, 'the owner feed ended');
+        assert.ok(!next.done, 'the owner feed ended');
         assert.ok(next.value.success);
         events.push(next.value.value);
       }
@@ -1301,7 +1302,7 @@ test('an approval answered through POST /session/:sessionId runs the approved to
   const paused = await streamed(app.origin, sessionId);
   assert.equal(paused.chunks.at(-1)?.type, 'finish');
   const message = paused.message;
-  assert.ok(message !== undefined);
+  assert.ok(message);
   assert.equal(message.id, asked.turnId);
   const answer: UIMessage = {
     ...message,
@@ -1515,7 +1516,8 @@ test('a POST that repeats a message id answers 202 with its turn again, after th
   );
   const winner = both.find(({ response }) => response.status === 202);
   const loser = both.find(({ response }) => response.status !== 202);
-  assert.ok(winner !== undefined && loser !== undefined);
+  assert.ok(winner);
+  assert.ok(loser);
   assert.deepEqual(await refused(loser.response), reused);
   const last = await accepted(winner.response);
   await turnStatus(
@@ -1560,7 +1562,7 @@ test('archiving a session drops the message queued behind its running turn: its 
   );
   const queued = post(app.origin, sessionId, userMessage('queued behind'));
   // The queued POST waits behind the 4 s turn; give it time to reach the channel.
-  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  await new Promise((resolve) => void setTimeout(resolve, 1_000));
   const archived = await sessionAction(
     app.origin,
     sessionId,

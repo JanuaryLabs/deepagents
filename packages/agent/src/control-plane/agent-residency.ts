@@ -192,7 +192,10 @@ export class AgentResidency {
           member: thread,
           residentLimit: this.#residentLimit,
           pushed: ({ chatId, userId }) =>
-            pushed.set(JSON.stringify([chatId, userId]), { chatId, userId }),
+            void pushed.set(JSON.stringify([chatId, userId]), {
+              chatId,
+              userId,
+            }),
         }),
       );
     });

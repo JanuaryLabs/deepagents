@@ -31,7 +31,7 @@ function DraftScenario({
 }
 
 function promptElement() {
-  return screen.getByRole<HTMLElement>('textbox', {
+  return screen.getByRole('textbox', {
     name: /rich prompt composer/i,
   });
 }

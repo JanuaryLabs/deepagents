@@ -42,6 +42,7 @@ import {
 import {
   SqliteContextStore,
   SqliteStreamStore,
+  isRecord,
   role,
 } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
@@ -435,7 +436,7 @@ test('measured input survives restart and checkpoint restore without double coun
   const completion = compactionEvents(compacted.chunks).find(
     (event) => event.status === 'completed',
   );
-  assert.ok(completion?.status === 'completed');
+  assert.strictEqual(completion?.status, 'completed');
   assert.ok(completion.tokens.after <= 8_000);
   const after = saved.parse(
     (await store.getChat(conversation.chatId))?.metadata,
@@ -527,11 +528,9 @@ test('each tool step uses its own input usage and the final step seeds the next 
   );
   assert.equal(snapshots.length, 2);
   assert.equal(
-    snapshots[1]!.tokens,
+    snapshots[1].tokens,
     10_800 +
-      estimateTokens(
-        snapshots[1]!.messages.slice(snapshots[0]!.messages.length),
-      ),
+      estimateTokens(snapshots[1].messages.slice(snapshots[0].messages.length)),
   );
   const baseline = z
     .object({
@@ -823,7 +822,7 @@ void test.each(['instructions', 'tools'] as const, (kind) =>
     const completed = compactionEvents(result.chunks).find(
       (event) => event.status === 'completed',
     );
-    assert.ok(completed?.status === 'completed');
+    assert.strictEqual(completed?.status, 'completed');
     assert.ok(completed.tokens.before > 3_000);
     assert.ok(completed.tokens.after <= options.targetTokens);
     assert.ok(
@@ -1649,7 +1648,7 @@ void test.each(
       assert.equal(completed.length, summary.doGenerateCalls.length);
       for (const event of completed) {
         const start = events.find((candidate) => candidate.id === event.id);
-        assert.ok(start?.status === 'started');
+        assert.strictEqual(start?.status, 'started');
         assert.ok(event.tokens.after < event.tokens.before);
         assert.ok(event.tokens.after <= 6_000);
         assert.ok(event.replacedRange.end > event.replacedRange.start);
@@ -1724,7 +1723,8 @@ void test.each(
       );
       const saved = (await store.getChat(conversation.chatId))?.metadata
         ?.zukhruf;
-      assert.ok(saved && typeof saved === 'object' && 'compaction' in saved);
+      assert.ok(isRecord(saved));
+      assert.ok('compaction' in saved);
 
       await host[Symbol.asyncDispose]();
       const resumedRuntime = new AgentRuntime(root);
@@ -1794,9 +1794,8 @@ test('summary failures stop sampling without replacing history or an existing ch
   );
   const previous = (await store.getChat(conversation.chatId))?.metadata
     ?.zukhruf;
-  assert.ok(
-    previous && typeof previous === 'object' && 'compaction' in previous,
-  );
+  assert.ok(isRecord(previous));
+  assert.ok('compaction' in previous);
   const calls = model.doStreamCalls.length;
   summary.doGenerate = async () => {
     throw new Error('summary provider unavailable');
@@ -1980,14 +1979,13 @@ test('triggers await async decisions, short-circuit, compact below target, and p
     ['restored', 'started', 'completed'],
   );
   const started = repeatedEvents.find((event) => event.status === 'started');
-  assert.ok(started?.status === 'started');
+  assert.strictEqual(started?.status, 'started');
   assert.ok(started.tokensBefore < started.targetTokens);
   assert.equal(summary.doGenerateCalls.length, 2);
   const previous = (await store.getChat(conversation.chatId))?.metadata
     ?.zukhruf;
-  assert.ok(
-    previous && typeof previous === 'object' && 'compaction' in previous,
-  );
+  assert.ok(isRecord(previous));
+  assert.ok('compaction' in previous);
 
   evaluated.length = 0;
   mode = 'fail';
@@ -2053,9 +2051,9 @@ test('approval continuation reuses the checkpoint and executes the approved tool
   assert.equal(summary.doGenerateCalls.length, 1);
   assert.equal(executed, 0);
   const head = (await host.observe(conversation).engine.getMessages()).at(-1);
-  assert.ok(head?.role === 'assistant');
+  assert.strictEqual(head?.role, 'assistant');
   const request = head.parts.find(isToolUIPart);
-  assert.ok(request?.state === 'approval-requested');
+  assert.strictEqual(request?.state, 'approval-requested');
   const continued = await host.enqueue(conversation, {
     message: {
       ...head,
@@ -2073,7 +2071,7 @@ test('approval continuation reuses the checkpoint and executes the approved tool
     trigger: 'submit-message',
   });
   const ran = queue.runNext();
-  for await (const chunk of continued.stream) void chunk;
+  for await (const chunk of continued.stream) chunk;
   await ran;
   assert.equal(
     (await host.observe(conversation).status(continued.id))?.status,
@@ -2097,7 +2095,7 @@ test('cancellation aborts summarization before any checkpoint or main model call
     resources,
     globalThis,
   );
-  const entered = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
   const summary = new MockLanguageModelV4({
     doGenerate: async ({ abortSignal }) => {
       assert.ok(abortSignal);
@@ -2170,7 +2168,7 @@ test('cancellation aborts summarization before any checkpoint or main model call
   assert.equal(model.doStreamCalls.length, 0);
   assert.equal(summary.doGenerateCalls.length, 1);
   const saved = (await store.getChat(conversation.chatId))?.metadata?.zukhruf;
-  assert.ok(saved && typeof saved === 'object');
+  assert.ok(isRecord(saved));
   assert.equal('compaction' in saved, false);
   assert.match(
     JSON.stringify(await host.observe(conversation).engine.getMessages()),

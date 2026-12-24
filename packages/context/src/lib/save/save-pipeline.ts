@@ -51,9 +51,9 @@ export class SavePipeline {
     if (!this.#shouldBranch) return this;
 
     for (const fragment of this.#pending) {
-      if (!fragment.id) continue;
+      if (fragment.id === undefined || fragment.id === '') continue;
       const existing = await this.#engine.store.getMessage(fragment.id);
-      if (existing && existing.parentId) {
+      if (existing && existing.parentId !== null && existing.parentId !== '') {
         await this.#engine.rewindForUpdate(existing.parentId);
         fragment.id = crypto.randomUUID();
         return this;

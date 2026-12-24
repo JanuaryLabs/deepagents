@@ -479,18 +479,15 @@ describe('tool-output reminders', () => {
     ]);
 
     const storedReminder = storedMessages.find(isSyntheticReminderMessage);
-    assert.deepStrictEqual(
-      storedReminder?.metadata?.synthetic.source,
-      'reminder',
-    );
+    assert.strictEqual(storedReminder?.metadata?.synthetic.source, 'reminder');
 
     const lastPrompt = latestStreamPrompt(model);
     assert.deepStrictEqual(toolResultValuesIn(lastPrompt), [{ ok: true }]);
     const [toolMessage, reminderMessage] = lastPrompt.slice(-2);
     assert.strictEqual(toolMessage.role, 'tool');
-    assert.ok(reminderMessage.role === 'user');
+    assert.strictEqual(reminderMessage.role, 'user');
     const [firstReminderPart] = reminderMessage.content;
-    assert.ok(firstReminderPart?.type === 'text');
+    assert.strictEqual(firstReminderPart?.type, 'text');
     assert.strictEqual(
       firstReminderPart.text,
       '<system-reminder>CHECK THE FS TOOLS</system-reminder>',

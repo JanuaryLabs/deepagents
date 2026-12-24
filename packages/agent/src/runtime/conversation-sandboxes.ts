@@ -46,7 +46,7 @@ export class ConversationSandboxes implements AsyncDisposable {
     let check = this.#checks.get(held);
     if (check === undefined) {
       const checking = this.#check(key, held, declaration, context).finally(
-        () => this.#checks.delete(held),
+        () => void this.#checks.delete(held),
       );
       check = () => checking;
       this.#checks.set(held, check);

@@ -127,7 +127,7 @@ function scoreReasonWithMetadata(score: {
   metadata?: Record<string, unknown>;
 }): string | undefined {
   const reason = score.reason?.trim();
-  if (reason) return reason;
+  if (reason !== undefined && reason !== '') return reason;
   return stringifyRationale(score.metadata?.['rationale']);
 }
 
@@ -211,7 +211,8 @@ function renderCaseDetail(
   for (const [name, s] of entries) {
     const scoreColor = s.score >= threshold ? chalk.green : chalk.red;
     const reason = scoreReasonWithMetadata(s);
-    const reasonStr = reason ? ` \u2014 ${reason}` : '';
+    const reasonStr =
+      reason !== undefined && reason !== '' ? ` \u2014 ${reason}` : '';
     console.log(
       `    ${chalk.dim(name + ':')} ${scoreColor(s.score.toFixed(3))}${reasonStr}`,
     );

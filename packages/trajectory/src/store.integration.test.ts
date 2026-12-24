@@ -327,14 +327,16 @@ test("Claude Code's toolCalls fact gives each call of the session and its subage
       toolDenialKind: 'permission-rule',
     },
   );
-  assert.ok(refusedCall && refusedResult);
+  assert.ok(refusedCall);
+  assert.ok(refusedResult);
   const [agentCall, agentResult] = call(
     'toolu-3',
     'Agent',
     { prompt: 'read the docs' },
     { text: 'The docs name two packages.' },
   );
-  assert.ok(agentCall && agentResult);
+  assert.ok(agentCall);
+  assert.ok(agentResult);
   const main = await transcript(dir.path, '-work', SESSION, [
     typed('do the work'),
     ...call(
@@ -850,7 +852,9 @@ function meta(
       payload: {
         session_id: parent ?? threadId,
         id: threadId,
-        ...(parent ? { parent_thread_id: parent } : {}),
+        ...(parent !== undefined && parent !== ''
+          ? { parent_thread_id: parent }
+          : {}),
         source,
         timestamp: '2026-11-20T10:00:00.000Z',
         cwd,

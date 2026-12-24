@@ -21,7 +21,7 @@ export async function loadRuntime(signal: AbortSignal) {
   const infoPath = document.querySelector<HTMLMetaElement>(
     'meta[name="deepagents-zukhruf-info"]',
   )?.content;
-  if (!infoPath) {
+  if (infoPath === undefined || infoPath === '') {
     throw new Error('DevTool host did not configure the Zukhruf protocol path');
   }
   let transport: ZukhrufChatTransport | undefined;

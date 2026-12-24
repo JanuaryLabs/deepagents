@@ -226,7 +226,7 @@ function preparePayload(
   const customPrompt =
     slashCommand?.prompt === undefined
       ? null
-      : slashCommand.args
+      : slashCommand.args !== undefined && slashCommand.args !== ''
         ? `${slashCommand.prompt}\n\n${createPersistedTextFromDraft({
             text: slashCommand.args,
             elements: slashCommand.argsElements,
@@ -236,7 +236,7 @@ function preparePayload(
   const customHistoryPrompt =
     slashCommand?.prompt === undefined
       ? null
-      : slashCommand.args
+      : slashCommand.args !== undefined && slashCommand.args !== ''
         ? (() => {
             const args = withoutImageElements(
               slashCommand.args,
@@ -287,14 +287,22 @@ function preparePayload(
   }
 
   for (const element of elements) {
-    if (element.kind === 'link' && element.detail) {
+    if (
+      element.kind === 'link' &&
+      element.detail !== undefined &&
+      element.detail !== ''
+    ) {
       items.push({
         type: 'link',
         text: element.label,
         href: element.detail,
       });
     }
-    if (element.kind === 'rich-link' && element.detail) {
+    if (
+      element.kind === 'rich-link' &&
+      element.detail !== undefined &&
+      element.detail !== ''
+    ) {
       items.push({
         type: 'rich_link',
         text: element.label,
@@ -1162,7 +1170,8 @@ function persistedTextReplacement(
 
   if (
     (element.kind === 'link' || element.kind === 'rich-link') &&
-    element.detail
+    element.detail !== undefined &&
+    element.detail !== ''
   ) {
     return {
       range: element.range,

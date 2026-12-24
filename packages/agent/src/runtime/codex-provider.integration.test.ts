@@ -195,7 +195,6 @@ function response(text: string, toolCall = false) {
 
 test('Zukhruf executes a host tool and persists history across queued turns', async (t) => {
   await using _home = await localHome(t);
-  void _home;
   const requests: Record<string, unknown>[] = [];
   fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
     requests.push(JSON.parse(String(init?.body)));

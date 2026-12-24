@@ -288,7 +288,7 @@ export class ChatManager {
     const id = crypto.randomUUID();
     const draftClears = this.draftClears;
     const submitted = new AbortController();
-    const admission = Promise.withResolvers<void>();
+    const admission: PromiseWithResolvers<void> = Promise.withResolvers();
     const handed = Promise.withResolvers<{ sent: Promise<void> }>();
     this.unsent.add(submitted);
     // The admission is awaited outside the job, so a later submission does not wait for this POST's answer.
@@ -400,7 +400,7 @@ export class ChatManager {
       this.chat.stop(),
       this.cancel(this.chat.id),
     ]);
-    const cancelled = Promise.withResolvers<void>();
+    const cancelled: PromiseWithResolvers<void> = Promise.withResolvers();
     void this.run(async () => {
       const [stopped, cancel] = await outcome;
       if (stopped.status === 'rejected') {

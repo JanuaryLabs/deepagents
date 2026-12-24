@@ -201,7 +201,6 @@ test('Run now launches one generic execution without moving the recurrence curso
   await using harness = await pgliteHarness();
   const { executor, scheduled } = harness;
   await using _worker = await scheduled.work(FAST_POLLING);
-  void _worker;
   const task = await scheduled.create('owner-1', {
     idempotencyKey: 'daily-report',
     name: 'Daily report',
@@ -256,7 +255,6 @@ test('missed occurrences collapse into one catch-up while later runs may overlap
   });
   await sleep(3_000);
   await using _worker = await scheduled.work(FAST_POLLING);
-  void _worker;
   await waitFor(
     async () =>
       assert.equal((await scheduled.listRuns('owner-1', catchUp.id)).length, 1),
@@ -333,7 +331,6 @@ test('duplicate delivery of one occurrence creates one run and one successor', a
       }),
   );
   await using _worker = await scheduled.work(FAST_POLLING);
-  void _worker;
   redeliverOnce.mock.restore();
 
   await waitFor(
@@ -362,7 +359,6 @@ test('management changes future work while archive preserves independently revie
   await using harness = await pgliteHarness();
   const { executor, scheduled } = harness;
   await using _worker = await scheduled.work(FAST_POLLING);
-  void _worker;
   const task = await scheduled.create('owner-1', {
     idempotencyKey: 'managed',
     name: 'Managed',
@@ -453,14 +449,13 @@ test('schedule validation and every operation preserve owner isolation', async (
 test('cancelling during launch cancels the external execution instead of orphaning it', async (t) => {
   await using harness = await pgliteHarness();
   const { executor, scheduled } = harness;
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const started: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   executor.beforeLaunch = async () => {
     started.resolve();
     await release.promise;
   };
   await using _worker = await scheduled.work(FAST_POLLING);
-  void _worker;
   const task = await scheduled.create('owner-1', {
     idempotencyKey: 'cancel-race',
     name: 'Cancel race',
@@ -505,7 +500,6 @@ test('a crash after idempotent launch retries the same run and external executio
   });
   const { executor, scheduled } = harness;
   await using _worker = await scheduled.work(FAST_POLLING);
-  void _worker;
   const task = await scheduled.create('owner-1', {
     idempotencyKey: 'launch-crash',
     name: 'Launch crash',
@@ -663,7 +657,6 @@ test('a queued run survives coordinator and pg-boss restart', async (t) => {
   await restarted.initialize();
   try {
     await using _worker = await restarted.work(FAST_POLLING);
-    void _worker;
     await waitForRun(t, restarted, 'owner-1', run.id, 'running');
     assert.equal(executor.executions.size, 1);
   } finally {
@@ -792,9 +785,7 @@ test('real PostgreSQL competing workers launch one execution for one run', async
   await second.initialize();
   try {
     await using _firstWorker = await first.work(FAST_POLLING);
-    void _firstWorker;
     await using _secondWorker = await second.work(FAST_POLLING);
-    void _secondWorker;
     const task = await first.create('owner-1', {
       idempotencyKey: 'competing-workers',
       name: 'Competing workers',
@@ -923,8 +914,8 @@ function isTerminal(status: ExecutionState['status']): boolean {
 }
 
 test('ScheduledTasks worker disposal waits for an active dispatch before releasing its resources', async () => {
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await using h = await pgliteHarness(({ executor }) => {
     executor.beforeLaunch = async () => {
       entered.resolve();

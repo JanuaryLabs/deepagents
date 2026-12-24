@@ -31,7 +31,9 @@ export function CitationPill({
   // A source-url's url is provider data typed only as string, and new URL()
   // would throw on a malformed one and take the whole message down.
   const site = URL.parse(source.url)?.hostname ?? source.url;
-  const description = source.description ?? (source.title ? site : undefined);
+  const description =
+    source.description ??
+    (source.title !== undefined && source.title !== '' ? site : undefined);
   return (
     <sup className="ms-0.5 inline-block">
       <Popover>
@@ -54,7 +56,7 @@ export function CitationPill({
             >
               {source.title ?? site}
             </PopoverTitle>
-            {description ? (
+            {description !== undefined && description !== '' ? (
               <PopoverDescription
                 dir="auto"
                 title={description}

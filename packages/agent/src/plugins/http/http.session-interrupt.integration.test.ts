@@ -329,7 +329,7 @@ void test.each(
 
 void test('a turn queued behind a running answer and cancelled before it starts is dropped: neither the stored chain nor the next turn prompt holds its text (#5800)', async (t) => {
   await using resources = new AsyncDisposableStack();
-  const release = Promise.withResolvers<void>();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const model = new MockLanguageModelV4({
     doStream: async ({ prompt }) => {
       const text = lastUserText(prompt);
@@ -448,8 +448,8 @@ void test('POST /session/:id/cancel while a lone first question is still queued 
 
 void test('POST /session/:id/archive while a worker holds the first turn in its sandbox setup stores the question, reports the turn as interrupted, and the model is never called', async (t) => {
   await using resources = new AsyncDisposableStack();
-  const entered = Promise.withResolvers<void>();
-  const ready = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const ready: PromiseWithResolvers<void> = Promise.withResolvers();
   const model = answering();
   const { app, runtime } = await serve(
     resources,

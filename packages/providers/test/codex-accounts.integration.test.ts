@@ -185,7 +185,7 @@ function connectedAccounts(
     accounts,
     /** Resolves once device sign-in for this owner reports `connected`. */
     signIn: async (owner: string) => {
-      const signedIn = Promise.withResolvers<void>();
+      const signedIn: PromiseWithResolvers<void> = Promise.withResolvers();
       settled.set(owner, signedIn);
       await Promise.all([accounts.connect(owner), signedIn.promise]);
     },
@@ -224,13 +224,13 @@ test('device sign-in connects the account and authenticates its models', async (
     const state = await accounts.state('owner-a');
     const result = await ask(accounts, 'owner-a');
 
-    assert.ok(changes[0].status === 'pending');
+    assert.strictEqual(changes[0].status, 'pending');
     assert.equal(changes[0].userCode, 'ABCD-1234');
     assert.equal(
       changes[0].verificationUrl,
       'https://auth.openai.com/codex/device',
     );
-    assert.ok(state.status === 'connected');
+    assert.strictEqual(state.status, 'connected');
     assert.deepStrictEqual(
       {
         accountId: state.user?.accountId,
@@ -256,8 +256,8 @@ test('device sign-in connects the account and authenticates its models', async (
 
 test('an authorization arriving after the owner cancelled the sign-in saves nothing', async () => {
   await using db = await testPostgres.database();
-  const polling = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const polling: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const reported = Promise.withResolvers<CodexConnectionState>();
   let released = false;
   const accounts = createCodexAccounts({
@@ -284,7 +284,9 @@ test('an authorization arriving after the owner cancelled the sign-in saves noth
     released = true;
     release.resolve();
     const report = await reported.promise;
-    const failure = await ask(accounts, 'owner-a').catch((error) => error);
+    const failure = await ask(accounts, 'owner-a').catch(
+      (error: unknown) => error,
+    );
 
     assert.deepStrictEqual(report, { status: 'unauthenticated' });
     assert.deepStrictEqual(await accounts.state('owner-a'), {
@@ -443,7 +445,9 @@ test('a revoked refresh token disconnects the account and reports it', async () 
 
   try {
     await signIn('owner-a');
-    const failure = await ask(accounts, 'owner-a').catch((error) => error);
+    const failure = await ask(accounts, 'owner-a').catch(
+      (error: unknown) => error,
+    );
 
     assert.ok(failure instanceof CodexAuthError);
     assert.equal(failure.code, 'refresh-token-invalid');
@@ -481,7 +485,7 @@ test('concurrent requests on an expiring token refresh once and keep the account
         );
       }
       validRefreshToken = 'refresh-2';
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => void setTimeout(resolve, 20));
       return tokens('access-2', 'refresh-2');
     }
     if (request.url === RESPONSES_URL) return reply('hi');
@@ -538,7 +542,9 @@ test('a failed refresh keeps the account and hides the token endpoint body', asy
 
   try {
     await signIn('owner-a');
-    const failure = await ask(accounts, 'owner-a').catch((error) => error);
+    const failure = await ask(accounts, 'owner-a').catch(
+      (error: unknown) => error,
+    );
     const retried = await ask(accounts, 'owner-a');
 
     assert.ok(failure instanceof CodexAuthError);
@@ -597,8 +603,8 @@ test('a refresh finishing after a disconnect cannot reconnect the account', asyn
   const { accounts, signIn } = connectedAccounts(
     await openAccountStore({ pool: db.pool() }),
   );
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await using _wire = interceptWire(async (request) => {
     if (
       request.url === TOKEN_URL &&
@@ -616,7 +622,7 @@ test('a refresh finishing after a disconnect cannot reconnect the account', asyn
 
   try {
     await signIn('owner-a');
-    const asking = ask(accounts, 'owner-a').catch((error) => error);
+    const asking = ask(accounts, 'owner-a').catch((error: unknown) => error);
     await refreshing.promise;
     await accounts.disconnect('owner-a');
     release.resolve();
@@ -663,7 +669,7 @@ test('models are listed for the connected account', async () => {
 test('a sign-in rejected at authorization is reported without the response body and can start again', async () => {
   await using db = await testPostgres.database();
   const changes: CodexConnectionState[] = [];
-  const failed = Promise.withResolvers<void>();
+  const failed: PromiseWithResolvers<void> = Promise.withResolvers();
   const accounts = createCodexAccounts({
     store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => {
@@ -737,7 +743,9 @@ test('a connection without an account identifier fails model requests before sen
 
   try {
     await signIn('owner-a');
-    const failure = await ask(accounts, 'owner-a').catch((error) => error);
+    const failure = await ask(accounts, 'owner-a').catch(
+      (error: unknown) => error,
+    );
 
     assert.ok(failure instanceof CodexAuthError);
     assert.equal(failure.code, 'missing-account-id');
@@ -772,7 +780,7 @@ test('two hosts refreshing one owner at once spend its refresh token once', asyn
         );
       }
       validRefreshToken = 'refresh-2';
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => void setTimeout(resolve, 20));
       return tokens('access-2', 'refresh-2');
     }
     if (request.url === RESPONSES_URL) return reply('hi');
@@ -816,8 +824,8 @@ test('a disconnect on one host wins over a refresh in flight on another', async 
   const hostB = createCodexAccounts({
     store: await openAccountStore({ pool: db.pool() }),
   });
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await using _wire = interceptWire(async (request) => {
     if (
       request.url === TOKEN_URL &&
@@ -835,7 +843,9 @@ test('a disconnect on one host wins over a refresh in flight on another', async 
 
   try {
     await hostA.signIn('owner-a');
-    const asking = ask(hostA.accounts, 'owner-a').catch((error) => error);
+    const asking = ask(hostA.accounts, 'owner-a').catch(
+      (error: unknown) => error,
+    );
     await refreshing.promise;
     await hostB.disconnect('owner-a');
     release.resolve();
@@ -861,8 +871,8 @@ test('a disconnect on one host wins over a refresh in flight on another', async 
 
 test('a sign-in pending on one host shows on another, and a cancel there saves nothing', async () => {
   await using db = await testPostgres.database();
-  const polling = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const polling: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const reported = Promise.withResolvers<CodexConnectionState>();
   let released = false;
   const hostA = createCodexAccounts({

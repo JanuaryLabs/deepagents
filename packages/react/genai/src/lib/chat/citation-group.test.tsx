@@ -134,7 +134,7 @@ describe('citation pills and the text around them (#6206)', () => {
         },
       },
     });
-    stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
 
     render(
       <ClockProvider clock={createClock()}>

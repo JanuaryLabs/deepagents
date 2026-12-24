@@ -107,7 +107,7 @@ describe('an upload receipt that breaks the receipt contract', () => {
       }),
     );
     const errors: unknown[] = [];
-    renderChat((error) => errors.push(error));
+    renderChat((error) => void errors.push(error));
 
     await sendImage();
 

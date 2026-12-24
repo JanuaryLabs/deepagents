@@ -107,7 +107,7 @@ test('a Codex thread reads as ATIF-v1.8: the typed prompt is a user step, inject
     ],
   );
   const agent = trajectory.steps[2];
-  assert.ok(agent.source === 'agent');
+  assert.strictEqual(agent.source, 'agent');
   assert.deepEqual(
     agent.tool_calls?.map((call) => [call.tool_call_id, call.function_name]),
     [['call-exec', 'exec']],
@@ -823,7 +823,7 @@ function conversation(
       {
         session_id: parent ?? threadId,
         id: threadId,
-        ...(parent
+        ...(parent !== undefined && parent !== ''
           ? {
               parent_thread_id: parent,
               source: { subagent: { other: 'worker' } },

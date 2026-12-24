@@ -447,7 +447,7 @@ export class PgBossTurnQueue extends TurnQueue {
           // The failed source job owns the strict-FIFO key. Reconciliation may
           // retry through this DLQ job, but it must never retain that key and
           // wedge every later turn in the conversation.
-          if (job.sourceId) {
+          if (job.sourceId !== null && job.sourceId !== '') {
             await this.#boss.deleteJob(this.#queue, job.sourceId);
           }
         }
@@ -584,7 +584,7 @@ export class PgBossTurnQueue extends TurnQueue {
   #rememberCancelIntent(streamId: string): void {
     this.#forgetCancelIntent(streamId);
     const timer = globalThis.setTimeout(
-      () => this.#cancelIntents.delete(streamId),
+      () => void this.#cancelIntents.delete(streamId),
       this.#cancelIntentTtlMs,
     );
     timer.unref();

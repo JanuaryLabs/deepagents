@@ -124,7 +124,7 @@ export function TracesView({
   }, [conversation, href, onTraceId, traceId]);
 
   useEffect(() => {
-    if (!traceId) return;
+    if (traceId === undefined || traceId === '') return;
     const controller = new AbortController();
     const refresh = async () => {
       try {
@@ -158,7 +158,9 @@ export function TracesView({
   const traceItems = traces.map((trace, index) => ({
     value: trace.id,
     label: `${index === 0 ? 'Latest · ' : ''}${
-      trace.startedAt ? formatTimestamp(trace.startedAt) : 'Starting'
+      trace.startedAt !== null && trace.startedAt !== ''
+        ? formatTimestamp(trace.startedAt)
+        : 'Starting'
     } · ${formatDuration(trace)} · ${capitalize(trace.status)}`,
   }));
   const selectedSpan = activeDetail?.spans.find(
@@ -296,9 +298,10 @@ function Waterfall({
         </div>
         {trace.spans.map((span) => {
           const spanStart = Date.parse(span.startedAt);
-          const spanEnd = span.endedAt
-            ? Date.parse(span.endedAt)
-            : Math.max(spanStart, end);
+          const spanEnd =
+            span.endedAt !== null && span.endedAt !== ''
+              ? Date.parse(span.endedAt)
+              : Math.max(spanStart, end);
           const left = ((spanStart - start) / total) * 100;
           const width = Math.max(((spanEnd - spanStart) / total) * 100, 0.8);
           const selected = selectedSpanId === span.id;
@@ -499,7 +502,10 @@ function spanDepths(spans: AgentTraceSpan[]) {
   const depth = (span: AgentTraceSpan): number => {
     const known = depths.get(span.id);
     if (known !== undefined) return known;
-    const parent = span.parentId ? byId.get(span.parentId) : undefined;
+    const parent =
+      span.parentId !== null && span.parentId !== ''
+        ? byId.get(span.parentId)
+        : undefined;
     const value = parent ? depth(parent) + 1 : 0;
     depths.set(span.id, value);
     return value;
@@ -523,15 +529,15 @@ function traceDetailUrl(
 function formatDuration(
   trace: Pick<AgentTraceSummary, 'startedAt' | 'endedAt'>,
 ) {
-  if (!trace.startedAt) return '—';
-  if (!trace.endedAt) return 'Running';
+  if (trace.startedAt === null || trace.startedAt === '') return '—';
+  if (trace.endedAt === null || trace.endedAt === '') return 'Running';
   const start = Date.parse(trace.startedAt);
   const end = Date.parse(trace.endedAt);
   return formatMilliseconds(end - start);
 }
 
 function formatSpanDuration(span: AgentTraceSpan) {
-  if (!span.endedAt) return 'Running';
+  if (span.endedAt === null || span.endedAt === '') return 'Running';
   const end = Date.parse(span.endedAt);
   return formatMilliseconds(end - Date.parse(span.startedAt));
 }

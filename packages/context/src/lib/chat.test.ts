@@ -93,9 +93,12 @@ describe('context chat()', () => {
       },
     });
     const chunks = await Array.fromAsync(stream);
-    assert.equal(chunks[0].type, 'start');
-    assert.equal(chunks.filter((chunk) => chunk.type === 'start').length, 1);
-    assert.equal(
+    assert.strictEqual(chunks[0].type, 'start');
+    assert.strictEqual(
+      chunks.filter((chunk) => chunk.type === 'start').length,
+      1,
+    );
+    assert.strictEqual(
       chunks.filter((chunk) => chunk.type === 'data-progress').length,
       2,
     );

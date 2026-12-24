@@ -52,7 +52,10 @@ export class InstallError extends ContainerSandboxError {
   readonly url?: string;
 
   constructor(opts: InstallErrorOptions) {
-    const where = opts.url ? `${opts.source} (${opts.url})` : opts.source;
+    const where =
+      opts.url !== undefined && opts.url !== ''
+        ? `${opts.source} (${opts.url})`
+        : opts.source;
     super(
       `Failed to install "${opts.target}" via ${where}: ${opts.reason}`,
       opts.containerId,
@@ -76,7 +79,10 @@ export class MissingRuntimeError extends ContainerSandboxError {
     containerId?: string,
   ) {
     const base = `Required runtime "${runtime}" is not installed (needs: ${required.join(', ')}).`;
-    super(details ? `${base} ${details}` : base, containerId);
+    super(
+      details !== undefined && details !== '' ? `${base} ${details}` : base,
+      containerId,
+    );
     this.name = 'MissingRuntimeError';
     this.runtime = runtime;
     this.required = required;

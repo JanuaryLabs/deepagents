@@ -29,7 +29,9 @@ function getSidebarStateFromCookie() {
   const cookie = document.cookie
     .split('; ')
     .find((entry) => entry.startsWith(`${SIDEBAR_COOKIE_NAME}=`));
-  return cookie ? cookie.split('=')[1] === 'true' : true;
+  return cookie !== undefined && cookie !== ''
+    ? cookie.split('=')[1] === 'true'
+    : true;
 }
 
 export function AppLayout() {

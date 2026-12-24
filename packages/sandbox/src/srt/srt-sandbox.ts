@@ -298,16 +298,19 @@ function description(
   filesystem: Partial<FilesystemConfig> | undefined,
   allowedDomains: string[] | undefined,
 ): string {
-  const writes = filesystem?.allowWrite?.length
-    ? 'there, in their temporary folder and in the paths the sandbox policy adds'
-    : 'only there and in their temporary folder';
+  const writes =
+    filesystem?.allowWrite?.length !== undefined &&
+    filesystem.allowWrite.length !== 0
+      ? 'there, in their temporary folder and in the paths the sandbox policy adds'
+      : 'only there and in their temporary folder';
   const reads =
     filesystem?.denyRead === undefined
       ? `the rest of this host except the user's home ${homedir()} and the other chats' folders`
       : "the rest of this host except the other chats' folders and the paths the sandbox policy denies";
-  const network = allowedDomains?.length
-    ? `only ${allowedDomains.join(', ')}`
-    : 'no domain';
+  const network =
+    allowedDomains?.length !== undefined && allowedDomains.length !== 0
+      ? `only ${allowedDomains.join(', ')}`
+      : 'no domain';
   // macOS's /usr/bin/mktemp prefers the user's temporary folder over TMPDIR, and SRT refuses writes there.
   const mktemp =
     process.platform === 'darwin'

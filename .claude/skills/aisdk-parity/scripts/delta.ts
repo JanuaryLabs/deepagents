@@ -147,7 +147,7 @@ function typesOf(target: unknown): string | undefined {
   const conditions = new Map(Object.entries(target));
   for (const condition of ['types', 'import', 'default', 'node', 'require']) {
     const found = typesOf(conditions.get(condition));
-    if (found) return found;
+    if (found !== undefined && found !== '') return found;
   }
   return undefined;
 }
@@ -159,11 +159,16 @@ function entryPoints(pkg: Manifest): Map<string, string> {
   if (typeof exports === 'object' && exports !== null) {
     for (const [subpath, target] of Object.entries(exports)) {
       const types = typesOf(target);
-      if (subpath.startsWith('.') && !subpath.includes('*') && types) {
+      if (
+        subpath.startsWith('.') &&
+        !subpath.includes('*') &&
+        types !== undefined &&
+        types !== ''
+      ) {
         entries.set(subpath, types);
       }
     }
-  } else if (pkg.types) {
+  } else if (pkg.types !== undefined && pkg.types !== '') {
     entries.set('.', pkg.types);
   }
   return entries;
@@ -248,7 +253,7 @@ function releaseNotes(
             entries: release.entries.filter(
               (entry) =>
                 !entry.startsWith('Updated dependencies') &&
-                !/^(@[\w.-]+\/)?[\w.-]+@\S+$/.test(entry),
+                !/^(?:@[\w.-]+\/)?[\w.-]+@\S+$/.test(entry),
             ),
           }))
           .filter((release) => release.entries.length);
@@ -385,9 +390,11 @@ const deltas = await Promise.all(
   }),
 );
 
-const changed = deltas.flatMap(([, delta]) => (delta ? [delta] : []));
+const changed = deltas.flatMap(([, delta]) =>
+  delta !== undefined && delta !== '' ? [delta] : [],
+);
 const dependencyOnly = deltas
-  .filter(([, delta]) => !delta)
+  .filter(([, delta]) => delta === undefined || delta === '')
   .map(([name]) => name);
 const report = [
   `# Upstream delta since ${snapshot.checkedAt}`,
@@ -413,7 +420,7 @@ if (added.length) {
     const pkg = latest.get(name);
     report.push(
       pkg
-        ? `- ${name}@${pkg.version}${pkg.description ? `: ${pkg.description}` : ''}`
+        ? `- ${name}@${pkg.version}${pkg.description !== undefined && pkg.description !== '' ? `: ${pkg.description}` : ''}`
         : `- ${name}: not published to npm yet`,
     );
   }
@@ -474,7 +481,7 @@ async function staleCitations(): Promise<string[]> {
   for (const line of (await readFile(ledgerFile, 'utf8')).split('\n')) {
     const id = /^\| ([A-Z]\d+) \| /.exec(line)?.[1];
     const ours = line.split(/(?<!\\) \| /)[3];
-    if (!id || !ours) continue;
+    if (id === undefined || id === '' || !ours) continue;
     for (const [, cited = ''] of ours.replaceAll('`', '').matchAll(citation)) {
       const path = cited.replace(/[.,]+$/, '');
       const found = await Array.fromAsync(
@@ -500,7 +507,7 @@ if (flags.write) {
     versions: Object.fromEntries(
       names.flatMap((name) => {
         const version = latest.get(name)?.version;
-        return version ? [[name, version]] : [];
+        return version !== undefined && version !== '' ? [[name, version]] : [];
       }),
     ),
     repos: {

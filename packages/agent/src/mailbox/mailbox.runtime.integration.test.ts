@@ -114,7 +114,7 @@ async function runtimeHarness(
 
 async function drainStream(stream: ReadableStream): Promise<void> {
   for await (const _part of stream) {
-    void _part;
+    _part;
     // Execution is driven by the runtime; this only waits for terminal output.
   }
 }
@@ -275,7 +275,6 @@ describe('zukhruf runtime mailbox delivery', () => {
 
     await using _worker = await h.runtime.work();
 
-    void _worker;
     await waitFor(() => assert.equal(prompts.length, 1), {
       signal: t.signal,
       interval: 20,
@@ -366,8 +365,8 @@ describe('zukhruf runtime mailbox delivery', () => {
   });
 
   it('serializes mail behind an active target and exposes it at the next supported turn boundary', async (t) => {
-    const firstStarted = Promise.withResolvers<void>();
-    const releaseFirst = Promise.withResolvers<void>();
+    const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+    const releaseFirst: PromiseWithResolvers<void> = Promise.withResolvers();
     const prompts: unknown[] = [];
     let active = 0;
     let maxActive = 0;
@@ -404,7 +403,6 @@ describe('zukhruf runtime mailbox delivery', () => {
     });
     await using h = await runtimeHarness(model);
     await using _worker = await h.runtime.work({ concurrency: 2 });
-    void _worker;
 
     const running = await h.runtime.enqueue(
       researcher,

@@ -32,8 +32,8 @@ export function parseRecordSelection(spec: string): ParsedRecordSelection {
   for (const part of parts) {
     const rangeMatch = /^(\d+)\s*-\s*(\d+)$/.exec(part);
     if (rangeMatch) {
-      const start = parsePositiveInt(rangeMatch[1]!);
-      const end = parsePositiveInt(rangeMatch[2]!);
+      const start = parsePositiveInt(rangeMatch[1]);
+      const end = parsePositiveInt(rangeMatch[2]);
       if (end < start) {
         throw new Error(
           `Invalid range "${part}". Range end must be >= range start.`,

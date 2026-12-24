@@ -165,7 +165,7 @@ describe.each(failures)(
       );
 
       expect(alert).toBe(arabic);
-      expect(alert).not.toMatch(/[A-Za-z]/);
+      expect(alert).not.toMatch(/[A-Z]/i);
     });
 
     it(`lets the host read the status ${status} and the server's body from the rejected APICallError`, async () => {
@@ -175,7 +175,7 @@ describe.each(failures)(
         http.post(uploads, () => HttpResponse.json(body, { status })),
       );
       const errors: unknown[] = [];
-      renderChat(<HostComposer onError={(error) => errors.push(error)} />);
+      renderChat(<HostComposer onError={(error) => void errors.push(error)} />);
 
       await sendImage('Attach media files', 'Rich prompt composer');
 

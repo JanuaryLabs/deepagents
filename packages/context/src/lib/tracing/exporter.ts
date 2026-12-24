@@ -134,10 +134,10 @@ export class OpenAITracesExporter implements TracingExporter {
       Authorization: `Bearer ${apiKey}`,
       'OpenAI-Beta': 'traces=v1',
     };
-    if (this.#organization) {
+    if (this.#organization !== undefined && this.#organization !== '') {
       headers['OpenAI-Organization'] = this.#organization;
     }
-    if (this.#project) {
+    if (this.#project !== undefined && this.#project !== '') {
       headers['OpenAI-Project'] = this.#project;
     }
 

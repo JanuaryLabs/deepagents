@@ -509,7 +509,7 @@ class AppleChatContainer extends AppleContainer implements ChatEngineContainer {
 function containerFlags(opts: AppleContainerCommonOptions): string[] {
   const { memory, cpus } = opts.resources ?? {};
   const args: string[] = [];
-  if (memory) {
+  if (memory !== undefined && memory !== '') {
     args.push('--memory', memory);
   }
   if (cpus !== undefined) {
@@ -699,7 +699,10 @@ export const appleEngine: ChatContainerEngine<AppleContainerCommonOptions> & {
   },
 
   async buildImage(spec: ImageBuildSpec): Promise<void> {
-    const archFlag = spec.identity ? ['--arch', spec.identity] : [];
+    const archFlag =
+      spec.identity !== undefined && spec.identity !== ''
+        ? ['--arch', spec.identity]
+        : [];
     // `container build` has no `-f -` (stdin) mode, so an inline Dockerfile is
     // written to a fresh temp dir that doubles as a minimal build context
     // (a real directory — `container build` rejects the `/tmp` symlink).

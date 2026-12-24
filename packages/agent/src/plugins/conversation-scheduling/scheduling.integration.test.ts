@@ -574,7 +574,6 @@ test('configured runtime injects top-level Claude-compatible scheduling tools', 
     userTurn('turn-1', 'show tools'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await h.queue.runNext();
 
   const schedulingTools = modelTools.filter(({ name }) =>
@@ -626,7 +625,6 @@ test('CronCreate, CronList, and CronDelete run through the model loop in one con
   const runtime = await runtimeSetup.initialize(runtimeStack2);
   const conversation = { chatId: 'cron-tools', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
 
   await runTurn(runtime, h.queue, conversation, 'create cron');
   assert.equal(scheduler.wakes.size, 1);
@@ -708,7 +706,6 @@ test('CronCreate reports the exact next run and timezone for a one-shot cron', a
   const runtime = await runtimeSetup.initialize(runtimeStack3);
   const conversation = { chatId: 'passed-one-shot', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
 
   await runTurn(runtime, h.queue, conversation, 'create passed one shot');
 
@@ -759,7 +756,6 @@ test('CronCreate with a day of month and an nth weekday runs on whichever comes 
     })),
   );
   await using _worker = await runtime.work();
-  void _worker;
   const nextRun = async (chatId: string, prompt: string) => {
     const conversation = { chatId, userId: 'user-1' };
     await runTurn(runtime, h.queue, conversation, prompt);
@@ -886,7 +882,6 @@ test('parallel model tool calls preserve concurrent cron creates and deletes', a
   const runtime = await runtimeSetup.initialize(runtimeStack4);
   const conversation = { chatId: 'parallel-cron', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
 
   await runTurn(runtime, h.queue, conversation, 'create two');
   definitionIds = [...scheduler.wakes.values()]
@@ -938,7 +933,6 @@ test('ScheduleWakeup fires an ask and persists scheduled provenance', async () =
   const runtime = await runtimeSetup.initialize(runtimeStack5);
   const conversation = { chatId: 'dynamic-tools', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
 
   await runTurn(runtime, h.queue, conversation, 'schedule dynamic');
   const scheduleTool = last(
@@ -958,7 +952,7 @@ test('ScheduleWakeup fires an ask and persists scheduled provenance', async () =
   await scheduler.fire(wake.id);
   assert.equal(h.queue.turns.length, 1);
   const scheduledTurn = h.queue.turns[0];
-  assert.ok(scheduledTurn?.kind === 'message');
+  assert.strictEqual(scheduledTurn?.kind, 'message');
   assert.equal(
     scheduledOriginSchema.parse(scheduledTurn.message?.metadata).zukhruf.origin,
     'scheduled',
@@ -976,7 +970,7 @@ test('ScheduleWakeup fires an ask and persists scheduled provenance', async () =
         (part) => part.type === 'text' && part.text === 'scheduled prompt',
       ),
   );
-  assert.deepEqual(
+  assert.equal(
     scheduledOriginSchema.parse(scheduledUser?.metadata).zukhruf.origin,
     'scheduled',
   );
@@ -1019,7 +1013,6 @@ test('ScheduleWakeup rejects delays outside its supported window', async () => {
   const runtime = await runtimeSetup.initialize(runtimeStack6);
   const conversation = { chatId: 'invalid-dynamic-delay', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
 
   await runTurn(runtime, h.queue, conversation, 'schedule immediately');
 
@@ -1035,8 +1028,8 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
 
   const scheduler = new RecordingWakeScheduler();
   using h = disposableHarness();
-  const firstStarted = Promise.withResolvers<void>();
-  const finishFirst = Promise.withResolvers<void>();
+  const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  const finishFirst: PromiseWithResolvers<void> = Promise.withResolvers();
   const seenUserText: string[] = [];
   const model = new MockLanguageModelV4({
     doStream: async ({ prompt }) => {
@@ -1094,7 +1087,6 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
     },
   }));
   await using _worker = await runtime.work();
-  void _worker;
 
   await runtime.enqueue(
     conversation,
@@ -1187,7 +1179,6 @@ test('unconfigured runtime exposes no scheduling tools', async () => {
     userTurn('turn-1', 'show tools'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await h.queue.runNext();
   assert.deepEqual(
     toolNames.filter((name) =>
@@ -1299,7 +1290,6 @@ test("one plugin's failing availability neither stops another plugin's nor fails
     userTurn('turn-1', 'settle'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await h.queue.runNext();
   assert.deepStrictEqual(
     {
@@ -1343,7 +1333,6 @@ test('failed wake insertion does not commit a cron definition', async () => {
   const runtime = await runtimeSetup.initialize(runtimeStack8);
   const conversation = { chatId: 'create-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   scheduler.scheduleFaults.push(new Error('simulated wake insertion outage'));
   await runTurn(runtime, h.queue, conversation, 'create during outage');
   assert.equal(scheduler.wakes.size, 0);
@@ -1396,7 +1385,6 @@ test('retrying a completed CronCreate tool call reuses its definition and wake',
   const retriedRuntime =
     await retriedRuntimeSetup.initialize(retriedRuntimeStack);
   await using _retriedWorker = await retriedRuntime.work();
-  void _retriedWorker;
   await runTurn(retriedRuntime, h.queue, conversation, 'retry create response');
   assert.deepEqual([...scheduler.wakes.values()], [firstWake]);
   const chat = await h.store.getChat(conversation.chatId);
@@ -1447,7 +1435,6 @@ test('retry after enqueue-before-dispatch-clear executes one scheduled turn', as
   const runtime = await runtimeSetup.initialize(runtimeStack9);
   const conversation = { chatId: 'advance-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'schedule crash window');
   const wake = [...scheduler.wakes.values()][0];
 
@@ -1538,7 +1525,6 @@ test('retry after claim-before-enqueue executes one scheduled turn', async (t) =
   const runtime = await runtimeSetup.initialize(runtimeStack10);
   const conversation = { chatId: 'claim-enqueue-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await Array.fromAsync(
     (
       await runtime.enqueue(
@@ -1609,7 +1595,6 @@ test('deleting a claimed cron before materialization prevents its scheduled ask'
   const runtime = await runtimeSetup.initialize(runtimeStack11);
   const conversation = { chatId: 'claimed-delete-race', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'create deletion race');
   const wake = [...scheduler.wakes.values()][0];
   assert.ok(wake.data.definitionId);
@@ -1666,7 +1651,6 @@ test('deleting a claimed cron during successor insertion prevents its scheduled 
   const runtime = await runtimeSetup.initialize(runtimeStack12);
   const conversation = { chatId: 'successor-delete-race', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'create successor race');
   const wake = [...scheduler.wakes.values()][0];
   assert.ok(wake.data.definitionId);
@@ -1728,7 +1712,6 @@ test('failed successor insertion leaves the current cron retryable', async () =>
   const runtime = await runtimeSetup.initialize(runtimeStack13);
   const conversation = { chatId: 'successor-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(
     runtime,
     h.queue,
@@ -1793,7 +1776,6 @@ test('pg-boss can retry successor insertion through a prolonged outage', async (
   const runtime = await runtimeSetup.initialize(runtimeStack14);
   const conversation = { chatId: 'prolonged-successor-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'create prolonged outage cron');
   const first = [...scheduler.wakes.values()][0];
 
@@ -1869,7 +1851,6 @@ test('ScheduleWakeup replacement and stop leave cron definitions active', async 
   const runtime = await runtimeSetup.initialize(runtimeStack15);
   const conversation = { chatId: 'replace-stop', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
 
   await runTurn(runtime, h.queue, conversation, 'create fixed');
   const cronWake = scheduler.wakes
@@ -1939,7 +1920,6 @@ test('a queued scheduled turn can be cancelled through AgentObservation', async 
   const runtime = await runtimeSetup.initialize(runtimeStack16);
   const conversation = { chatId: 'scheduled-cancel', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'schedule cancellable');
   await scheduler.fire([...scheduler.wakes.keys()][0]);
   const scheduled = h.queue.turns[0];
@@ -1985,7 +1965,6 @@ test('cancelling the last queued user turn materializes one overdue occurrence',
   const runtime = await runtimeSetup.initialize(runtimeStack17);
   const conversation = { chatId: 'cancel-user-for-cron', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'create catch-up cron');
   const wake = [...scheduler.wakes.values()][0];
   const queued = await runtime.enqueue(
@@ -2000,7 +1979,7 @@ test('cancelling the last queued user turn materializes one overdue occurrence',
   await h.settleQueues.drain();
   assert.equal(h.queue.turns.length, 1);
   const catchUp = h.queue.turns[0];
-  assert.ok(catchUp?.kind === 'message');
+  assert.strictEqual(catchUp?.kind, 'message');
   assert.equal(
     scheduledOriginSchema.parse(catchUp.message?.metadata).zukhruf.origin,
     'scheduled',
@@ -2052,7 +2031,6 @@ test('an overdue occurrence waits for approval before materializing', async () =
   const runtime = await runtimeSetup.initialize(runtimeStack18);
   const conversation = { chatId: 'approval-cron', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'create approval cron');
   const wake = [...scheduler.wakes.values()][0];
   await runTurn(runtime, h.queue, conversation, 'needs approval');
@@ -2063,7 +2041,7 @@ test('an overdue occurrence waits for approval before materializing', async () =
   await submitApproval(runtime, conversation, 'call-publish-needs approval');
   await h.queue.runNext();
   const [catchUp] = h.queue.turns;
-  assert.ok(catchUp?.kind === 'message');
+  assert.strictEqual(catchUp?.kind, 'message');
   assert.equal(
     scheduledOriginSchema.parse(catchUp.message?.metadata).zukhruf.origin,
     'scheduled',
@@ -2108,7 +2086,6 @@ test('a non-recurring cron fires once and removes its definition', async () => {
   const runtime = await runtimeSetup.initialize(runtimeStack19);
   const conversation = { chatId: 'cron-one-shot', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
 
   await runTurn(runtime, h.queue, conversation, 'create one shot');
   const wake = [...scheduler.wakes.values()][0];
@@ -2164,7 +2141,6 @@ test('recurrence keeps the timezone persisted at creation across runtime restart
   }));
   const restarted = await restartedSetup.initialize(restartedStack);
   await using _restartedWorker = await restarted.work();
-  void _restartedWorker;
   await scheduler.fire(firstWake.id);
   const successor = [...scheduler.wakes.values()][0];
   assert.equal(successor.data.kind, 'cron');
@@ -2219,7 +2195,6 @@ test('cron definitions are isolated by conversation and user across runtimes', a
   }));
   const otherRuntime = await otherRuntimeSetup.initialize(otherRuntimeStack);
   await using _otherWorker = await otherRuntime.work();
-  void _otherWorker;
   const other = { chatId: 'private-b', userId: 'user-b' };
   await runTurn(otherRuntime, h.queue, other, 'list other conversation');
   const result = last(
@@ -2296,11 +2271,11 @@ test('scheduling tools bind to the current root, child, and sibling conversation
   const runtime = await runtimeSetup.initialize(runtimeStack21);
   const root = { chatId: 'scheduling-root', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
 
   await runTurn(runtime, h.queue, root, 'spawn owner');
   const ownerTurn = h.queue.turns[0];
-  assert.ok(ownerTurn && ownerTurn.kind === 'message');
+  assert.ok(ownerTurn);
+  assert.strictEqual(ownerTurn.kind, 'message');
   const owner = { chatId: ownerTurn.chatId, userId: ownerTurn.userId };
   await h.queue.runNext();
   const ownerWake = [...scheduler.wakes.values()][0];
@@ -2311,7 +2286,8 @@ test('scheduling tools bind to the current root, child, and sibling conversation
   while (h.queue.turns.length > 0) await h.queue.runNext();
   await runTurn(runtime, h.queue, root, 'spawn sibling');
   const siblingTurn = h.queue.turns[0];
-  assert.ok(siblingTurn && siblingTurn.kind === 'message');
+  assert.ok(siblingTurn);
+  assert.strictEqual(siblingTurn.kind, 'message');
   const sibling = { chatId: siblingTurn.chatId, userId: siblingTurn.userId };
   assert.notEqual(sibling.chatId, owner.chatId);
   await h.queue.runNext();
@@ -2381,7 +2357,6 @@ test('resume ignores scheduling metadata while scheduling tools fail closed', as
   process.on('warning', record);
   try {
     await using _worker = await runtime.work();
-    void _worker;
     assert.equal(await runtime.observe(conversation).resume(), null);
     await runTurn(runtime, h.queue, conversation, 'list malformed');
     // process.emitWarning emits on the next tick.
@@ -2457,7 +2432,6 @@ test('CronCreate rejects six-field and unreachable expressions', async () => {
   const runtime = await runtimeSetup.initialize(runtimeStack23);
   const conversation = { chatId: 'invalid-cron', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'six fields');
   await runTurn(runtime, h.queue, conversation, 'unreachable');
   await runTurn(runtime, h.queue, conversation, 'missing dynamic reason');
@@ -2531,7 +2505,6 @@ test('CronCreate enforces the 50-definition conversation cap', async () => {
     },
   }));
   await using _worker = await runtime.work();
-  void _worker;
   assert.equal(scheduler.wakes.size, 0);
 
   await runTurn(runtime, h.queue, conversation, 'create fifty first');
@@ -2606,7 +2579,6 @@ test('a dynamic wake remains usable across a context-store restart', async () =>
   }));
   const restarted = await restartedSetup.initialize(restartedStack2);
   await using _restartedWorker = await restarted.work();
-  void _restartedWorker;
   assert.equal(scheduler.wakes.size, 1);
   await scheduler.fire([...scheduler.wakes.keys()][0]);
   await h.queue.runNext();
@@ -2669,7 +2641,6 @@ test('a cron wake remains usable across a context-store restart', async () => {
   }));
   const restarted = await restartedSetup.initialize(restartedStack3);
   await using _restartedWorker = await restarted.work();
-  void _restartedWorker;
   assert.equal(scheduler.wakes.size, 1);
   const persisted = [...scheduler.wakes.values()][0];
 
@@ -2719,7 +2690,6 @@ test('a recurring cron does not fire when its first occurrence is beyond its sev
   const runtime = await runtimeSetup.initialize(runtimeStack25);
   const conversation = { chatId: 'sparse-expiry', userId: 'user-1' };
   await using _worker = await runtime.work();
-  void _worker;
   await runTurn(runtime, h.queue, conversation, 'create sparse cron');
   const wake = [...scheduler.wakes.values()][0];
   assert.ok(wake.runAt.getTime() > clock.Date.now() + 7 * 24 * 60 * 60 * 1_000);

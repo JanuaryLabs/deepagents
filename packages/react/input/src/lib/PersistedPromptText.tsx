@@ -124,7 +124,9 @@ function SkillReference({
   return (
     <span
       data-skill-id={skillId}
-      data-skill-name={skillId ? undefined : name}
+      data-skill-name={
+        skillId !== undefined && skillId !== '' ? undefined : name
+      }
       data-persisted-source={source}
       title={title}
       className="text-primary inline-flex items-baseline gap-1"

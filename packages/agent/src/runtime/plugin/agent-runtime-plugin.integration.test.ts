@@ -735,8 +735,8 @@ test('host.sandbox attaches the configured root sandbox before the conversation 
 });
 
 test('each initialization creates an independent host with its own plugin resources', async () => {
-  const gate = Promise.withResolvers<void>();
-  const connected = Promise.withResolvers<void>();
+  const gate: PromiseWithResolvers<void> = Promise.withResolvers();
+  const connected: PromiseWithResolvers<void> = Promise.withResolvers();
   const events: string[] = [];
   const asynchronous = plugin('async', () => ({
     async initialize() {

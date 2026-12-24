@@ -140,7 +140,7 @@ function stubClipboard(stack: DisposableStack) {
       },
     },
   });
-  stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
+  stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
   return copied;
 }
 

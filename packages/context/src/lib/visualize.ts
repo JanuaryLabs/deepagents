@@ -29,7 +29,7 @@ export function visualizeGraph(data: GraphData): string {
   }
 
   for (const branch of data.branches) {
-    if (branch.headMessageId) {
+    if (branch.headMessageId !== null && branch.headMessageId !== '') {
       const heads = branchHeads.get(branch.headMessageId) ?? [];
       heads.push(branch.isActive ? `${branch.name} *` : branch.name);
       branchHeads.set(branch.headMessageId, heads);

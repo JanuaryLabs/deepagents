@@ -267,7 +267,6 @@ void suite.each(storages, ({ name, open }) =>
 
       await recordingWarnings(conversation.chatId, async (warnings) => {
         await using _worker = await runtime.work();
-        void _worker;
         const ask = await runtime.enqueue(
           conversation,
           userTurn(crypto.randomUUID(), 'send it'),
@@ -282,7 +281,7 @@ void suite.each(storages, ({ name, open }) =>
         const paused: UIMessage | undefined = (
           await runtime.observe(conversation).engine.getMessages()
         ).at(-1);
-        assert.ok(paused?.role === 'assistant');
+        assert.strictEqual(paused?.role, 'assistant');
         const continuation = await runtime.enqueue(conversation, {
           message: {
             ...paused,
@@ -361,7 +360,6 @@ void suite.each(storages, ({ name, open }) =>
 
       await recordingWarnings(conversation.chatId, async (warnings) => {
         await using _worker = await runtime.work();
-        void _worker;
         const crashed = await runtime.enqueue(
           conversation,
           userTurn(crypto.randomUUID(), 'crash'),

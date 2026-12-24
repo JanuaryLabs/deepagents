@@ -46,7 +46,10 @@ function renderHtml(data: RunEndData): string {
           const s = c.scores[name];
           const score = s?.score ?? 0;
           const cls = score >= data.threshold ? 'pass' : 'fail';
-          const reason = s?.reason ? ` title="${esc(s.reason)}"` : '';
+          const reason =
+            s?.reason !== undefined && s.reason !== ''
+              ? ` title="${esc(s.reason)}"`
+              : '';
           return `<td class="${cls}"${reason}>${score.toFixed(3)}</td>`;
         })
         .join('');

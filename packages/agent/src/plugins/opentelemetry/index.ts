@@ -184,7 +184,7 @@ function turnTelemetry(
       if (
         typeof value !== 'function' ||
         typeof key !== 'string' ||
-        !/^(experimental_)?on[A-Z]/.test(key)
+        !/^(?:experimental_)?on[A-Z]/.test(key)
       )
         return value;
       return (event: unknown) =>

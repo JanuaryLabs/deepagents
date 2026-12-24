@@ -46,7 +46,7 @@ export function createBinaryBridges(
       // Validate args against pattern if specified
       if (allowedArgs) {
         const invalidArg = args.find((arg) => !allowedArgs.test(arg));
-        if (invalidArg) {
+        if (invalidArg !== undefined && invalidArg !== '') {
           return {
             stdout: '',
             stderr: `${name}: argument '${invalidArg}' not allowed by security policy`,

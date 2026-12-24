@@ -163,8 +163,8 @@ describe('RunStore', () => {
     // Capping the page count stands in for a full disk: SQLite ends the
     // transaction itself when a write cannot get another page.
     const pageCount = db.prepare('PRAGMA page_count').get()?.['page_count'];
-    assert.ok(typeof pageCount === 'number');
-    db.exec(`PRAGMA max_page_count = ${pageCount}`);
+    assert.strictEqual(typeof pageCount, 'number');
+    db.exec(`PRAGMA max_page_count = ${Number(pageCount)}`);
 
     assert.throws(
       () => store.saveCases([{ ...oversized, output: 'x'.repeat(200_000) }]),
@@ -287,8 +287,11 @@ describe('RunStore', () => {
 
     const run = store.getRun(runId)!;
     assert.strictEqual(run.status, 'completed');
-    assert.ok(run.finished_at !== null, 'finished_at should be set');
-    assert.ok(run.finished_at! >= run.started_at, 'finished_at >= started_at');
+    assert.notStrictEqual(run.finished_at, null, 'finished_at should be set');
+    assert.ok(
+      Number(run.finished_at) >= run.started_at,
+      'finished_at >= started_at',
+    );
     assert.deepStrictEqual(run.summary, summary);
   });
 

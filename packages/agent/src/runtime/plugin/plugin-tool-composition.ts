@@ -13,7 +13,7 @@ export class PluginToolComposition {
   add(plugin: string, tools: ZukhrufToolSet): void {
     for (const [name, tool] of Object.entries(tools)) {
       const owner = this.#owners.get(name);
-      if (owner) {
+      if (owner !== undefined && owner !== '') {
         throw new Error(
           `AgentRuntime: plugin tool "${name}" from "${plugin}" conflicts with ${owner}`,
         );
@@ -28,7 +28,7 @@ export class PluginToolComposition {
       if (!declaration.tools) continue;
       for (const name of Object.keys(declaration.tools)) {
         const owner = this.#owners.get(name);
-        if (owner) {
+        if (owner !== undefined && owner !== '') {
           throw new Error(
             `AgentRuntime: tool "${name}" on agent "${declaration.name}" conflicts with ${owner}`,
           );

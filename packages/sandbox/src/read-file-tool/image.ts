@@ -17,7 +17,9 @@ export const imageFileFormat = {
       data: input.bytes,
       topLevelType: 'image',
     });
-    return mediaType && supportedImageMediaTypes.has(mediaType)
+    return mediaType !== undefined &&
+      mediaType !== '' &&
+      supportedImageMediaTypes.has(mediaType)
       ? attachment(input, {
           label: 'Image',
           maxBytes: IMAGE_MAX_BYTES,

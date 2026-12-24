@@ -88,7 +88,10 @@ export function validateAnswer(answer: ChoiceAnswer): string | null {
       return 'Pick at least one option or add your own answer.';
     }
   } else {
-    if (!answer.selected && !answer.isOther) {
+    if (
+      (answer.selected === null || answer.selected === '') &&
+      !answer.isOther
+    ) {
       return 'Select an option or add your own answer.';
     }
     if (answer.isOther && !answer.customText.trim()) {
@@ -141,7 +144,8 @@ export function buildBaseOutputAnswer(
 
   if (answer.multiSelect) {
     const choices = answer.selectedMulti.map(normalizedChoice);
-    if (freeText) choices.push({ label: 'Other', value: freeText });
+    if (freeText !== undefined && freeText !== '')
+      choices.push({ label: 'Other', value: freeText });
     return {
       type: 'choice',
       question: question.question,

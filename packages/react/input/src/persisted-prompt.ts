@@ -64,7 +64,7 @@ type PromptLink = {
 
 const CODE_PATTERN = /```([^\r\n`]*)\r?\n?([\s\S]*?)```|`([^`\r\n]+)`/g;
 const STANDALONE_SKILL_PATTERN =
-  /\$(?:\[[^\]\r\n]+\]|[A-Za-z][\w-]*(?::[A-Za-z][\w-]*)?)/g;
+  /\$(?:\[[^\]\r\n]+\]|[A-Z][\w-]*(?::[A-Z][\w-]*)?)/gi;
 const SKILL_HREF_PREFIX = 'skill://';
 const MENTION_HREF_PREFIX = 'mention://';
 

@@ -73,7 +73,7 @@ function createHost(runtime: AgentHost, ...projections: HttpProjection[]) {
   const app = new Hono<HttpEnv>();
   app.use(`${ZUKHRUF_MOUNT_PATH}/*`, (context, next) => {
     const userId = context.req.header(USER_HEADER);
-    if (userId) context.set('userId', userId);
+    if (userId !== undefined && userId !== '') context.set('userId', userId);
     return next();
   });
   app.route(ZUKHRUF_MOUNT_PATH, http(runtime, ...projections));
@@ -245,8 +245,8 @@ test('fileTelemetry() composes plugin integrations with agent policy and serves 
         })
         .parse(JSON.parse(line)),
     );
-  assert(persistedSpans.length > 0);
-  assert(
+  assert.ok(persistedSpans.length > 0);
+  assert.ok(
     persistedSpans.every(
       ({ trace_id, span_id, start_time, kind, status, attributes }) =>
         /^[0-9a-f]{32}$/.test(trace_id) &&
@@ -335,8 +335,8 @@ test('fileTelemetry() composes plugin integrations with agent policy and serves 
   assert.equal(trace.spans[1].parentId, trace.spans[0].id);
   assert.equal(trace.spans[2].parentId, trace.spans[1].id);
   assert.equal(trace.spans[3].parentId, trace.spans[0].id);
-  assert(trace.spans.every((span) => span.input === undefined));
-  assert(trace.spans.some((span) => span.output !== undefined));
+  assert.ok(trace.spans.every((span) => span.input === undefined));
+  assert.ok(trace.spans.some((span) => span.output !== undefined));
 
   const failedTurn = await runtime.enqueue(conversation, {
     message: {
@@ -358,7 +358,7 @@ test('fileTelemetry() composes plugin integrations with agent policy and serves 
   const failedTrace = failedTraces.find(
     ({ streamId }) => streamId === failedTurn.id,
   );
-  assert(failedTrace);
+  assert.ok(failedTrace);
   assert.equal(failedTrace.status, 'failed');
   const failedDetail = z
     .looseObject({
@@ -471,7 +471,7 @@ test('fileTelemetry() preserves cancellation and recording policy in exported tr
     trigger: 'submit-message',
   });
   // Cancel the real turn after AI SDK telemetry has started.
-  await waitFor(() => assert(started), { signal: t.signal });
+  await waitFor(() => assert.ok(started), { signal: t.signal });
   await runtime.observe(conversation).cancel(turn.id);
   await turnsSettled(storage, conversation, t.signal);
 
@@ -482,18 +482,18 @@ test('fileTelemetry() preserves cancellation and recording policy in exported tr
       trace = (await reader.list(conversation)).find(
         ({ streamId }) => streamId === turn.id,
       );
-      assert(trace);
+      assert.ok(trace);
     },
     { signal: t.signal },
   );
-  assert(trace);
+  assert.ok(trace);
   assert.equal(trace.status, 'cancelled');
   assert.deepEqual(trace.recording, {
     inputs: 'recorded',
     outputs: 'recorded',
   });
   const detail = await reader.get(conversation, trace.id);
-  assert(detail?.spans.some(({ status }) => status === 'cancelled'));
+  assert.ok(detail?.spans.some(({ status }) => status === 'cancelled'));
   await worker[Symbol.asyncDispose]();
 });
 
@@ -535,7 +535,7 @@ test('FileTraceAdapter treats an AI operation under an external OTel parent as t
     chatId: 'chat-1',
     userId: 'user-1',
   });
-  assert(trace);
+  assert.ok(trace);
   assert.equal(trace.status, 'completed');
   assert.equal(trace.endedAt, '2026-01-01T00:00:01.000000000Z');
   assert.equal(trace.finishReason, 'stop');

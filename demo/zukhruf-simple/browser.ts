@@ -46,7 +46,7 @@ const gateway = await startSupergateway({
 });
 for (const { url } of gateway.servers) console.log(`Browser MCP: ${url}`);
 
-const stopped = Promise.withResolvers<void>();
+const stopped: PromiseWithResolvers<void> = Promise.withResolvers();
 process.once('SIGINT', () => stopped.resolve());
 process.once('SIGTERM', () => stopped.resolve());
 await stopped.promise;

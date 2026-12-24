@@ -40,7 +40,7 @@ export function elementsFragment(
     [
       '  <element>',
       `    <name>${descriptor.name}</name>`,
-      ...(descriptor.description
+      ...(descriptor.description !== undefined && descriptor.description !== ''
         ? [`    <description>${descriptor.description}</description>`]
         : []),
       `    <allowed-attributes>${descriptor.allowedAttributes.join(', ')}</allowed-attributes>`,

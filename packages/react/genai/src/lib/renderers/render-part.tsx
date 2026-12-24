@@ -22,11 +22,12 @@ function ToolApproval({ part }: { part: ToolUIPart }) {
     >
       <div className="space-y-1">
         <p className="text-sm font-medium">{name}</p>
-        {part.approval.requestReason && (
-          <p className="text-muted-foreground text-sm">
-            {part.approval.requestReason}
-          </p>
-        )}
+        {part.approval.requestReason !== undefined &&
+          part.approval.requestReason !== '' && (
+            <p className="text-muted-foreground text-sm">
+              {part.approval.requestReason}
+            </p>
+          )}
       </div>
       <div className="flex justify-end gap-2">
         <Button

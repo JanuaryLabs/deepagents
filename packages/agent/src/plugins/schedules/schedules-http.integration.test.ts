@@ -148,7 +148,7 @@ async function harness(options: { withSchedules?: boolean } = {}) {
   const app = new Hono<HttpEnv>();
   app.use(`${MOUNT}/*`, (context, next) => {
     const userId = context.req.header(USER_HEADER);
-    if (userId) context.set('userId', userId);
+    if (userId !== undefined && userId !== '') context.set('userId', userId);
     return next();
   });
   app.route(
@@ -175,7 +175,8 @@ function request(
   const headers = new Headers(rest.headers);
   headers.set(USER_HEADER, user);
   if (rest.body) headers.set('content-type', 'application/json');
-  if (idempotencyKey) headers.set('idempotency-key', idempotencyKey);
+  if (idempotencyKey !== undefined && idempotencyKey !== '')
+    headers.set('idempotency-key', idempotencyKey);
   return app.request(path, { ...rest, headers });
 }
 
@@ -561,7 +562,7 @@ test('Run now carries scheduled provenance into its own fresh conversation', asy
   });
   const [queued] = queue.turns;
   assert.equal(queued.chatId, run.id, 'fresh runs own a conversation per run');
-  assert(queued.kind === 'message');
+  assert.strictEqual(queued.kind, 'message');
   assert.deepEqual(queued.message.metadata, {
     zukhruf: {
       origin: 'scheduled-task',

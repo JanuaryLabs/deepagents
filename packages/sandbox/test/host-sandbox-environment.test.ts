@@ -41,7 +41,10 @@ async function runInOwnProcess(t: TestContext, script: string[]) {
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
   const stderr: string[] = [];
-  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk.toString()));
+  child.stderr.on(
+    'data',
+    (chunk: Buffer) => void stderr.push(chunk.toString()),
+  );
   try {
     const [code] = await once(child, 'exit', { signal: t.signal });
     return { code, stderr: stderr.join('') };
@@ -166,11 +169,11 @@ void describe.each(
 
           await held.writeTextFile({ path: 'shared.txt', content: 'one' });
 
-          assert.equal(
+          assert.strictEqual(
             await alsoHeld.readTextFile({ path: 'shared.txt' }),
             'one',
           );
-          assert.equal(
+          assert.strictEqual(
             alsoHeld.defaultWorkingDirectory,
             held.defaultWorkingDirectory,
           );
@@ -212,7 +215,10 @@ void describe.each(
 
           await environment.delete(chat('c'));
 
-          assert.equal(existsSync(sandbox.defaultWorkingDirectory), false);
+          assert.strictEqual(
+            existsSync(sandbox.defaultWorkingDirectory),
+            false,
+          );
         });
 
         it('closes once, rejects its operations with an error that names the chat, and keeps the folder', async () => {
@@ -230,7 +236,7 @@ void describe.each(
               message: 'The sandbox handle of chat "c" is closed.',
             },
           );
-          assert.equal(
+          assert.strictEqual(
             existsSync(`${sandbox.defaultWorkingDirectory}/kept.txt`),
             true,
           );
@@ -418,7 +424,7 @@ void describe.each(
             `${sandbox.defaultWorkingDirectory}/host.txt`,
             'host',
           );
-          assert.equal(
+          assert.strictEqual(
             await sandbox.readTextFile({ path: 'host.txt' }),
             'host',
           );
@@ -471,7 +477,7 @@ void describe.each(
             `await using sandbox = await environment.open({ chatId: 'c', userId: 'user-1' });`,
             `await sandbox.run({ command: 'true' });`,
           ]);
-          assert.equal(code, 0, stderr);
+          assert.strictEqual(code, 0, stderr);
         });
 
         it('ends the processes a command starts when the command exits', async () => {
@@ -499,7 +505,7 @@ void describe.each(
             environmentIn(missingRoot).resume(chat('c')),
             SandboxNotFoundError,
           );
-          assert.equal(existsSync(missingRoot), false);
+          assert.strictEqual(existsSync(missingRoot), false);
 
           const environment = environmentIn(root.path);
           await assert.rejects(
@@ -540,7 +546,10 @@ void describe.each(
               afterDelete: every('SandboxNotFoundError'),
             },
           );
-          assert.equal(await reopened.readTextFile({ path: 'note.txt' }), null);
+          assert.strictEqual(
+            await reopened.readTextFile({ path: 'note.txt' }),
+            null,
+          );
         });
 
         it("runs readiness on resume, and a failed readiness rejects the resume and keeps the chat's folder", async () => {
@@ -667,7 +676,7 @@ void describe(
           Promise.resolve(sandbox.writeTextFile({ path, content: 'x' })),
           HostSandboxError,
         );
-        assert.equal(
+        assert.strictEqual(
           existsSync(`${sandbox.defaultWorkingDirectory}/${path}`),
           false,
         );
@@ -693,7 +702,7 @@ import { srt } from '@deepagents/sandbox/srt';`,
         `  { whileOpen: 'number', afterLastClose: undefined, exitCode: 0, nextProxy: 'number' },`,
         `);`,
       ]);
-      assert.equal(code, 0, stderr);
+      assert.strictEqual(code, 0, stderr);
     });
 
     // SRT's configuration belongs to the whole process, so the change would refuse the commands of the other tests: the steps run in a process of their own.
@@ -715,7 +724,7 @@ import { srt } from '@deepagents/sandbox/srt';`,
         `}`,
         `assert.equal((await sandbox.run({ command: 'true' })).exitCode, 0);`,
       ]);
-      assert.equal(code, 0, stderr);
+      assert.strictEqual(code, 0, stderr);
     });
   },
 );

@@ -169,7 +169,7 @@ async function serve(
   const app = new Hono<HttpEnv>();
   app.use(`${MOUNT}/*`, (context, next) => {
     const userId = context.req.header(USER_HEADER);
-    if (userId) context.set('userId', userId);
+    if (userId !== undefined && userId !== '') context.set('userId', userId);
     return next();
   });
   app.route(MOUNT, http(host, ...projections));

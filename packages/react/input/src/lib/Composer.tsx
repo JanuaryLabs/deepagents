@@ -1041,7 +1041,11 @@ function ComposerRootInner({
 
   function rejectInvalidSubmission(event: ComposerSubmission) {
     const validationError = validateSubmissionRef.current?.(event);
-    if (!validationError) {
+    if (
+      validationError === undefined ||
+      validationError === null ||
+      validationError === ''
+    ) {
       return false;
     }
     setComposer((state) => ({
@@ -1080,7 +1084,7 @@ function ComposerRootInner({
     const unknownSlash = shouldQueue
       ? null
       : unknownSlashCommand(current.text, slashCommands, commandTriggers);
-    if (unknownSlash) {
+    if (unknownSlash !== null && unknownSlash !== '') {
       setComposer((state) => ({
         ...state,
         error: unknownCommandMessage({ name: unknownSlash }),
@@ -1963,7 +1967,7 @@ function ComposerEditor({
 
 function ComposerError({ className, ...props }: ComposerErrorProps) {
   const { state } = useComposerContext('Composer.Error');
-  if (!state.error) {
+  if (state.error === null || state.error === '') {
     return null;
   }
   return (

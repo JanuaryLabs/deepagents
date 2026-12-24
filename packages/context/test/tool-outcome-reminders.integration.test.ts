@@ -90,7 +90,7 @@ async function storedToolOutput(
     .filter(isToolUIPart)
     .filter((part) => part.state === 'output-available')
     .map((part) => part.output);
-  assert.equal(outputs.length, 1, 'expected exactly one tool output');
+  assert.strictEqual(outputs.length, 1, 'expected exactly one tool output');
   const [output] = outputs;
   assert.ok(isRecord(output), 'expected the tool output to be an object');
   return output;

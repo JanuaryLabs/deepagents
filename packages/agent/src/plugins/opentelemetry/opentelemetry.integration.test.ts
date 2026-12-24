@@ -218,8 +218,8 @@ test("openTelemetry() sends one real turn's spans to the host's exporter with us
   );
 
   const spans = exporter.getFinishedSpans();
-  assert(spans.length > 0);
-  assert(
+  assert.ok(spans.length > 0);
+  assert.ok(
     spans.every(
       ({ attributes }) =>
         attributes[ATTR_SESSION_ID] === conversation.chatId &&
@@ -234,7 +234,7 @@ test("openTelemetry() sends one real turn's spans to the host's exporter with us
     new Set(spans.map(({ attributes }) => attributes['deepagents.span.type'])),
     new Set(['operation', 'step', 'languageModel', 'tool']),
   );
-  assert(
+  assert.ok(
     spans.some(
       ({ attributes }) =>
         attributes['gen_ai.usage.input_tokens'] === 10 &&
@@ -273,17 +273,17 @@ test("openTelemetry({ content: 'never' }) leaves prompts, tool input and output,
   );
 
   const spans = exporter.getFinishedSpans();
-  assert(
+  assert.ok(
     spans.some(
       ({ attributes }) => attributes['deepagents.stream.id'] === turn.id,
     ),
   );
-  assert(
+  assert.ok(
     spans.some(
       ({ attributes }) => attributes['gen_ai.usage.input_tokens'] === 10,
     ),
   );
-  assert(
+  assert.ok(
     spans.every(
       ({ attributes }) =>
         attributes['deepagents.record.inputs'] === false &&
@@ -370,8 +370,8 @@ test("openTelemetry({ errorMessages: 'omit' }) keeps a failed call's error statu
   const failed = spans.filter(
     ({ status }) => status.code === SpanStatusCode.ERROR,
   );
-  assert(failed.length > 0);
-  assert(
+  assert.ok(failed.length > 0);
+  assert.ok(
     failed.some(({ events }) =>
       events.some(
         ({ name, attributes }) =>

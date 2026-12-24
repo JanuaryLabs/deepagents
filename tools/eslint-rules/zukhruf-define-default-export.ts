@@ -75,7 +75,7 @@ const rule: Rule.RuleModule = {
       'Program:exit'() {
         const defines = calls.flatMap((node) => {
           const name = defineName(node);
-          return name ? [{ node, name }] : [];
+          return name !== undefined && name !== '' ? [{ node, name }] : [];
         });
         for (const [index, { node, name }] of defines.entries()) {
           if (index > 0) {

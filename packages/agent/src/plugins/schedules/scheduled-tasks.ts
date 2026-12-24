@@ -661,7 +661,8 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       }
       const row = await this.#taskRow(database, task.id, task.ownerId, true);
       if (!row) throw new Error(`Scheduled Task "${task.id}" was not found`);
-      if (row.next_wake_id) await this.#cancelJob(database, row.next_wake_id);
+      if (row.next_wake_id !== null && row.next_wake_id !== '')
+        await this.#cancelJob(database, row.next_wake_id);
       const now = Date.now();
       const { rows } = await database.executeSql(
         `UPDATE zukhruf_scheduled_tasks
@@ -791,7 +792,8 @@ export class ScheduledTasks<ExecutionConfig extends object> {
           );
         }
       }
-      if (row.next_wake_id) await this.#cancelJob(database, row.next_wake_id);
+      if (row.next_wake_id !== null && row.next_wake_id !== '')
+        await this.#cancelJob(database, row.next_wake_id);
       const { rows } = await database.executeSql(
         `UPDATE zukhruf_scheduled_tasks
             SET name = $1, prompt = $2, recurrence = $3, timezone = $4,
@@ -882,7 +884,8 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       if (task.status === 'archived') return task;
       const row = await this.#taskRow(database, task.id, task.ownerId, true);
       if (!row) throw new Error(`Scheduled Task "${task.id}" was not found`);
-      if (row.next_wake_id) await this.#cancelJob(database, row.next_wake_id);
+      if (row.next_wake_id !== null && row.next_wake_id !== '')
+        await this.#cancelJob(database, row.next_wake_id);
       const now = Date.now();
       const { rows } = await database.executeSql(
         `UPDATE zukhruf_scheduled_tasks
@@ -926,7 +929,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
         );
       }
       const jobs = runs.flatMap(({ dispatch_job_id, reconciliation_job_id }) =>
-        reconciliation_job_id
+        reconciliation_job_id !== null && reconciliation_job_id !== ''
           ? [dispatch_job_id, reconciliation_job_id]
           : [dispatch_job_id],
       );
@@ -961,7 +964,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
         return this.#finishCancelled(database, current);
       });
     }
-    if (!run.externalExecutionId) {
+    if (run.externalExecutionId === null || run.externalExecutionId === '') {
       throw new ScheduledTasksError(
         'conflict',
         'run',
@@ -984,7 +987,10 @@ export class ScheduledTasks<ExecutionConfig extends object> {
         true,
       );
       if (!row) throw new Error(`Scheduled Run "${current.id}" was not found`);
-      if (row.reconciliation_job_id) {
+      if (
+        row.reconciliation_job_id !== null &&
+        row.reconciliation_job_id !== ''
+      ) {
         await this.#cancelJob(database, row.reconciliation_job_id);
       }
       return this.#finishCancelled(database, current);
@@ -1218,7 +1224,8 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       !row ||
       row.status !== 'running' ||
       row.reconciliation_job_id !== job.id ||
-      !row.external_execution_id
+      row.external_execution_id === null ||
+      row.external_execution_id === ''
     ) {
       return;
     }
@@ -1383,7 +1390,8 @@ export class ScheduledTasks<ExecutionConfig extends object> {
 
   async #sendNow(database: Db, data: ScheduledJob): Promise<string> {
     const id = await this.#boss.send(this.#queue, data, { db: database });
-    if (!id) throw new Error('pg-boss did not persist Scheduled Tasks job');
+    if (id === null || id === '')
+      throw new Error('pg-boss did not persist Scheduled Tasks job');
     return id;
   }
 
@@ -1398,7 +1406,8 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       { db: database },
       new Date(runAt),
     );
-    if (!id) throw new Error('pg-boss did not persist Scheduled Tasks job');
+    if (id === null || id === '')
+      throw new Error('pg-boss did not persist Scheduled Tasks job');
     return id;
   }
 

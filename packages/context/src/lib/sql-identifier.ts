@@ -4,7 +4,7 @@
  * queries.
  */
 export function assertSqlIdentifier(value: string, label: string): void {
-  if (!/^[a-zA-Z_]\w*$/.test(value)) {
+  if (!/^[a-z_]\w*$/i.test(value)) {
     throw new Error(`Invalid ${label} name: "${value}"`);
   }
 }

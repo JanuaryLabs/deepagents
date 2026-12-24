@@ -517,7 +517,7 @@ describe('the running status at the chat and message grain (#6453)', () => {
   });
 
   it('useAgentStatus gives running while submitted and streaming, and not when ready or error', async () => {
-    const firstEnds = Promise.withResolvers<void>();
+    const firstEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     let turns = 0;
     const encoder = new TextEncoder();
     const streams = http.get(`${zukhrufApi}/:sessionId/stream`, () => {
@@ -555,7 +555,7 @@ describe('the running status at the chat and message grain (#6453)', () => {
         { headers: sse },
       );
     });
-    const firstAdmitted = Promise.withResolvers<void>();
+    const firstAdmitted: PromiseWithResolvers<void> = Promise.withResolvers();
     const accept = http.post<{ sessionId: string }>(
       `${zukhrufApi}/:sessionId`,
       async ({ params }) => {

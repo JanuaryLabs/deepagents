@@ -118,9 +118,9 @@ test('the same port reader reads the Claude Code adapter this package ships', as
 /** Never called: each line must fail to compile, and the typecheck target proves it. */
 export function claimsTheTypeCheckerProves(user: UserStep, system: SystemStep) {
   // @ts-expect-error a store needs its root; the package never finds one in HOME
-  void new ClaudeCodeStore({});
+  new ClaudeCodeStore({});
   // @ts-expect-error a store needs its root; the package never finds one in HOME
-  void new CodexStore({});
+  new CodexStore({});
 
   // @ts-expect-error a Claude Code adapter cannot be handed a Codex thread
   void new ClaudeCodeAdapter().read(new CodexThread('t-1', []));

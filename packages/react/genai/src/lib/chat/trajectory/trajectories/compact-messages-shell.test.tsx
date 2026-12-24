@@ -744,7 +744,7 @@ describe('CompactMessages text citations (#5951)', () => {
         },
       },
     });
-    stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
 
     const first = 'Apixaban needs no change in mild impairment.';
     const text = `${first} <no-source passage="S1" reason="a > b" /> <passage-cite passage="p1">See the label</passage-cite> and \`<keep-this x="1" />\` stays.`;
@@ -813,7 +813,7 @@ describe('CompactMessages text citations (#5951)', () => {
         },
       },
     });
-    stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
 
     const first = 'Apixaban needs no change in mild impairment.';
     const text = `${first} Use Cockcroft-Gault CrCl for dosing.`;
@@ -949,7 +949,7 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
         },
       },
     });
-    stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
     render(
       <ClockProvider clock={createClock()}>
         <CompactMessages.Root messages={[answer]} elements={elements}>
@@ -1033,7 +1033,7 @@ describe('CompactMessages copy the browser refuses (#6473)', () => {
           ),
       },
     });
-    stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
     const answer = makeAssistantMessage('The paint dries in an hour.');
     render(
       <ClockProvider clock={createClock()}>
@@ -1064,7 +1064,7 @@ describe('CompactMessages copy the browser refuses (#6473)', () => {
     expect(
       await toasts().findByText('Couldn’t copy to clipboard'),
     ).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
     expect({
       copy: screen.queryByRole('button', { name: 'Copy message' }) !== null,
       copied: screen.queryByRole('button', { name: 'Copied' }),
@@ -1079,7 +1079,7 @@ describe('CompactMessages copy the browser refuses (#6473)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
     await toasts().findByText('Couldn’t copy to clipboard');
     await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
 
     expect(document.querySelectorAll('[data-slot="toast"]')).toHaveLength(1);
   });

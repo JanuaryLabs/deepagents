@@ -242,7 +242,6 @@ test("a worker that created the chat's container shuts down while another worker
       await using creator = await worker('hostname');
       {
         await using working = await creator.work();
-        void working;
         await bashOutput(
           await creator.enqueue(conversation, userTurn('turn-1', 'first')),
         );
@@ -367,7 +366,7 @@ test('a caller whose check of the removed container ends after another caller cl
       open: async (chat) => {
         const sandbox = await environment.open(chat);
         const removable = !containerRemoved;
-        const released = Promise.withResolvers<void>();
+        const released: PromiseWithResolvers<void> = Promise.withResolvers();
         const { resume, close } = sandbox;
         let checks = 0;
         const closed = async () => {

@@ -132,7 +132,11 @@ export function toolCallFacts(
       const base = {
         trajectoryId,
         stepId: step.step_id,
-        ...(step.timestamp ? { timestamp: step.timestamp } : {}),
+        ...(step.timestamp !== undefined &&
+        step.timestamp !== null &&
+        step.timestamp !== ''
+          ? { timestamp: step.timestamp }
+          : {}),
         toolCallId: call.tool_call_id,
         tool: call.function_name,
         arguments: call.arguments,
@@ -144,7 +148,9 @@ export function toolCallFacts(
         ...base,
         result: resultText(result.content),
         isError,
-        ...(timestamp ? { resultTimestamp: timestamp } : {}),
+        ...(timestamp !== undefined && timestamp !== ''
+          ? { resultTimestamp: timestamp }
+          : {}),
       };
     },
   );

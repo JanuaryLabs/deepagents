@@ -843,7 +843,8 @@ describe('steer reminders integration (chat flow)', () => {
     const synth = messageOf(chain[2]);
     assert.ok(isSyntheticReminderMessage(synth));
     const synthText = textOf(synth);
-    assert.ok(synthText.includes('FIRST') && synthText.includes('SECOND'));
+    assert.ok(synthText.includes('FIRST'));
+    assert.ok(synthText.includes('SECOND'));
 
     // No two consecutive user messages once converted for the model.
     const storedUi = chain
@@ -937,7 +938,8 @@ describe('steer reminders integration (chat flow)', () => {
 
     // The chain's first user message is the real one, never the synthetic steer.
     const first = chain.find((e) => e.name === 'user');
-    assert.ok(first && textOf(messageOf(first)).includes('first real message'));
+    assert.ok(first);
+    assert.ok(textOf(messageOf(first)).includes('first real message'));
     assert.ok(!(first && isSyntheticReminderMessage(messageOf(first))));
   });
 

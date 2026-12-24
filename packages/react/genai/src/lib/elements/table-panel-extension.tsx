@@ -250,8 +250,8 @@ function createTablePanelNode(
   const title = directive && directiveAttribute(directive, 'title');
   const description = directive && directiveAttribute(directive, 'description');
   const hProperties = {
-    ...(title ? { title } : {}),
-    ...(description ? { description } : {}),
+    ...(title !== undefined && title !== '' ? { title } : {}),
+    ...(description !== undefined && description !== '' ? { description } : {}),
   };
 
   return {
@@ -397,8 +397,10 @@ function MarkdownTablePanel({
         <TablePanel.Header className={cn(!hasMetadata && 'justify-end')}>
           {hasMetadata && (
             <TablePanel.Heading>
-              {title && <TablePanel.Title>{title}</TablePanel.Title>}
-              {description && (
+              {title !== undefined && title !== '' && (
+                <TablePanel.Title>{title}</TablePanel.Title>
+              )}
+              {description !== undefined && description !== '' && (
                 <TablePanel.Description className={cn(title && 'mt-1')}>
                   {description}
                 </TablePanel.Description>

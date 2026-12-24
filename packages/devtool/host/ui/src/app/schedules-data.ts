@@ -73,20 +73,22 @@ export interface ScheduleDefinitionInput {
 export function useScheduledTasks(href: string | undefined) {
   return useQuery({
     queryKey: ['schedules', 'tasks', href],
-    queryFn: href
-      ? ({ signal }) =>
-          read(`${href}/tasks`, { signal }, z.array(scheduledTaskSchema))
-      : skipToken,
+    queryFn:
+      href !== undefined && href !== ''
+        ? ({ signal }) =>
+            read(`${href}/tasks`, { signal }, z.array(scheduledTaskSchema))
+        : skipToken,
   });
 }
 
 export function usePendingReview(href: string | undefined) {
   return useQuery({
     queryKey: ['schedules', 'inbox', href],
-    queryFn: href
-      ? ({ signal }) =>
-          read(`${href}/runs/inbox`, { signal }, z.array(scheduledRunSchema))
-      : skipToken,
+    queryFn:
+      href !== undefined && href !== ''
+        ? ({ signal }) =>
+            read(`${href}/runs/inbox`, { signal }, z.array(scheduledRunSchema))
+        : skipToken,
   });
 }
 
@@ -94,7 +96,7 @@ export function useTaskRuns(href: string | undefined, taskId?: string) {
   return useQuery({
     queryKey: ['schedules', 'task-runs', href, taskId],
     queryFn:
-      href && taskId
+      href !== undefined && href !== '' && taskId !== undefined && taskId !== ''
         ? ({ signal }) =>
             read(
               `${href}/tasks/${taskId}/runs`,
@@ -109,7 +111,7 @@ export function useScheduledRun(href: string | undefined, runId?: string) {
   return useQuery({
     queryKey: ['schedules', 'run', href, runId],
     queryFn:
-      href && runId
+      href !== undefined && href !== '' && runId !== undefined && runId !== ''
         ? ({ signal }) =>
             read(`${href}/runs/${runId}`, { signal }, scheduledRunSchema)
         : skipToken,
@@ -146,7 +148,8 @@ export type ScheduleMutation = UseMutationResult<
 export function useScheduleCommand(href: string | undefined): ScheduleMutation {
   return useMutation({
     mutationFn: async (command: ScheduleCommand) => {
-      if (!href) throw new Error('Scheduled tasks are unavailable');
+      if (href === undefined || href === '')
+        throw new Error('Scheduled tasks are unavailable');
       return send(href, command);
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['schedules'] }),
@@ -227,7 +230,7 @@ interface RequestOptions {
 async function request(url: string, options: RequestOptions) {
   const headers = new Headers();
   if (options.body) headers.set('content-type', 'application/json');
-  if (options.idempotencyKey) {
+  if (options.idempotencyKey !== undefined && options.idempotencyKey !== '') {
     headers.set('idempotency-key', options.idempotencyKey);
   }
   const response = await fetch(url, {

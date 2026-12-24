@@ -57,9 +57,10 @@ export class AgentStatusProjector {
     const head = messages.at(-1);
     const streamId =
       thread.lastTurnId ?? (head?.role === 'assistant' ? head.id : undefined);
-    const stream = streamId
-      ? await this.#streams.store.getStream(streamId)
-      : undefined;
+    const stream =
+      streamId !== undefined && streamId !== ''
+        ? await this.#streams.store.getStream(streamId)
+        : undefined;
     const scheduledTurn = await this.#queue.getCurrentTurn(thread.conversation);
     const scheduledStream = scheduledTurn
       ? await this.#streams.store.getStream(scheduledTurn.streamId)

@@ -149,7 +149,7 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
 
   async function cancel(owner: string) {
     const ended = await store.takeSignIn(PROVIDER, owner);
-    if (ended) polls.get(ended)?.abort();
+    if (ended !== undefined && ended !== '') polls.get(ended)?.abort();
   }
 
   async function waitForSignIn(
@@ -258,7 +258,7 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
 
   async function disconnect(owner: string): Promise<CodexConnectionState> {
     const ended = await store.disconnect(PROVIDER, owner);
-    if (ended) polls.get(ended)?.abort();
+    if (ended !== undefined && ended !== '') polls.get(ended)?.abort();
     return publish(owner);
   }
 
@@ -309,7 +309,7 @@ function codexAuth(tokens: ChatGPTTokens): CodexAuth {
     tokens.accountId ??
     deriveAccountId(tokens.idToken) ??
     deriveAccountId(tokens.accessToken);
-  if (!accountId) {
+  if (accountId === undefined || accountId === '') {
     throw new CodexAuthError(
       'missing-account-id',
       'The ChatGPT connection has no account identifier. Connect the account again.',

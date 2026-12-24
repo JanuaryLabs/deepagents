@@ -132,7 +132,9 @@ function normalizeObject(
 ): Record<string, unknown> {
   const typeName = prototypeConstructorName(value);
   const entries: [string, unknown][] =
-    typeName && typeName !== 'Object' ? [['$type', typeName]] : [];
+    typeName !== undefined && typeName !== '' && typeName !== 'Object'
+      ? [['$type', typeName]]
+      : [];
 
   for (const key of Reflect.ownKeys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);

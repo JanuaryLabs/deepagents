@@ -359,13 +359,14 @@ function toRunView(
     target,
     status: run.status,
     reviewStatus: run.reviewStatus,
-    conversation: run.externalExecutionId
-      ? {
-          chatId:
-            target.kind === 'existing-conversation' ? target.chatId : run.id,
-          turnId: run.externalExecutionId,
-        }
-      : null,
+    conversation:
+      run.externalExecutionId !== null && run.externalExecutionId !== ''
+        ? {
+            chatId:
+              target.kind === 'existing-conversation' ? target.chatId : run.id,
+            turnId: run.externalExecutionId,
+          }
+        : null,
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     error: run.error,

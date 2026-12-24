@@ -416,7 +416,7 @@ describe('DockerSandboxEnvironment', () => {
       connections++;
       connection.destroy();
     });
-    await new Promise<void>((resolve) => engine.listen(socket, resolve));
+    await new Promise<void>((resolve) => void engine.listen(socket, resolve));
     try {
       const environment = new DockerSandboxEnvironment({
         namespace: uniqueNamespace(),
@@ -429,7 +429,7 @@ describe('DockerSandboxEnvironment', () => {
       await assert.rejects(environment.open(chat('c')));
       assert.ok(connections > 0, 'open connects to the engine');
     } finally {
-      await new Promise((resolve) => engine.close(resolve));
+      await new Promise((resolve) => void engine.close(resolve));
     }
   });
 

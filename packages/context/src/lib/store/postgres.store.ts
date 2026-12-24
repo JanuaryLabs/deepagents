@@ -359,7 +359,7 @@ export class PostgresContextStore extends ContextStore {
     const whereClauses: string[] = [];
     let paramIndex = 1;
 
-    if (options?.userId) {
+    if (options?.userId !== undefined && options.userId !== '') {
       whereClauses.push(`c.userId = $${paramIndex++}`);
       params.push(options.userId);
     }
@@ -468,7 +468,9 @@ export class PostgresContextStore extends ContextStore {
           [message.id, message.chatId, message.name, content],
         );
       })
-      .catch((error) => this.#rethrowMissingChat(error, message.chatId));
+      .catch((error: unknown) =>
+        this.#rethrowMissingChat(error, message.chatId),
+      );
   }
 
   async setMessageParent(
@@ -528,7 +530,11 @@ export class PostgresContextStore extends ContextStore {
     }
 
     const activeBranch = await this.getActiveBranch(chatId);
-    if (!activeBranch?.headMessageId) {
+    if (
+      activeBranch?.headMessageId === undefined ||
+      activeBranch.headMessageId === null ||
+      activeBranch.headMessageId === ''
+    ) {
       return [];
     }
 
@@ -553,7 +559,9 @@ export class PostgresContextStore extends ContextStore {
           branch.createdAt,
         ],
       )
-      .catch((error) => this.#rethrowMissingChat(error, branch.chatId));
+      .catch((error: unknown) =>
+        this.#rethrowMissingChat(error, branch.chatId),
+      );
   }
 
   async getBranch(
@@ -628,9 +636,10 @@ export class PostgresContextStore extends ContextStore {
         name: branch.name,
         headMessageId: branch.headmessageid,
         isActive: branch.isactive,
-        messageCount: branch.headmessageid
-          ? await this.#countChain(branch.headmessageid)
-          : 0,
+        messageCount:
+          branch.headmessageid !== null && branch.headmessageid !== ''
+            ? await this.#countChain(branch.headmessageid)
+            : 0,
         createdAt: branch.createdat,
       });
     }
@@ -673,7 +682,9 @@ export class PostgresContextStore extends ContextStore {
           checkpoint.createdAt,
         ],
       )
-      .catch((error) => this.#rethrowMissingChat(error, checkpoint.chatId));
+      .catch((error: unknown) =>
+        this.#rethrowMissingChat(error, checkpoint.chatId),
+      );
   }
 
   async getCheckpoint(

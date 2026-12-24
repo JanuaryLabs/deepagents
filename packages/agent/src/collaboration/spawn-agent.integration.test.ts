@@ -142,7 +142,6 @@ test('concurrent identical spawn_agent calls reserve one canonical child path', 
     userTurn('root-turn', 'Spawn the worker twice concurrently'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   const tree = await store.listChats({
@@ -216,7 +215,6 @@ test('spawn_agent retries an enqueue gap but does not restart a completed child 
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack2);
   await using _worker = await runtime.work();
-  void _worker;
 
   await runtime.enqueue(
     { chatId: 'root-chat', userId: 'user-1' },

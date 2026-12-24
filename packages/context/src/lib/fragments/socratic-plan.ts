@@ -130,7 +130,11 @@ function validateSocraticPlan(state: SocraticPlanState): Map<string, string[]> {
   }
 
   const nextQuestionId = state.lastReview?.nextQuestionId;
-  if (nextQuestionId) {
+  if (
+    nextQuestionId !== undefined &&
+    nextQuestionId !== null &&
+    nextQuestionId !== ''
+  ) {
     const next = inquiries.get(nextQuestionId);
     if (!next) {
       throw new Error(

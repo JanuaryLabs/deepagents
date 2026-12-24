@@ -457,7 +457,7 @@ function meta(threadId: string, parent?: string) {
     payload: {
       session_id: parent ?? threadId,
       id: threadId,
-      ...(parent
+      ...(parent !== undefined && parent !== ''
         ? {
             parent_thread_id: parent,
             source: { subagent: { other: 'worker' } },

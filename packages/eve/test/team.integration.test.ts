@@ -452,8 +452,9 @@ function systemInstructions(prompt: string, agentRole: Role): string {
     maxConcurrentThreads: 3,
     multiAgentMode: 'proactive',
   });
-  const guidance = team.guidance(agentRole);
-  assert.ok(guidance !== undefined);
+  const guidance =
+    team.guidance(agentRole) ??
+    assert.fail('the team has no guidance for the role');
   return new XmlRenderer().render([
     role(prompt),
     role(guidance),

@@ -50,7 +50,7 @@ async function syncScheduleFiles(
         try {
           const match = (
             await readFile(join(directoryPath, entry.name), 'utf8')
-          ).match(/^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/);
+          ).match(/^---\s*\n([\s\S]*?)\n---\s*([\s\S]*)$/);
           if (!match) throw new Error('missing or malformed frontmatter');
           const frontmatter = frontmatterSchema.parse(YAML.parse(match[1]));
           const prompt = match[2].trim();

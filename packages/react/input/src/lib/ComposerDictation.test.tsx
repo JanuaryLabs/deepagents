@@ -92,7 +92,7 @@ describe('Composer dictation', () => {
           name: 'Shortcut dictation unavailable',
         }),
       );
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => void setTimeout(resolve, 0));
 
       expect(rejections).toEqual([]);
       expect(

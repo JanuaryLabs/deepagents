@@ -606,7 +606,7 @@ void suite.each(storages, ({ name, open }) =>
         const paused = (
           await host.observe(conversation).engine.getMessages()
         ).at(-1);
-        assert.ok(paused?.role === 'assistant');
+        assert.strictEqual(paused?.role, 'assistant');
         storage.armed = true;
         const continuation = await host.enqueue(conversation, {
           message: {

@@ -108,7 +108,7 @@ test('one host server mounts Zukhruf and the DevTool UI on one origin', async ()
   const app = new Hono<HttpEnv>();
   app.use(`${ZUKHRUF_MOUNT_PATH}/*`, (context, next) => {
     const userId = context.req.header(USER_HEADER);
-    if (userId) context.set('userId', userId);
+    if (userId !== undefined && userId !== '') context.set('userId', userId);
     return next();
   });
   app.route(ZUKHRUF_MOUNT_PATH, http(host, tracesHttp(traceTelemetry)));
@@ -197,13 +197,13 @@ test('one host server mounts Zukhruf and the DevTool UI on one origin', async ()
     shell.matchAll(/(?:src|href)="([^"]+)"/g),
     ([, asset]) => asset,
   ).filter((asset) => asset.startsWith('./assets/'));
-  assert(assets.length > 0);
+  assert.ok(assets.length > 0);
   for (const asset of assets) {
     const path = new URL(asset, `http://localhost${DEVTOOL_PREFIX}/`).pathname;
     assert.match(path, new RegExp(`^${DEVTOOL_PREFIX}/assets/`));
     const assetResponse = await app.request(path);
     assert.equal(assetResponse.status, 200);
-    assert((await assetResponse.arrayBuffer()).byteLength > 0);
+    assert.ok((await assetResponse.arrayBuffer()).byteLength > 0);
   }
   for (const path of [
     `${DEVTOOL_PREFIX}/assets/missing.js`,
@@ -264,10 +264,10 @@ test('devtool follows the host-selected UI and protocol mounts', async () => {
     ),
   );
   const asset = shell.match(/(?:src|href)="(\.\/assets\/[^"]+)"/);
-  assert(asset);
+  assert.ok(asset);
   const response = await app.request(`${mount}/${asset[1].slice(2)}`);
   assert.equal(response.status, 200);
-  assert((await response.arrayBuffer()).byteLength > 0);
+  assert.ok((await response.arrayBuffer()).byteLength > 0);
   assert.throws(
     () => devtool({ protocolPath: '//example.com/zukhruf' }),
     /same-origin absolute path/,

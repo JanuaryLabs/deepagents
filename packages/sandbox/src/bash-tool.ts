@@ -46,7 +46,8 @@ function truncateOutput(
 function makeTeeScriptPortable(script: string): string {
   const withoutStatusAssignments = script.replace(
     /\s*;\s*__tps\d+=\$\{PIPESTATUS\[\d+\]\}(?:\s+__tps\d+=\$\{PIPESTATUS\[\d+\]\})*\s*;\s*(!\s+)?\(exit\s+\$__tps\d+\)(?:\s*\|\s*\(exit\s+\$__tps\d+\))*/g,
-    (_match, negated: string | undefined) => (negated ? '; test $? -ne 0' : ''),
+    (_match, negated: string | undefined) =>
+      negated !== undefined && negated !== '' ? '; test $? -ne 0' : '',
   );
   return `set -o pipefail; ${withoutStatusAssignments}`;
 }

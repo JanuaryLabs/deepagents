@@ -160,7 +160,7 @@ void suite.each(contracts, (contract) =>
       const seen = hints.length;
 
       await h.notifier.notify({ chatId: 'after-abort', userId: 'u1' });
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await new Promise((resolve) => void setTimeout(resolve, 200));
       assert.equal(hints.length, seen);
     });
   }),
@@ -220,7 +220,9 @@ test('a live listener emits reset on reconnect but not on initial connect', asyn
   assert.equal(
     await Promise.race([
       first.then(() => 'event'),
-      new Promise<'pending'>((resolve) => setImmediate(resolve, 'pending')),
+      new Promise<'pending'>(
+        (resolve) => void setImmediate(resolve, 'pending'),
+      ),
     ]),
     'pending',
   );

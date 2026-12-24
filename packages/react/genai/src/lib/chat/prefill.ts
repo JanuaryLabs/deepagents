@@ -33,7 +33,7 @@ const STORAGE_KEY = 'pending-chat-prefill';
 
 export function readPrefill(): PendingPrefill | null {
   const raw = sessionStorage.getItem(STORAGE_KEY);
-  if (!raw) return null;
+  if (raw === null || raw === '') return null;
   try {
     return pendingPrefillSchema.parse(JSON.parse(raw));
   } catch {

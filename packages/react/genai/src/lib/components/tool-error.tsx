@@ -53,7 +53,7 @@ export function ToolError({
           <AlertDescription>{errorMessage}</AlertDescription>
         </Alert>
 
-        {detail && (
+        {detail !== undefined && detail !== '' && (
           <details className="text-sm">
             <summary className="text-muted-foreground hover:text-foreground cursor-pointer">
               {detailLabel ?? t('tool.details')}

@@ -185,7 +185,6 @@ function response(text: string, stream = false, toolCall = false) {
 void test.each([true, false], (streaming) =>
   test(`native Anthropic ${streaming ? 'streaming' : 'generation'} preserves host tools, caching and follow-up history`, async (t) => {
     await using _home = await localHome(t);
-    void _home;
     const requests: {
       cache_control: unknown;
       system: { text: string }[];
@@ -376,7 +375,6 @@ test('a rejected Claude Code OAuth token fails the request', async (t) => {
 
 test('an empty Claude Code OAuth token variable uses the stored login', async (t) => {
   await using _home = await localHome(t);
-  void _home;
   const tokens: (string | null)[] = [];
   fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
     tokens.push(new Headers(init?.headers).get('authorization'));
@@ -573,7 +571,6 @@ test('macOS reads the keychain item of CLAUDE_SECURESTORAGE_CONFIG_DIR and falls
 
 test('macOS reads the keychain item of account claude-code-user when USER has a character outside [A-Za-z0-9._-]', async (t) => {
   await using _home = await localHome(t, 'darwin');
-  void _home;
   fakeEnv(t, { ...process.env, USER: 'first last' });
   const accounts: string[] = [];
   fakeKeyring(
@@ -665,8 +662,8 @@ test('a request aborted while another request refreshes the login stops waiting 
   });
   const path = join(home.path, '.credentials.json');
   await writeFile(path, JSON.stringify(login('old', Date.now() - 1000)));
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let refreshes = 0;
   fakeFetch(t, async (input: string | URL | Request) => {
     if (String(input).endsWith('/oauth/token')) {

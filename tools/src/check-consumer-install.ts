@@ -69,7 +69,11 @@ async function installedManifest(name: string): Promise<Manifest> {
 async function packZukhrufClosure(roots: string[]) {
   const closure = new Set<string>();
   const pending = [...roots];
-  for (let name = pending.pop(); name; name = pending.pop()) {
+  for (
+    let name = pending.pop();
+    name !== undefined && name !== '';
+    name = pending.pop()
+  ) {
     const manifest = await installedManifest(name);
     for (const dependency of Object.keys({
       ...manifest.dependencies,

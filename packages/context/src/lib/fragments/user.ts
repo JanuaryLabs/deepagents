@@ -40,21 +40,27 @@ export function identity(input: {
   return {
     name: 'identity',
     data: {
-      ...(input.name && { name: input.name }),
-      ...(input.role && { role: input.role }),
+      ...(input.name !== undefined &&
+        input.name !== '' && { name: input.name }),
+      ...(input.role !== undefined &&
+        input.role !== '' && { role: input.role }),
     },
     codec: {
       encode() {
         return {
           type: 'identity',
-          ...(input.name && { name: input.name }),
-          ...(input.role && { role: input.role }),
+          ...(input.name !== undefined &&
+            input.name !== '' && { name: input.name }),
+          ...(input.role !== undefined &&
+            input.role !== '' && { role: input.role }),
         };
       },
       decode() {
         return {
-          ...(input.name && { name: input.name }),
-          ...(input.role && { role: input.role }),
+          ...(input.name !== undefined &&
+            input.name !== '' && { name: input.name }),
+          ...(input.role !== undefined &&
+            input.role !== '' && { role: input.role }),
         };
       },
     },
@@ -85,26 +91,35 @@ export function persona(input: {
     name: 'persona',
     data: {
       name: input.name,
-      ...(input.role && { role: input.role }),
-      ...(input.objective && { objective: input.objective }),
-      ...(input.tone && { tone: input.tone }),
+      ...(input.role !== undefined &&
+        input.role !== '' && { role: input.role }),
+      ...(input.objective !== undefined &&
+        input.objective !== '' && { objective: input.objective }),
+      ...(input.tone !== undefined &&
+        input.tone !== '' && { tone: input.tone }),
     },
     codec: {
       encode() {
         return {
           type: 'persona',
           name: input.name,
-          ...(input.role && { role: input.role }),
-          ...(input.objective && { objective: input.objective }),
-          ...(input.tone && { tone: input.tone }),
+          ...(input.role !== undefined &&
+            input.role !== '' && { role: input.role }),
+          ...(input.objective !== undefined &&
+            input.objective !== '' && { objective: input.objective }),
+          ...(input.tone !== undefined &&
+            input.tone !== '' && { tone: input.tone }),
         };
       },
       decode() {
         return {
           name: input.name,
-          ...(input.role && { role: input.role }),
-          ...(input.objective && { objective: input.objective }),
-          ...(input.tone && { tone: input.tone }),
+          ...(input.role !== undefined &&
+            input.role !== '' && { role: input.role }),
+          ...(input.objective !== undefined &&
+            input.objective !== '' && { objective: input.objective }),
+          ...(input.tone !== undefined &&
+            input.tone !== '' && { tone: input.tone }),
         };
       },
     },

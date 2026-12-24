@@ -18,7 +18,7 @@ import { Parser } from 'htmlparser2';
  * an element left unclosed at the end of a text part is emitted raw.
  */
 export function elementChunking(): (buffer: string) => string | null {
-  const WORD_REGEX = /\S+\s+/m;
+  const WORD_REGEX = /\S+\s+/;
 
   return (buffer: string): string | null => {
     if (!buffer.startsWith('<')) {

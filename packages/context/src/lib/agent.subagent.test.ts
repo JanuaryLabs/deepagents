@@ -250,7 +250,7 @@ describe('asTool', () => {
 
     assert.ok(subModel.doGenerateCalls.length >= 1);
     const systemPrompt = extractSystemPrompt(
-      subModel.doGenerateCalls[0]!.prompt,
+      subModel.doGenerateCalls[0].prompt,
     );
     assert.ok(systemPrompt?.includes('research agent'));
   });
@@ -329,7 +329,7 @@ describe('asTool', () => {
 
     await callerAgent.generate();
 
-    const userMsg = subModel.doGenerateCalls[0]!.prompt.find(
+    const userMsg = subModel.doGenerateCalls[0].prompt.find(
       (m) => m.role === 'user',
     );
     const textContent = JSON.stringify(userMsg?.content);
@@ -488,7 +488,7 @@ describe('asTool', () => {
     await callerAgent.generate({ abortSignal: abortController.signal });
 
     assert.strictEqual(
-      subModel.doGenerateCalls[0]!.abortSignal,
+      subModel.doGenerateCalls[0].abortSignal,
       abortController.signal,
     );
   });
@@ -621,7 +621,7 @@ describe('asAdvisor', () => {
 
     assert.strictEqual(advisorModel.doGenerateCalls.length, 1);
     const systemPrompt = extractSystemPrompt(
-      advisorModel.doGenerateCalls[0]!.prompt,
+      advisorModel.doGenerateCalls[0].prompt,
     );
     assert.ok(systemPrompt?.includes('coding assistant'));
     assert.ok(systemPrompt?.includes('advisor providing strategic guidance'));
@@ -728,7 +728,7 @@ describe('asAdvisor', () => {
     await executorAgent.generate({ abortSignal: abortController.signal });
 
     assert.strictEqual(
-      advisorModel.doGenerateCalls[0]!.abortSignal,
+      advisorModel.doGenerateCalls[0].abortSignal,
       abortController.signal,
     );
   });

@@ -45,8 +45,8 @@ const sessionSchema = z.looseObject({
  */
 function stallingSandbox() {
   const virtual = new VirtualSandboxEnvironment();
-  const entered = Promise.withResolvers<void>();
-  const released = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const released: PromiseWithResolvers<void> = Promise.withResolvers();
   const environment: SandboxEnvironment = {
     open: async (chat) => {
       const sandbox = await virtual.open(chat);

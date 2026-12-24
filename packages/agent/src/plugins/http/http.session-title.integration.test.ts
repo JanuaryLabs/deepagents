@@ -535,7 +535,7 @@ test("GET /events never carries a sub-agent chat's title, while the root's renam
 });
 
 test('a title generated after the turn ended is announced on GET /events as a conversation change and listed by GET /history', async (t) => {
-  const release = Promise.withResolvers<void>();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const titleModel = new MockLanguageModelV4({
     doGenerate: async () => {
       await release.promise;

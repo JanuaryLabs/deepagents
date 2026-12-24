@@ -126,11 +126,11 @@ export function compareRuns(
       const change = categorize(delta, tolerance);
 
       diff.scorerDeltas[name] = { baseline, candidate, delta, change };
-      scorerDeltas[name]!.push(delta);
+      scorerDeltas[name].push(delta);
 
-      if (change === 'improved') scorerCounts[name]!.improved++;
-      else if (change === 'regressed') scorerCounts[name]!.regressed++;
-      else scorerCounts[name]!.unchanged++;
+      if (change === 'improved') scorerCounts[name].improved++;
+      else if (change === 'regressed') scorerCounts[name].regressed++;
+      else scorerCounts[name].unchanged++;
     }
 
     caseDiffs.push(diff);
@@ -138,14 +138,14 @@ export function compareRuns(
 
   const scorerSummaries: Record<string, ScorerSummary> = {};
   for (const name of allScorerNames) {
-    const deltas = scorerDeltas[name]!;
+    const deltas = scorerDeltas[name];
     const meanDelta =
       deltas.length > 0 ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0;
     scorerSummaries[name] = {
       meanDelta,
-      improvedCount: scorerCounts[name]!.improved,
-      regressedCount: scorerCounts[name]!.regressed,
-      unchangedCount: scorerCounts[name]!.unchanged,
+      improvedCount: scorerCounts[name].improved,
+      regressedCount: scorerCounts[name].regressed,
+      unchangedCount: scorerCounts[name].unchanged,
     };
   }
 

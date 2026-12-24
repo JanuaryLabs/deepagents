@@ -266,7 +266,9 @@ class ThreadForest {
       changed,
     });
     thread.parentId ??=
-      meta?.sessionId && meta.sessionId !== threadId
+      meta?.sessionId !== undefined &&
+      meta.sessionId !== '' &&
+      meta.sessionId !== threadId
         ? meta.sessionId
         : (meta?.parentThreadId ?? null);
     const started = Date.parse(meta?.timestamp ?? '');
@@ -309,7 +311,13 @@ class ThreadForest {
     let current = threadId;
     for (;;) {
       const parentId = this.#threads.get(current)?.parentId;
-      if (!parentId || !this.#threads.has(parentId) || seen.has(parentId))
+      if (
+        parentId === undefined ||
+        parentId === null ||
+        parentId === '' ||
+        !this.#threads.has(parentId) ||
+        seen.has(parentId)
+      )
         return current;
       seen.add(parentId);
       current = parentId;
@@ -320,7 +328,12 @@ class ThreadForest {
   #descends(threadId: string, ancestorId: string): boolean {
     const seen = new Set<string>();
     let current: string | null | undefined = threadId;
-    while (current && !seen.has(current)) {
+    while (
+      current !== undefined &&
+      current !== null &&
+      current !== '' &&
+      !seen.has(current)
+    ) {
       if (current === ancestorId) return true;
       seen.add(current);
       current = this.#threads.get(current)?.parentId;
@@ -366,7 +379,9 @@ function ordered(thread: Thread): string[] {
 /** The rollout files among a folder's recursive entries, a `.jsonl.zst` dropped when its `.jsonl` is there. */
 function rolloutFiles(folder: string, names: string[]): string[] {
   const rollouts = new Set(
-    names.filter((name) => /^rollout-.+\.jsonl(\.zst)?$/.test(basename(name))),
+    names.filter((name) =>
+      /^rollout-.+\.jsonl(?:\.zst)?$/.test(basename(name)),
+    ),
   );
   return [...rollouts]
     .filter(

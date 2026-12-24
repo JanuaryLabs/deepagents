@@ -666,7 +666,8 @@ test('receipts under message.metadata.uploads reach the model as a reminder list
     },
     { signal: t.signal },
   );
-  assert.ok(first && second);
+  assert.ok(first);
+  assert.ok(second);
   const read = await waitFor(
     async () => {
       const response = await request(app.origin, `/session/${sessionId}`);
@@ -945,7 +946,8 @@ test('a regenerate sends the message again with the uploads reminder it was firs
     },
     { signal: t.signal },
   );
-  assert.ok(first && second);
+  assert.ok(first);
+  assert.ok(second);
 
   const reminder = [
     '<system-reminder>The user attached the files listed below for this turn; read images by path with the read_file tool when needed (convert HEIC and extract video frames with sandbox commands first), and [Image #N], [Video #N], or [Audio #N] in the message refers to the Nth listed file.',

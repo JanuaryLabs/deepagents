@@ -589,7 +589,6 @@ test('on EmbeddedAgentStorage, a turn for an idle child is refused with AgentThr
       })),
     );
     await using worker = await runtime.work();
-    void worker;
     await runtime.enqueue(ROOT, userTurn('spawn-both', 'spawn both'));
     await waitFor(
       async () => {
@@ -618,7 +617,8 @@ test('on EmbeddedAgentStorage, a turn for an idle child is refused with AgentThr
   );
   const first = children.get('/root/first');
   const second = children.get('/root/second');
-  assert.ok(first && second);
+  assert.ok(first);
+  assert.ok(second);
 
   await runtime.enqueue(first, userTurn('first-again', 'go'));
   const refused = await runtime

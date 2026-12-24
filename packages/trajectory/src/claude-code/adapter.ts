@@ -134,7 +134,8 @@ export class ClaudeCodeAdapter implements Adapter<
       ...(isMain
         ? {
             session_id: options.run?.id ?? session.sessionId,
-            ...(options.run?.continuedBy
+            ...(options.run?.continuedBy !== undefined &&
+            options.run.continuedBy !== ''
               ? { continued_trajectory_ref: options.run.continuedBy }
               : {}),
           }
@@ -145,7 +146,9 @@ export class ClaudeCodeAdapter implements Adapter<
       agent: {
         name: this.agent,
         version: version ?? 'unknown',
-        ...(model ? { model_name: model } : {}),
+        ...(model !== undefined && model !== null && model !== ''
+          ? { model_name: model }
+          : {}),
       },
       steps: [first, ...rest],
       final_metrics: finalMetrics(steps),
@@ -211,7 +214,12 @@ export class ClaudeCodeAdapter implements Adapter<
     ]) {
       for (const step of trajectory.steps) {
         for (const result of step.observation?.results ?? []) {
-          if (result.source_call_id) results.set(result.source_call_id, result);
+          if (
+            result.source_call_id !== undefined &&
+            result.source_call_id !== null &&
+            result.source_call_id !== ''
+          )
+            results.set(result.source_call_id, result);
         }
       }
     }
@@ -219,14 +227,18 @@ export class ClaudeCodeAdapter implements Adapter<
       const spawnedBy = stringOr(
         record(await readJson(subagent.metaPath))?.toolUseId,
       );
-      const result = spawnedBy ? results.get(spawnedBy) : undefined;
+      const result =
+        spawnedBy !== undefined && spawnedBy !== ''
+          ? results.get(spawnedBy)
+          : undefined;
       if (!result) {
         diagnostics.push({
           code: 'unlinked_subagent',
           path: subagent.transcriptPath,
-          message: spawnedBy
-            ? `no result of call ${spawnedBy} spawned this subagent`
-            : 'no meta file names the call that spawned this subagent',
+          message:
+            spawnedBy !== undefined && spawnedBy !== ''
+              ? `no result of call ${spawnedBy} spawned this subagent`
+              : 'no meta file names the call that spawned this subagent',
         });
         continue;
       }
@@ -306,11 +318,14 @@ function agentStep(
   }
   const { step, claudeCode } = known;
   const model = stringOr(message.model);
-  if (model && model !== SYNTHETIC_MODEL) step.model_name = model;
+  if (model !== undefined && model !== '' && model !== SYNTHETIC_MODEL)
+    step.model_name = model;
   const requestId = stringOr(entry.requestId);
-  if (requestId) claudeCode.request_id = requestId;
+  if (requestId !== undefined && requestId !== '')
+    claudeCode.request_id = requestId;
   const stopReason = stringOr(message.stop_reason);
-  if (stopReason) claudeCode.stop_reason = stopReason;
+  if (stopReason !== undefined && stopReason !== '')
+    claudeCode.stop_reason = stopReason;
   const usage = record(message.usage);
   if (usage) step.metrics = new Usage(usage).metrics();
 

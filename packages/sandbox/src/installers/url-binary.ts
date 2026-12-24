@@ -79,7 +79,7 @@ async function resolveUrl(
 
   const arch = await ctx.arch();
   const archUrl = isArchitecture(arch) ? options.url[arch] : undefined;
-  if (!archUrl) {
+  if (archUrl === undefined || archUrl === '') {
     throw new InstallError({
       target: options.name,
       source: 'url',

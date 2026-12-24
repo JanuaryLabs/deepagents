@@ -110,7 +110,7 @@ async function listed(host: AgentHost) {
 
 /** A title model that answers `title` once released, and honours its call's abort. */
 function heldTitleModel(title: string) {
-  const release = Promise.withResolvers<void>();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const signals: AbortSignal[] = [];
   const model = new MockLanguageModelV4({
     doGenerate: async ({ abortSignal }) => {
@@ -420,8 +420,8 @@ test('Stop ends the turn but not its title call, and disposing the host aborts t
 });
 
 test('a second title call does not overwrite the title the first one wrote', async (t) => {
-  const first = Promise.withResolvers<void>();
-  const second = Promise.withResolvers<void>();
+  const first: PromiseWithResolvers<void> = Promise.withResolvers();
+  const second: PromiseWithResolvers<void> = Promise.withResolvers();
   const titleModel: MockLanguageModelV4 = new MockLanguageModelV4({
     doGenerate: async () => {
       if (titleModel.doGenerateCalls.length === 1) {

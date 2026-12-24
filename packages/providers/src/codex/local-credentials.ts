@@ -41,8 +41,9 @@ export async function getLocalCodexAuth(
   signal?.throwIfAborted();
   const home = await realpath(
     resolve(process.env.CODEX_HOME ?? join(homedir(), '.codex')),
-  ).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') throw new Error(signInMessage);
+  ).catch((error: unknown) => {
+    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
+      throw new Error(signInMessage);
     throw error;
   });
   const initial = await snapshot(home);
@@ -137,7 +138,12 @@ async function snapshot(home: string) {
     value.tokens.account_id ||
     deriveAccountId(value.tokens.id_token) ||
     deriveAccountId(value.tokens.access_token);
-  if (expiresAt === undefined || !Number.isFinite(expiresAt) || !accountId)
+  if (
+    expiresAt === undefined ||
+    !Number.isFinite(expiresAt) ||
+    accountId === undefined ||
+    accountId === ''
+  )
     throw new Error(signInMessage);
   return {
     store,
@@ -158,7 +164,7 @@ async function credentialStore(home: string): Promise<CredentialStore> {
   let mode: z.infer<typeof storageMode>;
   try {
     mode = storageMode.parse(
-      configuration
+      configuration !== undefined && configuration !== ''
         ? (parse(configuration).cli_auth_credentials_store ?? 'file')
         : 'file',
     );
@@ -193,8 +199,9 @@ async function credentialStore(home: string): Promise<CredentialStore> {
 }
 
 async function readOptionalFile(path: string): Promise<string | undefined> {
-  return readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return undefined;
+  return readFile(path, 'utf8').catch((error: unknown) => {
+    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
+      return undefined;
     throw error;
   });
 }

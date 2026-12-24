@@ -99,7 +99,8 @@ export class CodexAdapter implements Adapter<CodexThread> {
       ...(options.run
         ? {
             session_id: options.run.id,
-            ...(options.run.continuedBy
+            ...(options.run.continuedBy !== undefined &&
+            options.run.continuedBy !== ''
               ? { continued_trajectory_ref: options.run.continuedBy }
               : {}),
           }
@@ -125,7 +126,9 @@ export class CodexAdapter implements Adapter<CodexThread> {
         title: titleFromPrompt(firstPrompt(rootTrajectory.steps)),
         originator: meta?.originator ?? null,
         source: meta?.source ?? null,
-        ...(meta?.forkedFromId ? { forked_from_id: meta.forkedFromId } : {}),
+        ...(meta?.forkedFromId !== undefined && meta.forkedFromId !== ''
+          ? { forked_from_id: meta.forkedFromId }
+          : {}),
       },
       ...(embedded.length > 0
         ? { subagent_trajectories: embedded.map((sub) => sub.trajectory) }
@@ -221,7 +224,9 @@ class TokenUsage {
         cache_creation_input_tokens: this.cacheWriteInputTokens,
         reasoning_output_tokens: this.reasoningOutputTokens,
         total_tokens: this.totalTokens,
-        ...(responseId ? { response_id: responseId } : {}),
+        ...(responseId !== undefined && responseId !== ''
+          ? { response_id: responseId }
+          : {}),
       },
     };
   }
@@ -343,11 +348,15 @@ function readThread(
       ? {
           schema_version: ATIF_SCHEMA_VERSION,
           session_id: ids.sessionId,
-          ...(ids.trajectoryId ? { trajectory_id: ids.trajectoryId } : {}),
+          ...(ids.trajectoryId !== undefined && ids.trajectoryId !== ''
+            ? { trajectory_id: ids.trajectoryId }
+            : {}),
           agent: {
             name: 'codex',
             version: facts.cliVersion ?? 'unknown',
-            ...(model ? { model_name: model } : {}),
+            ...(model !== undefined && model !== ''
+              ? { model_name: model }
+              : {}),
           },
           steps: [first, ...rest],
           final_metrics: leaf.metrics(),
@@ -365,7 +374,11 @@ function recordSessionMeta(facts: ThreadFacts, meta: SessionMeta): void {
   facts.meta ??= meta;
   facts.cliVersion = meta.cliVersion ?? facts.cliVersion;
   facts.cwd ??= meta.cwd;
-  if (meta.gitBranch && !facts.gitBranches.includes(meta.gitBranch)) {
+  if (
+    meta.gitBranch !== undefined &&
+    meta.gitBranch !== '' &&
+    !facts.gitBranches.includes(meta.gitBranch)
+  ) {
     facts.gitBranches.push(meta.gitBranch);
   }
 }
@@ -624,13 +637,14 @@ function messageItems(item: Entry): Item[] | undefined {
       return [{ kind: 'injected', text: message, closes: true, codex }];
     }
     const kept = kinds.find((kind) => KEPT_KINDS.has(kind));
-    return kept
+    return kept !== undefined && kept !== ''
       ? [{ kind: 'user', text: message, originKind: kept, codex }]
       : [{ kind: 'injected', text: message, closes: false, codex }];
   }
   const trimmed = message.trimStart();
   const tag = KEPT_TAGS.find((name) => trimmed.startsWith(`<${name}>`));
-  if (tag) return [{ kind: 'user', text: message, originKind: tag, codex }];
+  if (tag !== undefined && tag !== '')
+    return [{ kind: 'user', text: message, originKind: tag, codex }];
   return CONTEXT_PREFIXES.some((prefix) => trimmed.startsWith(prefix))
     ? [{ kind: 'injected', text: message, closes: false, codex }]
     : [{ kind: 'user', text: message, originKind: undefined, codex }];
@@ -800,7 +814,7 @@ function toolCall(
   call: { name?: string; arguments: Entry; extra?: Entry },
 ): Item[] {
   const name = call.name ?? text(item.name);
-  if (!callId || name === undefined) return [];
+  if (callId === undefined || callId === '' || name === undefined) return [];
   return [
     {
       kind: 'tool-call',
@@ -817,7 +831,9 @@ function toolCall(
 }
 
 function toolOutput(callId: string | undefined, content: string): Item[] {
-  return callId ? [{ kind: 'tool-output', callId, content }] : [];
+  return callId !== undefined && callId !== ''
+    ? [{ kind: 'tool-output', callId, content }]
+    : [];
 }
 
 /** The Responses API sends arguments as a JSON string; ATIF wants an object. */
@@ -944,7 +960,7 @@ function addItem(builder: Builder, item: Positioned): void {
       addModelOutput(accumulator, item);
       if (item.kind === 'tool-call') {
         builder.stepsByCallId.set(item.call.tool_call_id, accumulator.step);
-        if (item.timestamp) {
+        if (item.timestamp !== undefined && item.timestamp !== '') {
           builder.callTimestamps.set(item.call.tool_call_id, item.timestamp);
         }
       }
@@ -967,10 +983,16 @@ function openStep(builder: Builder, position: Position): Accumulator {
   if (builder.open) return builder.open;
   const step: AgentStep = {
     step_id: 0,
-    ...(position.timestamp ? { timestamp: position.timestamp } : {}),
+    ...(position.timestamp !== undefined && position.timestamp !== ''
+      ? { timestamp: position.timestamp }
+      : {}),
     source: 'agent',
-    ...(builder.model ? { model_name: builder.model } : {}),
-    ...(builder.effort ? { reasoning_effort: builder.effort } : {}),
+    ...(builder.model !== undefined && builder.model !== ''
+      ? { model_name: builder.model }
+      : {}),
+    ...(builder.effort !== undefined && builder.effort !== ''
+      ? { reasoning_effort: builder.effort }
+      : {}),
     message: '',
     ...(position.copied ? { is_copied_context: true } : {}),
   };
@@ -1039,7 +1061,9 @@ function userStep(
   item: Extract<Positioned, { kind: 'user' | 'compaction' }>,
 ): Step {
   const extra: Entry = {
-    ...(item.kind === 'user' && item.originKind
+    ...(item.kind === 'user' &&
+    item.originKind !== undefined &&
+    item.originKind !== ''
       ? { origin_kind: item.originKind }
       : {}),
     ...(item.kind === 'compaction' ? { is_compact_summary: true } : {}),
@@ -1048,7 +1072,9 @@ function userStep(
   };
   return {
     step_id: 0,
-    ...(item.timestamp ? { timestamp: item.timestamp } : {}),
+    ...(item.timestamp !== undefined && item.timestamp !== ''
+      ? { timestamp: item.timestamp }
+      : {}),
     source: 'user',
     message: item.kind === 'user' ? item.text : item.summary,
     ...(item.copied ? { is_copied_context: true } : {}),
@@ -1063,7 +1089,9 @@ function systemStep(position: Position, message: string, extra: Entry): Step {
   };
   return {
     step_id: 0,
-    ...(position.timestamp ? { timestamp: position.timestamp } : {}),
+    ...(position.timestamp !== undefined && position.timestamp !== ''
+      ? { timestamp: position.timestamp }
+      : {}),
     source: 'system',
     message,
     ...(position.copied ? { is_copied_context: true } : {}),
@@ -1090,7 +1118,9 @@ function attachToolOutput(
       builder.events.failedCallIds.has(item.callId) ||
       outputLooksFailed(item.content),
     ...(durationMs === undefined ? {} : { duration_ms: durationMs }),
-    ...(item.timestamp ? { timestamp: item.timestamp } : {}),
+    ...(item.timestamp !== undefined && item.timestamp !== ''
+      ? { timestamp: item.timestamp }
+      : {}),
   };
   const step = builder.stepsByCallId.get(item.callId);
   if (step) {
@@ -1141,7 +1171,8 @@ function elapsedMs(
   from: string | undefined,
   to: string | undefined,
 ): number | undefined {
-  if (!from || !to) return undefined;
+  if (from === undefined || from === '' || to === undefined || to === '')
+    return undefined;
   const elapsed = Date.parse(to) - Date.parse(from);
   return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined;
 }
@@ -1187,7 +1218,12 @@ class LeafSteps {
   model(): string | undefined {
     const counts = new Map<string, number>();
     for (const step of this.#steps) {
-      if (step.source === 'agent' && step.model_name) {
+      if (
+        step.source === 'agent' &&
+        step.model_name !== undefined &&
+        step.model_name !== null &&
+        step.model_name !== ''
+      ) {
         counts.set(step.model_name, (counts.get(step.model_name) ?? 0) + 1);
       }
     }

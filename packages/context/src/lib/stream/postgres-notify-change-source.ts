@@ -215,7 +215,12 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
   }
 
   #handleNotification(message: Notification): void {
-    if (message.channel !== this.#channel || !message.payload) return;
+    if (
+      message.channel !== this.#channel ||
+      message.payload === undefined ||
+      message.payload === ''
+    )
+      return;
 
     const payload = parsePayload(message.payload);
     if (!payload) return;

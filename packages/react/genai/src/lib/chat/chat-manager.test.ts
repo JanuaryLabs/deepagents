@@ -630,7 +630,7 @@ describe('ChatManager', () => {
       );
       const { manager } = first;
       const second = renderHook(() =>
-        useChat<UIMessage>({ id: 'chat-b', transport: replacement }),
+        useChat({ id: 'chat-b', transport: replacement }),
       );
       try {
         let pending!: Promise<void>;

@@ -88,7 +88,7 @@ export function ToolLabelBlock({
           </span>
         )}
       </span>
-      {label.detail && (
+      {label.detail !== undefined && label.detail !== '' && (
         <span
           dir={isSentence ? 'auto' : undefined}
           className={cn(

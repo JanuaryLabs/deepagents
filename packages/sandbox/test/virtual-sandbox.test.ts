@@ -354,7 +354,8 @@ describe('VirtualSandboxEnvironment', () => {
 
     const failed = await environment.open(chat).then(
       () => 'opened',
-      (error: Error) => error.message,
+      (error: unknown) =>
+        Error.isError(error) ? error.message : String(error),
     );
     await using opened = await environment.open(chat);
     await using again = await environment.open(chat);

@@ -216,8 +216,8 @@ void test('GET /session/:id while a lone first question is still queued lists th
 
 void test('GET /session/:id while a worker holds the first question in its sandbox setup, before the question is stored, lists the question once under its in-progress turn', async (t) => {
   await using resources = new AsyncDisposableStack();
-  const entered = Promise.withResolvers<void>();
-  const ready = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const ready: PromiseWithResolvers<void> = Promise.withResolvers();
   const { app, runtime } = await serve(
     resources,
     answering(),
@@ -252,7 +252,7 @@ void test('GET /session/:id while a worker holds the first question in its sandb
 
 void test('GET /session/:id lists no question queued behind a running answer, and the chain does not hold it until its own turn runs (#5800)', async (t) => {
   await using resources = new AsyncDisposableStack();
-  const release = Promise.withResolvers<void>();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const model = new MockLanguageModelV4({
     doStream: async ({ prompt }) => {
       const text = lastUserText(prompt);

@@ -6,7 +6,7 @@ export class PluginContextComposition {
   add(plugin: string, context: Readonly<Record<string, unknown>>): void {
     for (const [name, value] of Object.entries(context)) {
       const owner = this.#owners.get(name);
-      if (owner) {
+      if (owner !== undefined && owner !== '') {
         throw new Error(
           `AgentRuntime: runtime context "${name}" from plugin "${plugin}" conflicts with ${owner}`,
         );

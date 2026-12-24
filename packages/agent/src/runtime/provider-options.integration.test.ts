@@ -301,7 +301,8 @@ test('a providerOptions function that rejects fails the turn before the model is
   const settled = await waitFor(
     async () => {
       const status = await host.observe(conversation).status(turn.id);
-      assert.ok(status?.status !== 'queued' && status?.status !== 'running');
+      assert.notStrictEqual(status?.status, 'queued');
+      assert.notStrictEqual(status?.status, 'running');
       return status?.status;
     },
     { interval: 50, signal: t.signal },

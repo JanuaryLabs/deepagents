@@ -297,7 +297,7 @@ function getFallbackArgs(input: unknown): ToolCallLabel['args'] | undefined {
 
   for (const [key, value] of orderedEntries) {
     const stringValue = stringifyArgValue(value);
-    if (!stringValue) continue;
+    if (stringValue === undefined || stringValue === '') continue;
     args[key] = stringValue;
     if (Object.keys(args).length >= 2) break;
   }
@@ -396,7 +396,9 @@ function formatArgs(args: ToolCallLabel['args'] | undefined) {
 
 function formatCallLabel(label: CompactCallSegmentLabel) {
   const args = formatArgs(label.args);
-  return args ? `${label.name}(${args})` : label.name;
+  return args !== undefined && args !== ''
+    ? `${label.name}(${args})`
+    : label.name;
 }
 
 function isTerminalToolState(state: ToolUIPart['state'] | undefined) {
@@ -483,7 +485,7 @@ function getCompactSummaryText(
   const singleLabel = labels.length === 1 ? labels[0] : undefined;
 
   if (groupStatus === 'running') {
-    if (activeHint) return activeHint;
+    if (activeHint !== undefined && activeHint !== '') return activeHint;
     if (singleLabel?.kind === 'reasoning') {
       return t('steps.reasoning', { detail: singleLabel.detail });
     }
@@ -551,12 +553,12 @@ function getActiveGroupHint(items: CompactNodeGroupItem[]) {
       segment.part.type === 'dynamic-tool'
     ) {
       const hint = getFallbackDetail(segment.part.input);
-      if (hint) return hint;
+      if (hint !== undefined && hint !== '') return hint;
     }
 
     if (segment.kind === 'tool' && isStaticToolUIPart(segment.part)) {
       const hint = getFallbackDetail(segment.part.input);
-      if (hint) return hint;
+      if (hint !== undefined && hint !== '') return hint;
     }
 
     if (segment.kind === 'reasoning') {
@@ -712,7 +714,7 @@ function useCompactGroupSummary() {
     groupStatus === 'running'
       ? items.map(({ segment }) => getPreambleLine(segment)).findLast(Boolean)
       : undefined;
-  if (narration) {
+  if (narration !== undefined && narration !== '') {
     return {
       title: narration,
       more: undefined,
@@ -766,7 +768,10 @@ function CompactTrajectoryGroupTitle({
   const { tone, groupStatus } = summary;
   const isDefault = titleOverride === undefined;
   const baseTitle = titleOverride ?? summary.title;
-  const title = suffix ? `${baseTitle} · ${suffix}` : baseTitle;
+  const title =
+    suffix !== undefined && suffix !== ''
+      ? `${baseTitle} · ${suffix}`
+      : baseTitle;
   const more = isDefault ? summary.more : undefined;
   const toneClass = groupStatus === 'running' ? 'text-info' : tone.title;
   return (
@@ -810,7 +815,7 @@ function CompactTrajectoryGroupDetail({
   } = useCompactGroupSummary();
   if (detailOverride === null) return null;
   const detail = detailOverride ?? defaultDetail;
-  if (!detail || detail === title) return null;
+  if (detail === undefined || detail === '' || detail === title) return null;
   return (
     <span
       dir={detailOverride === undefined && isSentence ? 'auto' : undefined}

@@ -146,8 +146,8 @@ test('native chat helpers preserve initial messages during server rendering', ()
 test('a disconnect holds the queued send through the full replay, until the next submit sends it first', async () => {
   const first = new TransformStream<UIMessageChunk, UIMessageChunk>();
   const writer = first.writable.getWriter();
-  const received = Promise.withResolvers<void>();
-  const disconnected = Promise.withResolvers<void>();
+  const received: PromiseWithResolvers<void> = Promise.withResolvers();
+  const disconnected: PromiseWithResolvers<void> = Promise.withResolvers();
   const requests: Array<{ url: string; method: string }> = [];
   const sent: Array<{ message: { parts: Array<{ text: string }> } }> = [];
   const replay: UIMessageChunk[] = [
@@ -288,8 +288,8 @@ test('a disconnect holds the queued send through the full replay, until the next
 test('resumption uses the latest transport and preserves explicit incremental semantics', async () => {
   const first = new TransformStream<UIMessageChunk, UIMessageChunk>();
   const writer = first.writable.getWriter();
-  const received = Promise.withResolvers<void>();
-  const disconnected = Promise.withResolvers<void>();
+  const received: PromiseWithResolvers<void> = Promise.withResolvers();
+  const disconnected: PromiseWithResolvers<void> = Promise.withResolvers();
   const uploadFile = async () => {
     throw new Error('No upload expected');
   };
@@ -359,8 +359,8 @@ test('resumption uses the latest transport and preserves explicit incremental se
     await view.render({
       ...props,
       transport: latest,
-      onData: () => callbacks.push('data'),
-      onFinish: () => callbacks.push('finish'),
+      onData: () => void callbacks.push('data'),
+      onFinish: () => void callbacks.push('finish'),
     });
 
     await act(async () => {

@@ -108,7 +108,7 @@ async function signIn(
   owner: string,
 ) {
   const pending = await accounts.connect(owner);
-  assert.ok(pending.status === 'pending');
+  assert.strictEqual(pending.status, 'pending');
   const state = new URL(pending.authorizationUrl).searchParams.get('state');
   return accounts.complete(owner, `code-${owner}#${state}`);
 }
@@ -127,7 +127,7 @@ test('signing in with the pasted code connects the account and authenticates its
   const accounts = createClaudeAccounts({
     clock: createClock(),
     store: await openAccountStore({ pool: db.pool() }),
-    onChange: (_owner, state) => changes.push(state),
+    onChange: (_owner, state) => void changes.push(state),
   });
   await using requests = interceptWire((request) => {
     if (request.url === TOKEN_URL) return tokens('access-1', 'refresh-1');
@@ -136,7 +136,7 @@ test('signing in with the pasted code connects the account and authenticates its
   });
 
   const pending = await accounts.connect('owner-a');
-  assert.ok(pending.status === 'pending');
+  assert.strictEqual(pending.status, 'pending');
   const authorization = new URL(pending.authorizationUrl);
   const connected = await accounts.complete(
     'owner-a',
@@ -190,7 +190,7 @@ test('a code from another sign-in attempt keeps the sign-in pending without cont
   });
 
   const pending = await accounts.connect('owner-a');
-  assert.ok(pending.status === 'pending');
+  assert.strictEqual(pending.status, 'pending');
   const rejected = await accounts.complete(
     'owner-a',
     'pasted-code#other-attempt',
@@ -226,7 +226,7 @@ test('Anthropic throttling keeps the sign-in retryable', async () => {
 
   const throttled = await signIn(accounts, 'owner-a');
   const pending = await accounts.state('owner-a');
-  assert.ok(pending.status === 'pending');
+  assert.strictEqual(pending.status, 'pending');
   const connected = await accounts.complete(
     'owner-a',
     `pasted-code#${new URL(pending.authorizationUrl).searchParams.get('state')}`,
@@ -264,10 +264,10 @@ test('disconnecting while the code exchange is in flight saves nothing', async (
   const accounts = createClaudeAccounts({
     clock: createClock(),
     store: await openAccountStore({ pool: db.pool() }),
-    onChange: (_owner, state) => changes.push(state),
+    onChange: (_owner, state) => void changes.push(state),
   });
-  const exchanging = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const exchanging: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await using _wire = interceptWire(async (request) => {
     if (request.url !== TOKEN_URL) return unexpected();
     exchanging.resolve();
@@ -310,7 +310,7 @@ test('concurrent requests on an expiring token refresh once and keep the account
         return Response.json({ error: 'invalid_grant' }, { status: 400 });
       }
       validRefreshToken = 'refresh-2';
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => void setTimeout(resolve, 20));
       return tokens('access-2', 'refresh-2');
     }
     if (request.url === MESSAGES_URL) return message('hi');
@@ -344,7 +344,7 @@ test('a revoked refresh token disconnects the account and reports it', async () 
   const accounts = createClaudeAccounts({
     clock: createClock(),
     store: await openAccountStore({ pool: db.pool() }),
-    onChange: (_owner, state) => changes.push(state),
+    onChange: (_owner, state) => void changes.push(state),
   });
   await using _wire = interceptWire((request) => {
     if (
@@ -363,7 +363,9 @@ test('a revoked refresh token disconnects the account and reports it', async () 
   });
 
   await signIn(accounts, 'owner-a');
-  const failure = await ask(accounts, 'owner-a').catch((error) => error);
+  const failure = await ask(accounts, 'owner-a').catch(
+    (error: unknown) => error,
+  );
 
   assert.ok(failure instanceof ClaudeAuthError);
   assert.equal(failure.code, 'refresh-token-invalid');
@@ -381,7 +383,7 @@ test('a revoked refresh token fails the request only after reporting the disconn
   const accounts = createClaudeAccounts({
     clock: createClock(),
     store: await openAccountStore({ pool }),
-    onChange: (_owner, state) => changes.push(state),
+    onChange: (_owner, state) => void changes.push(state),
   });
   // Another session holds the sign-in table, so reading the state to report waits.
   const reader = await pool.connect();
@@ -403,7 +405,7 @@ test('a revoked refresh token fails the request only after reporting the disconn
     });
     await signIn(accounts, 'owner-a');
 
-    const failing = ask(accounts, 'owner-a').catch((error) => error);
+    const failing = ask(accounts, 'owner-a').catch((error: unknown) => error);
     await waitFor(
       async () => {
         const waiting = await pool.query(
@@ -455,7 +457,9 @@ test('a failed refresh keeps the account and hides the token endpoint body', asy
   });
 
   await signIn(accounts, 'owner-a');
-  const failure = await ask(accounts, 'owner-a').catch((error) => error);
+  const failure = await ask(accounts, 'owner-a').catch(
+    (error: unknown) => error,
+  );
   const retried = await ask(accounts, 'owner-a');
 
   assert.ok(failure instanceof ClaudeAuthError);
@@ -510,8 +514,8 @@ test('a request aborted while another request refreshes the token stops waiting 
     store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let refreshes = 0;
   await using requests = interceptWire(async (request) => {
     if (
@@ -571,10 +575,10 @@ test('a retry aborted while another retry refreshes a rejected token stops waiti
     store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
-  const waitingAtApi = Promise.withResolvers<void>();
-  const rejectWaiting = Promise.withResolvers<void>();
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const waitingAtApi: PromiseWithResolvers<void> = Promise.withResolvers();
+  const rejectWaiting: PromiseWithResolvers<void> = Promise.withResolvers();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let refreshes = 0;
   await using _wire = interceptWire(async (request) => {
     if (
@@ -657,7 +661,9 @@ test('an access token still rejected after refresh fails the request but keeps t
   });
 
   await signIn(accounts, 'owner-a');
-  const failure = await ask(accounts, 'owner-a').catch((error) => error);
+  const failure = await ask(accounts, 'owner-a').catch(
+    (error: unknown) => error,
+  );
 
   assert.ok(failure instanceof ClaudeAuthError);
   assert.equal(failure.code, 'access-token-invalid');
@@ -670,8 +676,8 @@ test('a refresh finishing after a disconnect cannot reconnect the account', asyn
     store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await using _wire = interceptWire(async (request) => {
     if (
       request.url === TOKEN_URL &&
@@ -688,7 +694,7 @@ test('a refresh finishing after a disconnect cannot reconnect the account', asyn
   });
 
   await signIn(accounts, 'owner-a');
-  const asking = ask(accounts, 'owner-a').catch((error) => error);
+  const asking = ask(accounts, 'owner-a').catch((error: unknown) => error);
   await refreshing.promise;
   await accounts.disconnect('owner-a');
   release.resolve();
@@ -834,7 +840,8 @@ test('owners sign in independently at the same time', async () => {
 
   const first = await accounts.connect('owner-a');
   const second = await accounts.connect('owner-b');
-  assert.ok(first.status === 'pending' && second.status === 'pending');
+  assert.strictEqual(first.status, 'pending');
+  assert.strictEqual(second.status, 'pending');
   const connectedB = await accounts.complete(
     'owner-b',
     `code-owner-b#${new URL(second.authorizationUrl).searchParams.get('state')}`,
@@ -860,8 +867,8 @@ test("disconnecting one owner does not disturb another owner's refresh", async (
     store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let validRefreshToken = 'refresh-owner-b';
   let refreshes = 0;
   await using _wire = interceptWire(async (request) => {
@@ -907,10 +914,10 @@ test('a sign-in abandoned during the code exchange cannot report over a new sign
   const accounts = createClaudeAccounts({
     clock: createClock(),
     store: await openAccountStore({ pool: db.pool() }),
-    onChange: (_owner, state) => changes.push(state),
+    onChange: (_owner, state) => void changes.push(state),
   });
-  const exchanging = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const exchanging: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await using _wire = interceptWire(async (request) => {
     if (request.url !== TOKEN_URL) return unexpected();
     exchanging.resolve();
@@ -925,7 +932,7 @@ test('a sign-in abandoned during the code exchange cannot report over a new sign
   release.resolve();
   await abandoned;
 
-  assert.ok(restarted.status === 'pending');
+  assert.strictEqual(restarted.status, 'pending');
   assert.deepStrictEqual(await accounts.state('owner-a'), restarted);
   assert.deepStrictEqual(
     changes.filter((change) => change.status !== 'unauthenticated'),
@@ -943,7 +950,7 @@ test('an abandoned sign-in expires after ten minutes', async () => {
   await using requests = interceptWire(unexpected);
 
   const pending = await accounts.connect('owner-a');
-  assert.ok(pending.status === 'pending');
+  assert.strictEqual(pending.status, 'pending');
   await clock.tickAsync(10 * 60 * 1000 + 1);
   const expired = await accounts.complete(
     'owner-a',
@@ -1013,7 +1020,9 @@ test('unreadable stored tokens read as a disconnected account', async () => {
   await using _wire = interceptWire(unexpected);
 
   const state = await accounts.state('owner-a');
-  const failure = await ask(accounts, 'owner-a').catch((error) => error);
+  const failure = await ask(accounts, 'owner-a').catch(
+    (error: unknown) => error,
+  );
 
   assert.deepStrictEqual(state, { status: 'unauthenticated' });
   assert.ok(failure instanceof ClaudeAuthError);
@@ -1118,8 +1127,8 @@ test('a disconnect on one host wins over a refresh in flight on another', async 
     store: await openAccountStore({ pool: db.pool() }),
     clock: createClock(),
   });
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await using _wire = interceptWire(async (request) => {
     if (
       request.url === TOKEN_URL &&
@@ -1136,7 +1145,7 @@ test('a disconnect on one host wins over a refresh in flight on another', async 
   });
 
   await signIn(hostA, 'owner-a');
-  const asking = ask(hostA, 'owner-a').catch((error) => error);
+  const asking = ask(hostA, 'owner-a').catch((error: unknown) => error);
   await refreshing.promise;
   await hostB.disconnect('owner-a');
   release.resolve();
@@ -1174,7 +1183,7 @@ test('a sign-in started on one host completes on another', async () => {
   });
 
   const pending = await hostA.connect('owner-a');
-  assert.ok(pending.status === 'pending');
+  assert.strictEqual(pending.status, 'pending');
   const seenOnB = await hostB.state('owner-a');
   const connected = await hostB.complete(
     'owner-a',

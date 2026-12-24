@@ -51,9 +51,8 @@ function writeShown(tipId: string, session: number): void {
 function resolveSession(chatId: string): number {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
-    const state: { id: string; n: number } = raw
-      ? JSON.parse(raw)
-      : { id: '', n: 0 };
+    const state: { id: string; n: number } =
+      raw !== null && raw !== '' ? JSON.parse(raw) : { id: '', n: 0 };
     if (state.id !== chatId) {
       state.id = chatId;
       state.n += 1;

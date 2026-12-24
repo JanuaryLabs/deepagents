@@ -355,8 +355,8 @@ export const DeepagentsSandbox: {
   readonly name: string;
   environment(
     options: WithPrepareOption<DeepagentsSandboxOptions, SandboxSession>,
-  ): SandboxEnvironment<undefined, SandboxSession>;
+  ): SandboxEnvironment<undefined>;
   environment(
     options: WithPrepareOption<DeepagentsProfileSandboxOptions, SandboxSession>,
-  ): SandboxEnvironment<DeepagentsSandboxProfile, SandboxSession>;
+  ): SandboxEnvironment<DeepagentsSandboxProfile>;
 } = provider;

@@ -42,14 +42,16 @@ export async function loader(args: LoaderFunctionArgs) {
   const { params, request } = args;
   const chatId =
     params.sessionId ?? new URL(request.url).searchParams.get('chatId');
-  if (!chatId) {
+  if (chatId === null || chatId === '') {
     return redirect(`/chat?chatId=${encodeURIComponent(crypto.randomUUID())}`);
   }
   const runtime = await loadRuntime(request.signal);
   const conversation = runtime.history.find((entry) => entry.chatId === chatId);
   if (
     !runtime.transport ||
-    (!params.sessionId && !conversation && !runtime.historyError)
+    ((params.sessionId === undefined || params.sessionId === '') &&
+      !conversation &&
+      !runtime.historyError)
   ) {
     return {
       ...runtime,

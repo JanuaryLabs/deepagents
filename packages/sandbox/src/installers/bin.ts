@@ -101,7 +101,7 @@ function explainFailure(
 }
 
 function resolveName(binary: string, options: BinInstallerOptions): string {
-  if (options.name) return options.name;
+  if (options.name !== undefined && options.name !== '') return options.name;
   const base = basename(binary);
   const dot = base.lastIndexOf('.');
   return dot > 0 ? base.slice(0, dot) : base;

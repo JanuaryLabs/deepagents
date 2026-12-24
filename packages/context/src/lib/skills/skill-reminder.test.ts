@@ -104,7 +104,7 @@ describe('skillsReminder', () => {
     );
     assert.ok(reminderMatch, 'Should contain system-reminder tags');
 
-    const reminderContent = reminderMatch![1];
+    const reminderContent = reminderMatch[1];
     assert.ok(reminderContent.includes('Relevant skills:'));
     assert.match(
       reminderContent,

@@ -185,7 +185,7 @@ function renderChat(
     </ClockProvider>
   );
   return render(
-    locale ? (
+    locale !== undefined && locale !== '' ? (
       <GenaiMessagesProvider locale={locale} messages={ar}>
         {chat}
       </GenaiMessagesProvider>

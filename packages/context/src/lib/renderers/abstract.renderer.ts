@@ -498,7 +498,7 @@ export class TomlRenderer extends ContextRenderer {
     value: string,
     ctx: RenderContext,
   ): string {
-    void ctx;
+    ctx;
     return `${key} = ${this.#formatValue(value)}`;
   }
 

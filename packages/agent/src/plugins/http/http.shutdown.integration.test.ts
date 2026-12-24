@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { Server } from 'node:http';
 import { PgBoss } from 'pg-boss';
+import { z } from 'zod';
 
 import {
   AgentRuntime,
@@ -162,9 +163,8 @@ void test.each(
         if (server.listening) server.close();
       });
       await once(server, 'listening', { signal: t.signal });
-      const address = server.address();
-      assert.ok(address !== null && typeof address === 'object');
-      const events = `http://127.0.0.1:${address.port}${MOUNT}/events`;
+      const { port } = z.object({ port: z.number() }).parse(server.address());
+      const events = `http://127.0.0.1:${port}${MOUNT}/events`;
 
       const response = await fetch(events, { signal: t.signal });
       assert.equal(response.status, 200);
@@ -182,7 +182,7 @@ void test.each(
       const late = await fetch(events, { signal: t.signal });
       assert.equal(late.status, 200);
       assert.equal(await late.text(), READY);
-      const closed = Promise.withResolvers<void>();
+      const closed: PromiseWithResolvers<void> = Promise.withResolvers();
       server.close((error) =>
         error ? closed.reject(error) : closed.resolve(),
       );

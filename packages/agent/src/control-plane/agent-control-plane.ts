@@ -350,9 +350,10 @@ export class AgentControlPlane implements TeamControl {
     actor: AgentActor,
     pathPrefix?: string,
   ): Promise<{ agents: ListedAgent[] }> {
-    const prefix = pathPrefix
-      ? actor.thread.path.resolve(pathPrefix)
-      : undefined;
+    const prefix =
+      pathPrefix !== undefined && pathPrefix !== ''
+        ? actor.thread.path.resolve(pathPrefix)
+        : undefined;
     const threads = await this.#directory.listTree(actor.thread);
     const agents = await Promise.all(
       threads.flatMap((thread) => {

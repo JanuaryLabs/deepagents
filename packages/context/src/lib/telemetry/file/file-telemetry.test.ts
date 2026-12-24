@@ -157,7 +157,9 @@ describe('createFileTelemetry()', () => {
       path,
       clock: createClock(Date.parse(timestamp)),
     });
-    assert.deepEqual(telemetry.traces, { path: pathToFileURL(path).href });
+    assert.deepStrictEqual(telemetry.traces, {
+      path: pathToFileURL(path).href,
+    });
 
     await generateText({
       model: createTextModel(),
@@ -207,7 +209,7 @@ describe('createFileTelemetry()', () => {
     });
 
     const [{ event, data }] = await readRecords(path);
-    assert.equal(event, 'onStart');
+    assert.strictEqual(event, 'onStart');
     assert.deepStrictEqual(data.runtimeContext, {});
     assert.doesNotMatch(await readFile(path, 'utf8'), /SECRET_/);
   });

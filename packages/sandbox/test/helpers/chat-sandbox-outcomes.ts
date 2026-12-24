@@ -47,10 +47,12 @@ async function outcomesOf<T>(
   for (const [operation, call] of Object.entries(calls)) {
     result[operation] = await Promise.resolve(call(sandbox)).then(
       () => 'resolved',
-      (error: Error) =>
+      (error: unknown) =>
         error instanceof SandboxNotFoundError
           ? 'SandboxNotFoundError'
-          : `${error.name}: ${error.message}`,
+          : Error.isError(error)
+            ? `${error.name}: ${error.message}`
+            : String(error),
     );
   }
   return result;

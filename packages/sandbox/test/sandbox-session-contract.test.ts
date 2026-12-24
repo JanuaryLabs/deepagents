@@ -98,7 +98,11 @@ async function daytonaClient() {
  * API skips the backend instead of hanging the suite.
  */
 async function daytonaUnavailable(): Promise<string | undefined> {
-  if (!process.env.DAYTONA_API_KEY) return 'DAYTONA_API_KEY is not set';
+  if (
+    process.env.DAYTONA_API_KEY === undefined ||
+    process.env.DAYTONA_API_KEY === ''
+  )
+    return 'DAYTONA_API_KEY is not set';
   const client = await daytonaClient();
   const deadline = AbortSignal.timeout(DAYTONA_PROBE_MS);
   try {
@@ -994,51 +998,56 @@ void describe.each(
           assert.equal(await sandbox.stat({ path: 'missing' }), null);
         });
 
-        it(`${linkWrite === 'through' ? 'writes through a link to its target and creates the target of a dangling link' : 'replaces a link with a file on write'}`, async () => {
-          await using sandbox = await open();
-          await sandbox.writeTextFile({ path: 'target.txt', content: 'old' });
-          await sandbox.run({
-            command:
-              'ln -s target.txt link.txt; ln -s created.txt dangling.txt',
-          });
+        it(
+          linkWrite === 'through'
+            ? 'writes through a link to its target and creates the target of a dangling link'
+            : 'replaces a link with a file on write',
+          async () => {
+            await using sandbox = await open();
+            await sandbox.writeTextFile({ path: 'target.txt', content: 'old' });
+            await sandbox.run({
+              command:
+                'ln -s target.txt link.txt; ln -s created.txt dangling.txt',
+            });
 
-          await sandbox.writeTextFile({ path: 'link.txt', content: 'new' });
-          await sandbox.writeTextFile({
-            path: 'dangling.txt',
-            content: 'made',
-          });
+            await sandbox.writeTextFile({ path: 'link.txt', content: 'new' });
+            await sandbox.writeTextFile({
+              path: 'dangling.txt',
+              content: 'made',
+            });
 
-          const entries = await sandbox.listDirectory({ path: '.' });
-          const files = entries
-            ?.filter((entry) => entry.name.endsWith('.txt'))
-            .toSorted((a, b) => a.name.localeCompare(b.name));
-          if (linkWrite === 'through') {
-            assert.equal(
-              await sandbox.readTextFile({ path: 'target.txt' }),
-              'new',
-            );
-            assert.equal(
-              await sandbox.readTextFile({ path: 'created.txt' }),
-              'made',
-            );
-            assert.deepEqual(files, [
-              { name: 'created.txt', type: 'file' },
-              { name: 'dangling.txt', type: 'symlink' },
-              { name: 'link.txt', type: 'symlink' },
-              { name: 'target.txt', type: 'file' },
-            ]);
-          } else {
-            assert.equal(
-              await sandbox.readTextFile({ path: 'target.txt' }),
-              'old',
-            );
-            assert.deepEqual(files, [
-              { name: 'dangling.txt', type: 'file' },
-              { name: 'link.txt', type: 'file' },
-              { name: 'target.txt', type: 'file' },
-            ]);
-          }
-        });
+            const entries = await sandbox.listDirectory({ path: '.' });
+            const files = entries
+              ?.filter((entry) => entry.name.endsWith('.txt'))
+              .toSorted((a, b) => a.name.localeCompare(b.name));
+            if (linkWrite === 'through') {
+              assert.equal(
+                await sandbox.readTextFile({ path: 'target.txt' }),
+                'new',
+              );
+              assert.equal(
+                await sandbox.readTextFile({ path: 'created.txt' }),
+                'made',
+              );
+              assert.deepEqual(files, [
+                { name: 'created.txt', type: 'file' },
+                { name: 'dangling.txt', type: 'symlink' },
+                { name: 'link.txt', type: 'symlink' },
+                { name: 'target.txt', type: 'file' },
+              ]);
+            } else {
+              assert.equal(
+                await sandbox.readTextFile({ path: 'target.txt' }),
+                'old',
+              );
+              assert.deepEqual(files, [
+                { name: 'dangling.txt', type: 'file' },
+                { name: 'link.txt', type: 'file' },
+                { name: 'target.txt', type: 'file' },
+              ]);
+            }
+          },
+        );
 
         it('lists one directory level with entry types, reporting links as links', async () => {
           await using sandbox = await open();
@@ -1092,7 +1101,7 @@ void describe.each(
             'written\n',
           );
           assert.ok(sandbox.description.length > 0);
-          assert.ok(typeof bash.description === 'function');
+          assert.ok(bash.description instanceof Function);
           assert.ok(
             bash
               .description({ context: {}, experimental_sandbox: sandbox })

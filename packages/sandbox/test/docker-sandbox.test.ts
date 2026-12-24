@@ -7,6 +7,7 @@ import { symlink, writeFile } from 'node:fs/promises';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
+import { z } from 'zod';
 
 import {
   ContainerSandboxError,
@@ -1425,13 +1426,9 @@ await createDockerSandbox({ ...options, dockerfile }).then(
         // container, so an immutable flag makes the engine's removal fail.
         // @zukhruf/docker's ContainerInspectResponse does not declare the
         // engine's HostsPath field, so it is narrowed here instead of typed.
-        const info = await client.containers.inspect(containerName);
-        assert.ok(
-          info !== undefined &&
-            'HostsPath' in info &&
-            typeof info.HostsPath === 'string',
-        );
-        const hostsPath = info.HostsPath;
+        const { HostsPath: hostsPath } = z
+          .object({ HostsPath: z.string() })
+          .parse(await client.containers.inspect(containerName));
         try {
           const lock = await sandbox.run({ command: 'chattr +i /etc/hosts' });
           assert.strictEqual(lock.exitCode, 0, lock.stderr);

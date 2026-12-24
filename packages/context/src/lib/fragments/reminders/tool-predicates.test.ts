@@ -74,7 +74,7 @@ function toolPart(init: ToolPartInit): ToolUIPart {
 
 function assistantWithTools(parts: ToolPartInit[], text?: string): UIMessage {
   const messageParts: UIMessage['parts'] = parts.map(toolPart);
-  if (text) {
+  if (text !== undefined && text !== '') {
     messageParts.push({ type: 'text', text });
   }
   return {
@@ -135,7 +135,7 @@ async function setupTurn(
   engine.set(user('turn 1'));
   if (assistantParts !== undefined) {
     engine.set(assistant(assistantWithTools(assistantParts, assistantText)));
-  } else if (assistantText) {
+  } else if (assistantText !== undefined && assistantText !== '') {
     engine.set(
       assistant({
         id: generateId(),
@@ -645,7 +645,7 @@ describe('everyNToolCalls', () => {
   it('does not count input-available before a tool reaches a terminal outcome', async () => {
     const predicate = everyNToolCalls(1);
 
-    assert.equal(
+    assert.strictEqual(
       await predicate(
         whenContextWithTools(
           [{ name: 'bash', state: 'input-available', input: { cmd: 'pwd' } }],
@@ -659,7 +659,7 @@ describe('everyNToolCalls', () => {
   it('counts available, error, and denied terminal outcomes', async () => {
     const predicate = everyNToolCalls(3);
 
-    assert.equal(
+    assert.strictEqual(
       await predicate(
         whenContextWithTools(
           [
@@ -686,11 +686,11 @@ describe('everyNToolCalls', () => {
     const predicate = everyNToolCalls(3);
     const chat = emptyChat();
 
-    assert.equal(await predicate(whenContext(2, chat)), false);
-    assert.equal(await predicate(whenContext(3, chat)), true);
-    assert.equal(await predicate(whenContext(3, chat)), true);
-    assert.equal(await predicate(whenContext(0, chat)), false);
-    assert.equal(await predicate(whenContext(4, chat)), true);
+    assert.strictEqual(await predicate(whenContext(2, chat)), false);
+    assert.strictEqual(await predicate(whenContext(3, chat)), true);
+    assert.strictEqual(await predicate(whenContext(3, chat)), true);
+    assert.strictEqual(await predicate(whenContext(0, chat)), false);
+    assert.strictEqual(await predicate(whenContext(4, chat)), true);
   });
 
   it('validates the cadence at builder time', () => {

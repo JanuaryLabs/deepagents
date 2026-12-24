@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import mdx from 'fumadocs-mdx/vite';
 import { defineConfig } from 'vite';
 
-import * as MdxConfig from './source.config';
+import * as MdxConfig from './source.config.ts';
 
 export default defineConfig(() => ({
   root: __dirname,
@@ -20,7 +20,8 @@ export default defineConfig(() => ({
     host: 'localhost',
   },
   plugins: [
-    !process.env.VITEST && reactRouter(),
+    (process.env.VITEST === undefined || process.env.VITEST === '') &&
+      reactRouter(),
     tailwindcss(),
     mdx(MdxConfig),
     nxReadySignal(),

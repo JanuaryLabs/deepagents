@@ -116,7 +116,8 @@ describe('appleEngine.runArgs', () => {
       '/workspace',
     );
 
-    assert.ok(!unset.includes('--memory') && !unset.includes('--cpus'));
+    assert.ok(!unset.includes('--memory'));
+    assert.ok(!unset.includes('--cpus'));
     assert.deepStrictEqual(
       [set[set.indexOf('--memory') + 1], set[set.indexOf('--cpus') + 1]],
       ['512M', '1'],
@@ -126,7 +127,7 @@ describe('appleEngine.runArgs', () => {
 
 describe('Apple container sandbox (runtime)', async () => {
   const unavailable = await appleContainerUnavailable();
-  if (unavailable) {
+  if (unavailable !== undefined && unavailable !== '') {
     console.log(`Skipping Apple container runtime tests: ${unavailable}`);
     return;
   }

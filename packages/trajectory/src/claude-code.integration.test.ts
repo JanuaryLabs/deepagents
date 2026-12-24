@@ -32,7 +32,8 @@ test('a missing transcript throws SessionReadError with its path and the ENOENT 
     (error: unknown) => {
       assert.ok(error instanceof SessionReadError);
       assert.equal(error.path, path);
-      assert.ok(Error.isError(error.cause) && 'code' in error.cause);
+      assert.ok(Error.isError(error.cause));
+      assert.ok('code' in error.cause);
       assert.equal(error.cause.code, 'ENOENT');
       return true;
     },
@@ -54,7 +55,8 @@ test(
         (error: unknown) => {
           assert.ok(error instanceof SessionReadError);
           assert.equal(error.path, path);
-          assert.ok(Error.isError(error.cause) && 'code' in error.cause);
+          assert.ok(Error.isError(error.cause));
+          assert.ok('code' in error.cause);
           assert.equal(error.cause.code, 'EACCES');
           return true;
         },
@@ -74,7 +76,8 @@ test('a directory where the transcript should be throws SessionReadError with th
     () => new ClaudeCodeAdapter().read(new ClaudeCodeSession(path)),
     (error: unknown) => {
       assert.ok(error instanceof SessionReadError);
-      assert.ok(Error.isError(error.cause) && 'code' in error.cause);
+      assert.ok(Error.isError(error.cause));
+      assert.ok('code' in error.cause);
       assert.equal(error.cause.code, 'EISDIR');
       return true;
     },
@@ -334,7 +337,7 @@ test('assistant entries of one message become one agent step with its text, reas
 
   const [, agent, ...rest] = trajectory.steps;
   assert.equal(rest.length, 0);
-  assert.ok(agent?.source === 'agent');
+  assert.strictEqual(agent?.source, 'agent');
   assert.equal(agent.message, 'Listing them now.');
   assert.equal(agent.reasoning_content, 'I should run ls.');
   assert.equal(agent.model_name, 'claude-opus-5-5');
@@ -1014,7 +1017,7 @@ test('the latest usage of a message becomes its metrics (synthetic: usage that g
   );
 
   const agent = trajectory.steps[1];
-  assert.ok(agent.source === 'agent');
+  assert.strictEqual(agent.source, 'agent');
   assert.equal(agent.message, 'Part one.\nPart two.');
   assert.equal(agent.metrics?.completion_tokens, 80);
 });
@@ -1058,7 +1061,7 @@ test('parallel calls of one message each get their own result by id, in the orde
 
   assert.deepEqual(diagnostics, []);
   const calling = trajectory.steps[1];
-  assert.ok(calling.source === 'agent');
+  assert.strictEqual(calling.source, 'agent');
   assert.deepEqual(
     calling.tool_calls?.map((call) => call.tool_call_id),
     ['toolu-a', 'toolu-b'],

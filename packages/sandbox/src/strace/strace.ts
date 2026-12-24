@@ -112,7 +112,7 @@ export function splitTracedOutput(
 // O_WRONLY/O_RDWR/O_APPEND opens are NOT assumed to mutate — a real write()
 // syscall confirms them — so read-only-via-O_RDWR (sqlite SELECT, an editor
 // that opens then quits) doesn't produce a phantom `write`.
-const CREATE_OR_TRUNC_FLAGS = /O_(CREAT|TRUNC)/;
+const CREATE_OR_TRUNC_FLAGS = /O_(?:CREAT|TRUNC)/;
 const RENAME_SYSCALLS = new Set(['rename', 'renameat', 'renameat2']);
 const DELETE_SYSCALLS = new Set(['unlink', 'unlinkat', 'rmdir']);
 const MKDIR_SYSCALLS = new Set(['mkdir', 'mkdirat']);
@@ -192,7 +192,7 @@ function decodeStraceString(s: string): string {
   for (let i = 0; i < s.length;) {
     if (s[i] === '\\' && i + 1 < s.length) {
       const octal = s.slice(i + 1, i + 4).match(/^[0-7]{1,3}/)?.[0];
-      if (octal) {
+      if (octal !== undefined && octal !== '') {
         bytes.push(parseInt(octal, 8) & 0xff);
         i += 1 + octal.length;
         continue;
@@ -283,7 +283,12 @@ export function parseStraceTrace(
 
   for (const line of stitchLines(raw)) {
     const call = parseCall(line);
-    if (!call || call.errno || call.retval === '-1') continue;
+    if (
+      !call ||
+      (call.errno !== undefined && call.errno !== '') ||
+      call.retval === '-1'
+    )
+      continue;
     const { syscall, args } = call;
     const dir = dirfdPath(args);
 
@@ -320,7 +325,8 @@ export function parseStraceTrace(
     }
     if (WRITE_SYSCALLS.has(syscall)) {
       const p = fdPath(args);
-      if (p && Number(call.retval) > 0) write(posix.normalize(p));
+      if (p !== null && p !== '' && Number(call.retval) > 0)
+        write(posix.normalize(p));
       continue;
     }
     if (TRUNCATE_SYSCALLS.has(syscall)) {
@@ -330,11 +336,16 @@ export function parseStraceTrace(
   }
 
   const keep = (path: string): boolean => {
-    if (traceFile && path === traceFile) return false;
-    if (traceDir && (path === traceDir || path.startsWith(`${traceDir}/`))) {
+    if (traceFile !== undefined && traceFile !== '' && path === traceFile)
+      return false;
+    if (
+      traceDir !== undefined &&
+      traceDir !== '' &&
+      (path === traceDir || path.startsWith(`${traceDir}/`))
+    ) {
       return false;
     }
-    if (/^\/(proc|sys|dev)(\/|$)/.test(path)) return false;
+    if (/^\/(?:proc|sys|dev)(?:\/|$)/.test(path)) return false;
     return matchesGlobs(path, include, exclude);
   };
 

@@ -79,7 +79,7 @@ export class Dataset<T> implements AsyncIterable<T> {
         items[j] = temp;
       }
       for (let i = items.length - count; i < items.length; i++) {
-        yield items[i]!;
+        yield items[i];
       }
     });
   }
@@ -116,7 +116,7 @@ function parseCSVLine(line: string): string[] {
   let inQuotes = false;
 
   for (let i = 0; i < line.length; i++) {
-    const char = line[i]!;
+    const char = line[i];
     if (inQuotes) {
       if (char === '"') {
         if (i + 1 < line.length && line[i + 1] === '"') {
@@ -210,7 +210,7 @@ function loadCSV(
       }
       const row: Record<string, string> = {};
       for (let i = 0; i < headers.length; i++) {
-        row[headers[i]!] = fields[i] ?? '';
+        row[headers[i]] = fields[i] ?? '';
       }
       yield row;
     }

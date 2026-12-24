@@ -355,7 +355,7 @@ export class AgentObservation {
 
   async resume() {
     const id = await this.#headStreamId();
-    if (!id) return null;
+    if (id === undefined || id === '') return null;
     AgentTurnId.assertOwner(this.#conversation, id);
     const status = await this.#streams.store.getStreamStatus(id);
     return status ? this.#streams.watch(id) : null;
@@ -364,7 +364,7 @@ export class AgentObservation {
   async status(streamId?: string): Promise<AgentTurnStatus | undefined> {
     await this.#assertOwner();
     const id = streamId ?? (await this.#headStreamId());
-    if (!id) return undefined;
+    if (id === undefined || id === '') return undefined;
     AgentTurnId.assertOwner(this.#conversation, id);
     const stream = await this.#streams.store.getStream(id);
     if (!stream) return undefined;
@@ -386,7 +386,7 @@ export class AgentObservation {
   async cancel(streamId?: string): Promise<TurnCancellation> {
     await this.#assertOwner();
     const id = streamId ?? (await this.#headStreamId());
-    if (!id) return { state: 'exited' };
+    if (id === undefined || id === '') return { state: 'exited' };
     AgentTurnId.assertOwner(this.#conversation, id);
     return this.#interruption.interrupt(this.#conversation, id);
   }

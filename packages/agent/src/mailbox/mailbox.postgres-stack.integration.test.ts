@@ -93,7 +93,6 @@ test("a child's FINAL_ANSWER reaches its parent's wait_agent on a PostgreSQL sta
   {
     await using host = await new AgentRuntime(root).initialize(stack);
     await using worker = await host.work({ concurrency: 2 });
-    void worker;
     const turn = await host.enqueue(
       { chatId: randomUUID(), userId: 'user-1' },
       userTurn(randomUUID(), 'Research it'),

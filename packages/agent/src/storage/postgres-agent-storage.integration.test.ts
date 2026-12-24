@@ -236,8 +236,8 @@ test('two storages on separate pools admit one tree in turn: the second starts a
     boss,
   });
   const tree = { userId: 'user-1', treeId: 'root' };
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const events: string[] = [];
 
   const holding = first.admit(tree, async (scope) => {
@@ -290,8 +290,8 @@ test('an admission to another tree runs while one tree is held', async (t) => {
     pool: database.pool(),
     boss,
   });
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const observer = database.pool();
 
   const holding = first.admit(

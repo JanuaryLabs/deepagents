@@ -201,7 +201,6 @@ function response(text: string, toolCall = false) {
 
 test('AI SDK registry and middleware share the callable provider contract', async (t) => {
   await using _home = await localHome(t);
-  void _home;
   const requests: Record<string, unknown>[] = [];
   fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body));
@@ -259,7 +258,6 @@ test('AI SDK registry and middleware share the callable provider contract', asyn
 
 test('the public model keeps host tool execution and stateless follow-up history', async (t) => {
   await using _home = await localHome(t);
-  void _home;
   const requests: Record<string, unknown>[] = [];
   fakeFetch(t, async (input: string | URL | Request, init?: RequestInit) => {
     assert.equal(new URL(input.toString()).origin, 'https://chatgpt.com');
@@ -337,7 +335,6 @@ test('the public model keeps host tool execution and stateless follow-up history
 
 test('generateText uses streaming transport, including host tool calls', async (t) => {
   await using _home = await localHome(t);
-  void _home;
   let requests = 0;
   fakeFetch(t, async () => response('blue', ++requests === 1));
   let executions = 0;
@@ -393,7 +390,6 @@ function partialResponse(...tail: object[]) {
 
 test('generateText answers a stream that ends before response.completed as interrupted', async (t) => {
   await using _home = await localHome(t);
-  void _home;
   fakeFetch(t, async () => partialResponse());
   const result = await generateText({
     model: createCodex()('gpt-5.5'),
@@ -408,7 +404,6 @@ test('generateText answers a stream that ends before response.completed as inter
 
 test('generateText rejects with the error of an error event as it is', async (t) => {
   await using _home = await localHome(t);
-  void _home;
   fakeFetch(t, async () =>
     partialResponse({
       type: 'error',
@@ -530,8 +525,8 @@ test('a request aborted while another request refreshes the login stops waiting 
   });
   const path = join(home.path, 'auth.json');
   await writeFile(path, JSON.stringify(login('account-a', 0)));
-  const refreshing = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let refreshes = 0;
   const freshAccessToken = accessToken(Date.now() + 7_200_000);
   fakeFetch(t, async (input: string | URL | Request) => {
@@ -713,7 +708,6 @@ test('ephemeral mode does not reuse an older auth.json', async (t) => {
 
 test('cancellation reaches the model request', async (t) => {
   await using _home = await localHome(t);
-  void _home;
   const controller = new AbortController();
   fakeFetch(t, async (_input: unknown, init?: RequestInit) => {
     controller.abort();

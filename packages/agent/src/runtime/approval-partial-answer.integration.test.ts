@@ -84,7 +84,6 @@ test('a partial approval answer records the denial without running the denied to
     ).initialize(defineStack(async () => ({ storage, clock: globalThis }))),
   );
   await using _worker = await runtime.work();
-  void _worker;
   const conversation = { chatId: 'partial-answer', userId: 'u1' };
 
   const ask = await runtime.enqueue(
@@ -95,7 +94,7 @@ test('a partial approval answer records the denial without running the denied to
   const paused = (await runtime.observe(conversation).engine.getMessages()).at(
     -1,
   );
-  assert.ok(paused?.role === 'assistant');
+  assert.strictEqual(paused?.role, 'assistant');
   const continuation = await runtime.enqueue(conversation, {
     message: {
       ...paused,

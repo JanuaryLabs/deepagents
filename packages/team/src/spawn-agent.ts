@@ -41,7 +41,9 @@ export function createSpawnAgentTool(options?: { usageHintText?: string }) {
     description: ({ context }) => {
       const available = (context.actor.declaration.subagents ?? [])
         .map(({ name, description }) =>
-          description ? `${name}: ${description}` : name,
+          description !== undefined && description !== ''
+            ? `${name}: ${description}`
+            : name,
         )
         .join(', ');
       return [

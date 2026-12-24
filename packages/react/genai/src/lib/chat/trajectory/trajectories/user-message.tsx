@@ -228,7 +228,7 @@ export function UserMessageContent({
       ? rawAlias
       : undefined;
 
-  if (alias) {
+  if (alias !== undefined && alias !== '') {
     return (
       <UserBubbleShell
         reminders={reminders}

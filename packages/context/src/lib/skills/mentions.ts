@@ -165,7 +165,7 @@ function parseLinkedMention(
 
 function mentionNameEnd(text: string, start: number): number {
   let end = start;
-  while (end < text.length && /[A-Za-z0-9_:-]/.test(text[end] ?? '')) {
+  while (end < text.length && /[\w:-]/.test(text[end] ?? '')) {
     end += 1;
   }
   return end;

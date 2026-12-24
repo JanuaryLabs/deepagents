@@ -63,7 +63,9 @@ test('the Postgres stores run on a host pool from another pg copy and leave it o
   await using database = await testPostgres.database();
   const pool = poolFromAnotherPgCopy(database.connectionString);
   let acquiredFromHostPool = 0;
-  pool.on('acquire', () => acquiredFromHostPool++);
+  pool.on('acquire', () => {
+    acquiredFromHostPool++;
+  });
   try {
     const store = await PostgresContextStore.open(
       await withPostgresContextTables({ pool }),

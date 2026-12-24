@@ -58,7 +58,7 @@ function OptionLabel({
       className="min-w-0 flex-1 cursor-pointer flex-col items-start gap-0"
     >
       <span className="text-sm font-medium">{label}</span>
-      {description ? (
+      {description !== undefined && description !== '' ? (
         <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
           {description}
         </p>
@@ -116,7 +116,7 @@ function CheckboxOption({
         id={id}
         checked={checked}
         disabled={disabled}
-        onCheckedChange={(value) => onCheckedChange(value === true)}
+        onCheckedChange={(value) => onCheckedChange(value)}
         className="mt-0.5"
       />
       <OptionLabel htmlFor={id} label={label} description={description} />
@@ -471,7 +471,7 @@ export function SubmittedAnswer({
         {question.question}
       </p>
       <p className="mt-1 text-sm font-medium text-pretty">{displayValue}</p>
-      {notes ? (
+      {notes !== undefined && notes !== '' ? (
         <p className="text-muted-foreground mt-1 text-xs text-pretty italic">
           Note: {notes}
         </p>
@@ -489,7 +489,8 @@ function outputDisplayValue(answer: BaseOutputAnswer): string {
       )
       .join(', ');
   }
-  if (answer.freeText) return `Other: ${answer.freeText}`;
+  if (answer.freeText !== undefined && answer.freeText !== '')
+    return `Other: ${answer.freeText}`;
   return answer.choice?.label ?? '';
 }
 
@@ -515,7 +516,7 @@ export function SubmittedOutputView({
           <p className="mt-1 text-sm font-medium text-pretty">
             {outputDisplayValue(answer)}
           </p>
-          {answer.notes ? (
+          {answer.notes !== undefined && answer.notes !== '' ? (
             <p className="text-muted-foreground mt-1 text-xs text-pretty italic">
               Note: {answer.notes}
             </p>

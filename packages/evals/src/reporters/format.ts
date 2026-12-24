@@ -19,7 +19,7 @@ export function generateFilename(
   runId: string,
   ext: string,
 ): string {
-  const slug = name.replace(/[^a-zA-Z0-9-_]/g, '-').toLowerCase();
+  const slug = name.replace(/[^\w-]/g, '-').toLowerCase();
   const prefix = runId.slice(0, 8);
   return `${slug}-${prefix}.${ext}`;
 }

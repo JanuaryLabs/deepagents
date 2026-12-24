@@ -142,7 +142,7 @@ async function chainTail(
 }
 
 test('an approval continuation cancelled while its approved call runs records the call failed before the <turn_aborted> marker', async () => {
-  const publishing = Promise.withResolvers<void>();
+  const publishing: PromiseWithResolvers<void> = Promise.withResolvers();
   const { runtime, queue, conversation, continuationId, resources } =
     await answeredContinuation({
       publish: (abortSignal) => {
@@ -174,8 +174,10 @@ test('an approval continuation cancelled while its approved call runs records th
 
 test('an approval continuation cancelled after its setup and before its stream is read records the approved call failed before the <turn_aborted> marker', async () => {
   let turns = 0;
-  const continuationStarted = Promise.withResolvers<void>();
-  const releaseContinuation = Promise.withResolvers<void>();
+  const continuationStarted: PromiseWithResolvers<void> =
+    Promise.withResolvers();
+  const releaseContinuation: PromiseWithResolvers<void> =
+    Promise.withResolvers();
   const { runtime, queue, conversation, continuationId, resources } =
     await answeredContinuation({
       publish: async () => 'published',

@@ -37,7 +37,7 @@ export function onStoredDraftsCleared(listener: () => void) {
 
 export function readStoredDraft(key: string): ComposerDraftSource | null {
   const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${key}`);
-  if (!raw) {
+  if (raw === null || raw === '') {
     return null;
   }
   try {

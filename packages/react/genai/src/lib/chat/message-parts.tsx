@@ -57,7 +57,8 @@ function FileAttachmentPart({
 }) {
   const t = useGenaiMessages();
   const name = filename || t('attachment.untitled');
-  const player = url?.startsWith('data:') ? null : url &&
+  const player = url?.startsWith('data:') ? null : url !== undefined &&
+    url !== '' &&
     mediaType.startsWith('video/') ? (
     <video
       controls
@@ -71,7 +72,7 @@ function FileAttachmentPart({
           satisfies jsx-a11y-x/media-has-caption. */}
       <track kind="captions" />
     </video>
-  ) : url && mediaType.startsWith('audio/') ? (
+  ) : url !== undefined && url !== '' && mediaType.startsWith('audio/') ? (
     <audio
       controls
       preload="metadata"
@@ -87,7 +88,7 @@ function FileAttachmentPart({
       {player}
       <div className={player ? 'mt-2' : undefined}>
         <strong>{t('attachment.file')}</strong> {name} ({mediaType})
-        {url ? (
+        {url !== undefined && url !== '' ? (
           <>
             {' '}
             <a href={url} download={filename} className="underline">
@@ -139,7 +140,7 @@ function CitationAt(props: Record<string, unknown>) {
       source={{ url: citation.source.url, title: citation.source.title }}
       index={source.number}
     >
-      {citation.citedText ? (
+      {citation.citedText !== undefined && citation.citedText !== '' ? (
         <blockquote dir="auto">{citation.citedText}</blockquote>
       ) : null}
     </CitationPill>
@@ -241,7 +242,12 @@ function groupCitationRuns(
       previous?.type === 'text'
         ? LAST_WORD.exec(previous.value)?.[0]
         : undefined;
-    if (previous?.type === 'text' && word && word.length <= GLUED_WORD_LIMIT) {
+    if (
+      previous?.type === 'text' &&
+      word !== undefined &&
+      word !== '' &&
+      word.length <= GLUED_WORD_LIMIT
+    ) {
       grouped.unshift({ type: 'text', value: word });
       previous.value = previous.value.slice(0, -word.length);
       if (!previous.value) at--;
@@ -251,7 +257,11 @@ function groupCitationRuns(
       next?.type === 'text'
         ? CLOSING_PUNCTUATION.exec(next.value)?.[0]
         : undefined;
-    if (next?.type === 'text' && punctuation) {
+    if (
+      next?.type === 'text' &&
+      punctuation !== undefined &&
+      punctuation !== ''
+    ) {
       grouped.push({ type: 'text', value: punctuation });
       next.value = next.value.slice(punctuation.length);
       if (!next.value) end++;

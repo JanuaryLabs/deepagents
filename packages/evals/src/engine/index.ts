@@ -139,7 +139,7 @@ function createSemaphore(maxConcurrency: number) {
         active++;
         return;
       }
-      return new Promise<void>((resolve) => queue.push(resolve));
+      return new Promise<void>((resolve) => void queue.push(resolve));
     },
     release(): void {
       active--;
@@ -319,7 +319,7 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
         finalScores = {};
         for (const sName of scorerNames) {
           const meanScore =
-            trialResults.reduce((sum, t) => sum + t.scores[sName]!.score, 0) /
+            trialResults.reduce((sum, t) => sum + t.scores[sName].score, 0) /
             trials;
           finalScores[sName] = {
             score: meanScore,
@@ -370,15 +370,15 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
         id: crypto.randomUUID(),
         case_id: caseId,
         scorer_name: sName,
-        score: finalScores[sName]!.score,
-        reason: finalScores[sName]!.reason,
+        score: finalScores[sName].score,
+        reason: finalScores[sName].reason,
       }));
       store.saveScores(scoreDataList);
 
       allCaseScores.push({
         index,
         scores: Object.fromEntries(
-          scorerNames.map((sName) => [sName, finalScores[sName]!.score]),
+          scorerNames.map((sName) => [sName, finalScores[sName].score]),
         ),
         latencyMs: finalResult.latencyMs,
         tokensIn: finalResult.tokensIn,
@@ -463,7 +463,7 @@ function computeSummary(
     let allPass = true;
     for (const name of scorerNames) {
       const score = c.scores[name] ?? 0;
-      scoreSums[name]! += score;
+      scoreSums[name] += score;
       if (score < threshold) allPass = false;
     }
     if (allPass) passCount++;
@@ -472,7 +472,7 @@ function computeSummary(
 
   const meanScores: Record<string, number> = {};
   for (const name of scorerNames) {
-    meanScores[name] = totalCases > 0 ? scoreSums[name]! / totalCases : 0;
+    meanScores[name] = totalCases > 0 ? scoreSums[name] / totalCases : 0;
   }
 
   return {

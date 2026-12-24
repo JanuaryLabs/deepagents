@@ -463,7 +463,6 @@ test('worker dispatches a child chat to the declaration named by its metadata', 
     userTurn('child-turn', 'research this'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(rootCalls.length, 0);
@@ -523,7 +522,6 @@ test('a terminal duplicate cannot replace a newer latest turn', async () => {
   const [firstJob] = queue.turns;
   assert.ok(firstJob);
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
   const second = await runtime.enqueue(
     conversation,
@@ -610,14 +608,14 @@ test('spawn_agent queues an independent child turn and returns before it runs', 
     userTurn('root-turn', 'Delegate this research'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(rootCalls, 2);
   assert.equal(childCalls.length, 0);
   assert.equal(queue.turns.length, 1);
   const childTurn = queue.turns[0];
-  assert.ok(childTurn && childTurn.kind === 'message');
+  assert.ok(childTurn);
+  assert.strictEqual(childTurn.kind, 'message');
   assert.notEqual(childTurn.chatId, 'root-chat');
   assert.equal(childTurn.userId, 'user-1');
   assert.deepEqual(childTurn.message.parts, [
@@ -709,7 +707,6 @@ test('a completed child queues its final answer to the parent without waking it'
     userTurn('child-turn', 'Research this'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(queue.turns.length, 0, 'completion is queue-only');
@@ -814,7 +811,6 @@ test('an approval-paused child sends one final answer only after continuation', 
     userTurn('paused-child-turn', 'Research and publish'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.deepStrictEqual(
@@ -947,7 +943,6 @@ test('a failed approval continuation reports failure instead of remaining paused
   );
   {
     await using _pausedWorker = await paused.work();
-    void _pausedWorker;
     await queue.runNext();
   }
   // The approval reaches a new host, as after a restart. The host that ran the
@@ -956,7 +951,6 @@ test('a failed approval continuation reports failure instead of remaining paused
   await paused[Symbol.asyncDispose]();
   const runtime = await runtimeSetup.initialize(runtimeStack6);
   await using _worker = await runtime.work();
-  void _worker;
   await submitApprovals(
     runtime,
     childConversation,
@@ -1012,8 +1006,10 @@ test('a cancelled approval continuation clears the gate and revives parked turns
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
-  const continuationSandboxStarted = Promise.withResolvers<void>();
-  const releaseContinuationSandbox = Promise.withResolvers<void>();
+  const continuationSandboxStarted: PromiseWithResolvers<void> =
+    Promise.withResolvers();
+  const releaseContinuationSandbox: PromiseWithResolvers<void> =
+    Promise.withResolvers();
   let sandboxCalls = 0;
   const virtual = buildSandbox();
   let modelCalls = 0;
@@ -1074,7 +1070,6 @@ test('a cancelled approval continuation clears the gate and revives parked turns
   );
   {
     await using _pausedWorker = await paused.work();
-    void _pausedWorker;
     await queue.runNext();
   }
   // The approval reaches a new host, as after a restart. The host that ran the
@@ -1083,7 +1078,6 @@ test('a cancelled approval continuation clears the gate and revives parked turns
   await paused[Symbol.asyncDispose]();
   const runtime = await runtimeSetup.initialize(runtimeStack7);
   await using _worker = await runtime.work();
-  void _worker;
   await submitApprovals(
     runtime,
     conversation,
@@ -1200,7 +1194,6 @@ test('failed continuation preserves denied sibling semantics', async () => {
   );
   {
     await using _pausedWorker = await paused.work();
-    void _pausedWorker;
     await queue.runNext();
   }
   // The approval reaches a new host, as after a restart. The host that ran the
@@ -1209,7 +1202,6 @@ test('failed continuation preserves denied sibling semantics', async () => {
   await paused[Symbol.asyncDispose]();
   const runtime = await runtimeSetup.initialize(runtimeStack8);
   await using _worker = await runtime.work();
-  void _worker;
   await submitApprovals(
     runtime,
     conversation,
@@ -1300,7 +1292,6 @@ test('a terminal child completion survives a transient parent-mailbox failure', 
     userTurn('child-terminal-turn', 'Research durably'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(await streamStore.getStreamStatus(childTurn.id), 'completed');
@@ -1328,8 +1319,8 @@ test('a stale orphan retry cannot clear or supersede a successor turn', async ()
     mailboxStoreDatabase.close();
   });
 
-  const successorStarted = Promise.withResolvers<void>();
-  const releaseSuccessor = Promise.withResolvers<void>();
+  const successorStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseSuccessor: PromiseWithResolvers<void> = Promise.withResolvers();
   let childCalls = 0;
   const researcher = defineAgent({
     name: 'researcher',
@@ -1411,7 +1402,6 @@ test('a stale orphan retry cannot clear or supersede a successor turn', async ()
   const staleTurn = queue.turns[0];
   assert.ok(staleTurn);
   await using _worker = await runtime.work();
-  void _worker;
   await assert.rejects(
     queue.runNext(),
     /simulated repeated completion mailbox failure/,
@@ -1553,7 +1543,6 @@ test('terminal child recovery does not duplicate a completion committed before a
     userTurn('idempotent-child-turn', 'Research once'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   const completions = await mailboxStore.drain({
@@ -1646,7 +1635,6 @@ test('a failed child asynchronously notifies its parent with the terminal status
     userTurn('failed-child-turn', 'Run the risky research'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(await streamStore.getStreamStatus(failedTurn.id), 'failed');
@@ -1746,7 +1734,6 @@ test('list_agents reports a child whose turn fails before setup completes', asyn
     userTurn('setup-failed-turn', 'Start the child'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(childCalls.length, 0);
@@ -1780,7 +1767,7 @@ test('a child cancelled while running sends its parent no final answer', async (
     mailboxStoreDatabase.close();
   });
 
-  const samplingStarted = Promise.withResolvers<void>();
+  const samplingStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const cancelledListPrompts: unknown[] = [];
   const researcher = defineAgent({
     name: 'researcher',
@@ -1848,7 +1835,6 @@ test('a child cancelled while running sends its parent no final answer', async (
     userTurn('cancelled-child-turn', 'Start long research'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   const executing = queue.runNext();
   await samplingStarted.promise;
   await runtime
@@ -1955,7 +1941,6 @@ test('a child cancelled while queued sends its parent no final answer, though a 
 
   await using _worker = await runtime.work();
 
-  void _worker;
   await queue.runNext();
 
   assert.equal(childCalls.length, 0);
@@ -2066,7 +2051,6 @@ test('send_message resolves a canonical sibling path and queues mail without wak
     userTurn('sender-turn', 'Send the review request'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(senderCalls, 2);
@@ -2177,7 +2161,6 @@ test('followup_task wakes a non-root target with a new task', async () => {
     userTurn('root-turn', 'Assign follow-up work'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(rootCalls, 2);
@@ -2292,7 +2275,6 @@ test('interrupt_agent cancels the oldest queued child turn, reports its prior st
     userTurn('root-turn', 'stop the child'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNextFor('root-chat');
 
   const prompt = JSON.stringify(promptAfterInterrupt);
@@ -2341,7 +2323,7 @@ test('interrupt_agent aborts a running child across runtime instances without qu
     mailboxStoreDatabase.close();
   });
 
-  const childStarted = Promise.withResolvers<void>();
+  const childStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   let childCalls = 0;
   const childModel = new MockLanguageModelV4({
     doStream: async () => {
@@ -2434,9 +2416,7 @@ test('interrupt_agent aborts a running child across runtime instances without qu
   }));
   const childRuntime = await childRuntimeSetup.initialize(childRuntimeStack);
   await using _rootWorker = await rootRuntime.work();
-  void _rootWorker;
   await using _childWorker = await childRuntime.work();
-  void _childWorker;
 
   const child = await childRuntime.enqueue(
     { chatId: 'researcher-chat', userId: 'user-1' },
@@ -2539,7 +2519,6 @@ test('interrupt_agent rejects root and self targets', async () => {
     userTurn('invalid-interrupts', 'try invalid targets'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNextFor('caller-chat');
 
   const prompt = JSON.stringify(finalPrompt);
@@ -2655,7 +2634,6 @@ test('interrupt_agent leaves terminal and approval-paused children unchanged', a
     userTurn('paused-turn', 'prepare publication'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNextFor('completed-chat');
   await queue.runNextFor('paused-chat');
   await mailboxStore.drain({ chatId: 'root-chat', userId: 'user-1' });
@@ -2740,7 +2718,6 @@ test('wait_agent returns for pending caller mail without consuming it', async ()
     userTurn('wait-for-pending-mail', 'Wait for an agent response'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(calls, 2);
@@ -2770,7 +2747,7 @@ test('wait_agent is released by cross-runtime mail that reaches the next model s
   });
 
   const conversation = { chatId: 'root-chat', userId: 'user-1' };
-  const waitRequested = Promise.withResolvers<void>();
+  const waitRequested: PromiseWithResolvers<void> = Promise.withResolvers();
   const prompts: unknown[] = [];
   let calls = 0;
   const model = new MockLanguageModelV4({
@@ -2816,9 +2793,7 @@ test('wait_agent is released by cross-runtime mail that reaches the next model s
   const deliveryRuntime =
     await deliveryRuntimeSetup.initialize(deliveryRuntimeStack);
   await using _callerWorker = await callerRuntime.work();
-  void _callerWorker;
   await using _deliveryWorker = await deliveryRuntime.work();
-  void _deliveryWorker;
 
   await callerRuntime.enqueue(
     conversation,
@@ -2911,7 +2886,6 @@ test('wait_agent reports a bounded timeout when no mail arrives', async (t) => {
     userTurn('bounded-wait', 'Wait briefly'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(calls, 2);
@@ -2963,7 +2937,6 @@ test('cancelling the caller aborts an active wait_agent call', async (t) => {
     userTurn('cancel-wait', 'Wait until cancelled'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   const running = queue.runNext();
   await untilAborted(mailboxStore.pendingChecked.wait(), t.signal);
 
@@ -2989,8 +2962,8 @@ test('send_message crosses runtime instances and reaches an active recipient at 
     mailboxStoreDatabase.close();
   });
 
-  const recipientStarted = Promise.withResolvers<void>();
-  const releaseRecipient = Promise.withResolvers<void>();
+  const recipientStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseRecipient: PromiseWithResolvers<void> = Promise.withResolvers();
   const recipientPrompts: unknown[] = [];
   let recipientCalls = 0;
   const recipientModel = new MockLanguageModelV4({
@@ -3087,9 +3060,7 @@ test('send_message crosses runtime instances and reaches an active recipient at 
     recipientRuntimeStack,
   );
   await using _senderWorker = await senderRuntime.work();
-  void _senderWorker;
   await using _recipientWorker = await recipientRuntime.work();
-  void _recipientWorker;
 
   await recipientRuntime.enqueue(
     { chatId: 'recipient-chat', userId: 'user-1' },
@@ -3225,9 +3196,7 @@ test('followup_task crosses runtime instances and wakes an idle recipient', asyn
     recipientRuntimeStack2,
   );
   await using _senderWorker = await senderRuntime.work();
-  void _senderWorker;
   await using _recipientWorker = await recipientRuntime.work();
-  void _recipientWorker;
 
   await senderRuntime.enqueue(
     { chatId: 'sender-chat', userId: 'user-1' },
@@ -3345,7 +3314,6 @@ test('followup_task stays behind an unstarted initial ask as a distinct later tu
     userTurn('root-followup', 'Assign follow-up work'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNextFor('root-chat');
 
   assert.equal(
@@ -3423,7 +3391,6 @@ test('followup_task rejects the root agent without storing mail or scheduling a 
     userTurn('root-turn', 'Try an invalid follow-up'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(calls, 2);
@@ -3526,7 +3493,6 @@ test('list_agents returns exact Codex items with canonical paths and current sta
     userTurn('root-turn', 'Show the agent tree'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNextFor('root-chat');
 
   assert.equal(calls, 2);
@@ -3644,7 +3610,6 @@ test('list_agents resolves a relative path prefix and returns only that subtree'
     userTurn('root-turn', 'Show the planner subtree'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   const prompt = JSON.stringify(promptAfterList);
@@ -3741,7 +3706,6 @@ test('list_agents reports a completed child with its result', async () => {
     userTurn('researcher-turn', 'Verify the storage claim'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
   await runtime.enqueue(
     { chatId: 'root-chat', userId: 'user-1' },
@@ -3842,7 +3806,6 @@ test('list_agents reports a completed child with a queued follow-up as running',
     userTurn('researcher-initial', 'Do the initial research'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNextFor('researcher-chat');
   await runtime.deliver(
     createInterAgentCommunication({
@@ -3976,7 +3939,6 @@ test('nested agents run independently, consume sibling mail, and remain visible 
     userTurn('root-delegate', 'Delegate the investigation'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   await queue.runNext();
 
   assert.equal(rootCalls, 3);
@@ -4023,7 +3985,10 @@ test('nested agents run independently, consume sibling mail, and remain visible 
       const communication = communicationMessageMetadataSchema.safeParse(
         message.metadata,
       ).data?.interAgentCommunication;
-      return communication?.content ? [communication.content] : [];
+      return communication?.content !== undefined &&
+        communication.content !== ''
+        ? [communication.content]
+        : [];
     }),
     ['Planner evidence for sibling review'],
   );
@@ -4062,7 +4027,7 @@ test('spawn_agent is rejected with the Codex limit error while the tree has no f
     mailboxStoreDatabase.close();
   });
 
-  const childStarted = Promise.withResolvers<void>();
+  const childStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const childModel = new MockLanguageModelV4({
     doStream: async () => {
       childStarted.resolve();
@@ -4145,9 +4110,7 @@ test('spawn_agent is rejected with the Codex limit error while the tree has no f
   }));
   const childRuntime = await childRuntimeSetup.initialize(childRuntimeStack2);
   await using _rootWorker = await rootRuntime.work();
-  void _rootWorker;
   await using _childWorker = await childRuntime.work();
-  void _childWorker;
 
   const child = await childRuntime.enqueue(
     { chatId: 'researcher-chat', userId: 'user-1' },
@@ -4200,7 +4163,7 @@ test('followup_task is rejected with the Codex limit error while send_message st
     mailboxStoreDatabase.close();
   });
 
-  const childStarted = Promise.withResolvers<void>();
+  const childStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const childModel = new MockLanguageModelV4({
     doStream: async () => {
       childStarted.resolve();
@@ -4293,9 +4256,7 @@ test('followup_task is rejected with the Codex limit error while send_message st
   }));
   const childRuntime = await childRuntimeSetup.initialize(childRuntimeStack3);
   await using _rootWorker = await rootRuntime.work();
-  void _rootWorker;
   await using _childWorker = await childRuntime.work();
-  void _childWorker;
 
   const child = await childRuntime.enqueue(
     { chatId: 'researcher-chat', userId: 'user-1' },
@@ -4406,7 +4367,6 @@ test('a settled child frees its execution slot for the next spawn', async () => 
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack32);
   await using _worker = await runtime.work();
-  void _worker;
 
   await runtime.enqueue(
     { chatId: 'researcher-chat', userId: 'user-1' },
@@ -4444,7 +4404,7 @@ test('a host cannot start a sub-agent turn while the tree has no free execution 
     mailboxStoreDatabase.close();
   });
 
-  const childStarted = Promise.withResolvers<void>();
+  const childStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const childModel = new MockLanguageModelV4({
     doStream: async () => {
       childStarted.resolve();
@@ -4512,7 +4472,6 @@ test('a host cannot start a sub-agent turn while the tree has no free execution 
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack33);
   await using _worker = await runtime.work();
-  void _worker;
 
   const child = await runtime.enqueue(
     { chatId: 'researcher-chat', userId: 'user-1' },

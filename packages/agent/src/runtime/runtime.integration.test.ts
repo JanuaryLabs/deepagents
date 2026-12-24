@@ -824,7 +824,6 @@ describe('zukhruf runtime — host sessions', () => {
       executionConfig: {},
     });
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const cancelled = await scheduleControl.runNow(
       'user-1',
@@ -898,7 +897,6 @@ describe('zukhruf runtime — host sessions', () => {
     const scheduleControl = h.runtime.plugin(scheduled);
     const conversation = { chatId: 'existing-chat', userId: 'user-1' };
     await using _worker = await h.runtime.work();
-    void _worker;
     await collectText(
       (
         await h.runtime.enqueue(
@@ -975,7 +973,6 @@ describe('zukhruf runtime — host sessions', () => {
       executionConfig: {},
     });
     await using _worker = await h.runtime.work();
-    void _worker;
     const launched = await scheduleControl.runNow(
       'user-1',
       task.id,
@@ -1054,7 +1051,6 @@ Prepare the engineering report.
 
     await using _worker = await h.runtime.work();
 
-    void _worker;
     const run = await scheduleControl.runNow('user-1', task.id, 'first-run');
     await waitFor(
       async () => {
@@ -1182,7 +1178,6 @@ describe('zukhruf runtime — setup failure durability', () => {
       declaration: agentDeclaration,
     });
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'sandbox-setup-failure', userId: 'u1' };
     const failed = await h.runtime.enqueue(conversation, turn('first'));
     await waitForStatus(h.streamStore, failed.id, ['failed'], t.signal);
@@ -1228,7 +1223,6 @@ describe('zukhruf runtime — setup failure durability', () => {
       declaration: agentDeclaration,
     });
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'skill-discovery-failure', userId: 'u1' };
     const failed = await h.runtime.enqueue(conversation, turn('use a skill'));
     await waitForStatus(h.streamStore, failed.id, ['failed'], t.signal);
@@ -1352,7 +1346,6 @@ describe('zukhruf runtime — background executor', () => {
     await using runtime = h.runtime;
     for (let attempt = 0; attempt < 2; attempt++) {
       await using worker = await runtime.work();
-      void worker;
       const result = await runtime.enqueue(
         { chatId: 'plugin-lifecycle', userId: 'u1' },
         turn('run plugins'),
@@ -1472,7 +1465,6 @@ describe('zukhruf runtime — background executor', () => {
       }),
     });
     await using worker = await h.runtime.work();
-    void worker;
     const result = await h.runtime.enqueue(
       { chatId: 'plugin-skills', userId: 'u1' },
       turn('schedule a follow-up'),
@@ -1609,7 +1601,6 @@ describe('zukhruf runtime — background executor', () => {
       declaration: agentDeclaration,
     });
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'native-skills', userId: 'u1' };
     const first = await h.runtime.enqueue(
       conversation,
@@ -1691,7 +1682,6 @@ describe('zukhruf runtime — background executor', () => {
       declaration: agentDeclaration,
     });
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'preinstalled-skills', userId: 'u1' };
     const answers = async (input: string) => {
       const result = await h.runtime.enqueue(conversation, turn(input));
@@ -1740,7 +1730,6 @@ describe('zukhruf runtime — background executor', () => {
       declaration: agentDeclaration,
     });
     await using worker = await h.runtime.work();
-    void worker;
     const result = await h.runtime.enqueue(
       { chatId: 'no-skills-directory', userId: 'u1' },
       turn('hello'),
@@ -1785,7 +1774,6 @@ describe('zukhruf runtime — background executor', () => {
       declaration: agentDeclaration,
     });
     await using worker = await h.runtime.work();
-    void worker;
     const result = await h.runtime.enqueue(
       { chatId: 'sandbox-instructions', userId: 'u1' },
       turn('hi'),
@@ -1824,7 +1812,6 @@ describe('zukhruf runtime — background executor', () => {
       declaration: agentDeclaration,
     });
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'declaration-reminder', userId: 'u1' };
     const answers = async (input: string) => {
       const result = await h.runtime.enqueue(conversation, turn(input));
@@ -1843,7 +1830,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'c1', userId: 'u1' };
     const { id, stream } = await h.runtime.enqueue(conversation, turn('hi'));
@@ -1921,7 +1907,6 @@ describe('zukhruf runtime — background executor', () => {
       declaration: agentDeclaration,
     });
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: crypto.randomUUID(), userId: 'user-1' };
     const result = await h.runtime.enqueue(conversation, turn('look it up'));
     await collectText(result.stream);
@@ -1955,7 +1940,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(slowModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'c3', userId: 'u1' };
     const { id, stream } = await h.runtime.enqueue(conversation, turn('go'));
@@ -1969,7 +1953,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'c4', userId: 'u1' };
     const { id, stream } = await h.runtime.enqueue(conversation, turn('hi'));
@@ -1985,7 +1968,6 @@ describe('zukhruf runtime — background executor', () => {
       scriptedModel(track, { chunkDelayInMs: 150 }),
     );
     await using _worker = await h.runtime.work({ concurrency: 2 });
-    void _worker;
 
     const conversation = { chatId: 'c5', userId: 'u1' };
     const first = await h.runtime.enqueue(conversation, turn('one'));
@@ -2014,7 +1996,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'rich-message', userId: 'u1' };
     const message: UIMessage & { role: 'user' } = {
@@ -2046,7 +2027,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'regenerate', userId: 'u1' };
     const request = turn('try again');
@@ -2075,7 +2055,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'assistant-continuation', userId: 'u1' };
     const first = await h.runtime.enqueue(conversation, turn('continue'));
@@ -2108,10 +2087,9 @@ describe('zukhruf runtime — background executor', () => {
 
   it('turns in different chats run concurrently', async () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
-    const gate = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     await using h = await harness(scriptedModel(track, { gate }));
     await using _worker = await h.runtime.work({ concurrency: 2 });
-    void _worker;
 
     const waiting = await h.runtime.enqueue(
       { chatId: 'c6a', userId: 'u1' },
@@ -2145,7 +2123,6 @@ describe('zukhruf runtime — background executor', () => {
 
     await using _worker = await h.runtime.work();
 
-    void _worker;
     await collectText(stream);
     await sleep(1500);
 
@@ -2188,7 +2165,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'c9', userId: 'u1' };
     const ask = turn('once');
@@ -2229,7 +2205,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'gc1', userId: 'u1' };
     await collectText(
@@ -2265,7 +2240,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'a1', userId: 'u1' };
     const { id, stream } = await h.runtime.enqueue(
@@ -2286,7 +2260,6 @@ describe('zukhruf runtime — background executor', () => {
     const { clientTools, model, track } = clientToolSetup();
     await using h = await harness(model);
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'client-tool', userId: 'u1' };
     const ask = await h.runtime.enqueue(conversation, {
       ...turn('Help me prioritize'),
@@ -2385,7 +2358,6 @@ describe('zukhruf runtime — background executor', () => {
     });
     await using h = await harness(model);
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'elements-chat', userId: 'u1' };
 
     const first = await h.runtime.enqueue(conversation, {
@@ -2442,7 +2414,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'a2', userId: 'u1' };
     const ask = await h.runtime.enqueue(conversation, turn('send it'));
@@ -2644,7 +2615,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = siblingApprovalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'sibling-approvals', userId: 'u1' };
     const ask = await h.runtime.enqueue(conversation, turn('send both'));
     await collectText(ask.stream);
@@ -2668,7 +2638,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = siblingApprovalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = {
       chatId: 'concurrent-sibling-approvals',
       userId: 'u1',
@@ -2714,7 +2683,6 @@ describe('zukhruf runtime — background executor', () => {
       queueFactory: (queue) => new FailOnceResumeParkedQueue(queue),
     });
     await using _worker = await h.runtime.work({ concurrency: 2 });
-    void _worker;
     const conversation = { chatId: 'approval-revival-retry', userId: 'u1' };
     const ask = await h.runtime.enqueue(conversation, turn('send it'));
     await collectText(ask.stream);
@@ -2757,7 +2725,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'a3', userId: 'u1' };
     await collectText(
@@ -2839,7 +2806,6 @@ describe('zukhruf runtime — background executor', () => {
       },
     });
     await using _worker = await h.runtime.work();
-    void _worker;
     const approvedChat = { chatId: 'bash-approved', userId: 'u1' };
     const deniedChat = { chatId: 'bash-denied', userId: 'u1' };
     const fileIn = async (chat: SandboxContext, path: string) => {
@@ -2916,7 +2882,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work({ concurrency: 2 });
-    void _worker;
 
     const conversation = { chatId: 'a4', userId: 'u1' };
     await collectText(
@@ -2961,7 +2926,6 @@ describe('zukhruf runtime — background executor', () => {
     const { agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'gc-pause', userId: 'u1' };
     await collectText(
@@ -3003,7 +2967,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'gc-deny', userId: 'u1' };
     await collectText(
@@ -3055,7 +3018,6 @@ describe('zukhruf runtime — background executor', () => {
     );
 
     await using _worker = await h.runtime.work();
-    void _worker;
 
     assert.deepStrictEqual(
       await untilAborted(Array.fromAsync(queued.stream), t.signal),
@@ -3070,7 +3032,6 @@ describe('zukhruf runtime — background executor', () => {
     const conversation = { chatId: 'parked-restart', userId: 'u1' };
     const followUp = await (async () => {
       await using _worker = await h.runtime.work();
-      void _worker;
       await collectText(
         (await h.runtime.enqueue(conversation, turn('send it'))).stream,
       );
@@ -3093,7 +3054,6 @@ describe('zukhruf runtime — background executor', () => {
     await sleep(1_100);
 
     await using _worker = await h.runtime.work();
-    void _worker;
     assert.equal(
       await h.streamStore.getStreamStatus(followUp.id),
       'queued',
@@ -3118,7 +3078,6 @@ describe('zukhruf runtime — background executor', () => {
     const conversation = { chatId: 'lost-continuation', userId: 'u1' };
     await (async () => {
       await using _worker = await h.runtime.work();
-      void _worker;
       await collectText(
         (await h.runtime.enqueue(conversation, turn('send it'))).stream,
       );
@@ -3144,7 +3103,6 @@ describe('zukhruf runtime — background executor', () => {
     );
 
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const resumed = await h.runtime.observe(conversation).resume();
     assert.ok(resumed);
@@ -3159,7 +3117,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work({ concurrency: 2 });
-    void _worker;
 
     const conversation = { chatId: 'gc-behind', userId: 'u1' };
     await collectText(
@@ -3243,7 +3200,6 @@ describe('zukhruf runtime — background executor', () => {
 
     await using _worker = await h.runtime.work();
 
-    void _worker;
     await collectText(stream);
 
     await waitFor(
@@ -3266,7 +3222,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work({ concurrency: 2 });
-    void _worker;
 
     const conversation = { chatId: 'gc-parkcancel', userId: 'u1' };
     await collectText(
@@ -3328,7 +3283,6 @@ describe('zukhruf runtime — background executor', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'gc-cancelpaused', userId: 'u1' };
     const paused = await h.runtime.enqueue(conversation, turn('send it'));
@@ -3359,7 +3313,6 @@ describe('zukhruf runtime — background executor', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
 
     const conversation = { chatId: 'c8', userId: 'u1' };
     const crashed = await h.runtime.enqueue(conversation, turn('boom'));
@@ -3408,7 +3361,6 @@ describe('zukhruf runtime — conversation status', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'status-turn', userId: 'u1' };
     const abort = new AbortController();
     const { seen, done } = recordStatuses(
@@ -3445,7 +3397,6 @@ describe('zukhruf runtime — conversation status', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(scriptedModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'status-failure', userId: 'u1' };
     const abort = new AbortController();
     const { seen, done } = recordStatuses(
@@ -3484,7 +3435,6 @@ describe('zukhruf runtime — conversation status', () => {
     const { track, agent, model } = approvalSetup();
     await using h = await harness(model, { declaration: agent });
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'status-approval', userId: 'u1' };
     const abort = new AbortController();
     const { seen, done } = recordStatuses(
@@ -3557,7 +3507,6 @@ describe('zukhruf runtime — conversation status', () => {
     const { clientTools, model, track } = clientToolSetup();
     await using h = await harness(model);
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'status-client-tool', userId: 'u1' };
     const abort = new AbortController();
     const { seen, done } = recordStatuses(
@@ -3685,7 +3634,6 @@ describe('zukhruf runtime — conversation status', () => {
       ]);
 
       await using _worker = await h.runtime.work();
-      void _worker;
       await submitApprovalResponses(h.runtime, conversation, {
         toolCallId: part.toolCallId,
         approved: true,
@@ -3762,7 +3710,6 @@ describe('zukhruf runtime — conversation status', () => {
     });
 
     await using _worker = await h.runtime.work();
-    void _worker;
     await submitApprovalResponses(h.runtime, conversation, {
       toolCallId: part.toolCallId,
       approved: true,
@@ -3785,7 +3732,6 @@ describe('zukhruf runtime — conversation status', () => {
       composition: () => ({ definitions: [capture.definition] }),
     });
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'availability-failed', userId: 'u1' };
 
     const crashed = await h.runtime.enqueue(conversation, turn('boom'));
@@ -3810,7 +3756,6 @@ describe('zukhruf runtime — conversation status', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     await using h = await harness(slowModel(track));
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'status-cancel', userId: 'u1' };
     const abort = new AbortController();
     const { seen, done } = recordStatuses(
@@ -3854,7 +3799,6 @@ describe('zukhruf runtime — conversation status', () => {
       declaration: agentDeclaration,
     });
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'status-setup-failure', userId: 'u1' };
     const abort = new AbortController();
     const { seen, done } = recordStatuses(
@@ -3914,7 +3858,7 @@ describe('zukhruf runtime — cross-process conversation status', () => {
     );
     abort.abort();
     try {
-      for await (const event of subscription) void event;
+      for await (const event of subscription) event;
     } catch (error) {
       assert.ok(Error.isError(error));
       assert.equal(error.name, 'AbortError');
@@ -3923,9 +3867,9 @@ describe('zukhruf runtime — cross-process conversation status', () => {
   });
 
   it('awaits the database listener cleanup when the last subscriber exits', async () => {
-    const closing = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const closed = Promise.withResolvers<void>();
+    const closing: PromiseWithResolvers<void> = Promise.withResolvers();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    const closed: PromiseWithResolvers<void> = Promise.withResolvers();
     await using h = await harness(new MockLanguageModelV4(), {
       runtime: ({ boss }) => {
         const db = boss.getDb();
@@ -3955,7 +3899,7 @@ describe('zukhruf runtime — cross-process conversation status', () => {
     let finished = false;
     const consume = (async () => {
       try {
-        for await (const event of subscription) void event;
+        for await (const event of subscription) event;
       } catch (error) {
         assert.ok(Error.isError(error));
         assert.equal(error.name, 'AbortError');
@@ -4008,7 +3952,6 @@ describe('zukhruf runtime — cross-process conversation status', () => {
     }));
     const observer = await observerSetup.initialize(observerStack);
     await using _worker = await h.runtime.work();
-    void _worker;
     const conversation = { chatId: 'cross-process-status', userId: 'u1' };
     const abort = new AbortController();
     const seen: ConversationStatus[] = [];
@@ -4097,7 +4040,6 @@ describe('zukhruf runtime — skill limits', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const result = await h.runtime.enqueue(
       { chatId: 'skill-names', userId: 'u1' },
       turn('use a skill'),
@@ -4130,7 +4072,6 @@ describe('zukhruf runtime — skill limits', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const result = await h.runtime.enqueue(
       { chatId: 'skill-load-failures', userId: 'u1' },
       turn('use a skill'),
@@ -4231,7 +4172,6 @@ describe('zukhruf runtime — skill limits', () => {
       }),
     });
     await using worker = await h.runtime.work();
-    void worker;
     const result = await h.runtime.enqueue(
       { chatId: 'plugin-skill-names', userId: 'u1' },
       turn('review this'),
@@ -4307,7 +4247,6 @@ describe('zukhruf runtime — skill limits', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'skill-budget', userId: 'u1' };
     const streamsOneBudgetWarning = async (input: string) => {
       const result = await h.runtime.enqueue(conversation, turn(input));
@@ -4388,7 +4327,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const input = 'use $gamma and $alpha, then $gamma again';
     const first = await h.runtime.enqueue(conversation, turn(input));
     const chunks = await Array.fromAsync(first.stream);
@@ -4443,7 +4381,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     for (const [index, [input]] of cases.entries()) {
       const result = await h.runtime.enqueue(conversations[index], turn(input));
       assert.equal(await collectText(result.stream), 'ok');
@@ -4469,7 +4406,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const first = await h.runtime.enqueue(conversation, turn('hi'));
     assert.equal(await collectText(first.stream), 'ok');
     {
@@ -4521,7 +4457,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const first = await h.runtime.enqueue(conversation, turn('hi'));
     assert.equal(await collectText(first.stream), 'ok');
     await h.runtime.deliver(
@@ -4554,7 +4489,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const request = turn('use $alpha');
     const first = await h.runtime.enqueue(conversation, request);
     assert.equal(await collectText(first.stream), 'ok');
@@ -4607,7 +4541,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
       }),
     });
     await using worker = await h.runtime.work();
-    void worker;
     const result = await h.runtime.enqueue(
       conversation,
       turn('use $big and $large'),
@@ -4670,7 +4603,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(rootModel, { declaration: root });
     await using _worker = await h.runtime.work();
-    void _worker;
     const result = await h.runtime.enqueue(
       { chatId: 'skill-mention-spawn', userId: 'u1' },
       turn('spawn a worker'),
@@ -4710,7 +4642,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const first = await h.runtime.enqueue(conversation, turn('hi'));
     assert.equal(await collectText(first.stream), 'ok');
     readsFail = true;
@@ -4747,7 +4678,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const result = await h.runtime.enqueue(conversation, {
       message: {
         id: `message:${crypto.randomUUID()}`,
@@ -4780,7 +4710,6 @@ describe('zukhruf runtime — explicit skill mentions', () => {
 
     await using h = await harness(model, { declaration: agentDeclaration });
     await using worker = await h.runtime.work();
-    void worker;
     const first = await h.runtime.enqueue(conversation, turn('hi'));
     assert.equal(await collectText(first.stream), 'ok');
     {
@@ -4894,7 +4823,6 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     ]);
     await using h = await harness(model);
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'turn-aborted-text', userId: 'u1' };
 
     const cancelled = await h.runtime.enqueue(conversation, turn('go'));
@@ -4937,7 +4865,6 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     ]);
     await using h = await harness(model);
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'turn-aborted-shape', userId: 'u1' };
 
     const cancelled = await h.runtime.enqueue(conversation, turn('go'));
@@ -4976,7 +4903,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
         usage,
       },
     ]);
-    const started = Promise.withResolvers<void>();
+    const started: PromiseWithResolvers<void> = Promise.withResolvers();
     await using h = await harness(model, {
       declaration: declaration(model, {
         slow: defineTool({
@@ -4990,7 +4917,6 @@ describe('zukhruf runtime — interrupted turn marker', () => {
       }),
     });
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'turn-aborted-tool', userId: 'u1' };
 
     const cancelled = await h.runtime.enqueue(conversation, turn('go'));
@@ -5038,7 +4964,6 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     const model = interruptibleModel(prompts, []);
     await using h = await harness(model);
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'turn-aborted-empty', userId: 'u1' };
 
     const cancelled = await h.runtime.enqueue(conversation, turn('go'));
@@ -5063,7 +4988,6 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     const model = promptRecordingModel(prompts);
     await using h = await harness(model);
     await using worker = await h.runtime.work();
-    void worker;
     const conversation = { chatId: 'turn-aborted-completed', userId: 'u1' };
 
     const completed = await h.runtime.enqueue(conversation, turn('go'));
@@ -5121,7 +5045,6 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     };
     await using h = await harness(rootModel, { declaration: root });
     await using worker = await h.runtime.work({ concurrency: 2 });
-    void worker;
     const conversation = { chatId: 'turn-aborted-child', userId: 'u1' };
 
     const spawned = await h.runtime.enqueue(conversation, turn('spawn'));
@@ -5204,7 +5127,6 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     await using h = await harness(rootModel, { declaration: root });
     // One slot: the root's turn holds it, so the child's first turn stays queued.
     await using worker = await h.runtime.work({ concurrency: 1 });
-    void worker;
     const conversation = { chatId: 'queued-child-interrupt', userId: 'u1' };
 
     const interrupting = await h.runtime.enqueue(conversation, turn('spawn'));
@@ -5259,7 +5181,6 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     await worker[Symbol.asyncDispose]();
     await h.boss.start();
     await using restarted = await h.runtime.work();
-    void restarted;
     const next = await h.runtime.enqueue(conversation, turn('again'));
     assert.equal(await collectText(next.stream), 'ok');
 

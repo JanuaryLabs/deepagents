@@ -49,7 +49,7 @@ async function rebuild(
 
 function last(messages: readonly ChannelMessage[]): ChannelMessage {
   const message = messages.at(-1);
-  assert.ok(message !== undefined, 'the stream rebuilt no message');
+  assert.ok(message, 'the stream rebuilt no message');
   return message;
 }
 
@@ -59,13 +59,17 @@ function answerWindow(events: readonly SessionEvent[]) {
     event.type === 'delivery.admitted' ? [index] : [],
   );
   const start = admitted[1];
-  assert.ok(start !== undefined, 'the fixture holds no second delivery');
+  assert.notStrictEqual(
+    start,
+    undefined,
+    'the fixture holds no second delivery',
+  );
   return events.slice(start);
 }
 
 function approvalIdIn(events: readonly SessionEvent[]): string {
   const opened = events.find((event) => event.type === 'interaction.opened');
-  assert.ok(opened?.type === 'interaction.opened');
+  assert.strictEqual(opened?.type, 'interaction.opened');
   return opened.data.interactionId;
 }
 

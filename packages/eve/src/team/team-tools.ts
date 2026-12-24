@@ -1,5 +1,5 @@
 import { type ToolSet, asSchema } from 'ai';
-import type { DynamicContext, DynamicSentinel } from 'eve';
+import type { DynamicSentinel } from 'eve';
 import type { Channel } from 'eve/channels';
 import { type DynamicToolResult, defineDynamic, defineTool } from 'eve/tools';
 import type pg from 'pg';
@@ -45,7 +45,7 @@ export interface TeamToolsOptions<TOOLS extends ToolSet & Spawning['tools']> {
  */
 export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(
   options: TeamToolsOptions<TOOLS>,
-): DynamicSentinel<DynamicToolResult, DynamicContext> {
+): DynamicSentinel<DynamicToolResult> {
   const { team } = options.profiles;
   const collaborations = Object.entries(team.tools).map(
     ([name, collaboration]) => {

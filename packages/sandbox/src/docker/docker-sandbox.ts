@@ -216,10 +216,12 @@ function mount(volume: SandboxVolume): EngineApi.Mount {
     Source: volume.name,
     Target: volume.containerPath,
     ReadOnly,
-    ...(volume.subPath || volume.noCopy
+    ...((volume.subPath !== undefined && volume.subPath !== '') || volume.noCopy
       ? {
           VolumeOptions: {
-            ...(volume.subPath ? { Subpath: volume.subPath } : {}),
+            ...(volume.subPath !== undefined && volume.subPath !== ''
+              ? { Subpath: volume.subPath }
+              : {}),
             ...(volume.noCopy ? { NoCopy: true } : {}),
           },
         }
@@ -418,7 +420,9 @@ class DockerContainer implements EngineContainer {
     return {
       Cmd: argv,
       Env: Object.entries(env).map(([key, value]) => `${key}=${value}`),
-      ...(workingDirectory ? { WorkingDir: workingDirectory } : {}),
+      ...(workingDirectory !== undefined && workingDirectory !== ''
+        ? { WorkingDir: workingDirectory }
+        : {}),
     };
   }
 
@@ -636,7 +640,7 @@ class DockerContainer implements EngineContainer {
         const { Error: failure } = await this.#container.wait({
           condition: 'removed',
         });
-        if (failure?.Message) {
+        if (failure?.Message !== undefined && failure.Message !== '') {
           throw new DockerSandboxError(
             `Failed to remove container "${this.name}": ${failure.Message}`,
             this.name,
@@ -989,7 +993,9 @@ export class DockerEngine
       await this.docker.volumes.create({
         Name: volume.name,
         Labels: opts.container?.Labels,
-        ...(volume.driver ? { Driver: volume.driver } : {}),
+        ...(volume.driver !== undefined && volume.driver !== ''
+          ? { Driver: volume.driver }
+          : {}),
         DriverOpts: volume.driverOptions ?? {},
       });
     } catch (error) {
@@ -1032,7 +1038,9 @@ export class DockerEngine
         'docker',
         [
           'build',
-          ...(spec.identity ? ['--platform', spec.identity] : []),
+          ...(spec.identity !== undefined && spec.identity !== ''
+            ? ['--platform', spec.identity]
+            : []),
           '-t',
           spec.tag,
           '-f',

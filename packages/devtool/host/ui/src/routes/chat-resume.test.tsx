@@ -84,7 +84,7 @@ describe('opening a conversation', () => {
     await using _ = openSession();
 
     expect(await screen.findByText('Summarize the lab report')).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
     expect(network.requests.map((request) => request.url)).not.toContain(
       streamUrl,
     );

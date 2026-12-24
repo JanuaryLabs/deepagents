@@ -599,9 +599,10 @@ export class ContextEngine {
   ): Promise<ChainSummary> {
     const open = await this.#open();
 
-    const stored = open.branch.headMessageId
-      ? await this.#store.getMessageChain(open.branch.headMessageId)
-      : [];
+    const stored =
+      open.branch.headMessageId !== null && open.branch.headMessageId !== ''
+        ? await this.#store.getMessageChain(open.branch.headMessageId)
+        : [];
     return summarizeChain(stored, pending);
   }
 
@@ -625,7 +626,7 @@ export class ContextEngine {
 
     const tail = this.#pendingMessages.at(-1);
     if (tail) {
-      if (!tail.id) {
+      if (tail.id === undefined || tail.id === '') {
         throw new Error(
           `headMessage: pending fragment "${tail.name}" is missing id`,
         );
@@ -633,7 +634,10 @@ export class ContextEngine {
       return { id: tail.id, name: tail.name };
     }
 
-    if (open.branch.headMessageId) {
+    if (
+      open.branch.headMessageId !== null &&
+      open.branch.headMessageId !== ''
+    ) {
       const msg = await this.#store.getMessage(open.branch.headMessageId);
       if (msg) return { id: msg.id, name: msg.name };
     }
@@ -663,7 +667,7 @@ export class ContextEngine {
     const messages: UIMessage[] = [];
     const indexById = new Map<string, number>();
 
-    if (headMessageId) {
+    if (headMessageId !== null && headMessageId !== '') {
       const chain = await this.#store.getMessageChain(headMessageId);
       for (const msg of chain) {
         const data = requireUIMessage(msg.data, `Stored message "${msg.id}"`);
@@ -719,7 +723,7 @@ export class ContextEngine {
     const isAssistantUpdate = fragment.name === 'assistant';
     let assistantId: string;
     if (isAssistantUpdate) {
-      if (!fragment.id) {
+      if (fragment.id === undefined || fragment.id === '') {
         throw new Error('continue: assistant input is missing id');
       }
       assistantId = fragment.id;
@@ -1377,7 +1381,10 @@ export class ContextEngine {
   public async checkpoint(name: string): Promise<CheckpointInfo> {
     const open = await this.#open();
 
-    if (!open.branch.headMessageId) {
+    if (
+      open.branch.headMessageId === null ||
+      open.branch.headMessageId === ''
+    ) {
       throw new Error('Cannot create checkpoint: no messages in conversation');
     }
 
@@ -1493,7 +1500,10 @@ export class ContextEngine {
   public async btw(): Promise<BranchInfo> {
     const open = await this.#open();
 
-    if (!open.branch.headMessageId) {
+    if (
+      open.branch.headMessageId === null ||
+      open.branch.headMessageId === ''
+    ) {
       throw new Error('Cannot create btw branch: no messages in conversation');
     }
 
@@ -1613,7 +1623,10 @@ export class ContextEngine {
 
     // Get persisted messages from store
     const persistedMessages: MessageData[] = [];
-    if (open.branch.headMessageId) {
+    if (
+      open.branch.headMessageId !== null &&
+      open.branch.headMessageId !== ''
+    ) {
       const chain = await this.#store.getMessageChain(
         open.branch.headMessageId,
       );

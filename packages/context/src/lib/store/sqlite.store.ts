@@ -158,7 +158,10 @@ function toStoredChat(row: z.output<typeof chatColumns>): StoredChatData {
     id: row.id,
     userId: row.userId,
     title: row.title ?? undefined,
-    metadata: row.metadata ? parseJsonObject(row.metadata) : undefined,
+    metadata:
+      row.metadata !== null && row.metadata !== ''
+        ? parseJsonObject(row.metadata)
+        : undefined,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -196,7 +199,7 @@ function isFts5QueryError(error: unknown): boolean {
   return (
     Error.isError(error) &&
     sqliteResultCode(error)?.extendedCode === SQLITE_ERROR &&
-    /^(fts5: syntax error near |no such column: |unterminated string$|unknown special query: |expected integer, got )/.test(
+    /^(?:fts5: syntax error near |no such column: |unterminated string$|unknown special query: |expected integer, got )/.test(
       error.message,
     )
   );
@@ -382,7 +385,7 @@ export class SqliteContextStore extends ContextStore {
     let limitClause = '';
 
     // Build WHERE clause for userId filter
-    if (options?.userId) {
+    if (options?.userId !== undefined && options.userId !== '') {
       whereClauses.push('c.userId = ?');
       params.push(options.userId);
     }
@@ -474,7 +477,7 @@ export class SqliteContextStore extends ContextStore {
                   .get`DELETE FROM messages_fts_rowids WHERE messageId = ${id} RETURNING ftsRowid`,
               );
             if (indexed) {
-              void this.#sql
+              this.#sql
                 .run`DELETE FROM messages_fts WHERE rowid = ${indexed.ftsRowid}`;
             }
           }
@@ -496,7 +499,7 @@ export class SqliteContextStore extends ContextStore {
       throw new Error(`Message ${message.id} cannot be its own parent`);
     }
 
-    void this.#sql
+    this.#sql
       .run`INSERT INTO messages (id, chatId, parentId, name, type, data, createdAt)
        VALUES (${message.id}, ${message.chatId}, ${message.parentId}, ${message.name}, ${message.type ?? null}, ${JSON.stringify(message.data)}, ${message.createdAt})
        ON CONFLICT(id) DO UPDATE SET
@@ -516,7 +519,7 @@ export class SqliteContextStore extends ContextStore {
           .get`SELECT ftsRowid FROM messages_fts_rowids WHERE messageId = ${message.id}`,
       );
     if (indexed) {
-      void this.#sql.run`UPDATE messages_fts
+      this.#sql.run`UPDATE messages_fts
        SET chatId = ${message.chatId}, name = ${message.name}, content = ${content}
        WHERE rowid = ${indexed.ftsRowid}`;
       return;
@@ -525,7 +528,7 @@ export class SqliteContextStore extends ContextStore {
     const { lastInsertRowid } = this.#sql
       .run`INSERT INTO messages_fts(messageId, chatId, name, content)
        VALUES (${message.id}, ${message.chatId}, ${message.name}, ${content})`;
-    void this.#sql.run`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
+    this.#sql.run`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
        VALUES (${message.id}, ${lastInsertRowid})`;
   }
 
@@ -613,7 +616,11 @@ export class SqliteContextStore extends ContextStore {
     }
 
     const activeBranch = await this.getActiveBranch(chatId);
-    if (!activeBranch?.headMessageId) {
+    if (
+      activeBranch?.headMessageId === undefined ||
+      activeBranch.headMessageId === null ||
+      activeBranch.headMessageId === ''
+    ) {
       return [];
     }
 

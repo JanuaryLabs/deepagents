@@ -51,8 +51,8 @@ const child = { chatId: 'child', userId: 'user-1' };
 
 // Platform setup no storage operation exposes: an open PGlite transaction
 // holds pg-boss's database, so the relay's push waits behind it.
-const queueHeld = Promise.withResolvers<void>();
-const queueReleased = Promise.withResolvers<void>();
+const queueHeld: PromiseWithResolvers<void> = Promise.withResolvers();
+const queueReleased: PromiseWithResolvers<void> = Promise.withResolvers();
 void storage.queueDatabase.transaction(async () => {
   queueHeld.resolve();
   await queueReleased.promise;
@@ -85,7 +85,7 @@ if (stop === 'pushed') {
   for (;;) {
     const jobs = await storage.boss.findJobs(queue, { key: child.chatId });
     if (jobs.length > 0) break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
   }
   // The held write lock refuses the relay's delete, so the row must still be there.
   const { rows } = z

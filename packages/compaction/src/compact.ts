@@ -145,9 +145,10 @@ export async function compact(options: CompactOptions): Promise<CompactResult> {
 
   const generated = await generateText({
     model: options.model,
-    instructions: options.instructions
-      ? `${SUMMARY_PROMPT}\n\nAdditional preservation requirements:\n${options.instructions}`
-      : SUMMARY_PROMPT,
+    instructions:
+      options.instructions !== undefined && options.instructions !== ''
+        ? `${SUMMARY_PROMPT}\n\nAdditional preservation requirements:\n${options.instructions}`
+        : SUMMARY_PROMPT,
     prompt: JSON.stringify(messages.slice(range.start, range.end)),
     maxOutputTokens: Math.min(SUMMARY_OUTPUT_LIMIT, available),
     maxRetries: 0,

@@ -116,7 +116,7 @@ async function deliveries(
   signal: AbortSignal,
 ) {
   const delivered: TurnRef[] = [];
-  const settled = Promise.withResolvers<void>();
+  const settled: PromiseWithResolvers<void> = Promise.withResolvers();
   await using _consumer = await storage.queue.consume(
     async (claimed) => {
       delivered.push(claimed);
@@ -199,8 +199,8 @@ test('a write through the storage while an admission is open waits for it and su
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let seenInside: string | undefined;
 
   const refusal = storage.admit(
@@ -311,8 +311,8 @@ test('admissions run one at a time, of one tree or of two: the next starts after
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const events: string[] = [];
 
   const holding = storage.admit(
@@ -631,8 +631,8 @@ test("a worker's startup sweep keeps a queued turn whose outbox row the relay ha
     // the job and then, after its connection's busy timeout, fails to delete
     // its outbox row. Reopening would push the row before any worker starts,
     // so only a live storage shows the sweep a turn the outbox still holds.
-    const queueHeld = Promise.withResolvers<void>();
-    const queueReleased = Promise.withResolvers<void>();
+    const queueHeld: PromiseWithResolvers<void> = Promise.withResolvers();
+    const queueReleased: PromiseWithResolvers<void> = Promise.withResolvers();
     void storage.queueDatabase.transaction(async () => {
       queueHeld.resolve();
       await queueReleased.promise;

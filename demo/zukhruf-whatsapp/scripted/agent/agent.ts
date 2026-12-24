@@ -19,7 +19,7 @@ import { scriptedModel, text, toolCall } from '@deepagents/eve-testing/model';
 const env = process.env;
 const groupSize = Number(env.TEST_GROUP_SIZE);
 const calls = new Map<string, number>();
-const everyFirstCall = Promise.withResolvers<void>();
+const everyFirstCall: PromiseWithResolvers<void> = Promise.withResolvers();
 const firstCallsInFlight = new Set<string>();
 
 function promptedMember(prompt: LanguageModelV4Prompt): string {

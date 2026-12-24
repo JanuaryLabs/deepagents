@@ -85,7 +85,7 @@ function resolveFailedIndexes(
   const run = store.getLatestCompletedRun(suite.id, model);
   if (!run) {
     console.warn(
-      `No previous completed run found for '${suiteName}'${model ? ` [${model}]` : ''}. Running all cases.`,
+      `No previous completed run found for '${suiteName}'${model !== undefined && model !== '' ? ` [${model}]` : ''}. Running all cases.`,
     );
     return new Set();
   }
@@ -156,12 +156,8 @@ export class EvalBuilder<
   }
 
   then<TResult1 = R, TResult2 = never>(
-    onfulfilled?:
-      ((value: R) => TResult1 | PromiseLike<TResult1>) | null | undefined,
-    onrejected?:
-      | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
-      | null
-      | undefined,
+    onfulfilled?: ((value: R) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
   ): Promise<TResult1 | TResult2> {
     return this.#execute().then(onfulfilled, onrejected);
   }

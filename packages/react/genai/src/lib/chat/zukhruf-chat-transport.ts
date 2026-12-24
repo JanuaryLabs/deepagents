@@ -368,7 +368,7 @@ async function refusal(response: Response, url: string, summary: string) {
 /** A `Retry-After` of 0-60 s, in seconds, as the AI SDK honours it on a model call. */
 function retryAfterMs(headers: Record<string, string> | undefined) {
   const header = headers?.['retry-after'];
-  if (!header) return undefined;
+  if (header === undefined || header === '') return undefined;
   const ms = Number(header) * 1000;
   return ms >= 0 && ms <= RECONNECT.maxMs ? ms : undefined;
 }

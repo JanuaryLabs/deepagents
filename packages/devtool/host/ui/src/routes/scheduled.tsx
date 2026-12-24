@@ -87,7 +87,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 export function ScheduledRoute() {
   const href =
     useLoaderData<typeof loader>().transport?.capabilities.schedules?.href;
-  if (!href) return null;
+  if (href === undefined || href === '') return null;
   return <ScheduledWorkspace href={href} />;
 }
 
@@ -203,9 +203,9 @@ function ScheduledWorkspace({ href }: { href: string }) {
             </Alert>
           </div>
         ) : null}
-        {runId ? (
+        {runId !== undefined && runId !== '' ? (
           <RunDetail href={href} runId={runId} command={command} />
-        ) : taskId ? (
+        ) : taskId !== undefined && taskId !== '' ? (
           <TaskDetail
             href={href}
             taskId={taskId}
@@ -490,7 +490,10 @@ function RunDetail({
   const { taskId } = useParams();
   const tasks = useScheduledTasks(href);
   const run = useScheduledRun(href, runId);
-  const back = taskId ? `/scheduled/tasks/${taskId}` : '/scheduled/review';
+  const back =
+    taskId !== undefined && taskId !== ''
+      ? `/scheduled/tasks/${taskId}`
+      : '/scheduled/review';
 
   if (run.isPending) return <WorkspaceLoading />;
   if (run.isError || !run.data) {
@@ -586,7 +589,7 @@ function RunDetail({
           </Row>
         </Group>
 
-        {entry.error ? (
+        {entry.error !== null && entry.error !== '' ? (
           <Alert className="mt-6" variant="destructive">
             <AlertTitle>Run failed</AlertTitle>
             <AlertDescription>{entry.error}</AlertDescription>

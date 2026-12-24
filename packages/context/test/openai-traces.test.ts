@@ -439,8 +439,8 @@ describe('OpenAI Traces Integration', () => {
       const rootSpan = spans.find((span) => span.span_data.type === 'agent');
       assert.ok(rootSpan, 'should have a root agent span');
       assert.ok(rootSpan.ended_at, 'root span should be closed');
-      assert.equal(rootSpan.started_at, '2026-07-12T10:00:00.000Z');
-      assert.equal(rootSpan.ended_at, '2026-07-12T10:00:00.000Z');
+      assert.strictEqual(rootSpan.started_at, '2026-07-12T10:00:00.000Z');
+      assert.strictEqual(rootSpan.ended_at, '2026-07-12T10:00:00.000Z');
       assert.strictEqual(rootSpan.parent_id, null);
 
       const generationSpan = spans.find(
@@ -593,12 +593,12 @@ describe('OpenAI Traces Integration', () => {
       });
       await resultB.consumeStream();
 
-      await integration.onStart?.(runA.events.starts[0]!);
-      await integration.onStart?.(runB.events.starts[0]!);
-      await integration.onStepStart?.(runA.events.stepStarts[0]!);
-      await integration.onStepEnd?.(runA.events.stepEnds[0]!);
-      await integration.onEnd?.(runB.events.ends[0]!);
-      await integration.onEnd?.(runA.events.ends[0]!);
+      await integration.onStart?.(runA.events.starts[0]);
+      await integration.onStart?.(runB.events.starts[0]);
+      await integration.onStepStart?.(runA.events.stepStarts[0]);
+      await integration.onStepEnd?.(runA.events.stepEnds[0]);
+      await integration.onEnd?.(runB.events.ends[0]);
+      await integration.onEnd?.(runA.events.ends[0]);
 
       const traceForA = captured
         .map((body) => body.data.find((item) => item.object === 'trace'))
@@ -718,11 +718,12 @@ describe('OpenAI Traces Integration', () => {
       assert.strictEqual(functionSpan.span_data.name, 'get_weather');
       assert.ok(functionSpan.ended_at, 'function span should be closed');
       const fnOutput = functionSpan.span_data.output;
-      assert.ok(
-        typeof fnOutput === 'string',
+      assert.strictEqual(
+        typeof fnOutput,
+        'string',
         `function output must be a string, got ${typeof fnOutput}`,
       );
-      assert.deepStrictEqual(JSON.parse(fnOutput), {
+      assert.deepStrictEqual(JSON.parse(z.string().parse(fnOutput)), {
         temp: 15,
         city: 'London',
       });
@@ -875,7 +876,7 @@ describe('OpenAI Traces Integration', () => {
         batch: { scheduleDelayMs: 60_000 },
       });
       const controller = new AbortController();
-      const generating = Promise.withResolvers<void>();
+      const generating: PromiseWithResolvers<void> = Promise.withResolvers();
 
       const run = generateText({
         model: new MockLanguageModelV4({
@@ -1360,7 +1361,7 @@ describe('OpenAI Traces Integration', () => {
       } finally {
         await processor.shutdown();
       }
-      assert.equal(clock.countTimers(), 0);
+      assert.strictEqual(clock.countTimers(), 0);
     });
 
     it('aborts an export that outlasts exportTimeoutMs', async (t) => {
@@ -1391,17 +1392,17 @@ describe('OpenAI Traces Integration', () => {
       const flushed = assert.rejects(processor.forceFlush(), {
         name: 'TimeoutError',
       });
-      await waitFor(() => assert.equal(signals.length, 1), {
+      await waitFor(() => assert.strictEqual(signals.length, 1), {
         signal: t.signal,
         interval: 5,
       });
       await clock.tickAsync(59_999);
-      assert.equal(signals[0].aborted, false);
+      assert.strictEqual(signals[0].aborted, false);
       await clock.tickAsync(1);
-      assert.equal(signals[0].aborted, true);
+      assert.strictEqual(signals[0].aborted, true);
 
       await flushed;
-      assert.equal(clock.countTimers(), 0);
+      assert.strictEqual(clock.countTimers(), 0);
     });
   });
 
@@ -1438,13 +1439,13 @@ describe('OpenAI Traces Integration', () => {
           outcome === 'recovers'
             ? exported
             : assert.rejects(exported, /Server error 503/);
-        await waitFor(() => assert.equal(clock.countTimers(), 1), {
+        await waitFor(() => assert.strictEqual(clock.countTimers(), 1), {
           signal: t.signal,
           interval: 5,
         });
         await clock.tickAsync(99);
         // A resend that started early reaches the interception only after the tick returns, so the wait that is still pending shows it.
-        assert.equal(clock.countTimers(), 1);
+        assert.strictEqual(clock.countTimers(), 1);
         assert.deepStrictEqual(bodies, [{ data: items }]);
         await clock.tickAsync(1);
         await settled;
@@ -1617,10 +1618,16 @@ describe('OpenAI Traces wire format', () => {
     assert.ok(fnSpan, 'expected a function span in the exported body');
     const input = fnSpan.span_data.input;
     const output = fnSpan.span_data.output;
-    assert.ok(typeof input === 'string', 'function input must be string');
-    assert.ok(typeof output === 'string', 'function output must be string');
-    assert.deepStrictEqual(JSON.parse(input), { city: 'London' });
-    assert.deepStrictEqual(JSON.parse(output), {
+    assert.strictEqual(typeof input, 'string', 'function input must be string');
+    assert.strictEqual(
+      typeof output,
+      'string',
+      'function output must be string',
+    );
+    assert.deepStrictEqual(JSON.parse(z.string().parse(input)), {
+      city: 'London',
+    });
+    assert.deepStrictEqual(JSON.parse(z.string().parse(output)), {
       temp: 15,
       city: 'London',
     });
@@ -1653,7 +1660,7 @@ describe('OpenAI Traces wire format', () => {
 
     const [genSpan] = spansOfType(captured[0], 'generation');
     assert.ok(genSpan, 'expected a generation span');
-    assert.ok(genSpan.span_data.type === 'generation');
+    assert.strictEqual(genSpan.span_data.type, 'generation');
     const usage = genSpan.span_data.usage;
     assert.ok(usage, 'generation span should include usage');
     assert.ok(
@@ -1727,18 +1734,20 @@ describe('OpenAI Traces wire format', () => {
     assert.ok(span, 'transcription span should be on the wire');
     const input = span.span_data.input;
     const output = span.span_data.output;
-    assert.ok(
-      typeof input === 'string',
+    assert.strictEqual(
+      typeof input,
+      'string',
       `transcription span_data.input must be a JSON string per openai-agents spec, got ${typeof input}`,
     );
-    assert.ok(
-      typeof output === 'string',
+    assert.strictEqual(
+      typeof output,
+      'string',
       `transcription span_data.output must be a JSON string per openai-agents spec, got ${typeof output}`,
     );
-    assert.deepStrictEqual(JSON.parse(input), {
+    assert.deepStrictEqual(JSON.parse(z.string().parse(input)), {
       audio_url: 'https://example.com/a.wav',
     });
-    assert.deepStrictEqual(JSON.parse(output), {
+    assert.deepStrictEqual(JSON.parse(z.string().parse(output)), {
       text: 'hello world',
     });
   });

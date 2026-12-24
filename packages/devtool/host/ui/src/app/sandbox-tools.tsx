@@ -92,7 +92,7 @@ function CodeSection({
         >
           {title}
         </h4>
-        {detail && (
+        {detail !== undefined && detail !== '' && (
           <span className="text-muted-foreground font-mono text-[10px]">
             {detail}
           </span>
@@ -140,7 +140,7 @@ function BashTool({ part }: { part: ToolUIPart }) {
 
   return (
     <ToolBody>
-      {failure ? (
+      {failure !== undefined && failure !== '' ? (
         <StatusLine error>{failure}</StatusLine>
       ) : pending ? (
         <StatusLine pending>Running command...</StatusLine>
@@ -165,9 +165,10 @@ function BashTool({ part }: { part: ToolUIPart }) {
           title="Standard error"
         />
       )}
-      {!pending && !failure && !stdout && !stderr && (
-        <StatusLine>The command produced no output.</StatusLine>
-      )}
+      {!pending &&
+        (failure === undefined || failure === '') &&
+        !stdout &&
+        !stderr && <StatusLine>The command produced no output.</StatusLine>}
     </ToolBody>
   );
 }
@@ -255,7 +256,7 @@ function ReadFileTool({ part }: { part: ToolUIPart }) {
 
   return (
     <ToolBody>
-      {failure ? (
+      {failure !== undefined && failure !== '' ? (
         <StatusLine error>{failure}</StatusLine>
       ) : pending ? (
         <StatusLine pending>Reading {path || 'file'}...</StatusLine>
@@ -263,7 +264,9 @@ function ReadFileTool({ part }: { part: ToolUIPart }) {
         content ? (
           <CodeSection
             code={content}
-            detail={range ? `lines ${range}` : undefined}
+            detail={
+              range !== undefined && range !== '' ? `lines ${range}` : undefined
+            }
             language={languageFromPath(path)}
             title="File contents"
           />
@@ -297,7 +300,10 @@ function WriteFileTool({ part }: { part: ToolUIPart }) {
   const success = booleanField(part.output, 'success');
   const failure = errorText(part);
   const pending = isPending(part);
-  const failed = !!failure || success === false || (exitCode ?? 0) !== 0;
+  const failed =
+    !(failure === undefined || failure === '') ||
+    success === false ||
+    (exitCode ?? 0) !== 0;
 
   return (
     <ToolBody>
@@ -329,7 +335,10 @@ function bashLabel(part: ToolUIPart): ToolLabel {
   const exitCode = numberField(part.output, 'exitCode');
   return {
     name: 'Bash',
-    args: command ? { cmd: command.slice(0, 80) } : undefined,
+    args:
+      command !== undefined && command !== ''
+        ? { cmd: command.slice(0, 80) }
+        : undefined,
     detail: reasoning,
     isError:
       part.state === 'output-error' ||
@@ -348,8 +357,12 @@ function fileLabel(
   return {
     name,
     args:
-      path || range
-        ? { ...(path ? { path } : {}), ...(range ? { lines: range } : {}) }
+      (path !== undefined && path !== '') ||
+      (range !== undefined && range !== '')
+        ? {
+            ...(path !== undefined && path !== '' ? { path } : {}),
+            ...(range !== undefined && range !== '' ? { lines: range } : {}),
+          }
         : undefined,
     isError:
       part.state === 'output-error' ||

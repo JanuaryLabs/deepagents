@@ -1,12 +1,7 @@
 import type { ToolSet } from 'ai';
 import type { DynamicModelContext, DynamicSentinel } from 'eve';
-import type { DynamicContext } from 'eve/instructions';
 import { type DynamicModelResult, defineDynamic } from 'eve/models';
-import type {
-  SandboxEnvironment,
-  SandboxSelector,
-  SandboxSession,
-} from 'eve/sandbox';
+import type { SandboxEnvironment, SandboxSelector } from 'eve/sandbox';
 import {
   type DynamicSkillResult,
   type SkillPackageDefinition,
@@ -90,13 +85,13 @@ export interface TeamProfiles<
   readonly model: DynamicSentinel<DynamicModelResult, DynamicModelContext>;
   /** The profile's instructions, then the team's guidance for the session's role and its multi-agent mode message. */
   readonly instructions: ReturnType<typeof fragmentInstructions>;
-  readonly tools: DynamicSentinel<DynamicToolResult, DynamicContext>;
-  readonly skills: DynamicSentinel<DynamicSkillResult, DynamicContext>;
+  readonly tools: DynamicSentinel<DynamicToolResult>;
+  readonly skills: DynamicSentinel<DynamicSkillResult>;
   /** Each profile's environment by its name, for `DeepagentsSandbox.environment({ environments })`. */
   readonly environments: Readonly<Record<string, StoppableSandboxEnvironment>>;
   /** The selector that opens a session's sandbox in its profile's environment. */
   sandbox(
-    environment: SandboxEnvironment<DeepagentsSandboxProfile, SandboxSession>,
+    environment: SandboxEnvironment<DeepagentsSandboxProfile>,
   ): SandboxSelector;
 }
 

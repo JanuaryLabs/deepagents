@@ -64,8 +64,10 @@ const ar: GenaiMessages = {
   'message.copyDebugJson': 'انسخ JSON التصحيح',
   'clipboard.copyFailed': 'تعذّر النسخ إلى الحافظة',
   'steps.working': 'جارٍ العمل…',
-  'steps.reasoning': ({ detail }) => (detail ? `يفكّر ${detail}` : 'يفكّر'),
-  'steps.reasoned': ({ detail }) => (detail ? `فكّر ${detail}` : 'فكّر'),
+  'steps.reasoning': ({ detail }) =>
+    detail !== undefined && detail !== '' ? `يفكّر ${detail}` : 'يفكّر',
+  'steps.reasoned': ({ detail }) =>
+    detail !== undefined && detail !== '' ? `فكّر ${detail}` : 'فكّر',
   'steps.call': ({ call, status }) =>
     ({
       complete: `استدعى ${call}`,
@@ -183,7 +185,7 @@ const ar: GenaiMessages = {
       other: '# تذكير مرفق',
     }),
   'message.usage': ({ input, output, total }) =>
-    `↑ ${input} ↓ ${output}${total ? ` · ${total} رمز` : ''}`,
+    `↑ ${input} ↓ ${output}${total !== undefined && total !== '' ? ` · ${total} رمز` : ''}`,
   'attachment.image': 'صورة مرفقة',
   'attachment.untitled': 'بلا عنوان',
   'attachment.file': 'ملف:',
@@ -322,7 +324,7 @@ function stubClipboard(stack: DisposableStack) {
     configurable: true,
     value: { writeText: () => Promise.resolve() },
   });
-  stack.defer(() => Reflect.deleteProperty(navigator, 'clipboard'));
+  stack.defer(() => void Reflect.deleteProperty(navigator, 'clipboard'));
 }
 
 describe('GenaiMessagesProvider with an Arabic catalog', () => {
@@ -832,7 +834,7 @@ describe('GenaiMessagesProvider with an Arabic catalog across the chat', () => {
       icon.getAttribute('class'),
     );
     // ProseMirror groups edits less than 500 ms apart into one undo step.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => void setTimeout(resolve, 600));
     await user.click(remove);
     await user.click(prompt);
     await user.keyboard('{Control>}z{/Control}{Enter}');
@@ -897,7 +899,9 @@ describe('GenaiMessagesProvider with an Arabic catalog across the chat', () => {
       prompt.querySelectorAll('[data-composer-atom]'),
       (token) => token.textContent,
     );
-    const english = /\[(Pasted Content|Image #)/.test(prompt.textContent ?? '');
+    const english = /\[(?:Pasted Content|Image #)/.test(
+      prompt.textContent ?? '',
+    );
     await user.keyboard('{Enter}');
 
     expect({ tokens, english, prompt: submitted[0]?.prompt }).toEqual({

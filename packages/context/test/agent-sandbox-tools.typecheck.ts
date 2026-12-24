@@ -17,9 +17,9 @@ async function verifySandboxToolsContract(toolkit: BashToolkit) {
 
   const bashAgent = agent({ name: 'bash-only', sandbox: bashOnly });
   await chat(bashAgent);
-  void bashAgent.tools.bash;
+  bashAgent.tools.bash;
   // @ts-expect-error A bash-only sandbox gives the model no readFile tool.
-  void bashAgent.tools.readFile;
+  bashAgent.tools.readFile;
   agent({
     name: 'bash-only-choice',
     sandbox: bashOnly,
@@ -29,8 +29,8 @@ async function verifySandboxToolsContract(toolkit: BashToolkit) {
   structuredOutput({ schema: z.object({}), sandbox: bashOnly });
 
   const toolkitAgent = agent({ name: 'toolkit', sandbox: toolkit });
-  void toolkitAgent.tools.readFile;
-  void toolkitAgent.tools.writeFile;
+  toolkitAgent.tools.readFile;
+  toolkitAgent.tools.writeFile;
   agent({
     name: 'toolkit-choice',
     sandbox: toolkit,
@@ -52,27 +52,27 @@ async function verifySandboxToolsContract(toolkit: BashToolkit) {
   const withFileTools: AgentSandbox<BashToolkitTools> = bashOnly;
   // @ts-expect-error createBashTool's result always carries both file tools.
   const asToolkit: BashToolkit = { ...bashOnly, bash: toolkit.bash };
-  void withFileTools;
-  void asToolkit;
+  withFileTools;
+  asToolkit;
 
   const noBash = { tools: {}, sandbox: toolkit.sandbox };
   // @ts-expect-error Every agent sandbox shows the model bash.
   agent({ name: 'no-bash', sandbox: noBash });
 }
 
-void verifySandboxToolsContract;
+verifySandboxToolsContract;
 
 async function verifyToolkitKeepsChatHandle(handle: ChatSandbox) {
   const toolkit = await createBashTool({ sandbox: handle });
   await toolkit.sandbox.resume();
   await toolkit.sandbox.close();
   const shown: AgentSandbox<BashToolkitTools, ChatSandbox> = toolkit;
-  void shown;
+  shown;
 
   // @ts-expect-error A virtual sandbox has no compute to stop.
   const stoppable: StoppableSandboxEnvironment =
     new VirtualSandboxEnvironment();
-  void stoppable;
+  stoppable;
 }
 
-void verifyToolkitKeepsChatHandle;
+verifyToolkitKeepsChatHandle;

@@ -171,8 +171,8 @@ test('on a page with no Clipboard API, as an insecure origin is, the copy button
           <CodeBlock code="select 1" language="sql">
             <CodeBlockCopyButton
               aria-label="Copy code"
-              onCopy={() => copies.push('copied')}
-              onError={(error) => errors.push(error)}
+              onCopy={() => void copies.push('copied')}
+              onError={(error) => void errors.push(error)}
             />
           </CodeBlock>
         </Toaster>

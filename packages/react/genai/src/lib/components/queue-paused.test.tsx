@@ -235,7 +235,7 @@ const queued = () =>
     screen.queryByRole('list', { name: 'queue' })?.querySelectorAll('li') ?? [],
     (item) => item.textContent,
   );
-const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+const settle = () => new Promise((resolve) => void setTimeout(resolve, 100));
 
 /** Sends 'first', queues 'second' while it streams, and presses Stop. */
 async function stopWithQueuedMessage() {
@@ -524,7 +524,7 @@ describe('A send while the queue is held (#6395)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     const posted: string[] = [];
-    const answer = Promise.withResolvers<void>();
+    const answer: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(answer.resolve);
     await using _ = msw.intercept(
       acceptTurns(posted),

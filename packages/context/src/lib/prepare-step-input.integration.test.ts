@@ -83,7 +83,7 @@ describe('prepare-step input integration', () => {
       providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
       prepareStepInput: async () => [message('mail before first request')],
       prepareStep: ({ messages }) => {
-        assert.deepEqual(lifecycle, ['generation-start']);
+        assert.deepStrictEqual(lifecycle, ['generation-start']);
         assert.match(JSON.stringify(messages), /mail before first request/);
         return {
           messages: [
@@ -99,8 +99,8 @@ describe('prepare-step input integration', () => {
       await chat(chatAgent, {
         include: { requestBody: true },
         onStart: ({ tools, providerOptions }) => {
-          assert.equal(tools, chatAgent.tools);
-          assert.deepEqual(providerOptions, {
+          assert.strictEqual(tools, chatAgent.tools);
+          assert.deepStrictEqual(providerOptions, {
             anthropic: { cacheControl: { type: 'ephemeral' } },
           });
           lifecycle.push('generation-start');
@@ -110,15 +110,15 @@ describe('prepare-step input integration', () => {
           lifecycle.push('start');
         },
         onStepEnd: ({ usage, request }) => {
-          assert.equal(usage.inputTokens, 1);
-          assert.deepEqual(request.body, {
+          assert.strictEqual(usage.inputTokens, 1);
+          assert.deepStrictEqual(request.body, {
             cache_control: { type: 'ephemeral', ttl: '1h' },
           });
           lifecycle.push('end');
         },
       }),
     );
-    assert.deepEqual(lifecycle, ['generation-start', 'start', 'end']);
+    assert.deepStrictEqual(lifecycle, ['generation-start', 'start', 'end']);
 
     assert.match(JSON.stringify(prompts[0]), /mail before first request/);
     assert.match(JSON.stringify(prompts[0]), /model-only projection/);
@@ -243,7 +243,7 @@ describe('prepare-step input integration', () => {
     await context.continue(message('original request'));
     await generatingAgent.generate();
 
-    assert.equal(providerCalls, 0);
+    assert.strictEqual(providerCalls, 0);
     assert.doesNotMatch(
       JSON.stringify(prompt),
       /mail that requires durable history/,

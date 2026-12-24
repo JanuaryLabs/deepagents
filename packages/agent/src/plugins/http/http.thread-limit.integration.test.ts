@@ -107,7 +107,7 @@ test('POST /session answers 429 for an idle sub-agent while its tree has no free
     schema: 'pgboss',
   });
   const scripted: LanguageModelV4StreamPart[][] = [];
-  const releaseBlocked = Promise.withResolvers<void>();
+  const releaseBlocked: PromiseWithResolvers<void> = Promise.withResolvers();
   const sandbox = defineSandbox(new VirtualSandboxEnvironment());
   const runtime = resources.use(
     await new AgentRuntime(

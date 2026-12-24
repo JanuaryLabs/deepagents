@@ -93,4 +93,4 @@ async function verifyToolContextContract(
   });
 }
 
-void verifyToolContextContract;
+verifyToolContextContract;

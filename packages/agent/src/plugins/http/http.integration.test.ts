@@ -51,7 +51,10 @@ function isFakeTimer(timer: unknown): timer is FakeTimer {
 }
 function onOwner(name: 'clearTimeout' | 'clearInterval') {
   return (timer?: NodeJS.Timeout | FakeTimer) => {
-    if (!isFakeTimer(timer)) return realTimers[name](timer);
+    if (!isFakeTimer(timer)) {
+      realTimers[name](timer);
+      return;
+    }
     owners.get(timer)?.[name](timer);
     owners.delete(timer);
   };

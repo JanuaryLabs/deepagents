@@ -1054,7 +1054,7 @@ function StopButton() {
 
 /** Answers the first POST only when its request is aborted or the test releases it, and every later POST with a 500. */
 function heldFirstPost() {
-  const released = Promise.withResolvers<void>();
+  const released: PromiseWithResolvers<void> = Promise.withResolvers();
   let posts = 0;
   return {
     release: () => released.resolve(),
@@ -1253,7 +1253,7 @@ function NewChatButton() {
 test('a prefill accepted after the user starts a new chat with a question leaves the new chat its prefill (#6146)', async () => {
   const chatId = 'chat-accepted-after-new-chat';
   const user = userEvent.setup();
-  const answer = Promise.withResolvers<void>();
+  const answer: PromiseWithResolvers<void> = Promise.withResolvers();
   await using interception = msw.intercept(
     http.post(`${zukhrufApi}/:sessionId`, async ({ params }) => {
       await answer.promise;

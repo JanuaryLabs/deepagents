@@ -101,7 +101,7 @@ const ops = (changes: FileChange[]) =>
   changes.map((c) => ({
     op: c.op,
     path: c.path,
-    ...(c.from ? { from: c.from } : {}),
+    ...(c.from !== undefined && c.from !== '' ? { from: c.from } : {}),
   }));
 
 const drainStream = async (
@@ -566,7 +566,8 @@ describe('strace file-change tracking (docker backend)', () => {
       });
 
       const aggregated = res.toolResults.flatMap((tr) => {
-        assert.ok(!tr.dynamic && tr.toolName === 'bash');
+        assert.ok(!tr.dynamic);
+        assert.strictEqual(tr.toolName, 'bash');
         return fileChangesOf(tr.output.meta);
       });
       assert.deepStrictEqual(aggregated.map((c) => c.path).sort(), [
@@ -791,9 +792,9 @@ describe('strace file-change tracking (docker backend)', () => {
     });
 
     const [toolResult] = res.toolResults;
-    assert.ok(
-      toolResult && !toolResult.dynamic && toolResult.toolName === 'bash',
-    );
+    assert.ok(toolResult);
+    assert.ok(!toolResult.dynamic);
+    assert.strictEqual(toolResult.toolName, 'bash');
     assert.deepStrictEqual(
       fileChangesOf(toolResult.output.meta).map(({ op, path }) => ({
         op,
@@ -836,7 +837,7 @@ describe('onFileChanges failure handling (docker backend)', () => {
       onFileChanges: () => {
         throw new RejectChange('no writes allowed');
       },
-      onError: (error) => errors.push(error),
+      onError: (error) => void errors.push(error),
     });
     const s = await createBashTool({
       sandbox: tracked,
@@ -921,7 +922,7 @@ describe('onFileChanges failure handling (docker backend)', () => {
     const tracked = await withStraceFileChanges(backend, {
       include: [ROOT, `${ROOT}/**`],
       onFileChanges: throwBoom,
-      onError: (error) => errors.push(error),
+      onError: (error) => void errors.push(error),
     });
     const s = await createBashTool({
       sandbox: tracked,
@@ -1010,7 +1011,9 @@ describe('onFileChanges failure handling (docker backend)', () => {
       // The model sees a failed RESULT (the caller's format()), not a thrown
       // tool call.
       const [result] = res.toolResults;
-      assert.ok(result && !result.dynamic && result.toolName === 'writeFile');
+      assert.ok(result);
+      assert.ok(!result.dynamic);
+      assert.strictEqual(result.toolName, 'writeFile');
       const { output } = result;
       assert.ok('exitCode' in output);
       assert.strictEqual(output.exitCode, 42);
@@ -1053,7 +1056,9 @@ describe('onFileChanges failure handling (docker backend)', () => {
       });
 
       const [result] = res.toolResults;
-      assert.ok(result && !result.dynamic && result.toolName === 'bash');
+      assert.ok(result);
+      assert.ok(!result.dynamic);
+      assert.strictEqual(result.toolName, 'bash');
       const { output } = result;
       assert.strictEqual(output.exitCode, 42);
       assert.match(output.stderr, /rejected: no writes allowed/);
@@ -1129,7 +1134,7 @@ describe('onFileChanges failure handling (docker backend)', () => {
     const tracked = await withStraceFileChanges(backend, {
       include: [ROOT, `${ROOT}/**`],
       onFileChanges: throwBoom,
-      onError: (error) => errors.push(error),
+      onError: (error) => void errors.push(error),
     });
     const s = await createBashTool({
       sandbox: tracked,
@@ -1200,7 +1205,7 @@ describe('selfTestStrace (in-container)', () => {
     });
 
     const result = await runProbe(backend);
-    assert.equal(result.stdout.trim(), 'OK', result.stderr);
+    assert.strictEqual(result.stdout.trim(), 'OK', result.stderr);
   });
 
   it('reports strace-missing when strace is absent', async () => {
@@ -1210,7 +1215,11 @@ describe('selfTestStrace (in-container)', () => {
     });
 
     const result = await runProbe(backend);
-    assert.equal(result.stdout.trim(), 'REASON:strace-missing', result.stderr);
+    assert.strictEqual(
+      result.stdout.trim(),
+      'REASON:strace-missing',
+      result.stderr,
+    );
   });
 
   it('reports ptrace-blocked when ptrace is denied', async () => {
@@ -1231,13 +1240,19 @@ describe('selfTestStrace (in-container)', () => {
     });
 
     const result = await runProbe(backend);
-    assert.equal(result.stdout.trim(), 'REASON:ptrace-blocked', result.stderr);
+    assert.strictEqual(
+      result.stdout.trim(),
+      'REASON:ptrace-blocked',
+      result.stderr,
+    );
   });
 
   it('reports trace-unparseable under an emulated arch', async (t) => {
     const { Architecture } = await (await testbed.client()).info();
-    if (Architecture !== 'arm64' && Architecture !== 'aarch64')
-      return t.skip('The Docker engine runs amd64 natively');
+    if (Architecture !== 'arm64' && Architecture !== 'aarch64') {
+      t.skip('The Docker engine runs amd64 natively');
+      return;
+    }
     // amd64 under emulation on an arm64 host: strace runs but the trace is
     // garbled (qemu renders syscalls as raw `syscall_0x…`), which the parser
     // rejects.
@@ -1249,7 +1264,7 @@ describe('selfTestStrace (in-container)', () => {
     });
 
     const result = await runProbe(backend);
-    assert.equal(
+    assert.strictEqual(
       result.stdout.trim(),
       'REASON:trace-unparseable',
       result.stderr,

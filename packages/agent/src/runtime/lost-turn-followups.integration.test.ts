@@ -272,7 +272,6 @@ describe('zukhruf runtime — a lost approval continuation', () => {
     };
     const followUp = await (async () => {
       await using _worker = await h.runtime.work();
-      void _worker;
       await collectText(
         (await h.runtime.enqueue(conversation, turn('send it'))).stream,
       );
@@ -314,7 +313,6 @@ describe('zukhruf runtime — a lost approval continuation', () => {
     );
     try {
       await using _worker = await h.runtime.work();
-      void _worker;
 
       assert.deepStrictEqual(
         await untilAborted(Array.fromAsync(continuation.stream), t.signal),
@@ -428,7 +426,6 @@ describe('zukhruf runtime — a lost child-agent continuation', () => {
       )?.children ?? [];
     await (async () => {
       await using _worker = await h.runtime.work();
-      void _worker;
       await collectText(
         (await h.runtime.enqueue(conversation, turn('delegate'))).stream,
       );
@@ -467,7 +464,6 @@ describe('zukhruf runtime — a lost child-agent continuation', () => {
     );
 
     await using _worker = await h.runtime.work();
-    void _worker;
     assert.deepStrictEqual(
       await untilAborted(Array.fromAsync(continuation.stream), t.signal),
       [{ type: 'error', errorText: LOST_TURN_ERROR }],
@@ -533,7 +529,7 @@ function recoverySetup(conversation: { chatId: string; userId: string }) {
     toolRuns: 0,
     explode: false,
   };
-  const releaseHold = Promise.withResolvers<void>();
+  const releaseHold: PromiseWithResolvers<void> = Promise.withResolvers();
   const virtual = buildSandbox();
   const agent = defineAgent({
     name: 'test-agent',
@@ -615,7 +611,6 @@ async function pushRecoveryBehindHold(
 ) {
   await (async () => {
     await using _worker = await h.runtime.work();
-    void _worker;
     await collectText(
       (await h.runtime.enqueue(conversation, turn('send it'))).stream,
     );
@@ -671,7 +666,6 @@ describe('zukhruf runtime — a recovery turn that never runs', () => {
     );
     await (async () => {
       await using _worker = await h.runtime.work({ concurrency: 1 });
-      void _worker;
       await waitFor(
         async () =>
           assert.deepStrictEqual(await jobs(), [['recovery', 'created']]),
@@ -701,7 +695,6 @@ describe('zukhruf runtime — a recovery turn that never runs', () => {
     })();
 
     await using _worker = await h.runtime.work();
-    void _worker;
     const stream = await h.streamStore.getStream(continuation.id);
     assert.deepStrictEqual(
       {
@@ -737,7 +730,6 @@ describe('zukhruf runtime — a recovery turn that never runs', () => {
       conversation,
     );
     await using _worker = await h.runtime.work({ concurrency: 1 });
-    void _worker;
     await waitFor(
       async () =>
         assert.deepStrictEqual(await jobs(), [['recovery', 'created']]),

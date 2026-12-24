@@ -1,4 +1,4 @@
-const OPENING_TAG_PATTERN = /<\w[\w-]*(?:"(?:\\.|[^"])*"|[^>"])*>/g;
+const OPENING_TAG_PATTERN = /<\w(?:"(?:\\.|[^"])*"|[^>"])*>/g;
 const DOUBLE_QUOTED_ATTRIBUTE_PATTERN = /\b([\w-]+)="((?:\\.|[^"])*)"/g;
 
 function normalizeAttributeEscapes(input: string): string {
@@ -36,7 +36,7 @@ export function normalizeStreamdownChildren(
   return wrapElements(result, tagNames);
 }
 
-const TAG_PATTERN = /<\w[\w-]*(?:"(?:\\.|[^"])*"|[^>"])*>|<\/[\w-]+\s*>/g;
+const TAG_PATTERN = /<\w(?:"(?:\\.|[^"])*"|[^>"])*>|<\/[\w-]+\s*>/g;
 
 // A line that holds text besides its tags is prose: a tag there sits inside a
 // sentence, as CommonMark reads inline HTML, while a tag alone on its line is a
@@ -49,7 +49,10 @@ function isProseLine(input: string, position: number): boolean {
 }
 
 function customTagTest(tagNames?: string[]): (name: string) => boolean {
-  const customSet = tagNames?.length ? new Set(tagNames) : null;
+  const customSet =
+    tagNames?.length !== undefined && tagNames.length !== 0
+      ? new Set(tagNames)
+      : null;
   return customSet
     ? (name: string) => customSet.has(name)
     : (name: string) => name.includes('-');
@@ -251,7 +254,7 @@ function findClosingTag(
         depth++;
       }
       i = end < 0 ? lt + 1 : end + 1;
-    } else if (/[a-zA-Z/]/.test(input[lt + 1] || '')) {
+    } else if (/[a-z/]/i.test(input[lt + 1] || '')) {
       const end = skipToTagEnd(input, lt);
       i = end < 0 ? lt + 1 : end + 1;
     } else {

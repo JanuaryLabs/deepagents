@@ -196,7 +196,7 @@ describe('A second Stop after the server refused the first (#6340)', () => {
   it('sends its cancel while the resumed turn still streams, and freezes the answer when the server accepts it', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const turnEnds = Promise.withResolvers<void>();
+    const turnEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(turnEnds.resolve);
     let cancels = 0;
     await using interception = msw.intercept(
@@ -217,7 +217,7 @@ describe('A second Stop after the server refused the first (#6340)', () => {
     await vi.waitFor(() => expect(cancelPosts(interception.requests)).toBe(2));
     await vi.waitFor(() => expect(toasts().queryByText(stopFailed)).toBeNull());
     turnEnds.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => void setTimeout(resolve, 100));
     expect({
       messages: within(screen.getByRole('list', { name: 'messages' }))
         .getAllByRole('listitem')
@@ -234,7 +234,7 @@ describe('A second Stop after the server refused the first (#6340)', () => {
   it('resumes the answer again and keeps one toast when the server refuses it too, and shows no toast once the answer finished', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const turnEnds = Promise.withResolvers<void>();
+    const turnEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(turnEnds.resolve);
     await using interception = msw.intercept(
       acceptTurns(),
@@ -262,7 +262,7 @@ describe('A second Stop after the server refused the first (#6340)', () => {
       ).toBeInTheDocument(),
     );
     await vi.waitFor(() => expect(toasts().queryByText(stopFailed)).toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => void setTimeout(resolve, 100));
     expect({
       cancelsWhileStreaming,
       toastWhileStreaming,
@@ -286,8 +286,11 @@ function StopTwiceChat() {
   const record = (press: string, outcome: Promise<void>) =>
     outcome.then(
       () => setOutcomes((all) => [...all, `${press} cancelled`]),
-      (error: Error) =>
-        setOutcomes((all) => [...all, `${press} failed: ${error.name}`]),
+      (error: unknown) =>
+        setOutcomes((all) => [
+          ...all,
+          `${press} failed: ${error instanceof Error ? error.name : String(error)}`,
+        ]),
     );
   return (
     <>
@@ -318,9 +321,10 @@ describe('useAgent().stop() pressed again before the first cancel answers (#6340
   it('sends both cancels at once, and a late refusal of the first does not resume the turn the second cancelled', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const turnEnds = Promise.withResolvers<void>();
+    const turnEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(turnEnds.resolve);
-    const firstCancelAnswers = Promise.withResolvers<void>();
+    const firstCancelAnswers: PromiseWithResolvers<void> =
+      Promise.withResolvers();
     stack.defer(firstCancelAnswers.resolve);
     let cancels = 0;
     await using interception = msw.intercept(
@@ -349,7 +353,7 @@ describe('useAgent().stop() pressed again before the first cancel answers (#6340
         'second Stop',
       ),
     );
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => void setTimeout(resolve, 100));
     expect({
       outcomes: screen.getByLabelText('outcomes').textContent,
       status: screen.getByLabelText('status').textContent,

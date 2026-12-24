@@ -232,10 +232,10 @@ test('plugin initialization failure closes contributions before stack resources'
 });
 
 test('a ready host waits for worker startup, then closes workers before plugins and data', async () => {
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const workerEntered = Promise.withResolvers<void>();
-  const releaseWorker = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
+  const workerEntered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseWorker: PromiseWithResolvers<void> = Promise.withResolvers();
   const closed: string[] = [];
   const plugin: AgentPluginDefinition = {
     name: 'lifetime',
@@ -309,8 +309,8 @@ test('borrowed adapters survive their initialized host', async () => {
 void test.each(['owned', 'borrowed'], (ownership) =>
   test(`a host with ${ownership} adapters drains an active turn before closing resources`, async () => {
     await using sharedResources = new AsyncDisposableStack();
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
     const events: string[] = [];
     let options: Awaited<ReturnType<typeof adapters>> | undefined;
     const plugin: AgentPluginDefinition = {

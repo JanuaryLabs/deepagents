@@ -29,7 +29,11 @@ type DaytonaClient = Parameters<typeof createDaytonaSandbox>[0];
 const LITERAL_LINE = "line one's $HOME `whoami`";
 
 async function daytonaClient(): Promise<DaytonaClient | undefined> {
-  if (!process.env.DAYTONA_API_KEY) return undefined;
+  if (
+    process.env.DAYTONA_API_KEY === undefined ||
+    process.env.DAYTONA_API_KEY === ''
+  )
+    return undefined;
   try {
     const { Daytona } = await import('@daytona/sdk');
     return new Daytona().v2;

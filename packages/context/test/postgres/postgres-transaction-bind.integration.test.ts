@@ -235,11 +235,22 @@ test('a store bound to a finished transaction refuses to query instead of using 
     store: store.bind(tx),
     streams: streams.bind(tx),
   }));
+  class RefusedWithStores extends Error {
+    readonly bound: typeof committed;
+    constructor(bound: typeof committed) {
+      super('refused');
+      this.bound = bound;
+    }
+  }
   const rolledBack = await postgresTransaction(pool, async (tx) => {
-    throw Object.assign(new Error('refused'), {
-      bound: { store: store.bind(tx), streams: streams.bind(tx) },
+    throw new RefusedWithStores({
+      store: store.bind(tx),
+      streams: streams.bind(tx),
     });
-  }).catch((error: { bound: typeof committed }) => error.bound);
+  }).catch((error: unknown) => {
+    if (error instanceof RefusedWithStores) return error.bound;
+    throw error;
+  });
 
   const finished = /transaction is already finished/;
   await assert.rejects(committed.store.getChat('chat-1'), finished);

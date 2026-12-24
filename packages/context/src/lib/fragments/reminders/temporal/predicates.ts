@@ -35,7 +35,7 @@ export function resolveTz(
   options: TemporalReminderOptions | undefined,
   ctx: { currentMessage?: UIMessage; lastMessage?: UIMessage },
 ): string {
-  if (options?.tz) return options.tz;
+  if (options?.tz !== undefined && options.tz !== '') return options.tz;
   return (
     getLocaleFromMessage(ctx.currentMessage)?.timeZone ??
     getLocaleFromMessage(ctx.lastMessage)?.timeZone ??

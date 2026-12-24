@@ -769,7 +769,7 @@ test('propagates provider errors without retries or input changes', async () => 
 });
 
 test('honors cancellation before and during summarization', async () => {
-  const entered = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
   const model = new MockLanguageModelV4({
     doGenerate: async (options) => {
       assert.ok(options.abortSignal);

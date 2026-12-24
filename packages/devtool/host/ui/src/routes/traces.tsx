@@ -28,7 +28,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 export function TracesRoute() {
   const { conversation, transport } = useLoaderData<typeof loader>();
   const tracesHref = transport?.capabilities.traces?.href;
-  return conversation && tracesHref ? (
+  return conversation && tracesHref !== undefined && tracesHref !== '' ? (
     <ConversationTraces conversation={conversation} href={tracesHref} />
   ) : conversation ? (
     <ConversationSummary conversation={conversation} />

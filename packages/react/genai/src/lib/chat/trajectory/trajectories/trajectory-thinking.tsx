@@ -17,7 +17,8 @@ export function TrajectoryThinking() {
     t('steps.thinking'),
   );
 
-  if (!thinkingHint || activePendingTool) return null;
+  if (thinkingHint === null || thinkingHint === '' || activePendingTool)
+    return null;
 
   return (
     <TimelineItem className="mt-2" marker={<TimelineDot isLast />}>

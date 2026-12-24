@@ -25,7 +25,7 @@ export class ToolNamespace {
     }
     if (
       name.length > 64 ||
-      !/^[a-zA-Z0-9_-]+$/.test(name) ||
+      !/^[\w-]+$/.test(name) ||
       name === 'mcp' ||
       name.startsWith('mcp__') ||
       RESERVED_TOOL_NAMESPACES.has(name)

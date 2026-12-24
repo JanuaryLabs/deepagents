@@ -132,7 +132,9 @@ class TestChangeSource implements StreamChangeSource {
       });
     } finally {
       if (this.cleanupDelayMs > 0) {
-        await new Promise((r) => globalThis.setTimeout(r, this.cleanupDelayMs));
+        await new Promise(
+          (r) => void globalThis.setTimeout(r, this.cleanupDelayMs),
+        );
       }
       this.cleanupCount++;
     }
@@ -497,7 +499,7 @@ describe('Stream Chunks', () => {
           },
           { signal: t.signal },
         );
-        assert.equal(await store.getStreamStatus(streamId), 'running');
+        assert.strictEqual(await store.getStreamStatus(streamId), 'running');
       } finally {
         source[Symbol.dispose]();
         await persisted;
@@ -592,7 +594,7 @@ describe('Stream Chunks', () => {
       await store.createStream(stream);
       const parts = [0, 1, 2, 3].map((seq) => textDeltaChunk(seq));
       const writerReady = Promise.withResolvers<UIMessageStreamWriter>();
-      const producerDone = Promise.withResolvers<void>();
+      const producerDone: PromiseWithResolvers<void> = Promise.withResolvers();
       await using output = streamHarness.reader(
         createUIMessageStream({
           execute: async ({ writer }) => {
@@ -704,7 +706,8 @@ describe('Stream Chunks', () => {
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
 
-      const chunksBuffered = Promise.withResolvers<void>();
+      const chunksBuffered: PromiseWithResolvers<void> =
+        Promise.withResolvers();
       let pullCount = 0;
       let closeSource!: () => void;
       const source = new ReadableStream({
@@ -1055,7 +1058,7 @@ describe('Stream Chunks', () => {
       const updated = await store.getStream(stream.id);
       assert.ok(updated);
       assert.strictEqual(updated.status, 'running');
-      assert.ok(typeof updated.startedAt === 'number');
+      assert.strictEqual(typeof updated.startedAt, 'number');
       assert.strictEqual(updated.finishedAt, null);
     });
 
@@ -1075,7 +1078,7 @@ describe('Stream Chunks', () => {
       const updated = await store.getStream(stream.id);
       assert.ok(updated);
       assert.strictEqual(updated.status, 'completed');
-      assert.ok(typeof updated.finishedAt === 'number');
+      assert.strictEqual(typeof updated.finishedAt, 'number');
     });
 
     it('should transition to failed with error message', async () => {
@@ -1096,7 +1099,7 @@ describe('Stream Chunks', () => {
       const updated = await store.getStream(stream.id);
       assert.ok(updated);
       assert.strictEqual(updated.status, 'failed');
-      assert.ok(typeof updated.finishedAt === 'number');
+      assert.strictEqual(typeof updated.finishedAt, 'number');
       assert.strictEqual(updated.error, 'connection timeout');
     });
 
@@ -1116,8 +1119,8 @@ describe('Stream Chunks', () => {
       const updated = await store.getStream(stream.id);
       assert.ok(updated);
       assert.strictEqual(updated.status, 'cancelled');
-      assert.ok(typeof updated.cancelRequestedAt === 'number');
-      assert.ok(typeof updated.finishedAt === 'number');
+      assert.strictEqual(typeof updated.cancelRequestedAt, 'number');
+      assert.strictEqual(typeof updated.finishedAt, 'number');
     });
   });
 
@@ -1144,8 +1147,8 @@ describe('Stream Chunks', () => {
         transition(second),
       ]);
 
-      assert.equal(results.filter(({ updated }) => updated).length, 1);
-      assert.equal(await first.getStreamStatus(stream.id), 'running');
+      assert.strictEqual(results.filter(({ updated }) => updated).length, 1);
+      assert.strictEqual(await first.getStreamStatus(stream.id), 'running');
     });
 
     it("rejects with SQLite's busy error when another process holds the write lock past the busy timeout", async () => {
@@ -1178,10 +1181,10 @@ describe('Stream Chunks', () => {
         const result = await store.updateStream(stream.id, () => ({
           status: 'running',
         }));
-        assert.equal(result.updated, true);
+        assert.strictEqual(result.updated, true);
       }
 
-      assert.equal(await store.getStreamStatus(stream.id), 'running');
+      assert.strictEqual(await store.getStreamStatus(stream.id), 'running');
     });
   });
 
@@ -1215,8 +1218,8 @@ describe('Stream Chunks', () => {
       const pageCount = connection.prepare('PRAGMA page_count').get()?.[
         'page_count'
       ];
-      assert.ok(typeof pageCount === 'number');
-      connection.exec(`PRAGMA max_page_count = ${pageCount}`);
+      assert.strictEqual(typeof pageCount, 'number');
+      connection.exec(`PRAGMA max_page_count = ${Number(pageCount)}`);
 
       await assert.rejects(
         store.appendChunks([
@@ -1344,7 +1347,7 @@ describe('Stream Chunks', () => {
       assert.ok(updated);
       assert.strictEqual(updated.status, 'failed');
       assert.strictEqual(updated.error, 'direct failure');
-      assert.ok(typeof updated.finishedAt === 'number');
+      assert.strictEqual(typeof updated.finishedAt, 'number');
 
       const chunks = await store.getChunks(stream.id);
       assert.strictEqual(chunks.length, 1);
@@ -1515,8 +1518,8 @@ describe('Stream Chunks', () => {
 
       const updated = await store.getStream(stream.id);
       assert.ok(updated);
-      assert.ok(typeof updated.startedAt === 'number');
-      assert.ok(typeof updated.finishedAt === 'number');
+      assert.strictEqual(typeof updated.startedAt, 'number');
+      assert.strictEqual(typeof updated.finishedAt, 'number');
 
       const allChunks = await store.getChunks(stream.id);
       assert.strictEqual(allChunks.length, 5);
@@ -1861,7 +1864,7 @@ describe('Stream Chunks', () => {
       const updated = await store.getStream(stream.id);
       assert.ok(updated);
       assert.strictEqual(updated.status, 'cancelled');
-      assert.ok(typeof updated.cancelRequestedAt === 'number');
+      assert.strictEqual(typeof updated.cancelRequestedAt, 'number');
     });
 
     it('should watch a queued stream that transitions to running then completed', async () => {
@@ -2067,7 +2070,8 @@ describe('Stream Chunks', () => {
       const nextIdle = pollEvents
         .slice(transitionIndex + 1)
         .find((event) => event.type === 'idle');
-      assert.ok(nextIdle && nextIdle.type === 'idle');
+      assert.ok(nextIdle);
+      assert.strictEqual(nextIdle.type, 'idle');
       assert.ok(
         nextIdle.delayMs <= 20,
         `expected reset after running transition (delay ≤ initial*multiplier=20); got ${nextIdle.delayMs}`,
@@ -2175,7 +2179,7 @@ describe('Stream Chunks', () => {
       const updated = await store.getStream(stream.id);
       assert.ok(updated);
       assert.strictEqual(updated.status, 'cancelled');
-      assert.ok(typeof updated.cancelRequestedAt === 'number');
+      assert.strictEqual(typeof updated.cancelRequestedAt, 'number');
     });
 
     it('should cause watcher to close after cancel', async () => {
@@ -2213,7 +2217,8 @@ describe('Stream Chunks', () => {
       const store = new SqliteStreamStore(
         withStreamTables(database.connection),
       );
-      const watcherSleeping = Promise.withResolvers<void>();
+      const watcherSleeping: PromiseWithResolvers<void> =
+        Promise.withResolvers();
       const streams = makeManager(store, {
         backoff: new Backoff({
           initial: 1_000,
@@ -2228,7 +2233,8 @@ describe('Stream Chunks', () => {
       });
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
-      const sourceCancelled = Promise.withResolvers<void>();
+      const sourceCancelled: PromiseWithResolvers<void> =
+        Promise.withResolvers();
       const persist = streams.persist(
         new ReadableStream<UIMessageChunk>({
           cancel() {
@@ -2257,7 +2263,7 @@ describe('Stream Chunks', () => {
         },
       ]);
 
-      assert.equal(await store.getStreamStatus(streamId), 'cancelled');
+      assert.strictEqual(await store.getStreamStatus(streamId), 'cancelled');
     });
   });
 
@@ -2738,7 +2744,7 @@ describe('Stream Chunks', () => {
         await controllingStreams.cancel(streamId);
         await untilAborted(persist, t.signal);
         assert.ok(changeSource.attempts >= 1);
-        assert.equal(cancellationDetections, 1);
+        assert.strictEqual(cancellationDetections, 1);
       } finally {
         source[Symbol.dispose]();
         await persist;
@@ -2772,9 +2778,9 @@ describe('Stream Chunks', () => {
         } catch (error) {
           cancelError = error;
         }
-        assert.equal(cancelError, undefined);
+        assert.strictEqual(cancelError, undefined);
         await untilAborted(persist, t.signal);
-        assert.equal(await store.getStreamStatus(streamId), 'cancelled');
+        assert.strictEqual(await store.getStreamStatus(streamId), 'cancelled');
       } finally {
         store.close();
       }
@@ -2795,7 +2801,7 @@ describe('Stream Chunks', () => {
 
         await untilAborted(changeSource.thirdAttempt.wait(), t.signal);
         await sleep(120);
-        assert.equal(
+        assert.strictEqual(
           changeSource.attemptTimes.length,
           3,
           'adaptive delay prevents a fixed-rate retry loop',
@@ -2803,7 +2809,7 @@ describe('Stream Chunks', () => {
       }
       const attemptsAtDisposal = changeSource.attemptTimes.length;
       await sleep(150);
-      assert.equal(changeSource.attemptTimes.length, attemptsAtDisposal);
+      assert.strictEqual(changeSource.attemptTimes.length, attemptsAtDisposal);
     });
 
     it('should preserve reconnect backoff when a failing source yields its initial tick', async (t) => {
@@ -2820,7 +2826,7 @@ describe('Stream Chunks', () => {
 
       await untilAborted(changeSource.thirdAttempt.wait(), t.signal);
       await sleep(120);
-      assert.equal(
+      assert.strictEqual(
         changeSource.attemptTimes.length,
         3,
         'an initial tick cannot reset reconnect backoff',

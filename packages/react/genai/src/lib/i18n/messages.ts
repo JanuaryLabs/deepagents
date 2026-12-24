@@ -182,9 +182,9 @@ export const en: GenaiMessages = {
   'clipboard.copyFailed': 'Couldn’t copy to clipboard',
   'steps.working': 'Working...',
   'steps.reasoning': ({ detail }) =>
-    detail ? `Reasoning ${detail}` : 'Reasoning',
+    detail !== undefined && detail !== '' ? `Reasoning ${detail}` : 'Reasoning',
   'steps.reasoned': ({ detail }) =>
-    detail ? `Reasoned ${detail}` : 'Reasoned',
+    detail !== undefined && detail !== '' ? `Reasoned ${detail}` : 'Reasoned',
   'steps.call': ({ call, status }) =>
     ({
       complete: `Called ${call}`,

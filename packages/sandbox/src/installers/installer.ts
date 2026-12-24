@@ -82,7 +82,7 @@ export function createInstallerContext(
         }
         return result.stdout.trim();
       })();
-      archPromise = attempt.catch((err) => {
+      archPromise = attempt.catch((err: unknown) => {
         archPromise = null;
         throw err;
       });

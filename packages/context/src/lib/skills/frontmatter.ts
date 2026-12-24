@@ -257,7 +257,7 @@ function oneLine(raw: string): string {
  * ```
  */
 export function parseFrontmatter(content: string): ParsedSkillMd {
-  const frontmatterRegex = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/;
+  const frontmatterRegex = /^---\s*\n([\s\S]*?)\n---\s*([\s\S]*)$/;
   const match = content.match(frontmatterRegex);
 
   if (!match) {

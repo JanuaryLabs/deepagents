@@ -330,7 +330,12 @@ export class AgentHistoryForker {
     expectedIds: string[],
   ): Promise<boolean> {
     const branch = await this.#store.getActiveBranch(child.conversation.chatId);
-    if (!branch?.headMessageId) return false;
+    if (
+      branch?.headMessageId === undefined ||
+      branch.headMessageId === null ||
+      branch.headMessageId === ''
+    )
+      return false;
     const chain = await this.#store.getMessageChain(branch.headMessageId);
     return expectedIds.every(
       (id, index) =>

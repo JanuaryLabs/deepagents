@@ -508,8 +508,8 @@ describe('normalizeStreamdownChildren', () => {
         '<row>\n<column span="1">\nA\n</column>\n<column span="1">\nB\n</row>',
         ['row', 'column'],
       );
-      assert.ok(typeof out === 'string');
-      const { opens, closes, wrapped } = columnTally(out);
+      assert.strictEqual(typeof out, 'string');
+      const { opens, closes, wrapped } = columnTally(String(out));
       assert.strictEqual(opens, 2, 'both columns should be present');
       assert.strictEqual(closes, opens, 'every column should be closed');
       assert.strictEqual(wrapped, opens, 'every column should be div-wrapped');
@@ -530,8 +530,8 @@ describe('normalizeStreamdownChildren', () => {
         '<row>\n<column span="1">\n<service-cost service="gateway"></service-cost>\n</column>\n<column span="1">\n<service-cost service="database"></service-cost>\n<service-cost service="storage"></service-cost>\n</row>',
         ['row', 'column', 'service-cost'],
       );
-      assert.ok(typeof out === 'string');
-      const { opens, closes, wrapped } = columnTally(out);
+      assert.strictEqual(typeof out, 'string');
+      const { opens, closes, wrapped } = columnTally(String(out));
       assert.strictEqual(closes, opens, 'every column should be closed');
       assert.strictEqual(wrapped, opens, 'every column should be div-wrapped');
     });
@@ -541,10 +541,10 @@ describe('normalizeStreamdownChildren', () => {
         '<grid cols="2"><kpi title="A"></kpi><kpi title="B"></grid>',
         ['grid', 'kpi'],
       );
-      assert.ok(typeof out === 'string');
+      assert.strictEqual(typeof out, 'string');
       assert.strictEqual(
-        (out.match(/<kpi\b/g) ?? []).length,
-        (out.match(/<\/kpi>/g) ?? []).length,
+        (String(out).match(/<kpi\b/g) ?? []).length,
+        (String(out).match(/<\/kpi>/g) ?? []).length,
         'every kpi should be closed',
       );
     });

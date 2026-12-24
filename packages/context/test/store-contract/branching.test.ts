@@ -254,7 +254,7 @@ void describe.each(storeCases, (storeCase) =>
             messages: [msg2.data],
           });
           const storedPart = storedReply.parts[0];
-          assert.ok(storedPart.type === 'text');
+          assert.strictEqual(storedPart.type, 'text');
           assert.strictEqual(storedPart.text, 'Original response');
         });
 
@@ -393,7 +393,7 @@ void describe.each(storeCases, (storeCase) =>
           });
           assert.strictEqual(forkedMessages.length, 2);
           const forkedPart = forkedMessages[1].parts[0];
-          assert.ok(forkedPart.type === 'text');
+          assert.strictEqual(forkedPart.type, 'text');
           assert.strictEqual(forkedPart.text, 'Response B');
 
           await engine.switchBranch('main');
@@ -403,7 +403,7 @@ void describe.each(storeCases, (storeCase) =>
           });
           assert.strictEqual(mainMessages.length, 2);
           const mainPart = mainMessages[1].parts[0];
-          assert.ok(mainPart.type === 'text');
+          assert.strictEqual(mainPart.type, 'text');
           assert.strictEqual(mainPart.text, 'Response A');
         });
 
@@ -669,12 +669,14 @@ void describe.each(storeCases, (storeCase) =>
           assert.ok(mainBranch);
           assert.ok(v2Branch);
 
-          const mainChain = mainBranch.headMessageId
-            ? await store.getMessageChain(mainBranch.headMessageId)
-            : [];
-          const v2Chain = v2Branch.headMessageId
-            ? await store.getMessageChain(v2Branch.headMessageId)
-            : [];
+          const mainChain =
+            mainBranch.headMessageId !== null && mainBranch.headMessageId !== ''
+              ? await store.getMessageChain(mainBranch.headMessageId)
+              : [];
+          const v2Chain =
+            v2Branch.headMessageId !== null && v2Branch.headMessageId !== ''
+              ? await store.getMessageChain(v2Branch.headMessageId)
+              : [];
 
           assert.strictEqual(mainChain.length, 1);
           assert.strictEqual(v2Chain.length, 2);

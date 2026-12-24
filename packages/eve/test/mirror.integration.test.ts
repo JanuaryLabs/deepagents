@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { PostgresContextStore } from '@deepagents/context';
+import { PostgresContextStore, isRecord } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import {
   RetentionNotDefaultError,
@@ -98,7 +98,7 @@ async function latest<Type extends string>(
   const found = events.findLast((event) => event.type === type);
   assert.ok(found, `the session has a ${type}`);
   const data: unknown = found.data;
-  assert.ok(typeof data === 'object' && data !== null);
+  assert.ok(isRecord(data));
   return { ...data };
 }
 
@@ -481,7 +481,7 @@ test('the mirror names a session, its agent, its latest turn and each turn by ou
   const started = (
     await Array.fromAsync(session.stream({ startIndex: 0, follow: false }))
   ).findLast((event) => event.type === 'turn.started');
-  assert.ok(started?.type === 'turn.started');
+  assert.strictEqual(started?.type, 'turn.started');
   const latest = {
     turnId: started.data.turnId,
     agentTurnId: agentTurnId(chat, session.id, started.data.turnId),
@@ -749,7 +749,9 @@ test('the mirror renames and archives a root registered before its first send, a
     signal: t.signal,
   });
 
-  assert.ok(before?.archivedAt !== undefined && before.titledAt !== undefined);
+  assert.ok(before);
+  assert.notStrictEqual(before.archivedAt, undefined);
+  assert.notStrictEqual(before.titledAt, undefined);
   assert.equal(before.declarationName, agentName);
   assert.deepEqual(
     AgentThread.fromMetadata(

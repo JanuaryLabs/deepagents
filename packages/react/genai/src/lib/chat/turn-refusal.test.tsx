@@ -426,7 +426,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
   it('keeps what the user typed after a send the server then refuses, and still says so', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const refuse = Promise.withResolvers<void>();
+    const refuse: PromiseWithResolvers<void> = Promise.withResolvers();
     await using _ = msw.intercept(
       http.post(`${zukhrufApi}/:sessionId`, async () => {
         await refuse.promise;
@@ -543,7 +543,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
     first.unmount();
 
     renderChat(<Chat />);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
 
     expect(posts()).toBe(1);
   });
@@ -583,7 +583,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
   it('gives a queued follow-up the server refuses when its turn comes back to the untouched composer', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const firstEnds = Promise.withResolvers<void>();
+    const firstEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     let streams = 0;
     await using _ = msw.intercept(
       http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) =>
@@ -615,7 +615,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
   it('keeps what the user typed while a queued follow-up waited, when the server refuses it, and still says so', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const firstEnds = Promise.withResolvers<void>();
+    const firstEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     let streams = 0;
     await using _ = msw.intercept(
       http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) =>
@@ -798,7 +798,7 @@ describe('a turn the server refuses before any stream (#6509)', () => {
   it('gives a refused queued follow-up back with its upload, and its resend does not upload again', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const firstEnds = Promise.withResolvers<void>();
+    const firstEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     let streams = 0;
     const seconds: Request[] = [];
     const uploads: Request[] = [];
@@ -1081,7 +1081,7 @@ describe('a refused direct send gives back what it uploaded (#6553)', () => {
     stack.defer(cleanup);
     const draftKey = `draft-${crypto.randomUUID()}`;
     stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
-    const answerFirst = Promise.withResolvers<void>();
+    const answerFirst: PromiseWithResolvers<void> = Promise.withResolvers();
     const posts: Request[] = [];
     const uploads: Request[] = [];
     await using _ = msw.intercept(
@@ -1147,7 +1147,7 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
     stack.defer(clearPrefill);
     const draftKey = `draft-${crypto.randomUUID()}`;
     stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
-    const release = Promise.withResolvers<void>();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
     await using _ = msw.intercept(
       http.post(`${zukhrufApi}/:sessionId`, async () => {
         await release.promise;
@@ -1179,7 +1179,7 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
     stack.defer(cleanup);
     stack.defer(clearPrefill);
     const posted: string[] = [];
-    const nextPosted = Promise.withResolvers<void>();
+    const nextPosted: PromiseWithResolvers<void> = Promise.withResolvers();
     await using _ = msw.intercept(
       http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) => {
         const text = await postedText(request);
@@ -1212,8 +1212,8 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
     stack.defer(cleanup);
     const draftKey = `draft-${crypto.randomUUID()}`;
     stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
-    const firstEnds = Promise.withResolvers<void>();
-    const nextPosted = Promise.withResolvers<void>();
+    const firstEnds: PromiseWithResolvers<void> = Promise.withResolvers();
+    const nextPosted: PromiseWithResolvers<void> = Promise.withResolvers();
     const posted: string[] = [];
     let streams = 0;
     await using _ = msw.intercept(
@@ -1266,10 +1266,10 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
     stack.defer(cleanup);
     const draftKey = `draft-${crypto.randomUUID()}`;
     stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
-    const firstEnds = Promise.withResolvers<void>();
-    const uploadEnds = Promise.withResolvers<void>();
+    const firstEnds: PromiseWithResolvers<void> = Promise.withResolvers();
+    const uploadEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(uploadEnds.resolve);
-    const nextPosted = Promise.withResolvers<void>();
+    const nextPosted: PromiseWithResolvers<void> = Promise.withResolvers();
     const posted: string[] = [];
     const uploadSignals: AbortSignal[] = [];
     let streams = 0;
@@ -1367,7 +1367,7 @@ describe('a refused turn after clearStoredDrafts() (#6577)', () => {
   it('gives back a queued follow-up sent after the clear, when the server refuses it', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const firstEnds = Promise.withResolvers<void>();
+    const firstEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     let streams = 0;
     await using _ = msw.intercept(
       http.post(`${zukhrufApi}/:sessionId`, async ({ request, params }) =>

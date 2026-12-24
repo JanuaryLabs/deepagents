@@ -48,7 +48,7 @@ export function formatAnswerAsText(
   if (sources.length === 0) return text;
   const list = sources.map(
     ({ number, url, title }) =>
-      `[${number}] ${title ? `${title} — ` : ''}${url}`,
+      `[${number}] ${title !== undefined && title !== '' ? `${title} — ` : ''}${url}`,
   );
   return `${text}\n\n${list.join('\n')}`;
 }

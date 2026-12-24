@@ -37,16 +37,15 @@ export async function getLocalClaudeAuth(
   // Claude Code reads its long-lived `claude setup-token` token first and
   // treats an empty value as unset. The token has no refresh token.
   const token = env.CLAUDE_CODE_OAUTH_TOKEN;
-  if (token) return token;
+  if (token !== undefined && token !== '') return token;
   const directory = (
     configuredFolder(env) || join(homedir(), '.claude')
   ).normalize('NFC');
-  const home = await realpath(directory).catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') throw new Error(signInMessage);
-      throw error;
-    },
-  );
+  const home = await realpath(directory).catch((error: unknown) => {
+    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
+      throw new Error(signInMessage);
+    throw error;
+  });
   const initial = await snapshot(home, env);
   if (initial.value.claudeAiOauth.expiresAt > Date.now() + 60_000)
     return initial.value.claudeAiOauth.accessToken;
@@ -140,8 +139,9 @@ async function credentialStore(home: string, env: NodeJS.ProcessEnv) {
   const path = join(home, '.credentials.json');
   return {
     read: () =>
-      readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return undefined;
+      readFile(path, 'utf8').catch((error: unknown) => {
+        if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
+          return undefined;
         throw error;
       }),
     write: (value: string) => atomicWriteFile(path, value, { mode: 0o600 }),
@@ -160,7 +160,7 @@ function configuredFolder(env: NodeJS.ProcessEnv) {
 /** A named folder, even the default path, adds the first 8 hex digits of its sha256; an empty one adds none. */
 function claudeCodeService(env: NodeJS.ProcessEnv) {
   const configured = configuredFolder(env);
-  return configured
+  return configured !== undefined && configured !== ''
     ? `Claude Code-credentials-${hash('sha256', configured.normalize('NFC')).slice(0, 8)}`
     : 'Claude Code-credentials';
 }

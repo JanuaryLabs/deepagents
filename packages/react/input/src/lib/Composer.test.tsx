@@ -238,7 +238,7 @@ function renderRichInput(
   render(<RichInputScenario {...options} />, { wrapper: FakeClock });
   return {
     user,
-    prompt: screen.getByRole<HTMLElement>('textbox', {
+    prompt: screen.getByRole('textbox', {
       name: /rich prompt composer/i,
     }),
     submissions: () => screen.getByRole('region', { name: /submission log/i }),
@@ -1061,7 +1061,7 @@ describe('Composer words from the host', () => {
         prompt.querySelectorAll('[data-composer-atom]'),
         (token) => token.textContent,
       ),
-      englishTokens: /\[(Pasted Content|Image #)/.test(
+      englishTokens: /\[(?:Pasted Content|Image #)/.test(
         prompt.textContent ?? '',
       ),
       details: prompt.querySelectorAll('[data-composer-atom-detail]').length,
@@ -1287,7 +1287,7 @@ describe('Composer words from the host', () => {
       new File(['png'], 'chart.png', { type: 'image/png' }),
     );
     // ProseMirror groups edits less than 500 ms apart into one undo step.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => void setTimeout(resolve, 600));
     await user.click(
       await screen.findByRole('button', { name: 'Retirer Image 1' }),
     );
@@ -2474,7 +2474,7 @@ describe('Composer slash and mention behavior', () => {
       <RichInputScenario mentionCandidates={withoutFileCandidates} />,
       { wrapper: FakeClock },
     );
-    const prompt = screen.getByRole<HTMLElement>('textbox', {
+    const prompt = screen.getByRole('textbox', {
       name: /rich prompt composer/i,
     });
 
@@ -3632,7 +3632,7 @@ describe('Composer after clearStoredDrafts', () => {
     await user.click(prompt);
     await user.keyboard('previous user secret');
     // ProseMirror groups edits less than 500 ms apart into one undo step.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => void setTimeout(resolve, 600));
 
     act(() => clearStoredDrafts());
     const undone: (string | null)[] = [];
@@ -3652,9 +3652,9 @@ describe('Composer after clearStoredDrafts', () => {
     await user.click(prompt);
     await user.keyboard('previous user secret');
     // ProseMirror groups edits less than 500 ms apart into one undo step.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => void setTimeout(resolve, 600));
     await user.keyboard('{Control>}a{/Control}draft');
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => void setTimeout(resolve, 600));
 
     act(() => clearStoredDrafts());
     const undone: (string | null)[] = [];
@@ -5725,7 +5725,7 @@ describe('Composer attachments', () => {
     stack.defer(cleanup);
 
     const first = Promise.withResolvers<never>();
-    const second = Promise.withResolvers<void>();
+    const second: PromiseWithResolvers<void> = Promise.withResolvers();
     const sends = [first.promise, second.promise];
     const { user, prompt } = renderRichInput({
       persistDraft: false,
@@ -6493,7 +6493,7 @@ describe('Composer accepted media types', () => {
       </Composer.Root>,
       { wrapper: FakeClock },
     );
-    return screen.getByRole<HTMLElement>('textbox', {
+    return screen.getByRole('textbox', {
       name: rootWords.editorAriaLabel,
     });
   }
@@ -6612,7 +6612,7 @@ describe('Composer file size limit', () => {
       </Composer.Root>,
       { wrapper: FakeClock },
     );
-    const prompt = screen.getByRole<HTMLElement>('textbox', {
+    const prompt = screen.getByRole('textbox', {
       name: rootWords.editorAriaLabel,
     });
     return { prompt, submissions };
@@ -6831,7 +6831,7 @@ function renderUploadedFiles(
     user,
     view,
     prompt: () =>
-      screen.getByRole<HTMLElement>('textbox', {
+      screen.getByRole('textbox', {
         name: /rich prompt composer/i,
       }),
     tiles: () =>

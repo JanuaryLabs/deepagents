@@ -131,7 +131,6 @@ test("enqueue initializes root metadata beside the host's, and worker execution 
 
   await using _worker = await runtime.work();
 
-  void _worker;
   await queue.runNext();
 
   const chat = await store.getChat('root-chat');
@@ -445,7 +444,6 @@ test('root initialization preserves a concurrent host metadata write', async () 
 
   await using _worker = await runtime.work();
 
-  void _worker;
   await queue.runNext();
 
   const metadata = (await store.getChat('root-cas'))?.metadata;
@@ -627,8 +625,8 @@ test('cancelling during sandbox setup prevents model sampling', async (t) => {
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
-  const sandboxStarted = Promise.withResolvers<void>();
-  const releaseSandbox = Promise.withResolvers<void>();
+  const sandboxStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseSandbox: PromiseWithResolvers<void> = Promise.withResolvers();
   const virtual = buildSandbox();
   let modelCalls = 0;
   using stores = new DisposableStack();
@@ -683,7 +681,6 @@ test('cancelling during sandbox setup prevents model sampling', async (t) => {
     userTurn('cancel-during-sandbox', 'never sample this'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   const running = queue.runNext();
   await sandboxStarted.promise;
 
@@ -762,7 +759,6 @@ test('cancellation that wins the execution claim prevents sandbox setup and mode
 
   await using _worker = await runtime.work();
 
-  void _worker;
   // The worker claims a turn before its setup, so the cancel lands between
   // the worker's status read and its claim.
   streamStore.arm();
@@ -785,8 +781,8 @@ test('cancellation after execution claim aborts pending provider setup', async (
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
-  const providerStarted = Promise.withResolvers<void>();
-  const releaseProvider = Promise.withResolvers<void>();
+  const providerStarted: PromiseWithResolvers<void> = Promise.withResolvers();
+  const releaseProvider: PromiseWithResolvers<void> = Promise.withResolvers();
   let providerSignal: AbortSignal | undefined;
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -834,7 +830,6 @@ test('cancellation after execution claim aborts pending provider setup', async (
     userTurn('cancel-pending-provider', 'start slowly'),
   );
   await using _worker = await runtime.work();
-  void _worker;
   const running = queue.runNext();
   await providerStarted.promise;
 

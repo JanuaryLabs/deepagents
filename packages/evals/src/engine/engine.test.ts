@@ -55,7 +55,7 @@ describe('runEval', () => {
     const store = openStore(open(':memory:'));
     const emitter = new EvalEmitter();
     const errors: Array<{ index: number; error: string }> = [];
-    emitter.on('case:error', (data) => errors.push(data));
+    emitter.on('case:error', (data) => void errors.push(data));
 
     const ds = dataset<Item>([
       { input: 'ok-1', expected: 'ok-1' },
@@ -134,7 +134,7 @@ describe('runEval', () => {
     const store = openStore(open(':memory:'));
     const emitter = new EvalEmitter();
     const errors: Array<{ index: number; error: string }> = [];
-    emitter.on('case:error', (data) => errors.push(data));
+    emitter.on('case:error', (data) => void errors.push(data));
 
     const ds = dataset<Item>([{ input: 'slow', expected: 'slow' }]);
 
@@ -168,10 +168,13 @@ describe('runEval', () => {
     const emitter = new EvalEmitter();
     const events: string[] = [];
 
-    emitter.on('run:start', () => events.push('run:start'));
-    emitter.on('case:start', (d) => events.push(`case:start(${d.index})`));
-    emitter.on('case:scored', (d) => events.push(`case:scored(${d.index})`));
-    emitter.on('run:end', () => events.push('run:end'));
+    emitter.on('run:start', () => void events.push('run:start'));
+    emitter.on('case:start', (d) => void events.push(`case:start(${d.index})`));
+    emitter.on(
+      'case:scored',
+      (d) => void events.push(`case:scored(${d.index})`),
+    );
+    emitter.on('run:end', () => void events.push('run:end'));
 
     const ds = dataset<Item>([
       { input: 'a', expected: 'a' },
@@ -235,7 +238,7 @@ describe('runEval', () => {
     assert.ok(run, 'run should exist in store');
     assert.strictEqual(run.status, 'completed');
     assert.ok(run.summary, 'run should have a summary');
-    assert.strictEqual(run.summary!.totalCases, 3);
-    assert.strictEqual(run.summary!.passCount, 3);
+    assert.strictEqual(run.summary.totalCases, 3);
+    assert.strictEqual(run.summary.passCount, 3);
   });
 });

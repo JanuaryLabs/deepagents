@@ -153,8 +153,8 @@ describe('createConsoleTelemetry()', () => {
       clock: createClock(Date.parse(timestamp)),
       pretty: false,
       logger: {
-        log: (value) => stdout.push(String(value)),
-        error: (value) => stderr.push(String(value)),
+        log: (value) => void stdout.push(String(value)),
+        error: (value) => void stderr.push(String(value)),
       },
     });
     const model = new MockLanguageModelV4({
@@ -201,8 +201,8 @@ describe('createConsoleTelemetry()', () => {
       clock: createClock(),
       pretty: false,
       logger: {
-        log: (value) => output.push(String(value)),
-        error: (value) => output.push(String(value)),
+        log: (value) => void output.push(String(value)),
+        error: (value) => void output.push(String(value)),
       },
     });
     const model = new MockLanguageModelV4({
@@ -260,8 +260,8 @@ describe('createConsoleTelemetry()', () => {
         clock: createClock(),
         pretty: false,
         logger: {
-          log: (value) => output.push(String(value)),
-          error: (value) => output.push(String(value)),
+          log: (value) => void output.push(String(value)),
+          error: (value) => void output.push(String(value)),
         },
       });
       const model = new MockLanguageModelV4({
@@ -336,8 +336,8 @@ describe('createConsoleTelemetry()', () => {
       clock: createClock(),
       pretty: false,
       logger: {
-        log: (value) => output.push(String(value)),
-        error: (value) => output.push(String(value)),
+        log: (value) => void output.push(String(value)),
+        error: (value) => void output.push(String(value)),
       },
     });
 
@@ -415,8 +415,8 @@ describe('createConsoleTelemetry()', () => {
         clock: createClock(),
         pretty: false,
         logger: {
-          log: (value) => output.push(String(value)),
-          error: (value) => output.push(String(value)),
+          log: (value) => void output.push(String(value)),
+          error: (value) => void output.push(String(value)),
         },
       });
       await generateText({
@@ -484,8 +484,8 @@ describe('createConsoleTelemetry()', () => {
       clock: createClock(),
       pretty: false,
       logger: {
-        log: (value) => stdout.push(String(value)),
-        error: (value) => stderr.push(String(value)),
+        log: (value) => void stdout.push(String(value)),
+        error: (value) => void stderr.push(String(value)),
       },
     });
     const circular: Record<string, unknown> = { label: 'root' };
@@ -535,7 +535,7 @@ describe('createConsoleTelemetry()', () => {
       pretty: false,
       logger: {
         log: () => {},
-        error: (value) => errors.push(String(value)),
+        error: (value) => void errors.push(String(value)),
       },
     });
     const payload: unknown = JSON.parse(
@@ -558,8 +558,8 @@ describe('createConsoleTelemetry()', () => {
       clock: createClock(),
       pretty: false,
       logger: {
-        log: (value) => output.push(String(value)),
-        error: (value) => errors.push(String(value)),
+        log: (value) => void output.push(String(value)),
+        error: (value) => void errors.push(String(value)),
       },
     });
     const callbackNames = [

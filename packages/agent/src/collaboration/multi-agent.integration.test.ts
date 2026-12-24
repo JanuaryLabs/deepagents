@@ -168,7 +168,6 @@ test('a team injects root guidance, spawn guidance, namespace, and wait bounds',
     userTurn('root-turn', 'work'),
   );
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
 
   assert.ok(request);
@@ -203,8 +202,7 @@ test('a team injects root guidance, spawn guidance, namespace, and wait bounds',
   );
   const wait = tools.find((tool) => tool.name === 'wait_agent');
   const timeoutSchema = wait?.inputSchema.properties?.timeout_ms;
-  assert.ok(typeof timeoutSchema === 'object');
-  assert.equal(timeoutSchema.maximum, 333);
+  assert.partialDeepStrictEqual(timeoutSchema, { maximum: 333 });
 });
 
 test('wait_agent clamps a below-minimum timeout and reports it to the model', async () => {
@@ -265,7 +263,6 @@ test('wait_agent clamps a below-minimum timeout and reports it to the model', as
     runtime = await runtimeSetup.initialize(runtimeStack2);
     await runtime.enqueue(conversation, userTurn('short-wait', 'Wait briefly'));
     await using worker = await runtime.work();
-    void worker;
     await queue.runNext();
     await delivery;
 
@@ -350,7 +347,6 @@ test('subagent guidance replaces root guidance on a child turn', async () => {
     userTurn('child-turn', 'work'),
   );
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
 
   assert.match(systemText(childPrompt), /CHILD COLLABORATION GUIDANCE/);
@@ -401,7 +397,6 @@ test('spawn output is the canonical task name without agent_path', async () => {
     userTurn('root-turn', 'delegate'),
   );
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
 
   const serialized = JSON.stringify(parentPrompt);
@@ -462,7 +457,6 @@ test('plugin-contributed subagent uses AI SDK code mode collaboration', async ()
     userTurn('root-turn', 'Delegate the review.'),
   );
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
   await h.queue.runNext();
 
@@ -521,7 +515,6 @@ test('interrupt_agent reports not_found for a missing target', async () => {
     userTurn('root-turn', 'interrupt missing'),
   );
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
 
   assert.match(JSON.stringify(prompt), /"previous_status":"not_found"/);
@@ -605,7 +598,6 @@ test('default guidance tells root and child agents the Codex concurrency slots',
     userTurn('child-turn', 'work'),
   );
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
   await h.queue.runNext();
 
@@ -687,7 +679,6 @@ async function guidanceFor(multiAgent: Team) {
     userTurn('child-turn', 'work'),
   );
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
   await h.queue.runNext();
 
@@ -930,7 +921,6 @@ test('every turn of a conversation carries the multi-agent mode', async () => {
   const conversation = { chatId: 'root-chat', userId: 'user-1' };
   await runtime.enqueue(conversation, userTurn('turn-1', 'first'));
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
   await runtime.enqueue(conversation, userTurn('turn-2', 'second'));
   await h.queue.runNext();
@@ -1061,7 +1051,6 @@ test("a child's FINAL_ANSWER reaches the root of a team without direct messaging
     userTurn('root-turn', 'delegate'),
   );
   await using worker = await runtime.work();
-  void worker;
   await h.queue.runNext();
   await h.queue.runNext();
   await runtime.enqueue(

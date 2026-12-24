@@ -590,7 +590,7 @@ test('two tools that sanitize to the same name get distinct names that every run
 });
 
 test('a tool call the server never answers ends at toolTimeoutMs with the error result Codex gives, while a call beside it answers and the turn goes on', async () => {
-  const dropped = Promise.withResolvers<void>();
+  const dropped: PromiseWithResolvers<void> = Promise.withResolvers();
   await using server = await startMcpServer({
     tools: () => ['slow', 'fast'],
     call(name, text, disconnected) {
@@ -665,8 +665,8 @@ test('a tool call answered within toolTimeoutMs returns the server answer', asyn
 });
 
 test('cancelling the turn drops a pending tool call at once', async () => {
-  const arrived = Promise.withResolvers<void>();
-  const dropped = Promise.withResolvers<void>();
+  const arrived: PromiseWithResolvers<void> = Promise.withResolvers();
+  const dropped: PromiseWithResolvers<void> = Promise.withResolvers();
   await using server = await startMcpServer({
     tools: () => ['slow'],
     call(_name, _text, disconnected) {
@@ -692,7 +692,7 @@ test('cancelling the turn drops a pending tool call at once', async () => {
 });
 
 test('a server that never answers the handshake fails runtime start at connectTimeoutMs, and the connect factory gets the deadline signal', async () => {
-  const dropped = Promise.withResolvers<void>();
+  const dropped: PromiseWithResolvers<void> = Promise.withResolvers();
   await using server = await startMcpServer({
     tools: () => ['echo'],
     call: (_name, text) => text,
@@ -723,8 +723,8 @@ test('a server that never answers the handshake fails runtime start at connectTi
 });
 
 test('a connect factory that ignores the deadline still fails runtime start at connectTimeoutMs, and the client it delivers late is closed', async () => {
-  const release = Promise.withResolvers<void>();
-  const deleted = Promise.withResolvers<void>();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
+  const deleted: PromiseWithResolvers<void> = Promise.withResolvers();
   await using server = await startMcpServer({
     tools: () => ['echo'],
     call: (_name, text) => text,
@@ -753,7 +753,7 @@ test('a connect factory that ignores the deadline still fails runtime start at c
 });
 
 test('a server that never lists its tools fails runtime start at connectTimeoutMs and its client is closed', async () => {
-  const deleted = Promise.withResolvers<void>();
+  const deleted: PromiseWithResolvers<void> = Promise.withResolvers();
   await using server = await startMcpServer({
     tools: () => new Promise<never>(() => {}),
     call: (_name, text) => text,

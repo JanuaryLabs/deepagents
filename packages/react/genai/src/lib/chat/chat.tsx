@@ -36,7 +36,7 @@ interface AgentChatSetupProps {
 }
 
 export function useAgentChatSetup(props: AgentChatSetupProps) {
-  const helpers = useChat<UIMessage>({
+  const helpers = useChat({
     id: props.chatId,
     messages: props.initialMessages,
     transport: props.transport,

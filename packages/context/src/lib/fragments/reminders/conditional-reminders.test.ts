@@ -919,7 +919,7 @@ describe('ContextEngine conditional reminders', () => {
     engine.set(
       reminder('async-fired', {
         when: async () => {
-          await new Promise((r) => setTimeout(r, 1));
+          await new Promise((r) => void setTimeout(r, 1));
           return true;
         },
       }),
@@ -951,7 +951,7 @@ describe('ContextEngine conditional reminders', () => {
     engine.set(
       reminder('async-skipped', {
         when: async () => {
-          await new Promise((r) => setTimeout(r, 1));
+          await new Promise((r) => void setTimeout(r, 1));
           return false;
         },
       }),
@@ -983,7 +983,7 @@ describe('ContextEngine conditional reminders', () => {
     engine.set(
       reminder(
         async () => {
-          await new Promise((r) => setTimeout(r, 1));
+          await new Promise((r) => void setTimeout(r, 1));
           return 'fetched-from-api';
         },
         { when: first() },
@@ -1014,7 +1014,7 @@ describe('ContextEngine conditional reminders', () => {
     });
 
     const asyncAlwaysTrue = async () => {
-      await new Promise((r) => setTimeout(r, 1));
+      await new Promise((r) => void setTimeout(r, 1));
       return true;
     };
 

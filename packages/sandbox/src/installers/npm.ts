@@ -30,9 +30,10 @@ export class NpmInstaller extends Installer {
   async install(ctx: InstallerContext): Promise<void> {
     await ensureNodeRuntime(ctx, this.options.ensureRuntime ?? false);
 
-    const spec = this.options.version
-      ? `${this.packageName}@${this.options.version}`
-      : this.packageName;
+    const spec =
+      this.options.version !== undefined && this.options.version !== ''
+        ? `${this.packageName}@${this.options.version}`
+        : this.packageName;
 
     const result = await ctx.exec(`npm install -g ${spec}`);
     if (result.exitCode !== 0) {

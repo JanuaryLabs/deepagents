@@ -94,7 +94,7 @@ function WizardRoot({
 
   const handleNext = async () => {
     const validationError = validateAnswer(currentAnswer);
-    if (validationError) {
+    if (validationError !== null && validationError !== '') {
       setError(validationError);
       return;
     }
@@ -107,7 +107,7 @@ function WizardRoot({
 
     for (let index = 0; index < questions.length; index++) {
       const stepError = validateAnswer(answers[index]);
-      if (stepError) {
+      if (stepError !== null && stepError !== '') {
         setCurrentStep(index);
         setError(stepError);
         return;
@@ -190,7 +190,7 @@ function WizardField() {
 
 function WizardError() {
   const { error, isSubmitted } = useWizard();
-  if (isSubmitted || !error) return null;
+  if (isSubmitted || error === null || error === '') return null;
   return (
     <p className="text-destructive text-xs" role="alert">
       {error}

@@ -139,7 +139,10 @@ function toStoredChat(row: z.output<typeof chatColumns>): StoredChatData {
     id: row.id,
     userId: row.userId,
     title: row.title ?? undefined,
-    metadata: row.metadata ? parseJsonObject(row.metadata) : undefined,
+    metadata:
+      row.metadata !== null && row.metadata !== ''
+        ? parseJsonObject(row.metadata)
+        : undefined,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -412,7 +415,7 @@ export class SqlServerContextStore extends ContextStore {
     let paramIndex = 0;
 
     // Build WHERE clause for userId filter
-    if (options?.userId) {
+    if (options?.userId !== undefined && options.userId !== '') {
       whereClauses.push(`c.userId = @p${paramIndex++}`);
       params.push(options.userId);
     }
@@ -537,7 +540,9 @@ export class SqlServerContextStore extends ContextStore {
           p3: content,
         },
       );
-    }).catch((error) => this.#rethrowMissingChat(error, message.chatId));
+    }).catch((error: unknown) =>
+      this.#rethrowMissingChat(error, message.chatId),
+    );
   }
 
   async setMessageParent(
@@ -603,7 +608,11 @@ export class SqlServerContextStore extends ContextStore {
     }
 
     const activeBranch = await this.getActiveBranch(chatId);
-    if (!activeBranch?.headMessageId) {
+    if (
+      activeBranch?.headMessageId === undefined ||
+      activeBranch.headMessageId === null ||
+      activeBranch.headMessageId === ''
+    ) {
       return [];
     }
 
@@ -626,7 +635,7 @@ export class SqlServerContextStore extends ContextStore {
         branch.isActive ? 1 : 0,
         branch.createdAt,
       ],
-    ).catch((error) => this.#rethrowMissingChat(error, branch.chatId));
+    ).catch((error: unknown) => this.#rethrowMissingChat(error, branch.chatId));
   }
 
   async getBranch(
@@ -706,9 +715,10 @@ export class SqlServerContextStore extends ContextStore {
         name: branch.name,
         headMessageId: branch.headMessageId,
         isActive: branch.isActive,
-        messageCount: branch.headMessageId
-          ? await this.#countChain(branch.headMessageId)
-          : 0,
+        messageCount:
+          branch.headMessageId !== null && branch.headMessageId !== ''
+            ? await this.#countChain(branch.headMessageId)
+            : 0,
         createdAt: branch.createdAt,
       });
     }
@@ -755,7 +765,9 @@ export class SqlServerContextStore extends ContextStore {
         checkpoint.messageId,
         checkpoint.createdAt,
       ],
-    ).catch((error) => this.#rethrowMissingChat(error, checkpoint.chatId));
+    ).catch((error: unknown) =>
+      this.#rethrowMissingChat(error, checkpoint.chatId),
+    );
   }
 
   async getCheckpoint(

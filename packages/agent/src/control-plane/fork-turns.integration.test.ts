@@ -63,9 +63,7 @@ async function spawnAfter(options: {
   history: Array<{ input: string; answer: string }>;
   forkTurns?: unknown;
   rootResponses?: Array<
-    | ReturnType<typeof textResult>
-    | ReturnType<typeof spawnResponse>
-    | ReturnType<typeof toolCallResponse>
+    ReturnType<typeof textResult> | ReturnType<typeof spawnResponse>
   >;
   tools?: ToolSet;
   expectSpawn?: boolean;
@@ -135,7 +133,6 @@ async function spawnAfter(options: {
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack);
   await using workerHandle = await runtime.work();
-  void workerHandle;
 
   for (const [index, turn] of options.history.entries()) {
     await runtime.enqueue(
@@ -165,7 +162,7 @@ async function spawnAfter(options: {
     };
   }
   assert.notEqual(options.expectSpawn, false);
-  assert.ok(childTurn.kind === 'message', JSON.stringify(parentHistory));
+  assert.strictEqual(childTurn.kind, 'message', JSON.stringify(parentHistory));
   const conversation = { chatId: childTurn.chatId, userId: childTurn.userId };
   const childChat = await store.getChat(childTurn.chatId);
   const forkedHistory = await runtime
@@ -248,7 +245,7 @@ void test.each(['2', 3, 'recent'], (forkTurns) =>
       .flatMap((message) => message.parts)
       .filter(isToolUIPart)
       .find((part) => part.type === 'tool-spawn_agent');
-    assert.ok(spawn?.state === 'output-error', JSON.stringify(spawn));
+    assert.strictEqual(spawn?.state, 'output-error', JSON.stringify(spawn));
     assert.match(spawn.errorText, /fork_turns must be `none` or `all`/);
   }),
 );

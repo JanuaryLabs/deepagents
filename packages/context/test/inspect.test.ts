@@ -58,7 +58,7 @@ describe('ContextEngine.inspect()', () => {
     // Verify meta
     assert.strictEqual(result.meta.chatId, 'test-chat-1');
     assert.strictEqual(result.meta.branch, 'main');
-    assert.ok(typeof result.meta.timestamp === 'number');
+    assert.strictEqual(typeof result.meta.timestamp, 'number');
 
     // Verify empty fragments
     assert.deepStrictEqual(result.fragments.context, []);

@@ -376,8 +376,8 @@ const SHUTDOWN_MARGIN_MS = 10_000;
  */
 function stallingDiscovery(until?: () => Promise<void>) {
   const virtual = new VirtualSandboxEnvironment();
-  const entered = Promise.withResolvers<void>();
-  const failed = Promise.withResolvers<void>();
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+  const failed: PromiseWithResolvers<void> = Promise.withResolvers();
   const environment: SandboxEnvironment = {
     open: async (chat) => {
       const sandbox = await virtual.open(chat);
@@ -1010,7 +1010,8 @@ void describe.each(storages, ({ name, open }) =>
       const handled = await waitFor(
         async () => {
           const states = await wakeStates(boss, wakeQueue);
-          assert.ok(!states.includes('created') && !states.includes('active'));
+          assert.ok(!states.includes('created'));
+          assert.ok(!states.includes('active'));
           return states;
         },
         { signal: t.signal, interval: 500 },
@@ -1025,7 +1026,7 @@ void describe.each(storages, ({ name, open }) =>
       await using resources = new AsyncDisposableStack();
       const { storage } = await open(resources);
       const turn = Promise.withResolvers<string>();
-      const modelCalled = Promise.withResolvers<void>();
+      const modelCalled: PromiseWithResolvers<void> = Promise.withResolvers();
       const statusAtAbort = Promise.withResolvers<string | undefined>();
       const { app, runtime } = await serveAgent(
         resources,
@@ -1610,8 +1611,8 @@ test("postgres: a turn admitted before its session's DELETE that reaches its san
     const database = resources.use(await testPostgres.database());
     const sessionId = randomUUID();
     let holdResume = false;
-    const resumeHeld = Promise.withResolvers<void>();
-    const sandboxGone = Promise.withResolvers<void>();
+    const resumeHeld: PromiseWithResolvers<void> = Promise.withResolvers();
+    const sandboxGone: PromiseWithResolvers<void> = Promise.withResolvers();
     // The DELETE reaches the sandbox only once it has stopped waiting for
     // the turn; what it does after that is no part of the wait.
     const waitEnded = Promise.withResolvers<number>();

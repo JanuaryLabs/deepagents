@@ -50,7 +50,9 @@ const inspectTool = tool({
   description: 'Inspect a resource',
   inputSchema: z.object({ id: z.string() }),
   execute: async ({ id }) => {
-    await new Promise((resolve) => setTimeout(resolve, id === 'slow' ? 20 : 0));
+    await new Promise(
+      (resolve) => void setTimeout(resolve, id === 'slow' ? 20 : 0),
+    );
     return { id, meta: { requestId: `request-${id}` } };
   },
 });

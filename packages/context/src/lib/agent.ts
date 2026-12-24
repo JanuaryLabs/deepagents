@@ -376,9 +376,10 @@ class Agent<TOOLS extends ToolSet, SANDBOX_TOOLS extends SandboxTools> {
 
         try {
           const ctx = this.context.fork();
-          const prompt = output
-            ? `${input}\n\n<OutputInstructions>\n${output}\n</OutputInstructions>`
-            : input;
+          const prompt =
+            output !== undefined && output !== ''
+              ? `${input}\n\n<OutputInstructions>\n${output}\n</OutputInstructions>`
+              : input;
           ctx.set(user(prompt));
 
           const result = await this.clone({ context: ctx }).generate({

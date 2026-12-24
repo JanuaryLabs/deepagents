@@ -232,7 +232,7 @@ describe('Stop on a streaming Zukhruf turn whose cancel fails (#6222)', () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
 
     expect(rejections.reasons.map(String)).toEqual([]);
   });
@@ -276,7 +276,7 @@ describe('Stop on a streaming Zukhruf turn whose cancel fails (#6222)', () => {
   it('sends a question asked after Stop only once the cancel has answered', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const answer = Promise.withResolvers<void>();
+    const answer: PromiseWithResolvers<void> = Promise.withResolvers();
     await using interception = msw.intercept(
       acceptTurns(),
       turnStreams(),
@@ -294,7 +294,7 @@ describe('Stop on a streaming Zukhruf turn whose cancel fails (#6222)', () => {
     try {
       const user = await stopStreamingTurn();
       await user.click(screen.getByRole('button', { name: 'Ask second' }));
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => void setTimeout(resolve, 100));
 
       expect({
         status: status(),
@@ -435,7 +435,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
     const toastsShown: string[] = [];
     const observer = new MutationObserver(() => {
       const shown = document.querySelector('[data-slot="toast"]')?.textContent;
-      if (shown) toastsShown.push(shown);
+      if (shown !== undefined && shown !== '') toastsShown.push(shown);
     });
     observer.observe(document.body, { childList: true, subtree: true });
     stack.defer(() => observer.disconnect());
@@ -448,7 +448,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
 
     expect({
       toastsShown,
@@ -483,7 +483,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
       expect(screen.getByText('Thinking it through.')).toBeInTheDocument(),
     );
     // Past Base UI's 5-second default lifetime, with the turn still running.
-    await new Promise((resolve) => setTimeout(resolve, 5500));
+    await new Promise((resolve) => void setTimeout(resolve, 5500));
 
     expect({
       toast: toasts().queryByText(stopFailed),
@@ -504,7 +504,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     using rejections = unhandledRejections();
-    const turnEnds = Promise.withResolvers<void>();
+    const turnEnds: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(turnEnds.resolve);
     await using _ = msw.intercept(
       acceptTurns(),
@@ -540,7 +540,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
   it('shows no toast and no alert once the cancel answers', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const answered = Promise.withResolvers<void>();
+    const answered: PromiseWithResolvers<void> = Promise.withResolvers();
     await using _ = msw.intercept(
       acceptTurns(),
       turnStreams(),
@@ -552,7 +552,7 @@ describe('ChatComposer.Stop (#6222, #6291)', () => {
 
     await stopInComposer();
     await answered.promise;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
 
     expect({
       toast: toasts().queryByText(stopFailed),
@@ -587,7 +587,7 @@ describe('Leaving a streaming chat (#6222)', () => {
     } finally {
       view.unmount();
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => void setTimeout(resolve, 50));
 
     expect(
       interception.requests.filter((request) =>
@@ -629,7 +629,7 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     using rejections = unhandledRejections();
-    const release = Promise.withResolvers<void>();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(release.resolve);
     const uploadSignals: AbortSignal[] = [];
     await using interception = msw.intercept(
@@ -699,10 +699,10 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => void setTimeout(resolve, 100));
     const uploadAborted = uploadSignals[0]?.aborted;
     release.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => void setTimeout(resolve, 200));
 
     expect({
       uploadAborted,
@@ -726,7 +726,7 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
     using rejections = unhandledRejections();
-    const release = Promise.withResolvers<void>();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(release.resolve);
     const uploadSignals: AbortSignal[] = [];
     await using interception = msw.intercept(
@@ -797,9 +797,9 @@ describe('Stop while a follow-up image uploads (#6389)', () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => void setTimeout(resolve, 100));
     release.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => void setTimeout(resolve, 200));
 
     expect({
       paragraphs: Array.from(
@@ -898,12 +898,13 @@ function renderSampledChat(samples: StatusSample[]) {
 
 const cancelAsked = (requests: readonly Request[]) =>
   requests.some((request) => request.url.endsWith('/cancel'));
-const settle = (ms = 100) => new Promise((resolve) => setTimeout(resolve, ms));
+const settle = (ms = 100) =>
+  new Promise((resolve) => void setTimeout(resolve, ms));
 
 describe('running holds until the server ends the turn (#6587)', () => {
   it('reads running from Stop until the server answers the cancel, then not', async () => {
     using stack = new DisposableStack();
-    const answer = Promise.withResolvers<void>();
+    const answer: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(answer.resolve);
     stack.defer(cleanup);
     await using interception = msw.intercept(
@@ -940,7 +941,7 @@ describe('running holds until the server ends the turn (#6587)', () => {
   it('reads running while a question waits in the runner for its image, with no render that reads not running before its turn streams', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const release = Promise.withResolvers<void>();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(release.resolve);
     await using interception = msw.intercept(
       acceptTurns(),
@@ -1020,7 +1021,7 @@ describe('running holds until the server ends the turn (#6587)', () => {
 
   it("stops animating the stopped answer's words while the cancel settles", async () => {
     using stack = new DisposableStack();
-    const answer = Promise.withResolvers<void>();
+    const answer: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(answer.resolve);
     stack.defer(cleanup);
     await using interception = msw.intercept(
@@ -1130,7 +1131,7 @@ const listed = () =>
 describe('A host composer gated on running (#6587, Meddit #6570)', () => {
   it('refuses input while the cancel settles', async () => {
     using stack = new DisposableStack();
-    const answer = Promise.withResolvers<void>();
+    const answer: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(answer.resolve);
     stack.defer(cleanup);
     await using interception = msw.intercept(
@@ -1157,7 +1158,7 @@ describe('A host composer gated on running (#6587, Meddit #6570)', () => {
 
   it('sends nothing typed in the window, and answers the follow-up sent once the cancel has answered', async () => {
     using stack = new DisposableStack();
-    const answer = Promise.withResolvers<void>();
+    const answer: PromiseWithResolvers<void> = Promise.withResolvers();
     stack.defer(answer.resolve);
     stack.defer(cleanup);
     await using interception = msw.intercept(

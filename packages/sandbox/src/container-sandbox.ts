@@ -319,19 +319,22 @@ export abstract class ContainerSandboxStrategy<
         continue;
       }
 
-      if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(volume.name)) {
+      if (!/^[A-Z0-9][\w.-]*$/i.test(volume.name)) {
         throw this.engine.errors.volumePath(
           volume.name,
           volume.containerPath,
           'volume name must start with an alphanumeric character and contain only letters, numbers, underscore, period, or hyphen',
         );
       }
-      if (volume.subPath) {
+      if (volume.subPath !== undefined && volume.subPath !== '') {
         this.validateMountValue('subPath', volume.subPath, volume);
       }
 
       if ((volume.lifecycle ?? 'external') === 'external') {
-        if (volume.driver || volume.driverOptions) {
+        if (
+          (volume.driver !== undefined && volume.driver !== '') ||
+          volume.driverOptions
+        ) {
           throw this.engine.errors.volumePath(
             volume.name,
             volume.containerPath,

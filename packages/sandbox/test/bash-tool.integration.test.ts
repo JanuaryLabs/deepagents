@@ -9,6 +9,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { z } from 'zod';
 
 import {
   BashException,
@@ -430,8 +431,7 @@ describe('session-backed toolkit', () => {
     );
 
     assert.strictEqual(result.stdout, ownDirectory);
-    const description = bash.description;
-    assert.ok(typeof description === 'string');
+    const description = z.string().parse(bash.description);
     assert.match(
       description,
       /^Run Bash commands in the sandbox\. Commands run in the sandbox's default working directory\. /,
@@ -537,8 +537,7 @@ describe('session-backed toolkit', () => {
       extraInstructions: 'Prefer small commands.',
     });
 
-    const description = bash.description;
-    assert.ok(typeof description === 'string');
+    const description = z.string().parse(bash.description);
     assert.match(
       description,
       /^Run Bash commands in the sandbox\. Every command starts in \/workspace\./,
@@ -659,7 +658,8 @@ describe('session-backed toolkit', () => {
         peak = Math.max(peak, inFlight);
         try {
           await setImmediate();
-          return await writeTextFile(options);
+          await writeTextFile(options);
+          return;
         } finally {
           inFlight -= 1;
         }
@@ -780,9 +780,9 @@ describe('readFile tool', () => {
       expected,
     );
     const [forwarded] = toolResultOutputs(model.doGenerateCalls[1].prompt);
-    assert.ok(forwarded?.type === 'content');
+    assert.strictEqual(forwarded?.type, 'content');
     const [filePart] = forwarded.value;
-    assert.ok(filePart?.type === 'file');
+    assert.strictEqual(filePart?.type, 'file');
     assert.strictEqual(filePart.mediaType, 'image/png');
     assert.strictEqual(filePart.filename, 'pixel.png');
     assert.deepStrictEqual(filePart.data, { type: 'data', data: base64 });

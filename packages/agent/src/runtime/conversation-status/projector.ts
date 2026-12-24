@@ -183,9 +183,10 @@ export class ConversationStatusProjector {
     if (thread.parentChatId === null) return undefined;
     const activity = await this.#queue.getTurnActivity(thread.conversation);
     const status = await this.read(thread.conversation);
-    const stream = thread.lastTurnId
-      ? await this.#streams.store.getStream(thread.lastTurnId)
-      : undefined;
+    const stream =
+      thread.lastTurnId !== undefined && thread.lastTurnId !== ''
+        ? await this.#streams.store.getStream(thread.lastTurnId)
+        : undefined;
     const chat = await this.#store.getChat(thread.conversation.chatId);
     const state: ChildProgress['state'] =
       status.type === 'active' && status.activeFlags.length > 0
@@ -471,7 +472,10 @@ export async function conversationStatusOf(
   const thread = await parts.directory.load(conversation);
   const streamId =
     thread?.lastTurnId ?? (head?.role === 'assistant' ? head.id : undefined);
-  const stream = streamId ? await parts.streams.getStream(streamId) : undefined;
+  const stream =
+    streamId !== undefined && streamId !== ''
+      ? await parts.streams.getStream(streamId)
+      : undefined;
   return decideConversationStatus({
     activity,
     head,
@@ -491,7 +495,12 @@ async function chainHead(
   chatId: string,
 ): Promise<UIMessage | undefined> {
   const branch = await store.getActiveBranch(chatId);
-  if (!branch?.headMessageId) return undefined;
+  if (
+    branch?.headMessageId === undefined ||
+    branch.headMessageId === null ||
+    branch.headMessageId === ''
+  )
+    return undefined;
   const chain = await store.getMessageChain(branch.headMessageId);
   for (const { data } of chain.toReversed()) {
     const [message] = await validateUIMessages({ messages: [data] });

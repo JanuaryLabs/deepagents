@@ -92,7 +92,7 @@ function rootSpawning(
       doStream: async ({ prompt }) => {
         if (prompt.at(-1)?.role === 'tool') return text('root noted it');
         const task = tasks.shift();
-        if (!task) return text('nothing to spawn');
+        if (task === undefined || task === '') return text('nothing to spawn');
         await beforeSpawn(task);
         return spawnStep(task);
       },
@@ -210,12 +210,12 @@ test(
           { signal: t.signal },
         );
       }
-      void worker;
     }
     const tree = await treeOf(first.runtime);
     const a = tree.get('/root/a');
     const b = tree.get('/root/b');
-    assert.ok(a && b);
+    assert.ok(a);
+    assert.ok(b);
 
     const rounds: string[] = [];
     for (let round = 0; round < 20; round++) {
@@ -272,7 +272,6 @@ test('a session terminated in the middle of a spawn admission leaves no child ch
     2,
   );
   await using worker = await host.runtime.work();
-  void worker;
   const jobsOfChildren = async () =>
     (
       await observer.query<{ jobs: number }>(

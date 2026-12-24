@@ -145,23 +145,29 @@ export function guardrail(input: {
     name: 'guardrail',
     data: {
       rule: input.rule,
-      ...(input.reason && { reason: input.reason }),
-      ...(input.action && { action: input.action }),
+      ...(input.reason !== undefined &&
+        input.reason !== '' && { reason: input.reason }),
+      ...(input.action !== undefined &&
+        input.action !== '' && { action: input.action }),
     },
     codec: {
       encode() {
         return {
           type: 'guardrail',
           rule: input.rule,
-          ...(input.reason && { reason: input.reason }),
-          ...(input.action && { action: input.action }),
+          ...(input.reason !== undefined &&
+            input.reason !== '' && { reason: input.reason }),
+          ...(input.action !== undefined &&
+            input.action !== '' && { action: input.action }),
         };
       },
       decode() {
         return {
           rule: input.rule,
-          ...(input.reason && { reason: input.reason }),
-          ...(input.action && { action: input.action }),
+          ...(input.reason !== undefined &&
+            input.reason !== '' && { reason: input.reason }),
+          ...(input.action !== undefined &&
+            input.action !== '' && { action: input.action }),
         };
       },
     },
@@ -212,7 +218,8 @@ export function explain(input: {
     data: {
       concept: input.concept,
       explanation: input.explanation,
-      ...(input.therefore && { therefore: input.therefore }),
+      ...(input.therefore !== undefined &&
+        input.therefore !== '' && { therefore: input.therefore }),
     },
     codec: {
       encode() {
@@ -220,14 +227,16 @@ export function explain(input: {
           type: 'explain',
           concept: input.concept,
           explanation: input.explanation,
-          ...(input.therefore && { therefore: input.therefore }),
+          ...(input.therefore !== undefined &&
+            input.therefore !== '' && { therefore: input.therefore }),
         };
       },
       decode() {
         return {
           concept: input.concept,
           explanation: input.explanation,
-          ...(input.therefore && { therefore: input.therefore }),
+          ...(input.therefore !== undefined &&
+            input.therefore !== '' && { therefore: input.therefore }),
         };
       },
     },
@@ -276,7 +285,8 @@ export function example(input: {
     data: {
       question: input.question,
       answer: input.answer,
-      ...(input.note && { note: input.note }),
+      ...(input.note !== undefined &&
+        input.note !== '' && { note: input.note }),
     },
     codec: {
       encode() {
@@ -284,14 +294,16 @@ export function example(input: {
           type: 'example',
           question: input.question,
           answer: input.answer,
-          ...(input.note && { note: input.note }),
+          ...(input.note !== undefined &&
+            input.note !== '' && { note: input.note }),
         };
       },
       decode() {
         return {
           question: input.question,
           answer: input.answer,
-          ...(input.note && { note: input.note }),
+          ...(input.note !== undefined &&
+            input.note !== '' && { note: input.note }),
         };
       },
     },
@@ -434,8 +446,10 @@ export function workflow(input: {
     data: {
       task: input.task,
       steps: input.steps,
-      ...(input.triggers?.length && { triggers: input.triggers }),
-      ...(input.notes && { notes: input.notes }),
+      ...(input.triggers?.length !== undefined &&
+        input.triggers.length !== 0 && { triggers: input.triggers }),
+      ...(input.notes !== undefined &&
+        input.notes !== '' && { notes: input.notes }),
     },
     codec: {
       encode() {
@@ -443,16 +457,20 @@ export function workflow(input: {
           type: 'workflow',
           task: input.task,
           steps: input.steps,
-          ...(input.triggers?.length && { triggers: input.triggers }),
-          ...(input.notes && { notes: input.notes }),
+          ...(input.triggers?.length !== undefined &&
+            input.triggers.length !== 0 && { triggers: input.triggers }),
+          ...(input.notes !== undefined &&
+            input.notes !== '' && { notes: input.notes }),
         };
       },
       decode() {
         return {
           task: input.task,
           steps: input.steps,
-          ...(input.triggers?.length && { triggers: input.triggers }),
-          ...(input.notes && { notes: input.notes }),
+          ...(input.triggers?.length !== undefined &&
+            input.triggers.length !== 0 && { triggers: input.triggers }),
+          ...(input.notes !== undefined &&
+            input.notes !== '' && { notes: input.notes }),
         };
       },
     },
@@ -560,23 +578,29 @@ export function styleGuide(input: {
     name: 'styleGuide',
     data: {
       prefer: input.prefer,
-      ...(input.never && { never: input.never }),
-      ...(input.always && { always: input.always }),
+      ...(input.never !== undefined &&
+        input.never !== '' && { never: input.never }),
+      ...(input.always !== undefined &&
+        input.always !== '' && { always: input.always }),
     },
     codec: {
       encode() {
         return {
           type: 'styleGuide',
           prefer: input.prefer,
-          ...(input.never && { never: input.never }),
-          ...(input.always && { always: input.always }),
+          ...(input.never !== undefined &&
+            input.never !== '' && { never: input.never }),
+          ...(input.always !== undefined &&
+            input.always !== '' && { always: input.always }),
         };
       },
       decode() {
         return {
           prefer: input.prefer,
-          ...(input.never && { never: input.never }),
-          ...(input.always && { always: input.always }),
+          ...(input.never !== undefined &&
+            input.never !== '' && { never: input.never }),
+          ...(input.always !== undefined &&
+            input.always !== '' && { always: input.always }),
         };
       },
     },
@@ -637,9 +661,12 @@ export function analogy(input: {
     data: {
       concepts: input.concepts,
       relationship: input.relationship,
-      ...(input.insight && { insight: input.insight }),
-      ...(input.therefore && { therefore: input.therefore }),
-      ...(input.pitfall && { pitfall: input.pitfall }),
+      ...(input.insight !== undefined &&
+        input.insight !== '' && { insight: input.insight }),
+      ...(input.therefore !== undefined &&
+        input.therefore !== '' && { therefore: input.therefore }),
+      ...(input.pitfall !== undefined &&
+        input.pitfall !== '' && { pitfall: input.pitfall }),
     },
     codec: {
       encode() {
@@ -647,18 +674,24 @@ export function analogy(input: {
           type: 'analogy',
           concepts: input.concepts,
           relationship: input.relationship,
-          ...(input.insight && { insight: input.insight }),
-          ...(input.therefore && { therefore: input.therefore }),
-          ...(input.pitfall && { pitfall: input.pitfall }),
+          ...(input.insight !== undefined &&
+            input.insight !== '' && { insight: input.insight }),
+          ...(input.therefore !== undefined &&
+            input.therefore !== '' && { therefore: input.therefore }),
+          ...(input.pitfall !== undefined &&
+            input.pitfall !== '' && { pitfall: input.pitfall }),
         };
       },
       decode() {
         return {
           concepts: input.concepts,
           relationship: input.relationship,
-          ...(input.insight && { insight: input.insight }),
-          ...(input.therefore && { therefore: input.therefore }),
-          ...(input.pitfall && { pitfall: input.pitfall }),
+          ...(input.insight !== undefined &&
+            input.insight !== '' && { insight: input.insight }),
+          ...(input.therefore !== undefined &&
+            input.therefore !== '' && { therefore: input.therefore }),
+          ...(input.pitfall !== undefined &&
+            input.pitfall !== '' && { pitfall: input.pitfall }),
         };
       },
     },
@@ -784,7 +817,8 @@ export function principle(input: {
     data: {
       title: input.title,
       description: input.description,
-      ...(input.policies?.length && { policies: input.policies }),
+      ...(input.policies?.length !== undefined &&
+        input.policies.length !== 0 && { policies: input.policies }),
     },
     codec: {
       encode() {
@@ -792,16 +826,20 @@ export function principle(input: {
           type: 'principle',
           title: input.title,
           description: input.description,
-          ...(input.policies?.length && {
-            policies: input.policies.map((item) => encodeSerializedValue(item)),
-          }),
+          ...(input.policies?.length !== undefined &&
+            input.policies.length !== 0 && {
+              policies: input.policies.map((item) =>
+                encodeSerializedValue(item),
+              ),
+            }),
         };
       },
       decode() {
         return {
           title: input.title,
           description: input.description,
-          ...(input.policies?.length && { policies: input.policies }),
+          ...(input.policies?.length !== undefined &&
+            input.policies.length !== 0 && { policies: input.policies }),
         };
       },
     },
@@ -854,28 +892,39 @@ export function policy(input: {
     name: 'policy',
     data: {
       rule: input.rule,
-      ...(input.before && { before: input.before }),
-      ...(input.reason && { reason: input.reason }),
-      ...(input.policies?.length && { policies: input.policies }),
+      ...(input.before !== undefined &&
+        input.before !== '' && { before: input.before }),
+      ...(input.reason !== undefined &&
+        input.reason !== '' && { reason: input.reason }),
+      ...(input.policies?.length !== undefined &&
+        input.policies.length !== 0 && { policies: input.policies }),
     },
     codec: {
       encode() {
         return {
           type: 'policy',
           rule: input.rule,
-          ...(input.before && { before: input.before }),
-          ...(input.reason && { reason: input.reason }),
-          ...(input.policies?.length && {
-            policies: input.policies.map((item) => encodeSerializedValue(item)),
-          }),
+          ...(input.before !== undefined &&
+            input.before !== '' && { before: input.before }),
+          ...(input.reason !== undefined &&
+            input.reason !== '' && { reason: input.reason }),
+          ...(input.policies?.length !== undefined &&
+            input.policies.length !== 0 && {
+              policies: input.policies.map((item) =>
+                encodeSerializedValue(item),
+              ),
+            }),
         };
       },
       decode() {
         return {
           rule: input.rule,
-          ...(input.before && { before: input.before }),
-          ...(input.reason && { reason: input.reason }),
-          ...(input.policies?.length && { policies: input.policies }),
+          ...(input.before !== undefined &&
+            input.before !== '' && { before: input.before }),
+          ...(input.reason !== undefined &&
+            input.reason !== '' && { reason: input.reason }),
+          ...(input.policies?.length !== undefined &&
+            input.policies.length !== 0 && { policies: input.policies }),
         };
       },
     },

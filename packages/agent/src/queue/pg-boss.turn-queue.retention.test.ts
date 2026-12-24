@@ -81,7 +81,6 @@ describe('PgBossTurnQueue — retention & commit-GC (pglite)', () => {
     await using _consumer = await h.queue.consume(async (turn) => {
       seen.push(turn.streamId); // commit: handler returns without parking
     }, unobserved);
-    void _consumer;
 
     await h.queue.push(ref('c1', 1));
     await h.queue.push(ref('c1', 2));
@@ -113,7 +112,6 @@ describe('PgBossTurnQueue — retention & commit-GC (pglite)', () => {
       }
       ran.push(turn.streamId);
     }, unobserved);
-    void _consumer;
 
     await h.queue.push(ref('gchat', 1));
     await waitFor(t, () => parkCount === 1, 'turn parked');
@@ -168,7 +166,6 @@ describe('PgBossTurnQueue — retention & commit-GC (pglite)', () => {
       parkCount += 1;
       await ctx.park();
     }, unobserved);
-    void _consumer;
     await h.queue.push(ref('gchat', 1));
     await waitFor(t, () => parkCount === 1, 'turn parked on the durable queue');
 

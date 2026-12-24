@@ -267,7 +267,7 @@ async function harness(
   const app = new Hono<HttpEnv>();
   app.use(`${MOUNT}/*`, (context, next) => {
     const userId = context.req.header(USER_HEADER);
-    if (userId) context.set('userId', userId);
+    if (userId !== undefined && userId !== '') context.set('userId', userId);
     return next();
   });
   app.route(
@@ -387,7 +387,7 @@ function promptedUserText(model: MockLanguageModelV4, call: number): string {
   const prompt = model.doStreamCalls[call]?.prompt;
   assert.ok(prompt, `the model was called ${call + 1} times`);
   const message = prompt.findLast((candidate) => candidate.role === 'user');
-  assert.ok(message?.role === 'user');
+  assert.strictEqual(message?.role, 'user');
   return message.content
     .flatMap((part) => (part.type === 'text' ? [part.text] : []))
     .join('\n');
@@ -1019,7 +1019,7 @@ test('receipts under message.metadata.uploads reach the model as a reminder list
   const plainText = promptedUserText(h.model, 1);
 
   assert.match(attachedText, /^What is in \[Image #1\] and \[Video #2\]\?\n/);
-  const reminder = /<system-reminder>(?<body>[^]*)<\/system-reminder>/.exec(
+  const reminder = /<system-reminder>(?<body>[\s\S]*)<\/system-reminder>/.exec(
     attachedText,
   )?.groups?.body;
   assert.equal(
@@ -1066,7 +1066,8 @@ test('publish_upload adopts a file the agent rendered into the session and the G
       (part) =>
         part.type === 'tool-result' && part.toolName === 'publish_upload',
     );
-  assert.ok(result?.type === 'tool-result' && result.output.type === 'json');
+  assert.strictEqual(result?.type, 'tool-result');
+  assert.strictEqual(result.output.type, 'json');
   const published = publishedUploadSchema.parse(result.output.value);
   const fileId = published.fileId;
   assert.match(fileId, /^[0-9a-f-]{36}\.mp4$/);

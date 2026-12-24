@@ -120,15 +120,15 @@ class LevenshteinSimilarity {
         const substitutionCost =
           source[sourceIndex - 1] === target[targetIndex - 1] ? 0 : 1;
         current[targetIndex] = Math.min(
-          current[targetIndex - 1]! + 1,
-          previous[targetIndex]! + 1,
-          previous[targetIndex - 1]! + substitutionCost,
+          current[targetIndex - 1] + 1,
+          previous[targetIndex] + 1,
+          previous[targetIndex - 1] + substitutionCost,
         );
       }
       [previous, current] = [current, previous];
     }
 
-    return previous[target.length]!;
+    return previous[target.length];
   }
 }
 

@@ -162,8 +162,10 @@ async function runtimeHarness(options?: {
 
 describe('zukhruf mailbox durability and delivery contracts', () => {
   it('delivers queue-only mail at the next safe step of an active turn', async () => {
-    const firstStepStarted = Promise.withResolvers<void>();
-    const releaseFirstStep = Promise.withResolvers<void>();
+    const firstStepStarted: PromiseWithResolvers<void> =
+      Promise.withResolvers();
+    const releaseFirstStep: PromiseWithResolvers<void> =
+      Promise.withResolvers();
     const prompts: unknown[] = [];
     let call = 0;
     const model = new MockLanguageModelV4({
@@ -188,7 +190,6 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const h = await runtimeHarness({ model });
     try {
       await using _worker = await h.runtime.work();
-      void _worker;
       await h.runtime.enqueue(
         researcher,
         userTurn('active-safe-boundary-turn', 'start working'),
@@ -226,7 +227,7 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
           const content = communicationMessageMetadataSchema.safeParse(
             message.metadata,
           ).data?.interAgentCommunication.content;
-          return content ? [content] : [];
+          return content !== undefined && content !== '' ? [content] : [];
         }),
         ['new evidence while active'],
         'the model-visible mail is durable history exactly once',
@@ -238,8 +239,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
   });
 
   it('schedules one serialized fallback when queue-only mail misses the active turn final boundary', async () => {
-    const firstSamplingStarted = Promise.withResolvers<void>();
-    const releaseFirstSampling = Promise.withResolvers<void>();
+    const firstSamplingStarted: PromiseWithResolvers<void> =
+      Promise.withResolvers();
+    const releaseFirstSampling: PromiseWithResolvers<void> =
+      Promise.withResolvers();
     const prompts: unknown[] = [];
     let active = 0;
     let maxActive = 0;
@@ -259,7 +262,6 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const h = await runtimeHarness({ model });
     try {
       await using _worker = await h.runtime.work();
-      void _worker;
       await h.runtime.enqueue(
         researcher,
         userTurn('active-final-boundary-turn', 'finish this response'),
@@ -305,8 +307,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
   });
 
   it('schedules a final-boundary fallback when queue-only mail comes from another coordinator instance', async () => {
-    const firstSamplingStarted = Promise.withResolvers<void>();
-    const releaseFirstSampling = Promise.withResolvers<void>();
+    const firstSamplingStarted: PromiseWithResolvers<void> =
+      Promise.withResolvers();
+    const releaseFirstSampling: PromiseWithResolvers<void> =
+      Promise.withResolvers();
     const prompts: unknown[] = [];
     const model = new MockLanguageModelV4({
       doStream: async ({ prompt }) => {
@@ -341,7 +345,6 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const senderRuntime = await senderRuntimeSetup.initialize(runtimeStack);
     try {
       await using _worker = await workerRuntime.work();
-      void _worker;
       await workerRuntime.enqueue(
         researcher,
         userTurn('cross-runtime-active-turn', 'finish this response'),
@@ -411,7 +414,6 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const senderRuntime = await senderRuntimeSetup.initialize(runtimeStack);
     try {
       await using _worker = await workerRuntime.work();
-      void _worker;
 
       await senderRuntime.deliver(
         mail('first triggered task'),
@@ -465,7 +467,6 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const senderRuntime = await senderRuntimeSetup.initialize(runtimeStack);
     try {
       await using _worker = await workerRuntime.work();
-      void _worker;
       const completed = await workerRuntime.enqueue(
         researcher,
         userTurn('completed-before-queue-only-mail', 'finish first'),
@@ -538,7 +539,6 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     });
     try {
       await using _worker = await h.runtime.work();
-      void _worker;
       await h.runtime.enqueue(
         researcher,
         userTurn('approval-mailbox-turn', 'send it'),
@@ -572,7 +572,6 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
         MessageDeliveryModes.TriggerTurn,
       );
       await using _worker = await h.runtime.work();
-      void _worker;
       await h.queue.runNext();
 
       assert.equal(
@@ -587,7 +586,7 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
           const content = communicationMessageMetadataSchema.safeParse(
             message.metadata,
           ).data?.interAgentCommunication.content;
-          return content ? [content] : [];
+          return content !== undefined && content !== '' ? [content] : [];
         }),
         [],
         'the simpler mailbox contract does not redeliver drained mail',

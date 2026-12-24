@@ -250,7 +250,7 @@ export class AgentDirectory {
   async #assertValidParent(thread: AgentThread): Promise<void> {
     if (thread.path.isRoot) return;
     const parentChatId = thread.parentChatId;
-    if (!parentChatId) {
+    if (parentChatId === null || parentChatId === '') {
       throw new Error(
         `invalid Zukhruf parent for chat "${thread.conversation.chatId}"`,
       );

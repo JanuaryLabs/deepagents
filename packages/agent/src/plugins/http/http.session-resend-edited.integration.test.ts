@@ -304,7 +304,7 @@ void suite.each(Object.entries(variants), ([name, stackFor]) =>
 
       void test('while the first turn is still running is refused and leaves the first message in place', async (t) => {
         await using resources = new AsyncDisposableStack();
-        const release = Promise.withResolvers<void>();
+        const release: PromiseWithResolvers<void> = Promise.withResolvers();
         const model = new MockLanguageModelV4({
           doStream: async ({ prompt }) => {
             const text = lastUserText(prompt);

@@ -134,18 +134,21 @@ function aggregateEvents(events: IndexProgressEvent[]): IndexState {
         outcome = { status: 'running' };
         break;
       case 'adapter:start':
-        if (event.adapter) settle(event.adapter, { status: 'running' });
+        if (event.adapter !== undefined && event.adapter !== '')
+          settle(event.adapter, { status: 'running' });
         break;
       case 'adapter:cache-hit':
-        if (event.adapter) settle(event.adapter, { status: 'cache-hit' });
+        if (event.adapter !== undefined && event.adapter !== '')
+          settle(event.adapter, { status: 'cache-hit' });
         break;
       case 'adapter:cache-miss':
-        if (event.adapter) settle(event.adapter, { status: 'running' });
+        if (event.adapter !== undefined && event.adapter !== '')
+          settle(event.adapter, { status: 'running' });
         break;
       case 'phase:start':
       case 'phase:progress':
       case 'phase:end':
-        if (event.adapter) {
+        if (event.adapter !== undefined && event.adapter !== '') {
           progress(event.adapter, {
             phase: event.phase,
             table: event.table,
@@ -155,7 +158,7 @@ function aggregateEvents(events: IndexProgressEvent[]): IndexState {
         }
         break;
       case 'adapter:end':
-        if (event.adapter) {
+        if (event.adapter !== undefined && event.adapter !== '') {
           const prev = byName.get(event.adapter);
           if (prev?.status !== 'cache-hit' && prev?.status !== 'error') {
             settle(event.adapter, { status: 'fresh' });
@@ -163,7 +166,7 @@ function aggregateEvents(events: IndexProgressEvent[]): IndexState {
         }
         break;
       case 'adapter:error':
-        if (event.adapter) {
+        if (event.adapter !== undefined && event.adapter !== '') {
           settle(event.adapter, {
             status: 'error',
             errorMessage: event.message,
@@ -264,11 +267,13 @@ function getBreadcrumbSegments(state: IndexState, t: GenaiTranslate): string[] {
     const active = state.adapters.find((a) => a.status === 'running');
     if (active) {
       if (isMultiAdapter) segments.push(active.name);
-      if (active.phase) segments.push(active.phase);
+      if (active.phase !== undefined && active.phase !== '')
+        segments.push(active.phase);
       if (active.current != null && active.total != null) {
         segments.push(`${active.current}/${active.total}`);
       }
-      if (active.table) segments.push(active.table);
+      if (active.table !== undefined && active.table !== '')
+        segments.push(active.table);
     }
     return segments;
   }
@@ -292,11 +297,13 @@ function getAdapterBreadcrumbSegments(
 
   if (adapter.status === 'running') {
     const segments = [t('indexing.running'), adapter.name];
-    if (adapter.phase) segments.push(adapter.phase);
+    if (adapter.phase !== undefined && adapter.phase !== '')
+      segments.push(adapter.phase);
     if (adapter.current != null && adapter.total != null) {
       segments.push(`${adapter.current}/${adapter.total}`);
     }
-    if (adapter.table) segments.push(adapter.table);
+    if (adapter.table !== undefined && adapter.table !== '')
+      segments.push(adapter.table);
     return segments;
   }
 
@@ -508,7 +515,7 @@ function useGroupedProgressEvents(
     const global: IndexProgressEvent[] = [];
 
     for (const event of events) {
-      if (event.adapter) {
+      if (event.adapter !== undefined && event.adapter !== '') {
         const arr = map.get(event.adapter) ?? [];
         arr.push(event);
         map.set(event.adapter, arr);

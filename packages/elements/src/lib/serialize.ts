@@ -42,9 +42,10 @@ export function formatElementsCatalog(elements: ElementDescriptor[]): string {
 
   const items = elements
     .map((el) => {
-      const description = el.description
-        ? ` description="${escapeXmlAttribute(el.description)}"`
-        : '';
+      const description =
+        el.description !== undefined && el.description !== ''
+          ? ` description="${escapeXmlAttribute(el.description)}"`
+          : '';
       const attrs = el.allowedAttributes.map(escapeXmlAttribute).join(', ');
       return `<element name="${escapeXmlAttribute(el.name)}"${description}>\n  <allowed-attributes>${attrs}</allowed-attributes>\n</element>`;
     })

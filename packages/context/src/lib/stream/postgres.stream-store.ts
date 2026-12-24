@@ -156,7 +156,7 @@ export class PostgresStreamStore extends StreamStore {
       where.push(`status = $${params.length}`);
     }
 
-    if (options?.prefix) {
+    if (options?.prefix !== undefined && options.prefix !== '') {
       params.push(options.prefix);
       where.push(`starts_with(id, $${params.length})`);
     }
