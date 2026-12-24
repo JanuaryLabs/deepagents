@@ -9,6 +9,7 @@ import Link from '@tiptap/extension-link';
 import { Placeholder } from '@tiptap/extensions';
 import {
   type MarkType,
+  type NodeType,
   type Node as ProseMirrorNode,
   Slice,
 } from '@tiptap/pm/model';
@@ -148,7 +149,7 @@ const ComposerSlashMark = Mark.create({
     return [{ tag: 'span[data-composer-slash-command]' }];
   },
 
-  renderHTML({ HTMLAttributes }) {
+  renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
     return [
       'span',
       mergeAttributes(HTMLAttributes, {
@@ -187,7 +188,8 @@ const ComposerMentionNode = Node.create({
             return null;
           }
           try {
-            return JSON.parse(raw);
+            const payload: unknown = JSON.parse(raw);
+            return payload;
           } catch {
             return null;
           }
@@ -201,24 +203,20 @@ const ComposerMentionNode = Node.create({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const label =
-      node.attrs.label ||
-      `${node.attrs.trigger ?? ''}${node.attrs.value ?? ''}`;
+    const attrs: Readonly<Record<string, unknown>> = node.attrs;
     return [
       'span',
       mergeAttributes(HTMLAttributes, {
         'data-token': 'mention',
-        'data-composer-mention': node.attrs.value,
-        'data-composer-mention-trigger': node.attrs.trigger,
+        'data-composer-mention': attrs.value,
+        'data-composer-mention-trigger': attrs.trigger,
       }),
-      label,
+      tiptapLeafText(node),
     ];
   },
 
   renderText({ node }) {
-    return (
-      node.attrs.label || `${node.attrs.trigger ?? ''}${node.attrs.value ?? ''}`
-    );
+    return tiptapLeafText(node);
   },
 });
 
@@ -325,7 +323,9 @@ function createComposerClipboardExtension(options: ComposerClipboardOptions) {
               if (selectedTextRange && isProbablyUrl(trimmed)) {
                 event.preventDefault();
                 const href = normalizeLinkHref(trimmed);
-                const linkMark = view.state.schema.marks.link;
+                const marks: Partial<Record<string, MarkType>> =
+                  view.state.schema.marks;
+                const linkMark = marks.link;
                 if (!linkMark) {
                   return false;
                 }
@@ -406,7 +406,7 @@ function insertTransferredFileInView(
     all.find(
       (candidate) =>
         composerFileDisposition(candidate, policy).kind === 'attach',
-    ) ?? all[0];
+    ) ?? all.at(0);
   if (!file) {
     return false;
   }
@@ -663,7 +663,7 @@ function inlineContentFromPlainText(
   }
   let cursor = 0;
   for (const match of text.matchAll(pattern)) {
-    const index = match.index ?? 0;
+    const index = match.index;
     const token = match[0];
     const hasTokenBoundary = index === 0 || /\s/.test(text[index - 1] ?? '');
     if (!hasTokenBoundary) continue;
@@ -776,13 +776,14 @@ function serializeNodeContent(
     const start = output.text.length;
     output.text += label;
     for (const mark of node.marks ?? []) {
-      if (mark.type === 'link' && mark.attrs?.href) {
+      const href: unknown = mark.attrs?.href;
+      if (mark.type === 'link' && Boolean(href)) {
         output.elements.push({
           id: stableId('link', label, start),
           kind: 'link',
           label,
           range: { start, end: start + label.length },
-          detail: String(mark.attrs.href),
+          detail: String(href),
         });
       }
       if (mark.type === 'composerSlashCommand') {
@@ -818,7 +819,7 @@ function serializeNodeContent(
       range: { start, end: start + label.length },
       detail: String(node.attrs?.detail ?? ''),
     });
-    const persistsAs = node.attrs?.persistsAs;
+    const persistsAs: unknown = node.attrs?.persistsAs;
     output.mentionBindings.push({
       id,
       trigger: String(node.attrs?.trigger ?? ''),
@@ -871,7 +872,7 @@ function serializeNodeContent(
 function richLinkMetadataFromAttr(
   value: unknown,
 ): ComposerRichLinkMetadata | undefined {
-  if (!value || typeof value !== 'object') {
+  if (typeof value !== 'object' || value === null) {
     return undefined;
   }
   const metadata: ComposerRichLinkMetadata = {};
@@ -883,7 +884,7 @@ function richLinkMetadataFromAttr(
     'imageUrl',
     'faviconUrl',
   ] as const) {
-    const item = Object.entries(value).find(
+    const item: unknown = Object.entries(value).find(
       ([candidateKey]) => candidateKey === key,
     )?.[1];
     if (typeof item === 'string' && item.length > 0) {
@@ -1102,10 +1103,11 @@ function activeTokenFromText(
 
 function insertPasteAtomInView(view: EditorView, content: string) {
   const placeholder = nextPastePlaceholderFromContent(
-    view.state.doc.toJSON(),
+    jsonContent(view.state.doc),
     characterCount(content),
   );
-  const node = view.state.schema.nodes.composerAtom?.create({
+  const nodes: Partial<Record<string, NodeType>> = view.state.schema.nodes;
+  const node = nodes.composerAtom?.create({
     kind: 'paste',
     label: placeholder,
     content,
@@ -1202,8 +1204,8 @@ function expandSelectedRangeForAtomText(
       }
       const label = String(node.attrs.label ?? '');
       const selectedLabel =
-        range.selectedText?.includes(label) ||
-        range.selectedAtomLabels?.includes(label);
+        range.selectedText?.includes(label) === true ||
+        range.selectedAtomLabels?.includes(label) === true;
       if (!label || !selectedLabel) {
         return false;
       }
@@ -1259,7 +1261,8 @@ function selectedPlainLinkLabel(
 }
 
 function insertLinkTextInView(view: EditorView, label: string, href: string) {
-  const linkMark = view.state.schema.marks.link;
+  const marks: Partial<Record<string, MarkType>> = view.state.schema.marks;
+  const linkMark = marks.link;
   if (!linkMark) {
     return false;
   }
@@ -1292,15 +1295,12 @@ function insertImageFileInView(
   if (id === null) {
     return;
   }
-  const localCount = countAtomKind(view.state.doc.toJSON(), 'image');
+  const localCount = countAtomKind(jsonContent(view.state.doc), 'image');
   const number = attachmentsBeforeText + localCount + 1;
   const media = attachmentMediaOf(file) ?? 'image';
   const node = view.state.schema.nodeFromJSON(
     imageAttachmentNodeContent(id, media, number),
   );
-  if (!node) {
-    return;
-  }
   let transaction = view.state.tr.replaceSelectionWith(node);
   transaction = transaction.insertText(' ', transaction.selection.from);
   view.dispatch(transaction.scrollIntoView());
@@ -1314,7 +1314,8 @@ function insertFileMentionInView(
   const path = normalizeFileReference(rawPath);
   const value = fileMentionLabel(path);
   const label = `${trigger}${value}`;
-  const node = view.state.schema.nodes.composerMention?.create({
+  const nodes: Partial<Record<string, NodeType>> = view.state.schema.nodes;
+  const node = nodes.composerMention?.create({
     id: stableId('mention', label, view.state.selection.from),
     trigger,
     value,
@@ -1346,7 +1347,7 @@ export function renumberImageAttachmentAtoms(
       attrs: {
         ...node.attrs,
         label: attachmentPlaceholder(
-          attachmentMediaFromAttr(node.attrs?.media),
+          attachmentMediaFromAttr(node.attrs.media),
           number,
         ),
         number,
@@ -1372,7 +1373,7 @@ export function removeImageAttachmentAtom(content: JSONContent, id: string) {
     (node) =>
       node.type !== 'composerAtom' ||
       node.attrs?.kind !== 'image' ||
-      node.attrs?.attachmentId !== id,
+      node.attrs.attachmentId !== id,
   );
 }
 
@@ -1417,6 +1418,15 @@ function countAtomKind(content: JSONContent, kind: string) {
     }
   });
   return count;
+}
+
+/** The node as Tiptap's typed JSON: ProseMirror types its own `toJSON()` as `any`. */
+function jsonContent(node: ProseMirrorNode): JSONContent {
+  return {
+    type: node.type.name,
+    attrs: node.attrs,
+    content: node.children.map((child) => jsonContent(child)),
+  };
 }
 
 function walkJsonContent(
@@ -1587,10 +1597,10 @@ function killRange(
   if (to <= from) {
     return null;
   }
-  const slice = editor.state.doc.slice(from, to);
+  const slice: unknown = editor.state.doc.slice(from, to).toJSON();
   const killed = {
     text: editor.state.doc.textBetween(from, to, '\n', tiptapLeafText),
-    slice: slice.toJSON(),
+    slice,
   };
 
   editor.chain().focus().deleteRange({ from, to }).run();
@@ -1751,7 +1761,7 @@ function firstUriListItem(uriList: string) {
     uriList
       .split(/\r?\n/)
       .map((line) => line.trim())
-      .find((line) => line && !line.startsWith('#')) ?? ''
+      .find((line) => line !== '' && !line.startsWith('#')) ?? ''
   );
 }
 

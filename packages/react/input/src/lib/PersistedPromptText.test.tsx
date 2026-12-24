@@ -59,7 +59,7 @@ select 1
     expect(
       Array.from(container.firstElementChild?.childNodes ?? [], (node) =>
         node instanceof Element
-          ? `skill:${node.getAttribute('data-skill-name')}`
+          ? `skill:${node.getAttribute('data-skill-name') ?? ''}`
           : node.textContent,
       ),
     ).toEqual(['Run ', 'skill:audit', ', then ', 'skill:review', '.']);

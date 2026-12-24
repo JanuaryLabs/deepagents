@@ -727,7 +727,7 @@ function ComposerRootInner({
       },
       { type: 'text', text: ' ' },
     ];
-    if (token && token.trigger === command.trigger) {
+    if (token?.trigger === command.trigger) {
       editor
         .chain()
         .focus()
@@ -753,7 +753,8 @@ function ComposerRootInner({
       mentionCandidates,
       hasInteracted,
     );
-    const suggestion = matches[index] ?? matches[0];
+    const suggestion =
+      matches.find((_match, position) => position === index) ?? matches.at(0);
     if (!suggestion) {
       return;
     }
@@ -763,9 +764,8 @@ function ComposerRootInner({
     }
 
     const token = activeEditorToken(editor, triggers);
-    const replacesActiveToken = token?.trigger === popup.trigger;
     const chain = editor.chain().focus();
-    if (replacesActiveToken && token) {
+    if (token?.trigger === popup.trigger) {
       chain.deleteRange({ from: token.from, to: token.to });
     }
     chain
@@ -2002,7 +2002,7 @@ function ComposerPopup({
 
   // A single icon reserves the slot for every row, so tokens keep one left edge
   // even when a host gives icons to only part of its registry.
-  const withIcons = suggestions.some((suggestion) => suggestion.icon);
+  const withIcons = suggestions.some((suggestion) => Boolean(suggestion.icon));
 
   return (
     <div

@@ -10,7 +10,9 @@ test('exported styles name only the package dist as a Tailwind source', async ()
   );
 
   assert.deepStrictEqual(
-    [...styles.matchAll(/@source\s+([^;]+);/g)].map(([, source]) => source),
+    [...styles.matchAll(/@source(\s[^;]+);/g)].map(([, source]) =>
+      source.trimStart(),
+    ),
     ['"../dist"'],
   );
 });

@@ -385,7 +385,7 @@ function slashCommandPayload(
   if (!command) {
     return null;
   }
-  const rest = match[2] ?? '';
+  const rest = match.at(2) ?? '';
   if (!rest.trim()) {
     return { command: command.value, prompt: command.expandsTo };
   }
@@ -599,16 +599,15 @@ function rebaseTextElements(elements: ComposerTextElement[], text: string) {
   return sortElements(elements)
     .map((element) => {
       const candidates = matchingLabelRanges(text, element.label);
-      if (candidates.length === 0) {
-        return null;
-      }
-
       const claimKey = `${element.kind}:${element.label}`;
       const claimedForKey = claimedRanges.get(claimKey) ?? [];
       const range =
         unclaimedExactRange(candidates, element, claimedForKey) ??
         nearestUnclaimedRange(candidates, element, claimedForKey) ??
         nearestRange(candidates, element);
+      if (!range) {
+        return null;
+      }
 
       claimedRanges.set(claimKey, [...claimedForKey, range]);
       return {
@@ -660,11 +659,13 @@ function nearestRange(
   ranges: Array<{ start: number; end: number }>,
   element: ComposerTextElement,
 ) {
-  return [...ranges].sort(
-    (a, b) =>
-      Math.abs(a.start - element.range.start) -
-        Math.abs(b.start - element.range.start) || a.start - b.start,
-  )[0];
+  return [...ranges]
+    .sort(
+      (a, b) =>
+        Math.abs(a.start - element.range.start) -
+          Math.abs(b.start - element.range.start) || a.start - b.start,
+    )
+    .at(0);
 }
 
 function rangeWasClaimed(
@@ -1110,7 +1111,7 @@ function directPersistedTextElements(
 
   const commandPattern = slashCommandScanPattern(slashCommands);
   for (const match of commandPattern ? text.matchAll(commandPattern) : []) {
-    const start = match.index ?? 0;
+    const start = match.index;
     const token = match[0];
     if (!isFreeRange(start, token)) {
       continue;

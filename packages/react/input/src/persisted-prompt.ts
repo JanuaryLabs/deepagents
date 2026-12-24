@@ -62,7 +62,9 @@ type PromptLink = {
   end: number;
 };
 
-const CODE_PATTERN = /```([^\r\n`]*)\r?\n?([\s\S]*?)```|`([^`\r\n]+)`/g;
+// The lookahead takes the whole language or none, so an unclosed fence costs one pass.
+const CODE_PATTERN =
+  /```([^\r\n`]*)(?![^\r\n`])\r?\n?([\s\S]*?)```|`([^`\r\n]+)`/g;
 const STANDALONE_SKILL_PATTERN =
   /\$(?:\[[^\]\r\n]+\]|[A-Z][\w-]*(?::[A-Z][\w-]*)?)/gi;
 const SKILL_HREF_PREFIX = 'skill://';
@@ -98,14 +100,14 @@ export function tokenizePersistedPrompt(text: string): PersistedPromptToken[] {
 
     const source = match[0];
     const end = start + source.length;
-    const codeBlockValue = match[2];
+    const codeBlockValue = match.at(2);
     if (codeBlockValue !== undefined) {
       tokens.push({
         kind: 'code-block',
         source,
         start,
         end,
-        language: match[1] ?? '',
+        language: match.at(1) ?? '',
         value: codeBlockValue,
       });
     } else {
@@ -114,7 +116,7 @@ export function tokenizePersistedPrompt(text: string): PersistedPromptToken[] {
         source,
         start,
         end,
-        value: match[3] ?? '',
+        value: match.at(3) ?? '',
       });
     }
     cursor = end;

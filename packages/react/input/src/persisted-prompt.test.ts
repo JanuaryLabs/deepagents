@@ -135,7 +135,6 @@ describe('persisted skill links', () => {
     );
     const mention = tokens[1];
     assert.equal(mention.kind, 'mention');
-    if (mention.kind !== 'mention') return;
     assert.equal(mention.name, 'Paul Graham');
     assert.equal(mention.label, '@Paul Graham');
     assert.equal(mention.source, source);

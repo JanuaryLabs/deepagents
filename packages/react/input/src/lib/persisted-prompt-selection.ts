@@ -14,5 +14,5 @@ export function reconstructPersistedPromptSelection(
     const source = element.getAttribute('data-persisted-source');
     if (source !== null) element.replaceWith(source);
   }
-  return fragment.textContent ?? '';
+  return fragment.textContent;
 }

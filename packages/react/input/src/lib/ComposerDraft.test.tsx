@@ -36,6 +36,18 @@ function promptElement() {
   });
 }
 
+/** The prompt of the draft stored under `draftKey`; `undefined` when none is stored. */
+function storedPrompt(draftKey: string): unknown {
+  const stored: unknown = JSON.parse(
+    localStorage.getItem(`composer-draft:v1:${draftKey}`) ?? 'null',
+  );
+  return typeof stored === 'object' &&
+    stored !== null &&
+    'persistedPrompt' in stored
+    ? stored.persistedPrompt
+    : undefined;
+}
+
 describe('Composer.Root draftKey', () => {
   it('restores the persisted draft after a remount', async () => {
     using stack = new DisposableStack();
@@ -174,7 +186,7 @@ describe('Composer.Root draftKey', () => {
     try {
       localStorage.clear();
       const user = userEvent.setup();
-      const { promise, resolve } = Promise.withResolvers<void>();
+      const { promise, resolve } = Promise.withResolvers<undefined>();
       render(<DraftScenario draftKey="chat-1" send={() => promise} />, {
         wrapper: FakeClock,
       });
@@ -185,7 +197,7 @@ describe('Composer.Root draftKey', () => {
       expect(promptElement()).not.toHaveTextContent('mid flight');
       expect(localStorage.length).toBe(1);
 
-      await act(async () => resolve());
+      await act(async () => resolve(undefined));
 
       await waitFor(() => expect(localStorage.length).toBe(0));
     } finally {
@@ -200,7 +212,7 @@ describe('Composer.Root draftKey', () => {
     try {
       localStorage.clear();
       const user = userEvent.setup();
-      const { promise, resolve } = Promise.withResolvers<void>();
+      const { promise, resolve } = Promise.withResolvers<undefined>();
       render(<DraftScenario draftKey="chat-1" send={() => promise} />, {
         wrapper: FakeClock,
       });
@@ -214,13 +226,11 @@ describe('Composer.Root draftKey', () => {
         ),
       );
 
-      await act(async () => resolve());
+      await act(async () => resolve(undefined));
 
       expect({
         editor: promptElement().textContent,
-        stored: JSON.parse(
-          localStorage.getItem('composer-draft:v1:chat-1') ?? 'null',
-        )?.persistedPrompt,
+        stored: storedPrompt('chat-1'),
       }).toEqual({ editor: 'typed meanwhile', stored: 'typed meanwhile' });
     } finally {
       localStorage.clear();
@@ -462,9 +472,7 @@ describe('clearStoredDrafts', () => {
       expect({
         afterClear,
         afterReset,
-        stored: JSON.parse(
-          localStorage.getItem('composer-draft:v1:chat-1') ?? 'null',
-        )?.persistedPrompt,
+        stored: storedPrompt('chat-1'),
       }).toEqual({
         afterClear: { editor: '', stored: null },
         afterReset: '',
@@ -540,7 +548,7 @@ describe('clearStoredDrafts', () => {
     try {
       localStorage.clear();
       const user = userEvent.setup();
-      const { promise, resolve } = Promise.withResolvers<void>();
+      const { promise, resolve } = Promise.withResolvers<undefined>();
       const first = render(
         <DraftScenario draftKey="chat-1" send={() => promise} />,
         { wrapper: FakeClock },
@@ -554,12 +562,9 @@ describe('clearStoredDrafts', () => {
       await user.click(promptElement());
       await user.keyboard('next user');
 
-      await act(async () => resolve());
+      await act(async () => resolve(undefined));
 
-      expect(
-        JSON.parse(localStorage.getItem('composer-draft:v1:chat-1') ?? 'null')
-          ?.persistedPrompt,
-      ).toBe('next user');
+      expect(storedPrompt('chat-1')).toBe('next user');
     } finally {
       localStorage.clear();
     }
@@ -585,9 +590,7 @@ describe('clearStoredDrafts', () => {
 
       expect({
         editor: promptElement().textContent,
-        stored: JSON.parse(
-          localStorage.getItem('composer-draft:v1:chat-1') ?? 'null',
-        )?.persistedPrompt,
+        stored: storedPrompt('chat-1'),
       }).toEqual({ editor: 'after sign-in', stored: 'after sign-in' });
     } finally {
       localStorage.clear();

@@ -9,8 +9,11 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { TiptapEditorHTMLElement } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
 import type { Editor } from '@tiptap/react';
 import { ClockProvider } from '@zukhruf/ui';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -44,6 +47,11 @@ import {
   shortcutsWords,
 } from '../testing/english-words.ts';
 import { FakeClock } from '../testing/fake-clock.tsx';
+
+/** Takes a submission as the host's `onSubmit` does. */
+type Send = (
+  submission: ComposerSubmission,
+) => ReturnType<NonNullable<ComposerRootProps['onSubmit']>>;
 
 const COMMAND_TRIGGERS = ['/'];
 
@@ -231,7 +239,7 @@ function renderRichInput(
     isTaskRunning?: boolean;
     maxExpandedTextChars?: number;
     persistDraft?: boolean;
-    send?: (submission: ComposerSubmission) => Promise<unknown> | void;
+    send?: Send;
   } = {},
 ) {
   const user = userEvent.setup();
@@ -264,7 +272,7 @@ function RichInputScenario({
   isTaskRunning?: boolean;
   maxExpandedTextChars?: number;
   persistDraft?: boolean;
-  send?: (submission: ComposerSubmission) => Promise<unknown> | void;
+  send?: Send;
 }) {
   const [running, setRunning] = useState(isTaskRunning);
   const initialState =
@@ -847,7 +855,7 @@ describe('Composer words from the host', () => {
     isTaskRunning,
     children,
   }: {
-    onSubmit?: (submission: ComposerSubmission) => Promise<unknown> | void;
+    onSubmit?: Send;
     draftKey?: string;
     maxChars?: number;
     isTaskRunning?: boolean;
@@ -960,9 +968,16 @@ describe('Composer words from the host', () => {
     stack.defer(cleanup);
 
     const user = userEvent.setup();
-    render(<WordsScenario onSubmit={() => Promise.reject('offline')} />, {
-      wrapper: FakeClock,
-    });
+    const { promise, reject } = Promise.withResolvers<never>();
+    render(
+      <WordsScenario
+        onSubmit={() => {
+          reject('offline');
+          return promise;
+        }}
+      />,
+      { wrapper: FakeClock },
+    );
     const prompt = await screen.findByRole('textbox', {
       name: words.editorAriaLabel,
     });
@@ -1061,9 +1076,7 @@ describe('Composer words from the host', () => {
         prompt.querySelectorAll('[data-composer-atom]'),
         (token) => token.textContent,
       ),
-      englishTokens: /\[(?:Pasted Content|Image #)/.test(
-        prompt.textContent ?? '',
-      ),
+      englishTokens: /\[(?:Pasted Content|Image #)/.test(prompt.textContent),
       details: prompt.querySelectorAll('[data-composer-atom-detail]').length,
     };
     await user.keyboard('{Enter}');
@@ -1155,6 +1168,7 @@ describe('Composer words from the host', () => {
     stack.defer(() => localStorage.removeItem(`composer-draft:v1:${draftKey}`));
 
     const pasted = 'B'.repeat(1200);
+    const anyId: unknown = expect.any(String);
     const first = render(<WordsScenario draftKey={draftKey} />, {
       wrapper: FakeClock,
     });
@@ -1189,7 +1203,7 @@ describe('Composer words from the host', () => {
         uploadedFiles: [],
         pendingPastes: [
           {
-            id: expect.any(String),
+            id: anyId,
             placeholder: '[Pasted Content 1200 chars]',
             content: pasted,
           },
@@ -1286,8 +1300,7 @@ describe('Composer words from the host', () => {
       screen.getByLabelText(words.attachInput),
       new File(['png'], 'chart.png', { type: 'image/png' }),
     );
-    // ProseMirror groups edits less than 500 ms apart into one undo step.
-    await new Promise((resolve) => void setTimeout(resolve, 600));
+    endUndoGroup(prompt);
     await user.click(
       await screen.findByRole('button', { name: 'Retirer Image 1' }),
     );
@@ -1951,38 +1964,24 @@ describe('Composer slash and mention behavior', () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
 
-    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    const scrollIntoView = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-      configurable: true,
-      value: scrollIntoView,
+    const { user, prompt } = renderRichInput();
+
+    await user.click(prompt);
+    await user.keyboard('/');
+    const listbox = await screen.findByRole('listbox', {
+      name: /suggestions/i,
     });
-
-    try {
-      const { user, prompt } = renderRichInput();
-
-      await user.click(prompt);
-      await user.keyboard('/');
-      await screen.findByRole('listbox', {
-        name: /suggestions/i,
-      });
-      scrollIntoView.mockClear();
-
-      await user.keyboard('{ArrowDown}');
-
-      await waitFor(() => {
-        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
-      });
-    } finally {
-      if (originalScrollIntoView) {
-        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-          configurable: true,
-          value: originalScrollIntoView,
-        });
-      } else {
-        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
-      }
+    const second = within(listbox).getAllByRole('option').at(1);
+    if (!second) {
+      throw new Error('Expected a second suggestion');
     }
+    const scrollIntoView = vi.spyOn(second, 'scrollIntoView');
+
+    await user.keyboard('{ArrowDown}');
+
+    await waitFor(() => {
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    });
   });
 
   it('completes the clicked slash suggestion instead of the highlighted one', async () => {
@@ -3631,8 +3630,7 @@ describe('Composer after clearStoredDrafts', () => {
     const { user, prompt } = renderRichInput();
     await user.click(prompt);
     await user.keyboard('previous user secret');
-    // ProseMirror groups edits less than 500 ms apart into one undo step.
-    await new Promise((resolve) => void setTimeout(resolve, 600));
+    endUndoGroup(prompt);
 
     act(() => clearStoredDrafts());
     const undone: (string | null)[] = [];
@@ -3651,10 +3649,9 @@ describe('Composer after clearStoredDrafts', () => {
     const { user, prompt } = renderRichInput();
     await user.click(prompt);
     await user.keyboard('previous user secret');
-    // ProseMirror groups edits less than 500 ms apart into one undo step.
-    await new Promise((resolve) => void setTimeout(resolve, 600));
+    endUndoGroup(prompt);
     await user.keyboard('{Control>}a{/Control}draft');
-    await new Promise((resolve) => void setTimeout(resolve, 600));
+    endUndoGroup(prompt);
 
     act(() => clearStoredDrafts());
     const undone: (string | null)[] = [];
@@ -5281,73 +5278,95 @@ describe('Composer atomic token deletion', () => {
   });
 });
 
+/** Hears each object URL made and let go of by the test that runs in it. */
+const objectUrlCalls = new AsyncLocalStorage<{
+  createObjectUrl: (file: Blob) => void;
+  revokeObjectUrl: (url: string) => void;
+}>();
+const createPageObjectUrl = URL.createObjectURL.bind(URL);
+const revokePageObjectUrl = URL.revokeObjectURL.bind(URL);
+Object.defineProperty(URL, 'createObjectURL', {
+  configurable: true,
+  value: (file: Blob) => {
+    objectUrlCalls.getStore()?.createObjectUrl(file);
+    return createPageObjectUrl(file);
+  },
+});
+Object.defineProperty(URL, 'revokeObjectURL', {
+  configurable: true,
+  value: (url: string) => {
+    objectUrlCalls.getStore()?.revokeObjectUrl(url);
+    revokePageObjectUrl(url);
+  },
+});
+
 describe('Composer attachments', () => {
   it('owns preview URLs, image fallback, and disabled removal through the composer', async () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
+    const createObjectUrl = vi.fn<(file: Blob) => void>();
+    const revokeObjectUrl = vi.fn<(url: string) => void>();
+    await objectUrlCalls.run({ createObjectUrl, revokeObjectUrl }, async () => {
+      using stack = new DisposableStack();
+      stack.defer(cleanup);
 
-    const createObjectUrl = vi.spyOn(URL, 'createObjectURL');
-    const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL');
-    const user = userEvent.setup();
-    const view = render(<RichInputScenario persistDraft={false} />, {
-      wrapper: FakeClock,
-    });
-
-    try {
-      const files = [
-        new File(['still'], 'still.png', { type: 'image/png' }),
-        new File(['clip'], 'clip.mp4', { type: 'video/mp4' }),
-        new File(['track'], 'track.mp3', { type: 'audio/mpeg' }),
-      ];
-      await user.upload(screen.getByLabelText('Attach media files'), files);
-
-      const image = await screen.findByRole<HTMLImageElement>('img', {
-        name: '[Image #1]',
+      const user = userEvent.setup();
+      const view = render(<RichInputScenario persistDraft={false} />, {
+        wrapper: FakeClock,
       });
-      const imageUrl = image.src;
-      const videoTile = screen.getByRole('img', { name: '[Video #2]' });
-      const video = videoTile.querySelector('video');
-      if (!video) {
-        throw new Error('Missing video preview');
+
+      try {
+        const files = [
+          new File(['still'], 'still.png', { type: 'image/png' }),
+          new File(['clip'], 'clip.mp4', { type: 'video/mp4' }),
+          new File(['track'], 'track.mp3', { type: 'audio/mpeg' }),
+        ];
+        await user.upload(screen.getByLabelText('Attach media files'), files);
+
+        const image = await screen.findByRole<HTMLImageElement>('img', {
+          name: '[Image #1]',
+        });
+        const imageUrl = image.src;
+        const videoTile = screen.getByRole('img', { name: '[Video #2]' });
+        const video = videoTile.querySelector('video');
+        if (!video) {
+          throw new Error('Missing video preview');
+        }
+        const videoUrl = video.src;
+        expect(createObjectUrl).toHaveBeenCalledTimes(2);
+        expect(createObjectUrl).toHaveBeenNthCalledWith(1, files[0]);
+        expect(createObjectUrl).toHaveBeenNthCalledWith(2, files[1]);
+
+        fireEvent.error(image);
+        expect(
+          screen.getByRole('img', { name: '[Image #1]' }),
+        ).toHaveTextContent('still.png');
+        Object.defineProperty(video, 'duration', { value: 65.2 });
+        fireEvent.loadedMetadata(video);
+        expect(videoTile).toHaveTextContent('1:05');
+
+        view.rerender(<RichInputScenario persistDraft={false} disabled />);
+        const removeImage = screen.getByRole('button', {
+          name: 'Remove [Image #1]',
+        });
+        expect(removeImage).toBeDisabled();
+        await user.click(removeImage);
+        expect(screen.getAllByRole('listitem')).toHaveLength(3);
+
+        view.rerender(<RichInputScenario persistDraft={false} />);
+        await user.click(removeImage);
+        expect(revokeObjectUrl).toHaveBeenCalledWith(imageUrl);
+        expect(revokeObjectUrl).not.toHaveBeenCalledWith(videoUrl);
+        expect(
+          screen.getByRole('img', { name: '[Video #1]' }),
+        ).toHaveTextContent('1:05');
+        expect(createObjectUrl).toHaveBeenCalledTimes(2);
+
+        view.unmount();
+        expect(revokeObjectUrl).toHaveBeenCalledWith(videoUrl);
+        expect(revokeObjectUrl).toHaveBeenCalledTimes(2);
+      } finally {
+        view.unmount();
       }
-      const videoUrl = video.src;
-      expect(createObjectUrl).toHaveBeenCalledTimes(2);
-      expect(createObjectUrl).toHaveBeenNthCalledWith(1, files[0]);
-      expect(createObjectUrl).toHaveBeenNthCalledWith(2, files[1]);
-
-      fireEvent.error(image);
-      expect(screen.getByRole('img', { name: '[Image #1]' })).toHaveTextContent(
-        'still.png',
-      );
-      Object.defineProperty(video, 'duration', { value: 65.2 });
-      fireEvent.loadedMetadata(video);
-      expect(videoTile).toHaveTextContent('1:05');
-
-      view.rerender(<RichInputScenario persistDraft={false} disabled />);
-      const removeImage = screen.getByRole('button', {
-        name: 'Remove [Image #1]',
-      });
-      expect(removeImage).toBeDisabled();
-      await user.click(removeImage);
-      expect(screen.getAllByRole('listitem')).toHaveLength(3);
-
-      view.rerender(<RichInputScenario persistDraft={false} />);
-      await user.click(removeImage);
-      expect(revokeObjectUrl).toHaveBeenCalledWith(imageUrl);
-      expect(revokeObjectUrl).not.toHaveBeenCalledWith(videoUrl);
-      expect(screen.getByRole('img', { name: '[Video #1]' })).toHaveTextContent(
-        '1:05',
-      );
-      expect(createObjectUrl).toHaveBeenCalledTimes(2);
-
-      view.unmount();
-      expect(revokeObjectUrl).toHaveBeenCalledWith(videoUrl);
-      expect(revokeObjectUrl).toHaveBeenCalledTimes(2);
-    } finally {
-      view.unmount();
-      createObjectUrl.mockRestore();
-      revokeObjectUrl.mockRestore();
-    }
+    });
   });
 
   it('attaches images chosen from the file input and submits their bytes', async () => {
@@ -5784,12 +5803,23 @@ function selectTextRange(
   selection?.addRange(range);
 }
 
+/** Ends the undo step, as a pause between two edits does: ProseMirror groups edits less than 500 ms apart. */
+function endUndoGroup(prompt: HTMLElement) {
+  const { editor }: TiptapEditorHTMLElement = prompt;
+  if (!editor) {
+    throw new Error('Expected the prompt to be a Tiptap editor');
+  }
+  act(() => {
+    editor.view.dispatch(closeHistory(editor.state.tr));
+  });
+}
+
 function placeCursorAfterText(root: HTMLElement, text: string) {
   const textNode = findTextNode(root, text);
   if (!textNode) {
     throw new Error(`Could not find text node containing ${text}`);
   }
-  const start = textNode.textContent?.indexOf(text) ?? -1;
+  const start = textNode.textContent.indexOf(text);
   if (start === -1) {
     throw new Error(`Could not place cursor after missing text ${text}`);
   }
@@ -5807,7 +5837,7 @@ function placeCursorBeforeText(root: HTMLElement, text: string) {
   if (!textNode) {
     throw new Error(`Could not find text node containing ${text}`);
   }
-  const start = textNode.textContent?.indexOf(text) ?? -1;
+  const start = textNode.textContent.indexOf(text);
   if (start === -1) {
     throw new Error(`Could not place cursor before missing text ${text}`);
   }
@@ -5857,7 +5887,7 @@ function composerFrame(prompt: HTMLElement) {
 }
 
 function findTextNode(root: Node, text: string): Text | null {
-  if (root instanceof Text && root.textContent?.includes(text)) {
+  if (root instanceof Text && root.textContent.includes(text)) {
     return root;
   }
   for (const child of Array.from(root.childNodes)) {
@@ -5875,7 +5905,7 @@ function findTextOccurrence(
   occurrence: number,
 ): { node: Text; start: number } | null {
   if (root instanceof Text) {
-    const content = root.textContent ?? '';
+    const content = root.textContent;
     let fromIndex = 0;
     while (fromIndex <= content.length) {
       const start = content.indexOf(text, fromIndex);
@@ -6038,7 +6068,7 @@ describe('Composer registry-dependent restore', () => {
       screen.getByRole('region', { name: /composer notifications/i });
     const changeCount = () =>
       Number(
-        notifications().textContent?.match(/State changes: (\d+)/)?.[1] ?? '0',
+        notifications().textContent.match(/State changes: (\d+)/)?.[1] ?? '0',
       );
 
     await waitFor(() => {
@@ -6409,7 +6439,7 @@ describe('Composer host clock', () => {
     stack.defer(cleanup);
 
     const user = userEvent.setup();
-    const submitted = vi.fn();
+    const submitted = vi.fn<NonNullable<ComposerRootProps['onSubmit']>>();
     const clock = createClock(Date.UTC(2020, 0, 1, 9, 30, 15));
 
     render(
@@ -6436,8 +6466,8 @@ describe('Composer host clock', () => {
     stack.defer(cleanup);
 
     const user = userEvent.setup();
-    const first = vi.fn();
-    const second = vi.fn();
+    const first = vi.fn<NonNullable<ComposerRootProps['onStateChange']>>();
+    const second = vi.fn<NonNullable<ComposerRootProps['onStateChange']>>();
     const view = render(
       <Composer.Root
         {...rootWords}
@@ -6464,8 +6494,7 @@ describe('Composer host clock', () => {
     await user.keyboard('hi');
 
     expect(first).not.toHaveBeenCalled();
-    const [state] = second.mock.lastCall ?? [];
-    expect(state.text).toBe('hi');
+    expect(second.mock.lastCall?.[0].text).toBe('hi');
   });
 });
 

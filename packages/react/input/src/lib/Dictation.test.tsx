@@ -7,7 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
   Dictation,
@@ -18,6 +18,8 @@ import {
   insertTranscript,
   useDictationContext,
 } from '@deepagents/react-input/browser';
+
+import { onPlatform } from '../testing/page-platform.ts';
 
 function ReadsDictation() {
   useDictationContext('ReadsDictation');
@@ -109,10 +111,6 @@ describe('Dictation without a composer', () => {
   });
 });
 
-function onPlatform(platform: string) {
-  return vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
-}
-
 describe('Dictation ends and keys', () => {
   it('ends with insert or send, and a finishing dictation carries its end', () => {
     expectTypeOf<DictationOptions['onTranscript']>().toEqualTypeOf<
@@ -150,43 +148,43 @@ describe('Dictation ends and keys', () => {
     expect(root).toHaveClass('note-dictation');
   });
 
-  it('lets Esc and the dictation shortcut through while no dictation runs', () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-    using _platform = onPlatform('MacIntel');
-    const reached: Array<{ key: string; defaultPrevented: boolean }> = [];
+  it('lets Esc and the dictation shortcut through while no dictation runs', () =>
+    onPlatform('MacIntel', () => {
+      using stack = new DisposableStack();
+      stack.defer(cleanup);
+      const reached: Array<{ key: string; defaultPrevented: boolean }> = [];
 
-    render(
-      <div
-        onKeyDown={(event) => {
-          reached.push({
-            key: event.key,
-            defaultPrevented: event.defaultPrevented,
-          });
-        }}
-      >
-        <Dictation.Root
-          transcribe={async () => ({ text: 'never heard' })}
-          onTranscript={() => undefined}
+      render(
+        <div
+          onKeyDown={(event) => {
+            reached.push({
+              key: event.key,
+              defaultPrevented: event.defaultPrevented,
+            });
+          }}
         >
-          <textarea aria-label="Note" />
-        </Dictation.Root>
-      </div>,
-    );
-    const field = screen.getByRole('textbox', { name: 'Note' });
-    fireEvent.keyDown(field, { key: 'Escape', code: 'Escape' });
-    fireEvent.keyDown(field, {
-      key: 'D',
-      code: 'KeyD',
-      ctrlKey: true,
-      shiftKey: true,
-    });
+          <Dictation.Root
+            transcribe={async () => ({ text: 'never heard' })}
+            onTranscript={() => undefined}
+          >
+            <textarea aria-label="Note" />
+          </Dictation.Root>
+        </div>,
+      );
+      const field = screen.getByRole('textbox', { name: 'Note' });
+      fireEvent.keyDown(field, { key: 'Escape', code: 'Escape' });
+      fireEvent.keyDown(field, {
+        key: 'D',
+        code: 'KeyD',
+        ctrlKey: true,
+        shiftKey: true,
+      });
 
-    expect(reached).toEqual([
-      { key: 'Escape', defaultPrevented: false },
-      { key: 'D', defaultPrevented: false },
-    ]);
-  });
+      expect(reached).toEqual([
+        { key: 'Escape', defaultPrevented: false },
+        { key: 'D', defaultPrevented: false },
+      ]);
+    }));
 
   it('lets a popup inside it close on Esc while no dictation runs', async () => {
     using stack = new DisposableStack();
@@ -222,44 +220,45 @@ describe('Dictation ends and keys', () => {
     });
   });
 
-  it('names the shortcut ⌃⇧D on its toggle on macOS', () => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-    using _platform = onPlatform('MacIntel');
+  it('names the shortcut ⌃⇧D on its toggle on macOS', () =>
+    onPlatform('MacIntel', () => {
+      using stack = new DisposableStack();
+      stack.defer(cleanup);
 
-    render(
-      <Dictation.Root
-        transcribe={async () => ({ text: 'never heard' })}
-        onTranscript={() => undefined}
-      >
-        <Dictation.Toggle render={<button>Dictate</button>} />
-      </Dictation.Root>,
-    );
+      render(
+        <Dictation.Root
+          transcribe={async () => ({ text: 'never heard' })}
+          onTranscript={() => undefined}
+        >
+          <Dictation.Toggle render={<button>Dictate</button>} />
+        </Dictation.Root>,
+      );
 
-    expect(screen.getByRole('button', { name: 'Dictate' })).toHaveAttribute(
-      'aria-keyshortcuts',
-      'Control+Shift+D',
-    );
-  });
+      expect(screen.getByRole('button', { name: 'Dictate' })).toHaveAttribute(
+        'aria-keyshortcuts',
+        'Control+Shift+D',
+      );
+    }));
 
-  it.each(['Win32', 'Linux x86_64'])('binds no shortcut on %s', (platform) => {
-    using stack = new DisposableStack();
-    stack.defer(cleanup);
-    using _platform = onPlatform(platform);
+  it.each(['Win32', 'Linux x86_64'])('binds no shortcut on %s', (platform) =>
+    onPlatform(platform, () => {
+      using stack = new DisposableStack();
+      stack.defer(cleanup);
 
-    render(
-      <Dictation.Root
-        transcribe={async () => ({ text: 'never heard' })}
-        onTranscript={() => undefined}
-      >
-        <Dictation.Toggle render={<button>Dictate</button>} />
-      </Dictation.Root>,
-    );
+      render(
+        <Dictation.Root
+          transcribe={async () => ({ text: 'never heard' })}
+          onTranscript={() => undefined}
+        >
+          <Dictation.Toggle render={<button>Dictate</button>} />
+        </Dictation.Root>,
+      );
 
-    expect(screen.getByRole('button', { name: 'Dictate' })).not.toHaveAttribute(
-      'aria-keyshortcuts',
-    );
-  });
+      expect(
+        screen.getByRole('button', { name: 'Dictate' }),
+      ).not.toHaveAttribute('aria-keyshortcuts');
+    }),
+  );
 });
 
 describe('insertTranscript', () => {

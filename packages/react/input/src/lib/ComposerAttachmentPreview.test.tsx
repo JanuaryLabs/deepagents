@@ -1,7 +1,8 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { resolveObjectURL } from 'node:buffer';
 import { type ReactNode, StrictMode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { Composer } from '@deepagents/react-input/browser';
 
@@ -67,8 +68,6 @@ describe('the attachment preview', () => {
   it('draws the image together with its remove button when the image is attached', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL');
-    stack.defer(() => revokeObjectUrl.mockRestore());
 
     const user = userEvent.setup();
     const { container } = renderComposer(() => Promise.resolve());
@@ -87,16 +86,14 @@ describe('the attachment preview', () => {
     ).toBeInTheDocument();
     expect(watch.late()).toEqual([]);
     expect(image.src).toMatch(/^blob:/);
-    expect(revokeObjectUrl).not.toHaveBeenCalledWith(image.src);
+    expect(resolveObjectURL(image.src)).toBeDefined();
   });
 
   it('brings back the same image, without a reload, with its remove button when the send fails', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL');
-    stack.defer(() => revokeObjectUrl.mockRestore());
 
-    const { promise, reject } = Promise.withResolvers<void>();
+    const { promise, reject } = Promise.withResolvers<undefined>();
     const user = userEvent.setup();
     const { container } = renderComposer(() => promise);
     await user.upload(
@@ -122,16 +119,14 @@ describe('the attachment preview', () => {
     ).toBeInTheDocument();
     expect(watch.late()).toEqual([]);
     expect(restored.src).toBe(sentSrc);
-    expect(revokeObjectUrl).not.toHaveBeenCalledWith(sentSrc);
+    expect(resolveObjectURL(sentSrc)).toBeDefined();
   });
 
   it('lets go of the image once the send succeeds', async () => {
     using stack = new DisposableStack();
     stack.defer(cleanup);
-    const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL');
-    stack.defer(() => revokeObjectUrl.mockRestore());
 
-    const { promise, resolve } = Promise.withResolvers<void>();
+    const { promise, resolve } = Promise.withResolvers<undefined>();
     const user = userEvent.setup();
     renderComposer(() => promise);
     await user.upload(
@@ -144,9 +139,9 @@ describe('the attachment preview', () => {
 
     await user.click(screen.getByRole('textbox'));
     await user.keyboard('{Enter}');
-    expect(revokeObjectUrl).not.toHaveBeenCalledWith(sentSrc);
-    await act(async () => resolve());
+    expect(resolveObjectURL(sentSrc)).toBeDefined();
+    await act(async () => resolve(undefined));
 
-    expect(revokeObjectUrl).toHaveBeenCalledWith(sentSrc);
+    expect(resolveObjectURL(sentSrc)).toBeUndefined();
   });
 });
