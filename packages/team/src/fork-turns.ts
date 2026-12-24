@@ -6,6 +6,7 @@ export const forkTurnsError = 'fork_turns must be `none` or `all`';
 export function parseForkTurns(
   value: string | undefined,
 ): ForkTurns | undefined {
-  const normalized = value?.trim().toLowerCase() || 'all';
-  return normalized === 'none' || normalized === 'all' ? normalized : undefined;
+  const normalized = value?.trim().toLowerCase() ?? '';
+  if (normalized === '' || normalized === 'all') return 'all';
+  return normalized === 'none' ? normalized : undefined;
 }

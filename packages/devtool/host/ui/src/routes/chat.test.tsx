@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SidebarProvider } from '@zukhruf/shadcn';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   MemoryRouter,
   Outlet,
@@ -30,8 +31,17 @@ const capabilities = {
   events: { href: eventsHref },
 };
 
+/** The chat ID that the page generates for the click that runs in it. */
+const generatedId = new AsyncLocalStorage<typeof sessionId>();
+const generatePageId = crypto.randomUUID.bind(crypto);
+Object.defineProperty(crypto, 'randomUUID', {
+  configurable: true,
+  value: () => generatedId.getStore() ?? generatePageId(),
+});
+
+const anySignal: unknown = expect.any(AbortSignal);
+
 it('puts a client-generated durable chat ID in the new-chat URL', () => {
-  vi.spyOn(crypto, 'randomUUID').mockReturnValue(sessionId);
   try {
     render(
       <MemoryRouter initialEntries={['/history']}>
@@ -39,14 +49,15 @@ it('puts a client-generated durable chat ID in the new-chat URL', () => {
         <Location />
       </MemoryRouter>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    generatedId.run(sessionId, () =>
+      fireEvent.click(screen.getByRole('button', { name: 'New chat' })),
+    );
 
     expect(screen.getByTestId('location').textContent).toBe(
       `/chat?chatId=${sessionId}`,
     );
   } finally {
     cleanup();
-    vi.restoreAllMocks();
   }
 });
 
@@ -111,7 +122,7 @@ it('loads the same query chat ID before creation and after reload', async () => 
     expect(request).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledWith(
       `${api}/${sessionId}`,
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: anySignal }),
     );
   } finally {
     configuration.remove();

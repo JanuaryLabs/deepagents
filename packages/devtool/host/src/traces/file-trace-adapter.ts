@@ -163,7 +163,7 @@ function projectTrace(
     id: traceId,
     ...context,
     workflowName: context.agentName,
-    startedAt: root?.start_time ?? spans[0]?.start_time ?? null,
+    startedAt: root?.start_time ?? spans.at(0)?.start_time ?? null,
     endedAt: root?.end_time ?? null,
     status: root ? spanStatus(root) : 'running',
     stepCount: projected.filter(({ type }) => type === 'generation').length,
@@ -217,6 +217,10 @@ function projectSpan(
       ? ATTR_GEN_AI_TOOL_CALL_RESULT
       : ATTR_GEN_AI_OUTPUT_MESSAGES,
   );
+  const recordedName: unknown =
+    span.attributes[
+      type === 'generation' ? ATTR_GEN_AI_REQUEST_MODEL : ATTR_GEN_AI_TOOL_NAME
+    ] ?? span.name;
   const usage = readUsage(span.attributes);
   const exceptions = span.events
     .filter(({ name }) => name === 'exception')
@@ -233,16 +237,7 @@ function projectSpan(
     endedAt: span.end_time,
     status: spanStatus(span),
     type,
-    name:
-      type === 'agent'
-        ? agentName
-        : String(
-            span.attributes[
-              type === 'generation'
-                ? ATTR_GEN_AI_REQUEST_MODEL
-                : ATTR_GEN_AI_TOOL_NAME
-            ] ?? span.name,
-          ),
+    name: type === 'agent' ? agentName : String(recordedName),
     ...(input === undefined ? {} : { input }),
     ...(output === undefined ? {} : { output }),
     ...(usage === undefined ? {} : { usage }),
@@ -267,7 +262,7 @@ function visibleParent(
   if (!parent) return null;
   if (parent.attributes[SPAN_TYPE] !== 'step') return span.parent_span_id;
   return span.attributes[SPAN_TYPE] === 'tool'
-    ? (generationByStep.get(parent.span_id) ?? parent.parent_span_id ?? null)
+    ? (generationByStep.get(parent.span_id) ?? parent.parent_span_id)
     : parent.parent_span_id || null;
 }
 
@@ -327,7 +322,10 @@ function sumUsage(spans: FlatSpan[]) {
   );
 }
 
-function jsonAttribute(attributes: Record<string, unknown>, key: string) {
+function jsonAttribute(
+  attributes: Record<string, unknown>,
+  key: string,
+): unknown {
   const value = attributes[key];
   if (typeof value !== 'string') return undefined;
   try {

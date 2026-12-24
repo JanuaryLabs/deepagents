@@ -31,8 +31,8 @@ test('agent threads round-trip the reserved metadata without disturbing other fi
 
   const restored = AgentThread.fromMetadata(thread.conversation, metadata);
   assert.equal(restored?.conversation.chatId, 'child-chat');
-  assert.equal(restored?.path.toString(), '/root/reviewer');
-  assert.equal(restored?.lastTurnId, 'turn-1');
+  assert.equal(restored.path.toString(), '/root/reviewer');
+  assert.equal(restored.lastTurnId, 'turn-1');
 });
 
 test('agent threads reject malformed reserved metadata', () => {

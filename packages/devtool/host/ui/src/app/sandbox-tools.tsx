@@ -311,7 +311,10 @@ function WriteFileTool({ part }: { part: ToolUIPart }) {
         <StatusLine pending>Writing {path || 'file'}...</StatusLine>
       ) : failed ? (
         <StatusLine error>
-          {failure || stderr || stdout || `Failed to write ${path || 'file'}.`}
+          {(failure ?? '') ||
+            stderr ||
+            stdout ||
+            `Failed to write ${path || 'file'}.`}
         </StatusLine>
       ) : (
         <StatusLine>File written.</StatusLine>

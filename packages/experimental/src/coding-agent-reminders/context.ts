@@ -33,9 +33,8 @@ export function outputText(ctx: ClaudeHookInput): string {
 
 export function textOf(value: unknown): string {
   if (typeof value === 'string') return value;
-  if (value === undefined) return '';
   try {
-    return JSON.stringify(value);
+    return value === undefined ? '' : JSON.stringify(value);
   } catch {
     return String(value);
   }

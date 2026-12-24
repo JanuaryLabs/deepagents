@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { z } from 'zod';
 
 import { WhatsAppGroup } from '@deepagents/demo-zukhruf-whatsapp';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
@@ -11,6 +12,15 @@ import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import { participants } from './agent/lib/participants.ts';
 
 const credentials = { username: 'whatsapp', password: 'whatsapp-test' };
+
+/** One model call the scripted model recorded. */
+const modelCall = z.object({
+  member: z.string(),
+  call: z.number(),
+  /** How many members' first calls were in flight when this one started. */
+  inFlight: z.number(),
+  prompt: z.custom<LanguageModelV4Prompt>(),
+});
 
 /** The app served by one `eve start`, with the records its scripted model appends. */
 async function servedApp(signal: AbortSignal) {
@@ -43,11 +53,11 @@ async function servedApp(signal: AbortSignal) {
     const moved = resources.move();
     return {
       baseUrl: origin,
-      async records(): Promise<ModelCall[]> {
+      async records() {
         return (await readFile(promptsFile, 'utf8'))
           .split('\n')
           .filter((line) => line !== '')
-          .map((line): ModelCall => JSON.parse(line));
+          .map((line) => modelCall.parse(JSON.parse(line)));
       },
       [Symbol.asyncDispose]: () => moved.disposeAsync(),
     };
@@ -55,15 +65,6 @@ async function servedApp(signal: AbortSignal) {
     await resources.disposeAsync();
     throw error;
   }
-}
-
-/** One model call the scripted model recorded. */
-interface ModelCall {
-  member: string;
-  call: number;
-  /** How many members' first calls were in flight when this one started. */
-  inFlight: number;
-  prompt: LanguageModelV4Prompt;
 }
 
 test('reserves the human author name from participants', async () => {
@@ -112,15 +113,16 @@ test('every member sees a group message concurrently and only volunteers publish
       },
     ],
   );
-  for (const name of members) {
-    if (name === 'researcher') continue;
+  const unheard = members.filter((name) => {
+    if (name === 'researcher') return false;
     const last = records.filter(({ member }) => member === name).at(-1);
-    assert.equal(
-      JSON.stringify(last?.prompt).includes(
-        'The evidence supports a small pilot first.',
-      ),
-      true,
-      `the researcher reply is broadcast back to ${name}`,
+    return !JSON.stringify(last?.prompt).includes(
+      'The evidence supports a small pilot first.',
     );
-  }
+  });
+  assert.deepEqual(
+    unheard,
+    [],
+    'the researcher reply is broadcast back to every other member',
+  );
 });

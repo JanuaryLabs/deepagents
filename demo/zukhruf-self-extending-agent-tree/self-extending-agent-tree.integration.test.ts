@@ -79,7 +79,7 @@ async function served(signal: AbortSignal) {
       env,
       /** A file of the shared volumes, as every sandbox sees it. */
       async read(path: string) {
-        const [sandbox] = await sandboxes();
+        const sandbox = (await sandboxes()).at(0);
         assert.ok(sandbox, 'no sandbox container mounts the catalog');
         return Buffer.from(await sandbox.readFile(path, { signal })).toString();
       },
@@ -111,69 +111,65 @@ async function chat(origin: string, chatId: string) {
     .messages.map((message) => [message.role, text(message)]);
 }
 
-test(
-  'run.ts: the root, offered no bash and no hono in the catalog, commissions the skill and waits; the Skill Authority publishes skills/hono; the catalog lists it on the root’s next call, and a fresh General Task loads it with eve__skill and writes workspace/server.ts',
-  { timeout: 600_000 },
-  async (t) => {
-    await using app = await served(t.signal);
-    const task = 'Build a TypeScript API with Hono.';
+test('run.ts: the root, offered no bash and no hono in the catalog, commissions the skill and waits; the Skill Authority publishes skills/hono; the catalog lists it on the root’s next call, and a fresh General Task loads it with eve__skill and writes workspace/server.ts', async (t) => {
+  await using app = await served(t.signal);
+  const task = 'Build a TypeScript API with Hono.';
 
-    const run = await script('run.ts', app.env, [task]).run({
-      signal: t.signal,
-    });
+  const run = await script('run.ts', app.env, [task]).run({
+    signal: t.signal,
+  });
 
-    assert.equal(run.exitCode, 0, run.output);
-    assert.deepEqual(
-      run.stdout.match(/\[status\] \S+ \S+/g),
-      [
-        '[status] /root active',
-        '[status] /root/author_hono active',
-        '[status] /root/author_hono idle',
-        '[status] /root/build_api active',
-        '[status] /root/build_api idle',
-        '[status] /root idle',
-      ],
-      run.output,
-    );
-    assert.deepEqual(
-      run.stdout.match(/\[call\] \S+/g),
-      [
-        '[call] spawn_agent',
-        '[call] wait_agent',
-        '[call] spawn_agent',
-        '[call] wait_agent',
-      ],
-      run.output,
-    );
-    const chatId = /^\[chat (?<id>[^\]]+)\]$/m.exec(run.stdout)?.groups?.id;
-    assert.ok(chatId, run.output);
-    assert.deepEqual(await chat(app.origin, chatId), [
-      ['user', task],
-      ['assistant', 'Built workspace/server.ts with the hono skill.'],
-    ]);
-    assert.equal(
-      await app.read('/agent/skills/hono/SKILL.md'),
-      [
-        '---',
-        'name: hono',
-        'description: Build TypeScript HTTP APIs with Hono.',
-        '---',
-        '',
-        '# Hono',
-        '',
-        'Export the app as the module default: export default app.',
-        '',
-      ].join('\n'),
-    );
-    assert.equal(
-      await app.read('/agent/workspace/server.ts'),
-      [
-        "import { Hono } from 'hono';",
-        '',
-        'const app = new Hono();',
-        'export default app;',
-        '',
-      ].join('\n'),
-    );
-  },
-);
+  assert.equal(run.exitCode, 0, run.output);
+  assert.deepEqual(
+    run.stdout.match(/\[status\] \S+ \S+/g),
+    [
+      '[status] /root active',
+      '[status] /root/author_hono active',
+      '[status] /root/author_hono idle',
+      '[status] /root/build_api active',
+      '[status] /root/build_api idle',
+      '[status] /root idle',
+    ],
+    run.output,
+  );
+  assert.deepEqual(
+    run.stdout.match(/\[call\] \S+/g),
+    [
+      '[call] spawn_agent',
+      '[call] wait_agent',
+      '[call] spawn_agent',
+      '[call] wait_agent',
+    ],
+    run.output,
+  );
+  const chatId = /^\[chat (?<id>[^\]]+)\]$/m.exec(run.stdout)?.groups?.id ?? '';
+  assert.notEqual(chatId, '', run.output);
+  assert.deepEqual(await chat(app.origin, chatId), [
+    ['user', task],
+    ['assistant', 'Built workspace/server.ts with the hono skill.'],
+  ]);
+  assert.equal(
+    await app.read('/agent/skills/hono/SKILL.md'),
+    [
+      '---',
+      'name: hono',
+      'description: Build TypeScript HTTP APIs with Hono.',
+      '---',
+      '',
+      '# Hono',
+      '',
+      'Export the app as the module default: export default app.',
+      '',
+    ].join('\n'),
+  );
+  assert.equal(
+    await app.read('/agent/workspace/server.ts'),
+    [
+      "import { Hono } from 'hono';",
+      '',
+      'const app = new Hono();',
+      'export default app;',
+      '',
+    ].join('\n'),
+  );
+});

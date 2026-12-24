@@ -153,7 +153,10 @@ function renderConversation(initialMessages: UIMessage[], resume: boolean) {
 }
 
 it('shows live compaction, one completed entry on replay, and its details after reopening', async () => {
-  const { readable, writable } = new TransformStream<UIMessageChunk>();
+  const { readable, writable } = new TransformStream<
+    UIMessageChunk,
+    UIMessageChunk
+  >();
   const writer = writable.getWriter();
   const request = vi
     .fn<typeof fetch>()

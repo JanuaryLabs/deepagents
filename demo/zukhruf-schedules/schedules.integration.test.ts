@@ -104,44 +104,38 @@ async function send(origin: string, chatId: string, message: string) {
   assert.equal(response.status, 202, await response.clone().text());
 }
 
-test(
-  "a task the person schedules in a chat starts a new chat in their history when it falls due, with the scheduled message and the agent's answer",
-  {
-    timeout: 600_000,
-  },
-  async (t) => {
-    await using app = await served(t.signal);
-    const asking = randomUUID();
+test("a task the person schedules in a chat starts a new chat in their history when it falls due, with the scheduled message and the agent's answer", async (t) => {
+  await using app = await served(t.signal);
+  const asking = randomUUID();
 
-    await send(app.origin, asking, 'In a minute: water the plants');
-    await waitFor(
-      async () => {
-        assert.deepEqual(await chat(app.origin, asking), [
-          ['user', 'In a minute: water the plants'],
-          ['assistant', 'Scheduled.'],
-        ]);
-      },
-      { signal: t.signal, interval: 500 },
-    );
+  await send(app.origin, asking, 'In a minute: water the plants');
+  await waitFor(
+    async () => {
+      assert.deepEqual(await chat(app.origin, asking), [
+        ['user', 'In a minute: water the plants'],
+        ['assistant', 'Scheduled.'],
+      ]);
+    },
+    { signal: t.signal, interval: 500 },
+  );
 
-    const scheduled = await waitFor(
-      async () => {
-        const started = (await history(app.origin)).filter(
-          (chatId) => chatId !== asking,
-        );
-        assert.equal(started.length, 1, JSON.stringify(started));
-        const [chatId = ''] = started;
-        assert.deepEqual(await chat(app.origin, chatId), [
-          ['user', 'Scheduled task: water the plants'],
-          ['assistant', 'Done: water the plants'],
-        ]);
-        return chatId;
-      },
-      { signal: t.signal, interval: 1_000 },
-    );
-    assert.deepEqual(
-      (await history(app.origin)).sort(),
-      [asking, scheduled].sort(),
-    );
-  },
-);
+  const scheduled = await waitFor(
+    async () => {
+      const started = (await history(app.origin)).filter(
+        (chatId) => chatId !== asking,
+      );
+      assert.equal(started.length, 1, JSON.stringify(started));
+      const [chatId = ''] = started;
+      assert.deepEqual(await chat(app.origin, chatId), [
+        ['user', 'Scheduled task: water the plants'],
+        ['assistant', 'Done: water the plants'],
+      ]);
+      return chatId;
+    },
+    { signal: t.signal, interval: 1_000 },
+  );
+  assert.deepEqual(
+    (await history(app.origin)).sort(),
+    [asking, scheduled].sort(),
+  );
+});

@@ -2,26 +2,35 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { z } from 'zod';
 
-interface Lockfile {
-  packages: Record<string, { version: string }>;
-}
+/** The root project and a linked package have no version in a lockfile. */
+const lockfileSchema = z.object({
+  packages: z.record(z.string(), z.object({ version: z.string().optional() })),
+});
 
-interface Manifest {
-  dependencies?: Record<string, string>;
-  peerDependencies?: Record<string, string>;
-  optionalDependencies?: Record<string, string>;
-}
+const packedSchema = z.record(z.string(), z.object({ filename: z.string() }));
+
+const dependenciesSchema = z.record(z.string(), z.string()).optional();
+const manifestSchema = z.object({
+  dependencies: dependenciesSchema,
+  peerDependencies: dependenciesSchema,
+  optionalDependencies: dependenciesSchema,
+});
 
 const SINGLE_COPY_PACKAGES = ['ai', 'react'];
 
-const publicProjects: string[] = JSON.parse(
-  execFileSync(
-    'npx',
-    ['nx', 'show', 'projects', '--projects=tag:npm:public', '--json'],
-    { encoding: 'utf8' },
-  ),
-);
+const publicProjects = z
+  .array(z.string())
+  .parse(
+    JSON.parse(
+      execFileSync(
+        'npx',
+        ['nx', 'show', 'projects', '--projects=tag:npm:public', '--json'],
+        { encoding: 'utf8' },
+      ),
+    ),
+  );
 
 await using consumer = await new TemporaryFiles().directory(
   'deepagents-consumer-',
@@ -33,17 +42,19 @@ await using consumer = await new TemporaryFiles().directory(
  * folder for a peer edge, and retries it as a corrupted tarball.
  */
 function pack(targets: string[]): Record<string, string> {
-  const packed: Record<string, { filename: string }> = JSON.parse(
-    execFileSync(
-      'npm',
-      [
-        'pack',
-        ...targets,
-        '--ignore-scripts',
-        '--json',
-        `--pack-destination=${consumer.path}`,
-      ],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  const packed = packedSchema.parse(
+    JSON.parse(
+      execFileSync(
+        'npm',
+        [
+          'pack',
+          ...targets,
+          '--ignore-scripts',
+          '--json',
+          `--pack-destination=${consumer.path}`,
+        ],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      ),
     ),
   );
   return Object.fromEntries(
@@ -54,9 +65,11 @@ function pack(targets: string[]): Record<string, string> {
   );
 }
 
-async function installedManifest(name: string): Promise<Manifest> {
-  return JSON.parse(
-    await readFile(join('node_modules', name, 'package.json'), 'utf8'),
+async function installedManifest(name: string) {
+  return manifestSchema.parse(
+    JSON.parse(
+      await readFile(join('node_modules', name, 'package.json'), 'utf8'),
+    ),
   );
 }
 
@@ -130,8 +143,8 @@ execFileSync(
   { cwd: consumer.path, stdio: 'inherit' },
 );
 
-const { packages }: Lockfile = JSON.parse(
-  await readFile(join(consumer.path, 'package-lock.json'), 'utf8'),
+const { packages } = lockfileSchema.parse(
+  JSON.parse(await readFile(join(consumer.path, 'package-lock.json'), 'utf8')),
 );
 
 const duplicates = SINGLE_COPY_PACKAGES.flatMap((name) => {
@@ -147,7 +160,7 @@ if (duplicates.length > 0) {
     'A consumer of the packed packages gets more than one copy of:',
   );
   for (const [path, { version }] of duplicates) {
-    console.error(`  ${path} ${version}`);
+    console.error(`  ${path} ${version ?? '(no version)'}`);
   }
   process.exitCode = 1;
 } else {

@@ -376,15 +376,16 @@ describe('PostgresMailboxStore', () => {
       for (const content of series) await store.enqueue(mail(content));
     };
     const drained: InterAgentCommunication[] = [];
-    let writing = true;
+    const written = new AbortController();
     const writers = Promise.all([
       enqueueAll(first, firstSeries),
       enqueueAll(second, secondSeries),
     ]).finally(() => {
-      writing = false;
+      written.abort();
     });
 
-    while (writing) drained.push(...(await reader.drain(researcher)));
+    while (!written.signal.aborted)
+      drained.push(...(await reader.drain(researcher)));
     await writers;
     drained.push(...(await reader.drain(researcher)));
 

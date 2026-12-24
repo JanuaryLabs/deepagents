@@ -32,9 +32,7 @@ export class DirectTools extends ToolExposure {
           ? {}
           : {
               openai: {
-                ...(typeof openai === 'object' && openai !== null
-                  ? openai
-                  : {}),
+                ...(typeof openai === 'object' ? openai : {}),
                 namespace: {
                   name: this.#namespace.name,
                   description: NAMESPACE_DESCRIPTION,
@@ -55,7 +53,7 @@ export class DirectTools extends ToolExposure {
     };
   }
 
-  callerContext(): Record<never, never> {
+  callerContext(): { code_mode?: never } {
     return {};
   }
 }

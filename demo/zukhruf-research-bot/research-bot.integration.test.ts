@@ -147,93 +147,89 @@ async function send(origin: string, chatId: string, message: string) {
   assert.equal(response.status, 202, await response.clone().text());
 }
 
-test(
-  "a research query spawns a planner in its own chat, the planner spawns three researchers, each researcher's finding reaches the planner once, mid-turn or in its mailbox, and reaches the root, and the root reports the findings on the person's next turn",
-  { timeout: 600_000 },
-  async (t) => {
-    await using app = await served(t.signal);
-    const research = randomUUID();
+test("a research query spawns a planner in its own chat, the planner spawns three researchers, each researcher's finding reaches the planner once, mid-turn or in its mailbox, and reaches the root, and the root reports the findings on the person's next turn", async (t) => {
+  await using app = await served(t.signal);
+  const research = randomUUID();
 
-    await send(app.origin, research, 'Research: grid storage');
-    await waitFor(
-      async () => {
-        assert.deepEqual(await chat(app.origin, research), [
-          ['user', 'Research: grid storage'],
-          ['assistant', 'Planning and research are running in the background.'],
-        ]);
-      },
-      { signal: t.signal, interval: 500 },
-    );
+  await send(app.origin, research, 'Research: grid storage');
+  await waitFor(
+    async () => {
+      assert.deepEqual(await chat(app.origin, research), [
+        ['user', 'Research: grid storage'],
+        ['assistant', 'Planning and research are running in the background.'],
+      ]);
+    },
+    { signal: t.signal, interval: 500 },
+  );
 
-    // Each child settles by its final answer in its parent's mailbox, which
-    // the mirror writes with the child's completed turn; no agent waits.
-    const tree = await waitFor(
-      async () => {
-        const listed = await children(app.origin, research);
-        assert.deepEqual(
-          listed
-            .map(({ path, declarationName, state }) => [
-              path,
-              declarationName,
-              state,
-            ])
-            .sort(),
+  // Each child settles by its final answer in its parent's mailbox, which
+  // the mirror writes with the child's completed turn; no agent waits.
+  const tree = await waitFor(
+    async () => {
+      const listed = await children(app.origin, research);
+      assert.deepEqual(
+        listed
+          .toSorted((a, b) => a.path.localeCompare(b.path))
+          .map(({ path, declarationName, state }) => [
+            path,
+            declarationName,
+            state,
+          ]),
+        [
+          ['/root/plan', 'planner', 'completed'],
+          ['/root/plan/source-1', 'researcher', 'completed'],
+          ['/root/plan/source-2', 'researcher', 'completed'],
+          ['/root/plan/source-3', 'researcher', 'completed'],
+        ],
+      );
+      return listed;
+    },
+    { signal: t.signal, interval: 500 },
+  );
+
+  const plan = tree.find(({ path }) => path === '/root/plan');
+  assert.ok(plan);
+  // A finding that settles before the planner's last model call is handed
+  // to that call, as Codex drains pending input before each sampling
+  // request; one that settles later waits in the mailbox for the planner's
+  // next turn. Either way it reaches the planner once.
+  const handedMidTurn = await reasoned(app.chats, plan.chatId);
+  const leftForNextTurn = await app.mailbox.drain({
+    chatId: plan.chatId,
+    userId: person.username,
+  });
+  assert.deepEqual(
+    [
+      ...handedMidTurn,
+      ...leftForNextTurn.map(
+        ({ type, metadata, content }) =>
+          `${String(metadata?.authorPath)} ${type}: ${content}`,
+      ),
+    ].sort(),
+    [
+      '/root/plan/source-1 FINAL_ANSWER: Finding 1: grid storage',
+      '/root/plan/source-2 FINAL_ANSWER: Finding 2: grid storage',
+      '/root/plan/source-3 FINAL_ANSWER: Finding 3: grid storage',
+    ],
+  );
+
+  await send(app.origin, research, 'Report');
+  await waitFor(
+    async () => {
+      assert.deepEqual((await chat(app.origin, research)).slice(2), [
+        ['user', 'Report'],
+        [
+          'assistant',
           [
-            ['/root/plan', 'planner', 'completed'],
-            ['/root/plan/source-1', 'researcher', 'completed'],
-            ['/root/plan/source-2', 'researcher', 'completed'],
-            ['/root/plan/source-3', 'researcher', 'completed'],
-          ],
-        );
-        return listed;
-      },
-      { signal: t.signal, interval: 500 },
-    );
-
-    const plan = tree.find(({ path }) => path === '/root/plan');
-    assert.ok(plan);
-    // A finding that settles before the planner's last model call is handed
-    // to that call, as Codex drains pending input before each sampling
-    // request; one that settles later waits in the mailbox for the planner's
-    // next turn. Either way it reaches the planner once.
-    const handedMidTurn = await reasoned(app.chats, plan.chatId);
-    const leftForNextTurn = await app.mailbox.drain({
-      chatId: plan.chatId,
-      userId: person.username,
-    });
-    assert.deepEqual(
-      [
-        ...handedMidTurn,
-        ...leftForNextTurn.map(
-          ({ type, metadata, content }) =>
-            `${String(metadata?.authorPath)} ${type}: ${content}`,
-        ),
-      ].sort(),
-      [
-        '/root/plan/source-1 FINAL_ANSWER: Finding 1: grid storage',
-        '/root/plan/source-2 FINAL_ANSWER: Finding 2: grid storage',
-        '/root/plan/source-3 FINAL_ANSWER: Finding 3: grid storage',
-      ],
-    );
-
-    await send(app.origin, research, 'Report');
-    await waitFor(
-      async () => {
-        assert.deepEqual((await chat(app.origin, research)).slice(2), [
-          ['user', 'Report'],
-          [
-            'assistant',
-            [
-              'Report:',
-              '/root/plan FINAL_ANSWER: Dispatched three angles on: grid storage',
-              '/root/plan/source-1 MESSAGE: Finding 1: grid storage',
-              '/root/plan/source-2 MESSAGE: Finding 2: grid storage',
-              '/root/plan/source-3 MESSAGE: Finding 3: grid storage',
-            ].join('\n'),
-          ],
-        ]);
-      },
-      { signal: t.signal, interval: 500 },
-    );
-  },
-);
+            'Report:',
+            '/root/plan FINAL_ANSWER: Dispatched three angles on: grid storage',
+            '/root/plan/source-1 MESSAGE: Finding 1: grid storage',
+            '/root/plan/source-2 MESSAGE: Finding 2: grid storage',
+            '/root/plan/source-3 MESSAGE: Finding 3: grid storage',
+          ].join('\n'),
+        ],
+      ]);
+    },
+    { signal: t.signal, interval: 500 },
+  );
+});

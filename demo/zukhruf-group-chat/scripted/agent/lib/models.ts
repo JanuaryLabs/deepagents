@@ -70,11 +70,12 @@ function manager({ prompt }: LanguageModelV4CallOptions) {
     filePath: transcriptPath,
     content: transcript(prompt),
   });
-  switch (done.at(-1)) {
+  const last = done.at(-1);
+  switch (last) {
     case undefined:
       return write;
     case 'write_file': {
-      const next = speakers[spawned];
+      const next = speakers.at(spawned);
       if (next === undefined) {
         return text(`Speakers in order: ${answered.join(', ')}`);
       }
@@ -92,7 +93,7 @@ function manager({ prompt }: LanguageModelV4CallOptions) {
         ? toolCall('wait_agent', { timeout_ms: 120_000 })
         : write;
   }
-  throw new Error(`The scripted manager has no step after ${done.at(-1)}`);
+  throw new Error(`The scripted manager has no step after ${last}`);
 }
 
 function participant({ prompt, tools = [] }: LanguageModelV4CallOptions) {
@@ -109,6 +110,9 @@ function participant({ prompt, tools = [] }: LanguageModelV4CallOptions) {
   );
   const name = /You are the (?<name>\S+) participant/.exec(system.join('\n'))
     ?.groups?.name;
+  if (name === undefined) {
+    throw new Error('The scripted participant has no name in its instructions');
+  }
   const heard = turnInput(prompt).match(/^### /gm)?.length ?? 0;
   return text(`${name} speaks after ${heard} contributions`);
 }

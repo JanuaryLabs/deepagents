@@ -77,40 +77,36 @@ async function chat(origin: string, chatId: string) {
     .messages.map((message) => [message.role, text(message)]);
 }
 
-test(
-  "run.ts: the root spawns the specialist and waits for it, its stream detaches and re-attaches to the turn's end, the specialist's answer reaches the root through its mailbox in that turn, and the status feed shows both go active, then idle",
-  { timeout: 600_000 },
-  async (t) => {
-    await using app = await served(t.signal);
-    const task = 'Explain strict FIFO queues';
+test("run.ts: the root spawns the specialist and waits for it, its stream detaches and re-attaches to the turn's end, the specialist's answer reaches the root through its mailbox in that turn, and the status feed shows both go active, then idle", async (t) => {
+  await using app = await served(t.signal);
+  const task = 'Explain strict FIFO queues';
 
-    const run = await script('run.ts', app.env, [task]).run({
-      signal: t.signal,
-    });
+  const run = await script('run.ts', app.env, [task]).run({
+    signal: t.signal,
+  });
 
-    assert.equal(run.exitCode, 0, run.output);
-    // A status change can print in the middle of a line of streamed text.
-    assert.deepEqual(
-      run.stdout.match(/\[status\] \S+ \S+/g),
-      [
-        '[status] /root active',
-        '[status] /root/fifo active',
-        '[status] /root/fifo idle',
-        '[status] /root idle',
-      ],
-      run.output,
-    );
-    const answer = `Specialist answered:\n/root/fifo FINAL_ANSWER: Strict FIFO: ${task}`;
-    const reattached = run.stdout.slice(run.stdout.indexOf('[re-attached]'));
-    assert.match(reattached, /\[call\] spawn_agent\n/, run.output);
-    assert.match(reattached, /\[call\] wait_agent\n/, run.output);
-    assert.ok(reattached.includes(answer), run.output);
+  assert.equal(run.exitCode, 0, run.output);
+  // A status change can print in the middle of a line of streamed text.
+  assert.deepEqual(
+    run.stdout.match(/\[status\] \S+ \S+/g),
+    [
+      '[status] /root active',
+      '[status] /root/fifo active',
+      '[status] /root/fifo idle',
+      '[status] /root idle',
+    ],
+    run.output,
+  );
+  const answer = `Specialist answered:\n/root/fifo FINAL_ANSWER: Strict FIFO: ${task}`;
+  const reattached = run.stdout.slice(run.stdout.indexOf('[re-attached]'));
+  assert.match(reattached, /\[call\] spawn_agent\n/, run.output);
+  assert.match(reattached, /\[call\] wait_agent\n/, run.output);
+  assert.ok(reattached.includes(answer), run.output);
 
-    const chatId = /^\[chat (?<id>[^\]]+)\]$/m.exec(run.stdout)?.groups?.id;
-    assert.ok(chatId, run.output);
-    assert.deepEqual(await chat(app.origin, chatId), [
-      ['user', task],
-      ['assistant', answer],
-    ]);
-  },
-);
+  const chatId = /^\[chat (?<id>[^\]]+)\]$/m.exec(run.stdout)?.groups?.id ?? '';
+  assert.notEqual(chatId, '', run.output);
+  assert.deepEqual(await chat(app.origin, chatId), [
+    ['user', task],
+    ['assistant', answer],
+  ]);
+});

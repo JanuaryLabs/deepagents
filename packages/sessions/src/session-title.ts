@@ -99,7 +99,7 @@ export class SessionTitles implements AsyncDisposable {
       }
       return;
     }
-    let wrote = false;
+    let wrote: boolean | undefined;
     try {
       await this.#store.updateChat(conversation.chatId, (chat) => {
         if (chat.title !== undefined) return undefined;
@@ -114,7 +114,7 @@ export class SessionTitles implements AsyncDisposable {
         );
       }
     }
-    if (wrote) await this.#publish(conversation);
+    if (wrote === true) await this.#publish(conversation);
   }
 
   async [Symbol.asyncDispose](): Promise<void> {

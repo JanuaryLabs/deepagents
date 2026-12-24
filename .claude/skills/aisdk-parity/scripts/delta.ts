@@ -7,12 +7,13 @@
 // Usage, from the repo root: node .claude/skills/aisdk-parity/scripts/delta.ts [--write]
 import { SemaphoreSlim } from '@zukhruf/async';
 import { TemporaryFiles, isErrno } from '@zukhruf/fs';
-import { execFile } from 'node:child_process';
+import spawn from 'nano-spawn';
 import { glob, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, promisify } from 'node:util';
+import { parseArgs } from 'node:util';
 import ts from 'typescript';
+import { z } from 'zod';
 
 const { values: flags } = parseArgs({
   options: { write: { type: 'boolean', default: false } },
@@ -21,30 +22,49 @@ const { values: flags } = parseArgs({
 const ORGS = ['vercel', 'vercel-labs'] as const;
 type Org = (typeof ORGS)[number];
 
-interface Snapshot {
-  checkedAt: string;
+const snapshotSchema = z.object({
+  checkedAt: z.string(),
   /** npm packages outside vercel/ai that the ledger follows, such as eve or just-bash. */
-  watch: string[];
-  versions: Record<string, string>;
-  repos: Record<Org, string[]>;
-}
+  watch: z.array(z.string()),
+  versions: z.record(z.string(), z.string()),
+  repos: z.record(z.enum(ORGS), z.array(z.string())),
+});
+type Snapshot = z.infer<typeof snapshotSchema>;
 
-interface Manifest {
-  name: string;
-  version: string;
-  description?: string;
-  dist: { tarball: string };
-  exports?: unknown;
-  types?: string;
-  repository?: string | { url: string; directory?: string };
-}
+const manifestSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  description: z.string().optional(),
+  dist: z.object({ tarball: z.string() }),
+  exports: z.unknown().optional(),
+  types: z.string().optional(),
+  repository: z
+    .union([
+      z.string(),
+      z.object({ url: z.string(), directory: z.string().optional() }),
+    ])
+    .optional(),
+});
+type Manifest = z.infer<typeof manifestSchema>;
 
-interface Repo {
-  name: string;
-  description: string | null;
-  stargazers_count: number;
-  created_at: string;
-}
+const repoSchema = z.object({
+  name: z.string(),
+  description: z.string().nullable(),
+  stargazers_count: z.number(),
+  created_at: z.string(),
+});
+type Repo = z.infer<typeof repoSchema>;
+
+/** The `package.json` text of each directory asked for; `null` where it has none. */
+const packageFilesSchema = z.object({
+  data: z.object({
+    repository: z.record(z.string(), z.object({ text: z.string() }).nullable()),
+  }),
+});
+const packageFileSchema = z.object({
+  name: z.string(),
+  private: z.boolean().optional(),
+});
 
 interface Release {
   version: string;
@@ -55,43 +75,44 @@ const repoRoot = new URL('../../../../', import.meta.url);
 const snapshotFile = new URL('docs/aisdk-parity.snapshot.json', repoRoot);
 const ledgerFile = new URL('docs/aisdk-parity.md', repoRoot);
 const packagesDirectory = fileURLToPath(new URL('packages/', repoRoot));
-const run = promisify(execFile);
 const network = new SemaphoreSlim(12);
 const temporaryFiles = new TemporaryFiles();
 
 async function gh(args: string[]): Promise<string> {
-  const { stdout } = await run('gh', ['api', ...args], {
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const { stdout } = await spawn('gh', ['api', ...args]);
   return stdout;
 }
 
 /** The npm names of the public packages under vercel/ai `packages/` on main. */
 async function aiSdkPackages(): Promise<string[]> {
-  const directories: string[] = JSON.parse(
-    await gh([
-      'repos/vercel/ai/contents/packages?ref=main',
-      '--jq',
-      '[.[] | select(.type == "dir") | .name]',
-    ]),
-  );
+  const directories = z
+    .array(z.string())
+    .parse(
+      JSON.parse(
+        await gh([
+          'repos/vercel/ai/contents/packages?ref=main',
+          '--jq',
+          '[.[] | select(.type == "dir") | .name]',
+        ]),
+      ),
+    );
   const blobs = directories.map(
     (directory, index) =>
       `p${index}: object(expression: "main:packages/${directory}/package.json") { ... on Blob { text } }`,
   );
-  const response: {
-    data: { repository: Record<string, { text: string } | null> };
-  } = JSON.parse(
-    await gh([
-      'graphql',
-      '-f',
-      `query=query { repository(owner: "vercel", name: "ai") { ${blobs.join(' ')} } }`,
-    ]),
+  const response = packageFilesSchema.parse(
+    JSON.parse(
+      await gh([
+        'graphql',
+        '-f',
+        `query=query { repository(owner: "vercel", name: "ai") { ${blobs.join(' ')} } }`,
+      ]),
+    ),
   );
   return Object.values(response.data.repository).flatMap((blob) => {
     if (!blob) return [];
-    const pkg: { name: string; private?: boolean } = JSON.parse(blob.text);
-    return pkg.private ? [] : [pkg.name];
+    const pkg = packageFileSchema.parse(JSON.parse(blob.text));
+    return pkg.private === true ? [] : [pkg.name];
   });
 }
 
@@ -105,7 +126,7 @@ async function orgRepos(org: Org): Promise<Repo[]> {
   return lines
     .split('\n')
     .filter(Boolean)
-    .map((line) => JSON.parse(line));
+    .map((line) => repoSchema.parse(JSON.parse(line)));
 }
 
 /** A version's manifest, or undefined when npm has no such package yet. */
@@ -123,8 +144,7 @@ async function manifest(
       `npm registry answered ${response.status} for ${name}@${version}`,
     );
   }
-  const body: Manifest = JSON.parse(await response.text());
-  return body;
+  return manifestSchema.parse(await response.json());
 }
 
 async function unpack(tarball: string, into: string): Promise<string> {
@@ -135,7 +155,7 @@ async function unpack(tarball: string, into: string): Promise<string> {
   }
   const file = join(into, 'package.tgz');
   await writeFile(file, Buffer.from(await response.arrayBuffer()));
-  await run('tar', ['-xzf', file, '-C', into]);
+  await spawn('tar', ['-xzf', file, '-C', into]);
   return join(into, 'package');
 }
 
@@ -208,10 +228,10 @@ function surfaceChanges(
   for (const subpath of new Set([...before.keys(), ...after.keys()])) {
     const old = before.get(subpath);
     const next = after.get(subpath);
-    if (!old) {
-      lines.push(`- new entry point \`${subpath}\` (${next?.size} exports)`);
-    } else if (!next) {
+    if (!next) {
       lines.push(`- entry point \`${subpath}\` removed`);
+    } else if (!old) {
+      lines.push(`- new entry point \`${subpath}\` (${next.size} exports)`);
     } else {
       const added = [...next.difference(old)];
       const removed = [...old.difference(next)];
@@ -357,7 +377,9 @@ async function packageDelta(
   ].join('\n');
 }
 
-const snapshot: Snapshot = JSON.parse(await readFile(snapshotFile, 'utf8'));
+const snapshot = snapshotSchema.parse(
+  JSON.parse(await readFile(snapshotFile, 'utf8')),
+);
 const [aiSdk, vercelRepos, labsRepos] = await Promise.all([
   aiSdkPackages(),
   orgRepos('vercel'),
@@ -375,9 +397,11 @@ const latest = new Map(
 );
 
 const moved = names.filter((name) => {
-  const recorded = snapshot.versions[name];
+  const recorded = snapshot.versions[name] ?? '';
   const current = latest.get(name);
-  return recorded && current && current.version !== recorded;
+  return (
+    recorded !== '' && current !== undefined && current.version !== recorded
+  );
 });
 const deltas = await Promise.all(
   moved.map(async (name) => {

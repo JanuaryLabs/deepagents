@@ -91,6 +91,13 @@ async function sessions(mirror: SessionMirror, chatId: string) {
   );
 }
 
+/** The chat of the session at `path` of the tree. */
+function sessionAt(tree: ReadonlyMap<string, string>, path: string): string {
+  const session = tree.get(path) ?? '';
+  assert.notEqual(session, '', `no ${path} in ${[...tree.keys()].join(', ')}`);
+  return session;
+}
+
 /** Removes the sandbox of every session of the chat's tree, each by its name. */
 async function removeSandboxes(mirror: SessionMirror, chatId: string) {
   const environment = new DockerSandboxEnvironment({ namespace });
@@ -122,117 +129,109 @@ function text(message: UIMessage): string {
     .join('');
 }
 
-test(
-  'run.ts: the manager gives the floor to community, environment and budget in turn, each with the whole transcript in its task; each answers without a tool call; the transcript in the manager sandbox holds every contribution once, the final answer lists the speakers in order, and every session has a container, the tool-less participants too',
-  { timeout: 600_000 },
-  async (t) => {
-    await using app = await served(t.signal);
-    const proposal = 'Build a park with a wetland boardwalk on $2 million.';
-    await using cleanup = new AsyncDisposableStack();
+test('run.ts: the manager gives the floor to community, environment and budget in turn, each with the whole transcript in its task; each answers without a tool call; the transcript in the manager sandbox holds every contribution once, the final answer lists the speakers in order, and every session has a container, the tool-less participants too', async (t) => {
+  await using app = await served(t.signal);
+  const proposal = 'Build a park with a wetland boardwalk on $2 million.';
+  await using cleanup = new AsyncDisposableStack();
 
-    const run = await script('run.ts', app.env, [proposal]).run({
-      signal: t.signal,
-    });
+  const run = await script('run.ts', app.env, [proposal]).run({
+    signal: t.signal,
+  });
 
-    const chatId = /^\[chat (?<id>[^\]]+)\]$/m.exec(run.stdout)?.groups?.id;
-    assert.ok(chatId, run.output);
-    cleanup.defer(() => removeSandboxes(app.mirror, chatId));
-    assert.equal(run.exitCode, 0, run.output);
-    // A status change can print in the middle of a line of streamed text.
-    assert.deepEqual(
-      run.stdout.match(/\[status\] \S+ \S+/g),
-      [
-        '[status] /root active',
-        '[status] /root/community active',
-        '[status] /root/community idle',
-        '[status] /root/environment active',
-        '[status] /root/environment idle',
-        '[status] /root/budget active',
-        '[status] /root/budget idle',
-        '[status] /root idle',
-      ],
-      run.output,
-    );
+  const chatId = /^\[chat (?<id>[^\]]+)\]$/m.exec(run.stdout)?.groups?.id ?? '';
+  assert.notEqual(chatId, '', run.output);
+  cleanup.defer(() => removeSandboxes(app.mirror, chatId));
+  assert.equal(run.exitCode, 0, run.output);
+  // A status change can print in the middle of a line of streamed text.
+  assert.deepEqual(
+    run.stdout.match(/\[status\] \S+ \S+/g),
+    [
+      '[status] /root active',
+      '[status] /root/community active',
+      '[status] /root/community idle',
+      '[status] /root/environment active',
+      '[status] /root/environment idle',
+      '[status] /root/budget active',
+      '[status] /root/budget idle',
+      '[status] /root idle',
+    ],
+    run.output,
+  );
 
-    const conversation = { chatId, userId: person.username };
-    assert.deepEqual(
-      (await app.mirror.read(conversation)).messages.map((message) => [
-        message.role,
-        text(message),
-      ]),
-      [
-        ['user', proposal],
-        ['assistant', 'Speakers in order: community, environment, budget'],
-      ],
-    );
+  const conversation = { chatId, userId: person.username };
+  assert.deepEqual(
+    (await app.mirror.read(conversation)).messages.map((message) => [
+      message.role,
+      text(message),
+    ]),
+    [
+      ['user', proposal],
+      ['assistant', 'Speakers in order: community, environment, budget'],
+    ],
+  );
 
-    const tree = await sessions(app.mirror, chatId);
-    const contributions = [
-      'community speaks after 0 contributions',
-      'environment speaks after 1 contributions',
-      'budget speaks after 2 contributions',
-    ];
-    for (const [index, speaker] of [
-      'community',
-      'environment',
-      'budget',
-    ].entries()) {
-      const session = tree.get(`/root/${speaker}`);
-      assert.ok(session, `no /root/${speaker} in ${[...tree.keys()]}`);
-      const { messages } = await app.mirror.read({
-        chatId: session,
-        userId: person.username,
-      });
-      assert.deepEqual(
-        messages.flatMap((message) => message.parts.filter(isToolUIPart)),
-        [],
-      );
-      assert.deepEqual(
-        messages.filter(({ role }) => role === 'assistant').map(text),
-        [contributions[index]],
-      );
-    }
-
-    const environment = new DockerSandboxEnvironment({ namespace });
-    const managerSession = tree.get('/root');
-    assert.ok(managerSession);
-    await using manager = await environment.resume({
-      chatId: managerSession,
+  const tree = await sessions(app.mirror, chatId);
+  const contributions = [
+    'community speaks after 0 contributions',
+    'environment speaks after 1 contributions',
+    'budget speaks after 2 contributions',
+  ];
+  const spoken: Array<{ toolCalls: unknown[]; answers: string[] }> = [];
+  for (const speaker of ['community', 'environment', 'budget']) {
+    const { messages } = await app.mirror.read({
+      chatId: sessionAt(tree, `/root/${speaker}`),
       userId: person.username,
     });
-    assert.equal(
-      await manager.readTextFile({ path: '/workspace/transcript.md' }),
-      [
-        '# Group chat',
-        '',
-        '## Proposal',
-        '',
-        proposal,
-        '',
-        '## Public discussion',
-        '',
-        '### 1. community',
-        '',
-        contributions[0],
-        '',
-        '### 2. environment',
-        '',
-        contributions[1],
-        '',
-        '### 3. budget',
-        '',
-        contributions[2],
-        '',
-      ].join('\n'),
-    );
+    spoken.push({
+      toolCalls: messages.flatMap(({ parts }) => parts.filter(isToolUIPart)),
+      answers: messages.filter(({ role }) => role === 'assistant').map(text),
+    });
+  }
+  assert.deepEqual(
+    spoken,
+    contributions.map((contribution) => ({
+      toolCalls: [],
+      answers: [contribution],
+    })),
+  );
 
-    // eve prepares a session's sandbox when the session starts, so a
-    // participant with no tools still gets a container.
-    assert.deepEqual(await containerPaths(tree), [
-      '/root',
-      '/root/community',
-      '/root/environment',
-      '/root/budget',
-    ]);
-  },
-);
+  const environment = new DockerSandboxEnvironment({ namespace });
+  await using manager = await environment.resume({
+    chatId: sessionAt(tree, '/root'),
+    userId: person.username,
+  });
+  assert.equal(
+    await manager.readTextFile({ path: '/workspace/transcript.md' }),
+    [
+      '# Group chat',
+      '',
+      '## Proposal',
+      '',
+      proposal,
+      '',
+      '## Public discussion',
+      '',
+      '### 1. community',
+      '',
+      contributions[0],
+      '',
+      '### 2. environment',
+      '',
+      contributions[1],
+      '',
+      '### 3. budget',
+      '',
+      contributions[2],
+      '',
+    ].join('\n'),
+  );
+
+  // eve prepares a session's sandbox when the session starts, so a
+  // participant with no tools still gets a container.
+  assert.deepEqual(await containerPaths(tree), [
+    '/root',
+    '/root/community',
+    '/root/environment',
+    '/root/budget',
+  ]);
+});

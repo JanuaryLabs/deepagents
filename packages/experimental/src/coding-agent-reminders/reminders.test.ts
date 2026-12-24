@@ -35,16 +35,15 @@ test('package declares classifier runtime dependencies directly', async () => {
 });
 
 test('raw hook API omits predicates that require external session enrichment', () => {
-  for (const name of [
+  const exported = [
     'everyNTurns',
     'first',
     'firstN',
     'afterTurn',
     'elapsedExceeds',
     'usageExceeds',
-  ]) {
-    assert.equal(name in reminderApi, false, `${name} must not be exported`);
-  }
+  ].filter((name) => name in reminderApi);
+  assert.deepEqual(exported, []);
 });
 
 test('content predicates inspect Claude prompt text', async () => {
@@ -191,8 +190,7 @@ test('a matching guard denies with its rule id as a [guard:<id>] marker before i
   });
 });
 
-test('a throwing guard predicate denies the tool call with its [guard:<id>] marker instead of failing open', async (t) => {
-  t.mock.method(console, 'error', () => undefined);
+test('a throwing guard predicate denies the tool call with its [guard:<id>] marker instead of failing open', async () => {
   const output = await evaluateReminderHook(
     {
       hook_event_name: 'PreToolUse',
@@ -504,8 +502,7 @@ test('a rule with continuedStops once fires again after a new human turn', async
   });
 });
 
-test('a rule with continuedStops once does not fire when the transcript cannot be read', async (t) => {
-  t.mock.method(console, 'error', () => undefined);
+test('a rule with continuedStops once does not fire when the transcript cannot be read', async () => {
   await using dir = await new TemporaryFiles().directory('reminders-');
 
   const output = await evaluateReminderHook(

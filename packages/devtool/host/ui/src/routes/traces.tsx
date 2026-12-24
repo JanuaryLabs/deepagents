@@ -21,7 +21,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
       runtime.history.find(
         ({ chatId, userId }) =>
           chatId === params.chatId && userId === params.userId,
-      ) ?? runtime.history[0],
+      ) ?? runtime.history.at(0),
   };
 }
 

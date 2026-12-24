@@ -60,6 +60,7 @@ function openSession() {
   );
   render(<RouterProvider router={router} />, { wrapper: FakeClock });
   return {
+    router,
     /**
      * Unmounts the app and lets React finish the work it still has queued, so
      * React's scheduler is idle when the test ends: the next test's render then
@@ -77,14 +78,32 @@ function openSession() {
 
 describe('opening a conversation', () => {
   it('opens a finished conversation without reconnecting to its stream', async () => {
+    const runningId = '6041aaaa-0000-4000-8000-000000000004';
+    const runningStreamUrl = absolute(`${api}/${runningId}/stream`);
     await using network = msw.intercept(
       ...runtimeHandlers(),
       sessionServing({ type: 'idle' }),
+      http.get(absolute(`${api}/${runningId}`), () =>
+        HttpResponse.json({
+          sessionId: runningId,
+          messages: [question],
+          turns: [],
+          status: { type: 'active', activeFlags: [] },
+        }),
+      ),
+      http.get(runningStreamUrl, () => new HttpResponse(null, { status: 204 })),
     );
-    await using _ = openSession();
+    await using session = openSession();
 
     expect(await screen.findByText('Summarize the lab report')).toBeTruthy();
-    await new Promise((resolve) => void setTimeout(resolve, 50));
+    // A reconnect starts when a conversation mounts, so one from the finished
+    // conversation would arrive before the running conversation's.
+    await act(() => session.router.navigate(`/chat/${runningId}`));
+    await waitFor(() => {
+      expect(network.requests.map((request) => request.url)).toContain(
+        runningStreamUrl,
+      );
+    });
     expect(network.requests.map((request) => request.url)).not.toContain(
       streamUrl,
     );

@@ -40,7 +40,7 @@ export class AgentDirectory {
       userId: conversation.userId,
     });
     let thread!: AgentThread;
-    let adopted = false;
+    let adopted: boolean | undefined;
     await this.#store.updateChat(conversation.chatId, (chat) => {
       assertConversationOwner(conversation, chat.userId);
       const existing = this.#threadFromMetadata(conversation, chat.metadata);
@@ -53,7 +53,7 @@ export class AgentDirectory {
       adopted = false;
       return { metadata: thread.toMetadata(chat.metadata) };
     });
-    if (adopted) {
+    if (adopted === true) {
       await this.#assertValidParent(thread);
     }
     return thread;
@@ -156,7 +156,9 @@ export class AgentDirectory {
     const path = thread.path.resolve(target);
     const match = await this.find(thread, target);
     if (match) return match;
-    throw new Error(`agent path "${path}" does not exist in this tree`);
+    throw new Error(
+      `agent path "${path.toString()}" does not exist in this tree`,
+    );
   }
 
   async find(
@@ -256,7 +258,7 @@ export class AgentDirectory {
       );
     }
     const parentChat = await this.#store.getChat(parentChatId);
-    if (!parentChat || parentChat.userId !== thread.conversation.userId) {
+    if (parentChat?.userId !== thread.conversation.userId) {
       throw new Error(
         `invalid Zukhruf parent for chat "${thread.conversation.chatId}"`,
       );

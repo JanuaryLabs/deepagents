@@ -6,6 +6,7 @@ import {
   ATTR_SESSION_ID,
   ATTR_USER_ID,
 } from '@opentelemetry/semantic-conventions/incubating';
+import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
 import { simulateReadableStream } from 'ai';
@@ -15,7 +16,6 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 
@@ -149,7 +149,8 @@ function createSlowTraceModel() {
     // Like a real provider, the response body fails when the request aborts.
     doStream: async ({ abortSignal }) => ({
       stream: new ReadableStream<LanguageModelV4StreamPart>({
-        pull: () => sleep(60_000, undefined, { signal: abortSignal }),
+        pull: () =>
+          untilAborted(Promise.withResolvers<never>().promise, abortSignal),
       }),
     }),
   });
@@ -531,10 +532,11 @@ test('FileTraceAdapter treats an AI operation under an external OTel parent as t
     })}\n`,
   );
 
-  const [trace] = await new FileTraceAdapter(pathToFileURL(path)).list({
+  const traces = await new FileTraceAdapter(pathToFileURL(path)).list({
     chatId: 'chat-1',
     userId: 'user-1',
   });
+  const trace = traces.at(0);
   assert.ok(trace);
   assert.equal(trace.status, 'completed');
   assert.equal(trace.endedAt, '2026-01-01T00:00:01.000000000Z');

@@ -37,17 +37,19 @@ export function sessionErrorResponse(
         error: 'Session not found',
       },
     };
-  if (isNamedError<TurnNotFoundError>(error, 'TurnNotFoundError'))
+  if (isNamedError<TurnNotFoundError>(error, 'TurnNotFoundError')) {
+    const place = sessionId === undefined ? '' : ` in session ${sessionId}`;
     return {
       status: 404,
       body: {
         cause: {
           code: 'zukhruf/session-turn-not-found',
-          detail: `Turn ${error.turnId} does not exist in session ${sessionId}`,
+          detail: `Turn ${error.turnId} does not exist${place}`,
         },
         error: 'Session turn not found',
       },
     };
+  }
   if (
     isNamedError<ConversationArchivedError>(error, 'ConversationArchivedError')
   )

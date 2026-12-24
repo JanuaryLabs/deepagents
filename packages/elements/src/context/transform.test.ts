@@ -38,15 +38,10 @@ describe('elementsStreamTransform', () => {
       delta(' after '),
     ]);
 
-    for (const text of texts) {
-      const opens = text.includes('<followup');
-      const closes = text.includes('</followup>');
-      assert.equal(
-        opens,
-        closes,
-        `Chunk ${JSON.stringify(text)} contains a partial element`,
-      );
-    }
+    const partial = texts.filter(
+      (text) => text.includes('<followup') !== text.includes('</followup>'),
+    );
+    assert.deepEqual(partial, []);
     const element = texts.find((text) => text.includes('<followup'));
     assert.equal(
       element,

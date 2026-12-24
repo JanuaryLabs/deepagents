@@ -319,7 +319,7 @@ function TaskDetail({
               disabled={archived}
               value={task.target.kind}
               onValueChange={(kind) => {
-                const [conversation] = history;
+                const conversation = history.at(0);
                 update({
                   target:
                     kind === 'new-conversation' || !conversation
@@ -415,7 +415,7 @@ function TaskDetail({
           </Row>
           <Row label="Next run">
             <span className="text-muted-foreground text-sm">
-              {task.nextRunAt ? relative(task.nextRunAt) : '—'}
+              {isInstant(task.nextRunAt) ? relative(task.nextRunAt) : '—'}
             </span>
           </Row>
         </Group>
@@ -496,7 +496,7 @@ function RunDetail({
       : '/scheduled/review';
 
   if (run.isPending) return <WorkspaceLoading />;
-  if (run.isError || !run.data) {
+  if (run.isError) {
     return (
       <p className="text-muted-foreground p-8 text-sm">
         This run is no longer available.
@@ -562,10 +562,10 @@ function RunDetail({
           <Row label="Trigger">{entry.trigger}</Row>
           <Row label="Occurrence">{absolute(entry.occurrenceAt)}</Row>
           <Row label="Started">
-            {entry.startedAt ? absolute(entry.startedAt) : '—'}
+            {isInstant(entry.startedAt) ? absolute(entry.startedAt) : '—'}
           </Row>
           <Row label="Finished">
-            {entry.finishedAt ? absolute(entry.finishedAt) : '—'}
+            {isInstant(entry.finishedAt) ? absolute(entry.finishedAt) : '—'}
           </Row>
           <Row label="Review">{reviewLabel(entry.reviewStatus)}</Row>
         </Group>
@@ -1129,11 +1129,16 @@ function taskName(tasks: ScheduledTaskView[], taskId: string): string {
   return tasks.find(({ id }) => id === taskId)?.name ?? 'Purged task';
 }
 
+/** The schedules API sends `null` for a time that is not set; 0 reads as not set too. */
+function isInstant(at: number | null): at is number {
+  return at !== null && at !== 0;
+}
+
 function taskSubtitle(task: ScheduledTaskView): string {
   const schedule = describe(task.recurrence);
   if (task.status === 'archived') return `${schedule} · Archived`;
   if (task.status === 'paused') return `${schedule} · Paused`;
-  if (task.nextRunAt)
+  if (isInstant(task.nextRunAt))
     return `${schedule} · Next run ${relative(task.nextRunAt)}`;
   return `${schedule} · No further runs`;
 }

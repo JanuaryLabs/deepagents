@@ -103,41 +103,37 @@ async function chat(origin: string, chatId: string) {
     .messages.map((message) => [message.role, text(message)]);
 }
 
-test(
-  'run.ts: the coding agent loads its feature-development skill and spawns code-reviewer, the specialist built from subagents/code-reviewer.md, which is offered no skill and reads the change in the mounted workspace from its own container; its FINAL_ANSWER reaches the coding agent in the same turn',
-  { timeout: 600_000 },
-  async (t) => {
-    await using app = await served(t.signal);
-    const task = 'Review my change.';
+test('run.ts: the coding agent loads its feature-development skill and spawns code-reviewer, the specialist built from subagents/code-reviewer.md, which is offered no skill and reads the change in the mounted workspace from its own container; its FINAL_ANSWER reaches the coding agent in the same turn', async (t) => {
+  await using app = await served(t.signal);
+  const task = 'Review my change.';
 
-    const run = await script('run.ts', app.env, [task]).run({
-      signal: t.signal,
-    });
+  const run = await script('run.ts', app.env, [task]).run({
+    signal: t.signal,
+  });
 
-    assert.equal(run.exitCode, 0, run.output);
-    assert.deepEqual(
-      run.stdout.match(/\[status\] \S+ \S+/g),
-      [
-        '[status] /root active',
-        '[status] /root/review active',
-        '[status] /root/review idle',
-        '[status] /root idle',
-      ],
-      run.output,
-    );
-    assert.deepEqual(
-      run.stdout.match(/\[call\] \S+/g),
-      ['[call] feature-development', '[call] spawn_agent', '[call] wait_agent'],
-      run.output,
-    );
-    const chatId = /^\[chat (?<id>[^\]]+)\]$/m.exec(run.stdout)?.groups?.id;
-    assert.ok(chatId, run.output);
-    assert.deepEqual(await chat(app.origin, chatId), [
-      ['user', task],
-      [
-        'assistant',
-        'Reviewer answered:\n/root/review FINAL_ANSWER: No findings in change.diff: health endpoint answers ok',
-      ],
-    ]);
-  },
-);
+  assert.equal(run.exitCode, 0, run.output);
+  assert.deepEqual(
+    run.stdout.match(/\[status\] \S+ \S+/g),
+    [
+      '[status] /root active',
+      '[status] /root/review active',
+      '[status] /root/review idle',
+      '[status] /root idle',
+    ],
+    run.output,
+  );
+  assert.deepEqual(
+    run.stdout.match(/\[call\] \S+/g),
+    ['[call] feature-development', '[call] spawn_agent', '[call] wait_agent'],
+    run.output,
+  );
+  const chatId = /^\[chat (?<id>[^\]]+)\]$/m.exec(run.stdout)?.groups?.id ?? '';
+  assert.notEqual(chatId, '', run.output);
+  assert.deepEqual(await chat(app.origin, chatId), [
+    ['user', task],
+    [
+      'assistant',
+      'Reviewer answered:\n/root/review FINAL_ANSWER: No findings in change.diff: health endpoint answers ok',
+    ],
+  ]);
+});

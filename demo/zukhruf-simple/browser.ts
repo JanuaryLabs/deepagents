@@ -44,7 +44,9 @@ const gateway = await startSupergateway({
     },
   },
 });
-for (const { url } of gateway.servers) console.log(`Browser MCP: ${url}`);
+for (const { url } of gateway.servers) {
+  if (url !== undefined) console.log(`Browser MCP: ${url}`);
+}
 
 const stopped: PromiseWithResolvers<void> = Promise.withResolvers();
 process.once('SIGINT', () => stopped.resolve());

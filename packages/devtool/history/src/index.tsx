@@ -166,9 +166,9 @@ export function ChildProgressList({
         {[...children.values()]
           .sort((a, b) => a.path.localeCompare(b.path))
           .map((child) => {
-            const latest = Object.values(child.activities).sort(
-              (a, b) => b.at - a.at,
-            )[0];
+            const latest = Object.values(child.activities)
+              .sort((a, b) => b.at - a.at)
+              .at(0);
             return (
               <li
                 key={child.chatId}

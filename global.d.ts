@@ -45,12 +45,12 @@ declare module 'tiny-tfidf' {
     getUniqueTerms(): string[];
   }
 
-  export class Similarity {
-    static cosineSimilarity(
+  export const Similarity: {
+    cosineSimilarity(
       vector1: Map<string, number>,
       vector2: Map<string, number>,
     ): number;
-  }
+  };
 
   export class Stopwords {
     constructor(useDefaults: boolean, custom?: string[]);

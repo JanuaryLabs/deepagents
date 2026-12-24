@@ -278,7 +278,7 @@ export function ChoiceField({
   return (
     <RadioGroup
       value={value.isOther ? 'other' : (value.selected ?? '')}
-      onValueChange={(selected) =>
+      onValueChange={(selected: string) =>
         onChange(
           selected === 'other'
             ? { ...value, selected: null, isOther: true }
@@ -508,8 +508,8 @@ export function SubmittedOutputView({
         </div>
       </div>
       <Separator />
-      {answers.map((answer, index) => (
-        <div key={index} className="px-3 py-2.5">
+      {Array.from(answers.entries(), ([position, answer]) => (
+        <div key={position} className="px-3 py-2.5">
           <p className="text-muted-foreground text-sm text-pretty">
             {answer.question}
           </p>
@@ -543,11 +543,11 @@ export function WizardSubmitted({
         </div>
       </div>
       <Separator />
-      {questions.map((question, index) => (
+      {Array.from(questions.entries(), ([position, question]) => (
         <SubmittedAnswer
-          key={index}
+          key={position}
           question={question}
-          answer={answers[index]}
+          answer={answers[position]}
           options={prepareOptions(question)}
         />
       ))}

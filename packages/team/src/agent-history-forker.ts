@@ -56,7 +56,7 @@ export class AgentHistoryForker {
     if (branch.headMessageId !== null) {
       if (await this.#hasForkedPrefix(child, expectedIds)) return;
       throw new Error(
-        `spawn_agent: cannot apply parent history after child "${child.path}" has started`,
+        `spawn_agent: cannot apply parent history after child "${child.path.toString()}" has started`,
       );
     }
 
@@ -70,12 +70,12 @@ export class AgentHistoryForker {
     );
     if (!committed && !(await this.#hasForkedPrefix(child, expectedIds))) {
       throw new Error(
-        `spawn_agent: child "${child.path}" started before parent history was applied`,
+        `spawn_agent: child "${child.path.toString()}" started before parent history was applied`,
       );
     }
     if (!(await this.#hasForkedPrefix(child, expectedIds))) {
       throw new Error(
-        `spawn_agent: failed to persist parent history for child "${child.path}"`,
+        `spawn_agent: failed to persist parent history for child "${child.path.toString()}"`,
       );
     }
   }
@@ -117,7 +117,7 @@ export class AgentHistoryForker {
           claimed.forkTurns !== proposed.forkTurns
         ) {
           throw new Error(
-            `spawn_agent: agent path "${child.path}" already exists with a different fork_turns setting`,
+            `spawn_agent: agent path "${child.path.toString()}" already exists with a different fork_turns setting`,
           );
         }
         return undefined;
@@ -134,7 +134,7 @@ export class AgentHistoryForker {
 
     if (!claimed) {
       throw new Error(
-        `spawn_agent: failed to claim history for child "${child.path}"`,
+        `spawn_agent: failed to claim history for child "${child.path.toString()}"`,
       );
     }
     return claimed;
@@ -210,10 +210,7 @@ export class AgentHistoryForker {
       sourceMessageIds.map((id) => this.#store.getMessage(id)),
     );
     const stored = storedMessages.map((message) => {
-      if (
-        message === undefined ||
-        message.chatId !== parent.conversation.chatId
-      ) {
+      if (message?.chatId !== parent.conversation.chatId) {
         throw new Error(
           'spawn_agent: persisted parent-history snapshot is unavailable',
         );
@@ -228,7 +225,7 @@ export class AgentHistoryForker {
         stored: messageData,
         message: messages[index],
       });
-      if (!source || source.message.id !== messageData.id) {
+      if (source?.message.id !== messageData.id) {
         throw new Error(
           `spawn_agent: persisted parent-history message "${messageData.id}" changed shape`,
         );
@@ -269,7 +266,7 @@ export class AgentHistoryForker {
     });
     if (!sourceMessageIds) {
       throw new Error(
-        `spawn_agent: failed to claim parent-history messages for child "${child.path}"`,
+        `spawn_agent: failed to claim parent-history messages for child "${child.path.toString()}"`,
       );
     }
     return sourceMessageIds;

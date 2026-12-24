@@ -59,9 +59,7 @@ export function elementChunking(): (buffer: string) => string | null {
     const parser = new Parser(
       {
         onopentag(name) {
-          if (rootTagName === null) {
-            rootTagName = name;
-          }
+          rootTagName ??= name;
           depth++;
         },
         onclosetag(name) {

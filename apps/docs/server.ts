@@ -6,7 +6,7 @@ import { logger as requestLogger } from 'hono/logger';
 import { requestId } from 'hono/request-id';
 import { join, relative } from 'node:path';
 import { cwd } from 'node:process';
-import { createRequestHandler } from 'react-router';
+import { type ServerBuild, createRequestHandler } from 'react-router';
 
 const app = new Hono().use(requestLogger(), cors({ origin: '*' }), requestId());
 
@@ -21,8 +21,22 @@ app.use(
 // it: a specifier that is not a literal leaves it to run time.
 const serverBuild = new URL('./dist/server/index.js', import.meta.url).href;
 
+function isServerBuild(module: unknown): module is ServerBuild {
+  return (
+    typeof module === 'object' &&
+    module !== null &&
+    'entry' in module &&
+    'routes' in module &&
+    'assets' in module
+  );
+}
+
 app.use(async (c) => {
-  return createRequestHandler(await import(serverBuild))(c.req.raw);
+  const build: unknown = await import(serverBuild);
+  if (!isServerBuild(build)) {
+    throw new TypeError(`${serverBuild} is not a React Router server build`);
+  }
+  return createRequestHandler(build)(c.req.raw);
 });
 
 serve({ fetch: app.fetch, port: 3002 }, (addressInfo) => {

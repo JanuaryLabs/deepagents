@@ -58,8 +58,9 @@ function schedulesApi(
 ) {
   const unexpected: string[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
-    const request = `${init?.method ?? 'GET'} ${String(input)}`;
-    const answer = routes[request];
+    const url = input instanceof Request ? input.url : String(input);
+    const request = `${init?.method ?? 'GET'} ${url}`;
+    const answer = Object.hasOwn(routes, request) ? routes[request] : undefined;
     if (!answer) {
       unexpected.push(request);
       throw new Error(`Unexpected request: ${request}`);
@@ -113,7 +114,7 @@ function keyedPosts(answers: Array<() => Response>) {
   const keys: Array<string | null> = [];
   const answer = (init?: RequestInit) => {
     keys.push(new Headers(init?.headers).get('idempotency-key'));
-    const next = answers[keys.length - 1];
+    const next = answers.at(keys.length - 1);
     if (!next) throw new Error(`No answer for POST #${keys.length}`);
     return next();
   };

@@ -222,19 +222,21 @@ async function write<T>(
 }
 
 interface RequestOptions {
-  body?: unknown;
+  body?: Partial<ScheduleDefinitionInput>;
   idempotencyKey?: string;
   method: 'POST' | 'PATCH' | 'DELETE';
 }
 
 async function request(url: string, options: RequestOptions) {
   const headers = new Headers();
-  if (options.body) headers.set('content-type', 'application/json');
+  if (options.body !== undefined) {
+    headers.set('content-type', 'application/json');
+  }
   if (options.idempotencyKey !== undefined && options.idempotencyKey !== '') {
     headers.set('idempotency-key', options.idempotencyKey);
   }
   const response = await fetch(url, {
-    body: options.body ? JSON.stringify(options.body) : undefined,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
     headers,
     method: options.method,
   });

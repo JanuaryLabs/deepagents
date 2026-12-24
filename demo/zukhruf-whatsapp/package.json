@@ -13,8 +13,7 @@
   "scripts": {
     "eve:build": "eve build",
     "eve:start": "eve start",
-    "start": "node run.ts",
-    "test": "node --test --no-warnings whatsapp.integration.test.ts"
+    "start": "node run.ts"
   },
   "nx": {
     "targets": {

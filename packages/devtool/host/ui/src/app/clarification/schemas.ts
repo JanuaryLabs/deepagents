@@ -27,7 +27,7 @@ export const inputSchema = z.preprocess(
     ) {
       return {
         ...value,
-        questions: value.questions.map((question) =>
+        questions: value.questions.map((question: unknown) =>
           typeof question === 'object' && question !== null
             ? { ...question, type: 'choice' }
             : question,
@@ -105,7 +105,7 @@ export function validateAnswer(answer: ChoiceAnswer): string | null {
 export function createInitialAnswer(question: Question): ChoiceAnswer {
   return {
     type: 'choice',
-    multiSelect: question.multiSelect ?? false,
+    multiSelect: question.multiSelect,
     selected: null,
     selectedMulti: [],
     isOther: false,

@@ -23,13 +23,14 @@ it('loads discovery from the host-configured protocol mount', async ({
       )
       .mockResolvedValueOnce(Response.json([]));
     vi.stubGlobal('fetch', request);
+    const anySignal: unknown = expect.any(AbortSignal);
 
     await loadRuntime(signal);
 
     expect(request).toHaveBeenNthCalledWith(
       1,
       '/custom/zukhruf/info',
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: anySignal }),
     );
   } finally {
     configuration.remove();

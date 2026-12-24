@@ -10,8 +10,7 @@
   "scripts": {
     "setup": "node setup.ts",
     "eve:build": "eve build",
-    "eve:start": "eve start",
-    "test": "node --test --no-warnings durable-turns.integration.test.ts"
+    "eve:start": "eve start"
   },
   "nx": {
     "targets": {

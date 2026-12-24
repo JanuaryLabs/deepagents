@@ -174,7 +174,6 @@ test('compacts through the public API and feeds the result into a native AI SDK 
   });
 
   assert.equal(result.status, 'compacted');
-  if (result.status !== 'compacted') return;
   assert.deepEqual(result.replacedRange, { start: 0, end: 3 });
   assert.equal(result.summary, summary);
   assert.ok(result.tokens.before > 300);
@@ -183,7 +182,7 @@ test('compacts through the public API and feeds the result into a native AI SDK 
   assert.equal(result.messages[1], messages[3]);
   assert.deepEqual(messages, history);
   assert.equal(result.usage?.inputTokens, 120);
-  assert.equal(result.usage?.outputTokens, 15);
+  assert.equal(result.usage.outputTokens, 15);
   assert.equal(model.doGenerateCalls.length, 1);
   assert.match(
     JSON.stringify(model.doGenerateCalls[0].prompt),
@@ -191,11 +190,9 @@ test('compacts through the public API and feeds the result into a native AI SDK 
   );
   const prompt = model.doGenerateCalls[0].prompt.at(-1);
   assert.equal(prompt?.role, 'user');
-  if (prompt?.role === 'user') {
-    assert.deepEqual(prompt.content, [
-      { type: 'text', text: JSON.stringify(history.slice(0, 3)) },
-    ]);
-  }
+  assert.deepEqual(prompt.content, [
+    { type: 'text', text: JSON.stringify(history.slice(0, 3)) },
+  ]);
 
   const continuation = new MockLanguageModelV4({ doGenerate: response });
   const reply = await generateText({
@@ -236,8 +233,7 @@ test('compacts 41 short messages below the target when their count triggers it',
   const empty = await compact({ messages: [], model, targetTokens: 1 });
   assert.deepEqual(empty.tokens, { before: 0, after: 0 });
   assert.equal(empty.status, 'cannot-fit');
-  if (empty.status === 'cannot-fit')
-    assert.equal(empty.reason, 'no-safe-boundary');
+  assert.equal(empty.reason, 'no-safe-boundary');
 });
 
 test('counts tokenizer control strings as literal conversation text', async () => {
@@ -276,8 +272,7 @@ test('does not adopt or execute a tool call emitted by the summarizer', async ()
     keepLastMessages: 2,
   });
   assert.equal(result.status, 'cannot-fit');
-  if (result.status === 'cannot-fit')
-    assert.equal(result.reason, 'incomplete-summary');
+  assert.equal(result.reason, 'incomplete-summary');
   assert.deepEqual(result.messages, history);
   assert.equal(model.doGenerateCalls.length, 1);
 });
@@ -294,7 +289,6 @@ test('retains four recent messages by default and preserves leading system messa
     targetTokens: 1_200,
   });
   assert.equal(result.status, 'compacted');
-  if (result.status !== 'compacted') return;
   assert.deepEqual(result.replacedRange, { start: 1, end: 2 });
   assert.equal(result.messages[0], system);
   assert.deepEqual(result.messages.slice(2), history.slice(1));
@@ -315,8 +309,7 @@ test('allows a caller to reuse and compact an earlier result without hidden stat
     targetTokens: 300,
   });
   assert.equal(replay.status, 'cannot-fit');
-  if (replay.status === 'cannot-fit')
-    assert.equal(replay.reason, 'no-safe-boundary');
+  assert.equal(replay.reason, 'no-safe-boundary');
   assert.deepEqual(replay.messages, first.messages);
   assert.equal(model.doGenerateCalls.length, 1);
 
@@ -413,7 +406,6 @@ test('expands retention across overlapping tool calls and an approval round trip
     keepLastMessages: 3,
   });
   assert.equal(result.status, 'compacted');
-  if (result.status !== 'compacted') return;
   assert.deepEqual(result.replacedRange, { start: 0, end: 2 });
   assert.deepEqual(result.messages.slice(1), messages.slice(2));
   assert.equal(result.messages[2], messages[3]);
@@ -456,7 +448,6 @@ test('summarizes completed tool exchanges together when the whole exchange prece
     keepLastMessages: 1,
   });
   assert.equal(result.status, 'compacted');
-  if (result.status !== 'compacted') return;
   assert.deepEqual(result.replacedRange, { start: 0, end: 3 });
   const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
   assert.match(prompt, /tool-call/);
@@ -503,8 +494,7 @@ test('preserves an unresolved approval and tool call even before the latest user
     keepLastMessages: 1,
   });
   assert.equal(blocked.status, 'cannot-fit');
-  if (blocked.status === 'cannot-fit')
-    assert.equal(blocked.reason, 'no-safe-boundary');
+  assert.equal(blocked.reason, 'no-safe-boundary');
   assert.equal(model.doGenerateCalls.length, 0);
 });
 
@@ -538,8 +528,7 @@ test('does not discard a protected recent tool exchange to meet a budget', async
     keepLastMessages: 1,
   });
   assert.equal(result.status, 'cannot-fit');
-  if (result.status === 'cannot-fit')
-    assert.equal(result.reason, 'protected-history');
+  assert.equal(result.reason, 'protected-history');
   assert.deepEqual(result.messages, messages);
   assert.equal(model.doGenerateCalls.length, 0);
 });
@@ -601,8 +590,7 @@ test('retains a system instruction inserted later in the conversation', async ()
     keepLastMessages: 1,
   });
   assert.equal(result.status, 'compacted');
-  if (result.status === 'compacted')
-    assert.deepEqual(result.replacedRange, { start: 0, end: 2 });
+  assert.deepEqual(result.replacedRange, { start: 0, end: 2 });
   assert.deepEqual(result.messages.slice(1), messages.slice(2));
 });
 
@@ -640,8 +628,7 @@ test('requires a media token counter and preserves binary content with that coun
       ),
   });
   assert.equal(result.status, 'compacted');
-  if (result.status === 'compacted')
-    assert.deepEqual(result.replacedRange, { start: 0, end: 2 });
+  assert.deepEqual(result.replacedRange, { start: 0, end: 2 });
   assert.equal(result.messages[1], file);
   assert.deepEqual(result.messages.slice(1), messages.slice(2));
 });
@@ -686,8 +673,7 @@ void test.each(
         keepLastMessages: 2,
       });
       assert.equal(result.status, 'cannot-fit');
-      if (result.status === 'cannot-fit')
-        assert.equal(result.reason, scenario.reason);
+      assert.equal(result.reason, scenario.reason);
       assert.deepEqual(result.messages, history);
       assert.equal(result.tokens.after, result.tokens.before);
       assert.equal(result.usage?.totalTokens, 135);
@@ -737,12 +723,15 @@ test('validates keepLastMessages and native messages before calling a model', as
     }),
     /keepLastMessages/,
   );
+  const unknownRole: ModelMessage = { role: 'user', content: 'hello' };
+  Object.assign(unknownRole, { role: 'bad' });
   await assert.rejects(
     compact({
-      messages: JSON.parse('[{"role":"bad","content":"hello"}]'),
+      messages: [unknownRole],
       model,
       targetTokens: 300,
     }),
+    { name: 'ZodError' },
   );
   assert.equal(model.doGenerateCalls.length, 0);
 });

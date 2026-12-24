@@ -1,8 +1,6 @@
 import { type ElementDescriptor, findDuplicateName } from './types.ts';
 
-export function toDescriptor<T extends ElementDescriptor>(
-  element: T,
-): ElementDescriptor {
+export function toDescriptor(element: ElementDescriptor): ElementDescriptor {
   const { name, allowedAttributes, description } = element;
   return { name, allowedAttributes, description };
 }

@@ -96,14 +96,14 @@ function isDefaultExport(call: Rule.Node): boolean {
   const { parent } = call;
   if (parent?.type === 'ExportDefaultDeclaration') return true;
   if (parent?.type === 'ArrowFunctionExpression' && parent.body === call) {
-    return parent.parent?.type === 'ExportDefaultDeclaration';
+    return parent.parent.type === 'ExportDefaultDeclaration';
   }
   if (parent?.type !== 'ReturnStatement') return false;
-  const fn = parent.parent?.parent;
+  const fn = parent.parent.parent;
   return (
     (fn?.type === 'FunctionDeclaration' ||
       fn?.type === 'FunctionExpression' ||
       fn?.type === 'ArrowFunctionExpression') &&
-    fn.parent?.type === 'ExportDefaultDeclaration'
+    fn.parent.type === 'ExportDefaultDeclaration'
   );
 }

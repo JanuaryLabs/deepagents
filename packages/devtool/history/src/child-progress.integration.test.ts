@@ -1,5 +1,6 @@
-import { JSDOM } from 'jsdom';
+import { type DOMWindow, JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter, on } from 'node:events';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -13,9 +14,21 @@ import {
 } from '@deepagents/devtool-history';
 import type { AgentHistoryItem, ChildProgress } from '@deepagents/sessions';
 
+/** The page of the test that runs in it: React reads `window` and `document` as globals. */
+const page = new AsyncLocalStorage<DOMWindow>();
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  get: () => page.getStore(),
+});
+Object.defineProperty(globalThis, 'document', {
+  configurable: true,
+  get: () => page.getStore()?.document,
+});
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true });
+
 test('DevTool projects owner events into bounded child rows for the selected project and resyncs on ready', async () => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>');
-  const previous = Object.getOwnPropertyDescriptors(globalThis);
+  page.enterWith(dom.window);
   const owner = new EventEmitter<{ event: [RuntimeEvent] }>();
   const reads: AbortSignal[] = [];
   async function* events({ signal }: { signal: AbortSignal }) {
@@ -33,11 +46,6 @@ test('DevTool projects owner events into bounded child rows for the selected pro
       owner.emit('event', event);
       await setImmediate();
     });
-  Object.defineProperties(globalThis, {
-    window: { value: dom.window, configurable: true },
-    document: { value: dom.window.document, configurable: true },
-    IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
-  });
   const container = dom.window.document.getElementById('root');
   assert.ok(container);
   const root = createRoot(container);
@@ -98,14 +106,19 @@ test('DevTool projects owner events into bounded child rows for the selected pro
   try {
     await render('project-one');
     assert.equal(reads.length, 1);
-    assert.match(container.textContent ?? '', /research/);
-    assert.match(container.textContent ?? '', /Queued/);
-    assert.doesNotMatch(container.textContent ?? '', /other/);
+    assert.match(container.textContent, /research/);
+    assert.match(container.textContent, /Queued/);
+    assert.doesNotMatch(container.textContent, /other/);
     await emit({ ...other, state: 'failed' });
-    assert.doesNotMatch(container.textContent ?? '', /Failed|other/);
-    for (const [index, kind] of (
-      ['message', 'followup', 'interrupt', 'completion'] as const
-    ).entries()) {
+    assert.doesNotMatch(container.textContent, /Failed|other/);
+    const activityLabels = [
+      ['message', 'Message sent'],
+      ['followup', 'Follow-up sent'],
+      ['interrupt', 'Interrupt accepted'],
+      ['completion', 'Turn finished'],
+    ] as const;
+    const rendered: Array<{ rows: number; label: string | undefined }> = [];
+    for (const [index, [kind, label]] of activityLabels.entries()) {
       await emit({
         ...child,
         state: kind === 'interrupt' ? 'interrupted' : 'completed',
@@ -121,46 +134,40 @@ test('DevTool projects owner events into bounded child rows for the selected pro
           },
         },
       });
-      assert.equal(container.querySelectorAll('li').length, 1);
-      assert.match(
-        container.textContent ?? '',
-        new RegExp(
-          {
-            message: 'Message sent',
-            followup: 'Follow-up sent',
-            interrupt: 'Interrupt accepted',
-            completion: 'Turn finished',
-          }[kind],
-        ),
-      );
+      rendered.push({
+        rows: container.querySelectorAll('li').length,
+        label: new RegExp(label).exec(container.textContent)?.[0],
+      });
     }
+    assert.deepEqual(
+      rendered,
+      activityLabels.map(([, label]) => ({ rows: 1, label })),
+    );
     await emit({ ...child, state: 'waitingOnApproval' });
-    assert.match(container.textContent ?? '', /Waiting on approval/);
+    assert.match(container.textContent, /Waiting on approval/);
     await emit({ ...child, state: 'waitingOnUserInput' });
-    assert.match(container.textContent ?? '', /Waiting on user input/);
+    assert.match(container.textContent, /Waiting on user input/);
     history[0] = {
       ...history[0],
       children: [{ ...child, state: 'completed', activities: {} }],
     };
     await send({ type: 'ready' });
     await render('project-one');
-    assert.match(container.textContent ?? '', /Completed/);
-    assert.doesNotMatch(container.textContent ?? '', /Waiting on/);
+    assert.match(container.textContent, /Completed/);
+    assert.doesNotMatch(container.textContent, /Waiting on/);
     await render('project-two');
-    assert.match(container.textContent ?? '', /other/);
-    assert.doesNotMatch(container.textContent ?? '', /research/);
+    assert.match(container.textContent, /other/);
+    assert.doesNotMatch(container.textContent, /research/);
     await render('empty-project');
     assert.equal(container.textContent, '');
   } finally {
-    await act(() => root.unmount());
+    act(() => {
+      root.unmount();
+    });
     assert.deepStrictEqual(
       reads.map((signal) => signal.aborted),
       [true],
     );
     dom.window.close();
-    for (const key of ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT']) {
-      if (previous[key]) Object.defineProperty(globalThis, key, previous[key]);
-      else Reflect.deleteProperty(globalThis, key);
-    }
   }
 });
