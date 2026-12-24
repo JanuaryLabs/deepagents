@@ -1,11 +1,12 @@
 import { open } from '@zukhruf/sqlite-open';
+import { waitFor } from '@zukhruf/testing/async';
 import assert from 'node:assert';
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 
 import { dataset } from '@deepagents/evals/dataset';
 import { EvalEmitter, runEval } from '@deepagents/evals/engine';
+import type { TaskResult } from '@deepagents/evals/engine';
 import { exactMatch } from '@deepagents/evals/scorers';
 import { RunStore } from '@deepagents/evals/store';
 
@@ -92,42 +93,47 @@ describe('runEval', () => {
     assert.strictEqual(summary.failCount, 1);
   });
 
-  it('concurrency limit is respected', async () => {
+  it('concurrency limit is respected', async (t) => {
     const store = openStore(open(':memory:'));
-    let active = 0;
-    let maxActive = 0;
-
     const items = Array.from({ length: 6 }, (_, i) => ({
       input: `q${i}`,
       expected: `a${i}`,
     }));
 
-    const slowTask = async (item: Item) => {
-      active++;
-      if (active > maxActive) maxActive = active;
-      await setTimeout(30);
-      active--;
-      return {
-        output: item.expected,
-        usage: { inputTokens: 10, outputTokens: 5 },
-      };
+    // A started case holds its slot until the test finishes it.
+    const finishers: Array<() => void> = [];
+    const heldTask = (item: Item) => {
+      const { promise, resolve } = Promise.withResolvers<TaskResult>();
+      finishers.push(() =>
+        resolve({
+          output: item.expected,
+          usage: { inputTokens: 10, outputTokens: 5 },
+        }),
+      );
+      return promise;
+    };
+    const assertStarted = async (count: number) => {
+      await waitFor(() => assert.ok(finishers.length >= count), {
+        signal: t.signal,
+      });
+      assert.strictEqual(finishers.length, count);
     };
 
-    await runEval({
+    const run = runEval({
       name: 'concurrency-test',
       model: 'test-model',
       dataset: dataset<Item>(items),
-      task: slowTask,
+      task: heldTask,
       scorers: { exact: exactMatch },
       store,
       maxConcurrency: 2,
     });
 
-    assert.ok(maxActive <= 2, `max concurrent was ${maxActive}, expected <= 2`);
-    assert.ok(
-      maxActive >= 2,
-      `max concurrent was ${maxActive}, expected to reach 2`,
-    );
+    for (const index of items.keys()) {
+      await assertStarted(Math.min(index + 2, items.length));
+      finishers[index]();
+    }
+    assert.strictEqual((await run).totalCases, items.length);
   });
 
   it('timeout records case as error with timeout exceeded message', async () => {
@@ -138,13 +144,8 @@ describe('runEval', () => {
 
     const ds = dataset<Item>([{ input: 'slow', expected: 'slow' }]);
 
-    const hangingTask = async (_item: Item) => {
-      await setTimeout(500);
-      return {
-        output: 'should not reach',
-        usage: { inputTokens: 0, outputTokens: 0 },
-      };
-    };
+    const { promise: neverSettled } = Promise.withResolvers<TaskResult>();
+    const hangingTask = () => neverSettled;
 
     const summary = await runEval({
       name: 'timeout-test',

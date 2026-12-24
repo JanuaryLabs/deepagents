@@ -27,7 +27,7 @@ export interface CaseRow {
   idx: number;
   input: unknown;
   output: string | null;
-  expected: unknown | null;
+  expected: unknown;
   latency_ms: number | null;
   tokens_in: number | null;
   tokens_out: number | null;

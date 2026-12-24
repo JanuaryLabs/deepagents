@@ -5,7 +5,12 @@ import {
   formatTokens,
   stringifyUnknown,
 } from './format.ts';
-import { createRunEndFileReporter, getCaseStatus } from './shared.ts';
+import {
+  createRunEndFileReporter,
+  findScore,
+  getCaseStatus,
+  hasError,
+} from './shared.ts';
 import type { Reporter, RunEndData } from './types.ts';
 
 export interface HtmlReporterOptions {
@@ -43,7 +48,7 @@ function renderHtml(data: RunEndData): string {
         status === 'error' ? 'ERROR' : status === 'pass' ? 'PASS' : 'FAIL';
       const scoresCells = scorerNames
         .map((name) => {
-          const s = c.scores[name];
+          const s = findScore(c, name);
           const score = s?.score ?? 0;
           const cls = score >= data.threshold ? 'pass' : 'fail';
           const reason =
@@ -68,7 +73,7 @@ function renderHtml(data: RunEndData): string {
         ${scoresCells}
         <td>${formatDuration(c.latencyMs)}</td>
         <td>${c.tokensIn}/${c.tokensOut}</td>
-        <td class="error-text">${c.error ? esc(formatErrorValue(c.error)) : ''}</td>
+        <td class="error-text">${hasError(c) ? esc(formatErrorValue(c.error)) : ''}</td>
       </tr>`;
     })
     .join('\n');

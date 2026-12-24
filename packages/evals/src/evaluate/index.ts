@@ -304,7 +304,7 @@ async function notifyRunEnd(
   },
 ): Promise<void> {
   data.cases.sort((a, b) => a.index - b.index);
-  await Promise.all(reporters.map((r) => r.onRunEnd?.(data)));
+  await Promise.all(reporters.map((r) => Promise.resolve(r.onRunEnd?.(data))));
 }
 
 async function evaluateSingle<T>(

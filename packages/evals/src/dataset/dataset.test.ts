@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { Dataset, dataset } from '@deepagents/evals/dataset';
+import { dataset } from '@deepagents/evals/dataset';
 
 describe('dataset', () => {
   it('inline array yields all elements in order', async () => {
@@ -96,12 +96,11 @@ describe('dataset', () => {
     const result = await ds.toArray();
 
     assert.strictEqual(result.length, n);
-    for (const item of result) {
-      assert.ok(
-        original.includes(item),
-        `sampled item ${item} not in original`,
-      );
-    }
+    assert.deepStrictEqual(
+      result.filter((item) => !original.includes(item)),
+      [],
+      'every sampled item should be in the original',
+    );
     const unique = new Set(result);
     assert.strictEqual(unique.size, n, 'sampled items should be unique');
   });

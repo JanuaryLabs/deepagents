@@ -1,22 +1,13 @@
 import assert from 'node:assert';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { text } from 'node:stream/consumers';
 import { describe, it } from 'node:test';
 
-import { consoleReporter } from '@deepagents/evals/reporters';
 import type { RunEndData } from '@deepagents/evals/reporters';
 
 describe('consoleReporter', () => {
   it('prints scorer rationale from metadata when reason is missing', async (t) => {
-    const logs: string[] = [];
-    const writes: string[] = [];
-    t.mock.method(console, 'log', (...args: unknown[]) => {
-      logs.push(args.map(String).join(' '));
-    });
-    t.mock.method(process.stdout, 'write', (chunk: unknown) => {
-      writes.push(String(chunk));
-      return true;
-    });
-
-    const reporter = consoleReporter();
     const runData: RunEndData = {
       runId: 'run-1',
       name: 'SQL Eval',
@@ -55,11 +46,30 @@ describe('consoleReporter', () => {
       ],
     };
 
-    await reporter.onRunEnd?.(runData);
+    // The reporter writes to the stdout of its process, so it runs in its own.
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        `import { consoleReporter } from '@deepagents/evals/reporters';
+         await consoleReporter().onRunEnd(JSON.parse(process.argv[1]));`,
+        JSON.stringify(runData),
+      ],
+      {
+        cwd: import.meta.dirname,
+        signal: t.signal,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      },
+    );
+    const [stdout, closed] = await Promise.all([
+      text(child.stdout),
+      once(child, 'close'),
+    ]);
 
-    const combined = [...writes, ...logs].join('\n');
+    assert.deepStrictEqual(closed, [0, null]);
     assert.match(
-      combined,
+      stdout,
       /Judge rationale: output query does not match expected semantics\./,
     );
   });

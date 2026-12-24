@@ -1,12 +1,12 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { open } from '@zukhruf/sqlite-open';
+import { waitFor } from '@zukhruf/testing/async';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import { RunStore } from '@deepagents/evals/store';
@@ -144,12 +144,20 @@ describe('RunStore', () => {
     const retrieved = store.getCases(runId);
 
     assert.strictEqual(retrieved.length, 5);
-    for (let i = 0; i < 5; i++) {
-      assert.strictEqual(retrieved[i].idx, i);
-      assert.strictEqual(retrieved[i].id, cases[i].id);
-      assert.deepStrictEqual(retrieved[i].input, { question: `q${i}` });
-      assert.strictEqual(retrieved[i].output, `answer-${i}`);
-    }
+    assert.deepStrictEqual(
+      retrieved.map(({ idx, id, input, output }) => ({
+        idx,
+        id,
+        input,
+        output,
+      })),
+      cases.map(({ id }, i) => ({
+        idx: i,
+        id,
+        input: { question: `q${i}` },
+        output: `answer-${i}`,
+      })),
+    );
   });
 
   it("throws SQLite's disk-full error when the database runs out of space while saving cases", () => {
@@ -198,7 +206,8 @@ describe('RunStore', () => {
     assert.ok(failingIds.includes(cases[1].id));
     assert.ok(failingIds.includes(cases[2].id));
 
-    const case1 = failing.find((c) => c.id === cases[1].id)!;
+    const case1 = failing.find((c) => c.id === cases[1].id);
+    assert.ok(case1);
     assert.strictEqual(case1.scores.length, 1);
     assert.strictEqual(case1.scores[0].scorer_name, 'accuracy');
     assert.strictEqual(case1.scores[0].score, 0.3);
@@ -245,13 +254,19 @@ describe('RunStore', () => {
     assert.strictEqual(summary.totalTokensOut, expectedTokensOut);
   });
 
-  it('listSuites returns suites in descending creation order', async () => {
+  it('listSuites returns suites in descending creation order', async (t) => {
     using db = open(':memory:');
     const store = openStore(db);
-    store.createSuite('first');
-    await setTimeout(5);
-    store.createSuite('second');
-    await setTimeout(5);
+    // The store stamps a suite with the clock's millisecond, so the next suite
+    // waits until the clock has left the millisecond of the one before.
+    const first = store.createSuite('first');
+    await waitFor(() => assert.ok(Date.now() > first.created_at), {
+      signal: t.signal,
+    });
+    const second = store.createSuite('second');
+    await waitFor(() => assert.ok(Date.now() > second.created_at), {
+      signal: t.signal,
+    });
     store.createSuite('third');
 
     const suites = store.listSuites();
@@ -285,7 +300,8 @@ describe('RunStore', () => {
 
     store.finishRun(runId, 'completed', summary);
 
-    const run = store.getRun(runId)!;
+    const run = store.getRun(runId);
+    assert.ok(run);
     assert.strictEqual(run.status, 'completed');
     assert.notStrictEqual(run.finished_at, null, 'finished_at should be set');
     assert.ok(
@@ -500,15 +516,20 @@ CREATE INDEX IF NOT EXISTS idx_prompts_created_at ON prompts(created_at);
     const legacyPromptId = crypto.randomUUID();
     db.prepare(
       'INSERT INTO prompts (id, name, content, created_at) VALUES (?, ?, ?, ?)',
-    ).run(legacyPromptId, 'legacy-prompt', 'legacy content', Date.now());
+    ).run(
+      legacyPromptId,
+      'legacy-prompt',
+      'legacy content',
+      Date.UTC(2026, 0, 15),
+    );
 
     RunStore.declaration.apply(db, { rows: 'keep' });
     const store = new RunStore(db);
 
     const legacyPrompt = store.getPrompt(legacyPromptId);
     assert.strictEqual(legacyPrompt?.name, 'legacy-prompt');
-    assert.strictEqual(legacyPrompt?.version, 1);
-    assert.strictEqual(legacyPrompt?.content, 'legacy content');
+    assert.strictEqual(legacyPrompt.version, 1);
+    assert.strictEqual(legacyPrompt.content, 'legacy content');
     assert.strictEqual(
       store.createPrompt('legacy-prompt', 'updated content').version,
       2,
@@ -540,13 +561,13 @@ CREATE INDEX IF NOT EXISTS idx_prompts_created_at ON prompts(created_at);
 
     const failing = store.getFailingCases(runId, 0.5);
 
-    const case0 = failing.find((c) => c.id === cases[0].id)!;
+    const case0 = failing.find((c) => c.id === cases[0].id);
     assert.ok(case0, 'case 0 should be in failing results');
     assert.strictEqual(case0.scores.length, 2);
     const scorerNames0 = case0.scores.map((s) => s.scorer_name).sort();
     assert.deepStrictEqual(scorerNames0, ['accuracy', 'relevance']);
 
-    const case1 = failing.find((c) => c.id === cases[1].id)!;
+    const case1 = failing.find((c) => c.id === cases[1].id);
     assert.ok(case1, 'case 1 should be in failing results');
     assert.strictEqual(case1.scores.length, 1);
     assert.strictEqual(case1.scores[0].scorer_name, 'relevance');

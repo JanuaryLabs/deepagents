@@ -4,7 +4,12 @@ import {
   formatInputValue,
   formatTokens,
 } from './format.ts';
-import { createRunEndFileReporter, getCaseStatus } from './shared.ts';
+import {
+  createRunEndFileReporter,
+  findScore,
+  getCaseStatus,
+  hasError,
+} from './shared.ts';
 import type { Reporter } from './types.ts';
 
 export interface MarkdownReporterOptions {
@@ -71,9 +76,9 @@ export function markdownReporter(options?: MarkdownReporterOptions): Reporter {
               : '❌ Fail';
         const input = formatInputValue(c.input).slice(0, 60);
         const scores = scorerNames.map(
-          (name) => c.scores[name]?.score.toFixed(3) ?? '-',
+          (name) => findScore(c, name)?.score.toFixed(3) ?? '-',
         );
-        const error = c.error
+        const error = hasError(c)
           ? formatErrorValue(c.error)
               .replace(/\r?\n/g, '<br>')
               .replace(/\|/g, '\\|')

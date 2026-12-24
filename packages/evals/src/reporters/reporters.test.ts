@@ -60,13 +60,13 @@ describe('reporters serialization', () => {
     };
 
     const json = jsonReporter({ outputDir, pretty: true });
-    await json.onRunStart?.({
+    json.onRunStart?.({
       runId: runData.runId,
       name: runData.name,
       model: runData.model,
       totalCases: runData.summary.totalCases,
     });
-    await json.onCaseEnd?.(caseResult);
+    json.onCaseEnd?.(caseResult);
     await json.onRunEnd?.(runData);
 
     await csvReporter({ outputDir }).onRunEnd?.(runData);

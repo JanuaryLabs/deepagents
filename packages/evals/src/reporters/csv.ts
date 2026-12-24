@@ -1,5 +1,9 @@
 import { escapeCsv } from './format.ts';
-import { createRunEndFileReporter, getCaseStatus } from './shared.ts';
+import {
+  createRunEndFileReporter,
+  findScore,
+  getCaseStatus,
+} from './shared.ts';
 import type { Reporter } from './types.ts';
 
 export interface CsvReporterOptions {
@@ -44,7 +48,7 @@ export function csvReporter(options?: CsvReporterOptions): Reporter {
           String(c.tokensOut),
         ];
         for (const name of scorerNames) {
-          const s = c.scores[name];
+          const s = findScore(c, name);
           parts.push(String(s?.score ?? ''), escapeCsv(s?.reason ?? ''));
         }
         rows.push(parts.join(','));

@@ -1,4 +1,4 @@
-import type { CaseWithScores, RunStore, RunSummary } from '../store/index.ts';
+import type { CaseWithScores, RunStore } from '../store/index.ts';
 
 export type ChangeType = 'improved' | 'regressed' | 'unchanged';
 
@@ -97,10 +97,11 @@ export function compareRuns(
     for (const name of Object.keys(scores)) allScorerNames.add(name);
   }
 
-  const commonIndices = [...baselineMap.keys()].filter((idx) =>
-    candidateMap.has(idx),
-  );
-  commonIndices.sort((a, b) => a - b);
+  const commonCases = [...baselineMap].flatMap(([index, baseScores]) => {
+    const candScores = candidateMap.get(index);
+    return candScores === undefined ? [] : [{ index, baseScores, candScores }];
+  });
+  commonCases.sort((a, b) => a.index - b.index);
 
   const caseDiffs: CaseDiff[] = [];
   const scorerDeltas: Record<string, number[]> = {};
@@ -114,10 +115,8 @@ export function compareRuns(
     scorerCounts[name] = { improved: 0, regressed: 0, unchanged: 0 };
   }
 
-  for (const idx of commonIndices) {
-    const baseScores = baselineMap.get(idx)!;
-    const candScores = candidateMap.get(idx)!;
-    const diff: CaseDiff = { index: idx, scorerDeltas: {} };
+  for (const { index, baseScores, candScores } of commonCases) {
+    const diff: CaseDiff = { index, scorerDeltas: {} };
 
     for (const name of allScorerNames) {
       const baseline = baseScores[name] ?? 0;
@@ -176,7 +175,7 @@ export function compareRuns(
     caseDiffs,
     scorerSummaries,
     costDelta,
-    totalCasesCompared: commonIndices.length,
+    totalCasesCompared: commonCases.length,
     regression: { regressed: anyRegressed, details: regressionDetails },
   };
 }

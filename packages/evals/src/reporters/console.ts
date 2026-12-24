@@ -6,7 +6,7 @@ import {
   formatTokens,
   stringifyUnknown,
 } from './format.ts';
-import { getCaseStatus } from './shared.ts';
+import { findScore, getCaseStatus, hasError } from './shared.ts';
 import type { CaseResult, Reporter, RunEndData, Verbosity } from './types.ts';
 
 export interface ConsoleReporterOptions {
@@ -218,7 +218,7 @@ function renderCaseDetail(
     );
   }
 
-  if (c.error) {
+  if (hasError(c)) {
     console.log(`    ${chalk.dim('Error:')}`);
     const errorStr = formatErrorValue(c.error);
     console.log(`      ${chalk.red(errorStr)}`);
@@ -239,10 +239,9 @@ function renderFailuresByScorer(cases: CaseResult[], threshold: number): void {
 
   for (const scorer of scorerNames) {
     const failing = cases.filter((c) => {
-      const s = c.scores[scorer];
-      return (
-        (s && s.score < threshold) || getCaseStatus(c, threshold) === 'error'
-      );
+      if (getCaseStatus(c, threshold) === 'error') return true;
+      const s = findScore(c, scorer);
+      return s != null && s.score < threshold;
     });
 
     if (failing.length === 0) continue;

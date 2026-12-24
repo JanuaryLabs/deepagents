@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import type { ScorerResult } from '../scorers/index.ts';
 import { generateFilename } from './format.ts';
 import type { CaseResult, Reporter, RunEndData } from './types.ts';
 
@@ -30,11 +31,25 @@ export async function writeRunReportFile(
   await writeFile(getReportPath(outputDir, name, runId, ext), content, 'utf-8');
 }
 
+/** A falsy error, such as an empty string, is no error. */
+export function hasError(result: CaseResult): boolean {
+  return Boolean(result.error);
+}
+
+/** The score of one scorer. A case can lack a scorer that the run has. */
+export function findScore(
+  result: CaseResult,
+  scorerName: string,
+): ScorerResult | undefined {
+  const scores: Partial<Record<string, ScorerResult>> = result.scores;
+  return scores[scorerName];
+}
+
 export function getCaseStatus(
   result: CaseResult,
   threshold: number,
 ): 'error' | 'pass' | 'fail' {
-  if (result.error) return 'error';
+  if (hasError(result)) return 'error';
   const passed = Object.values(result.scores).every(
     (s) => s.score >= threshold,
   );

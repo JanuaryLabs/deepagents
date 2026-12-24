@@ -87,49 +87,44 @@ function reasonFromMetadata(
 
 export const levenshtein: Scorer = async ({ output, expected }) => {
   const exp = expected == null ? '' : String(expected);
-  return { score: LevenshteinSimilarity.between(output, exp) };
+  return { score: levenshteinSimilarity(output, exp) };
 };
 
-class LevenshteinSimilarity {
-  static between(source: string, target: string): number {
-    const sourceCharacters = Array.from(source);
-    const targetCharacters = Array.from(target);
-    const maxLength = Math.max(
-      sourceCharacters.length,
-      targetCharacters.length,
-    );
-    if (maxLength === 0) return 1;
+function levenshteinSimilarity(source: string, target: string): number {
+  const sourceCharacters = Array.from(source);
+  const targetCharacters = Array.from(target);
+  const maxLength = Math.max(sourceCharacters.length, targetCharacters.length);
+  if (maxLength === 0) return 1;
 
-    return (
-      1 -
-      this.#distance(sourceCharacters, targetCharacters) /
-        Math.max(maxLength, 1)
-    );
-  }
+  return (
+    1 -
+    levenshteinDistance(sourceCharacters, targetCharacters) /
+      Math.max(maxLength, 1)
+  );
+}
 
-  static #distance(source: string[], target: string[]): number {
-    let previous = Uint32Array.from(
-      { length: target.length + 1 },
-      (_, index) => index,
-    );
-    let current = new Uint32Array(target.length + 1);
+function levenshteinDistance(source: string[], target: string[]): number {
+  let previous = Uint32Array.from(
+    { length: target.length + 1 },
+    (_, index) => index,
+  );
+  let current = new Uint32Array(target.length + 1);
 
-    for (let sourceIndex = 1; sourceIndex <= source.length; sourceIndex++) {
-      current[0] = sourceIndex;
-      for (let targetIndex = 1; targetIndex <= target.length; targetIndex++) {
-        const substitutionCost =
-          source[sourceIndex - 1] === target[targetIndex - 1] ? 0 : 1;
-        current[targetIndex] = Math.min(
-          current[targetIndex - 1] + 1,
-          previous[targetIndex] + 1,
-          previous[targetIndex - 1] + substitutionCost,
-        );
-      }
-      [previous, current] = [current, previous];
+  for (let sourceIndex = 1; sourceIndex <= source.length; sourceIndex++) {
+    current[0] = sourceIndex;
+    for (let targetIndex = 1; targetIndex <= target.length; targetIndex++) {
+      const substitutionCost =
+        source[sourceIndex - 1] === target[targetIndex - 1] ? 0 : 1;
+      current[targetIndex] = Math.min(
+        current[targetIndex - 1] + 1,
+        previous[targetIndex] + 1,
+        previous[targetIndex - 1] + substitutionCost,
+      );
     }
-
-    return previous[target.length];
+    [previous, current] = [current, previous];
   }
+
+  return previous[target.length];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -161,8 +156,8 @@ function deepEqual(a: unknown, b: unknown): boolean {
 
 export const jsonMatch: Scorer = async ({ output, expected }) => {
   try {
-    const parsedOutput = JSON.parse(output);
-    const parsedExpected =
+    const parsedOutput: unknown = JSON.parse(output);
+    const parsedExpected: unknown =
       typeof expected === 'string' ? JSON.parse(expected) : expected;
     if (deepEqual(parsedOutput, parsedExpected)) return { score: 1.0 };
     return { score: 0.0, reason: 'JSON payload differs from expected JSON.' };
@@ -181,7 +176,7 @@ export function sql(config: JudgeConfig): Scorer {
 
 class LlmJudge {
   readonly #model: string;
-  readonly #choices: Readonly<Record<string, number>>;
+  readonly #choices: Readonly<Partial<Record<string, number>>>;
   readonly #criterion: string;
   /** The configured client, or one OpenAI client made on first use. */
   readonly #client: () => Promise<JudgeClient>;
@@ -330,8 +325,8 @@ export function all(...scorers: Scorer[]): Scorer {
       r.score < min.score ? r : min,
     );
     const reasons = results
-      .filter((r) => r.reason)
       .map((r) => r.reason)
+      .filter(Boolean)
       .join('; ');
     return { score: minResult.score, reason: reasons || undefined };
   };

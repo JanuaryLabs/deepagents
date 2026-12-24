@@ -24,6 +24,11 @@ export function generateFilename(
   return `${slug}-${prefix}.${ext}`;
 }
 
+/** JSON has no text for some values, such as `undefined` and a function. */
+function toJson(value: unknown, space: number): string | undefined {
+  return JSON.stringify(value, null, space);
+}
+
 export function stringifyUnknown(
   value: unknown,
   options?: {
@@ -36,7 +41,7 @@ export function stringifyUnknown(
   const space = options?.space ?? 0;
   const fallback = options?.fallback ?? 'null';
   try {
-    return JSON.stringify(value, null, space) ?? fallback;
+    return toJson(value, space) ?? fallback;
   } catch {
     return String(value);
   }

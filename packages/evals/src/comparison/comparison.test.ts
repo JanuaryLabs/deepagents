@@ -73,19 +73,26 @@ describe('compareRuns', () => {
     assert.strictEqual(result.totalCasesCompared, 3);
     assert.strictEqual(result.regression.regressed, false);
 
-    for (const diff of result.caseDiffs) {
-      for (const [, detail] of Object.entries(diff.scorerDeltas)) {
-        assert.strictEqual(detail.change, 'unchanged');
-        assert.strictEqual(detail.delta, 0);
-      }
-    }
+    assert.deepStrictEqual(
+      result.caseDiffs.flatMap((diff) =>
+        Object.values(diff.scorerDeltas).map(({ change, delta }) => ({
+          change,
+          delta,
+        })),
+      ),
+      Array.from({ length: 6 }, () => ({ change: 'unchanged', delta: 0 })),
+    );
 
-    for (const [, summary] of Object.entries(result.scorerSummaries)) {
-      assert.strictEqual(summary.improvedCount, 0);
-      assert.strictEqual(summary.regressedCount, 0);
-      assert.strictEqual(summary.unchangedCount, 3);
-      assert.strictEqual(summary.meanDelta, 0);
-    }
+    const unchangedSummary = {
+      improvedCount: 0,
+      regressedCount: 0,
+      unchangedCount: 3,
+      meanDelta: 0,
+    };
+    assert.deepStrictEqual(result.scorerSummaries, {
+      accuracy: unchangedSummary,
+      relevance: unchangedSummary,
+    });
   });
 
   it('detects improvement when candidate scores higher than baseline', () => {
@@ -108,10 +115,12 @@ describe('compareRuns', () => {
     assert.strictEqual(result.totalCasesCompared, 2);
     assert.strictEqual(result.regression.regressed, false);
 
-    for (const diff of result.caseDiffs) {
-      assert.strictEqual(diff.scorerDeltas['accuracy'].change, 'improved');
-      assert.ok(diff.scorerDeltas['accuracy'].delta > 0);
-    }
+    const deltas = result.caseDiffs.map((d) => d.scorerDeltas['accuracy']);
+    assert.deepStrictEqual(
+      deltas.map((d) => d.change),
+      ['improved', 'improved'],
+    );
+    assert.ok(deltas.every((d) => d.delta > 0));
 
     const summary = result.scorerSummaries['accuracy'];
     assert.strictEqual(summary.improvedCount, 2);
@@ -140,10 +149,12 @@ describe('compareRuns', () => {
     assert.strictEqual(result.totalCasesCompared, 2);
     assert.strictEqual(result.regression.regressed, true);
 
-    for (const diff of result.caseDiffs) {
-      assert.strictEqual(diff.scorerDeltas['accuracy'].change, 'regressed');
-      assert.ok(diff.scorerDeltas['accuracy'].delta < 0);
-    }
+    const deltas = result.caseDiffs.map((d) => d.scorerDeltas['accuracy']);
+    assert.deepStrictEqual(
+      deltas.map((d) => d.change),
+      ['regressed', 'regressed'],
+    );
+    assert.ok(deltas.every((d) => d.delta < 0));
 
     const summary = result.scorerSummaries['accuracy'];
     assert.strictEqual(summary.improvedCount, 0);
@@ -176,13 +187,16 @@ describe('compareRuns', () => {
 
     assert.strictEqual(result.totalCasesCompared, 3);
 
-    const case0 = result.caseDiffs.find((d) => d.index === 0)!;
+    const case0 = result.caseDiffs.find((d) => d.index === 0);
+    assert.ok(case0);
     assert.strictEqual(case0.scorerDeltas['accuracy'].change, 'improved');
 
-    const case1 = result.caseDiffs.find((d) => d.index === 1)!;
+    const case1 = result.caseDiffs.find((d) => d.index === 1);
+    assert.ok(case1);
     assert.strictEqual(case1.scorerDeltas['accuracy'].change, 'regressed');
 
-    const case2 = result.caseDiffs.find((d) => d.index === 2)!;
+    const case2 = result.caseDiffs.find((d) => d.index === 2);
+    assert.ok(case2);
     assert.strictEqual(case2.scorerDeltas['accuracy'].change, 'unchanged');
 
     const summary = result.scorerSummaries['accuracy'];
@@ -244,21 +258,24 @@ describe('compareRuns', () => {
       tolerance: 0.125,
     });
 
-    const atTolerance = result.caseDiffs.find((d) => d.index === 0)!;
+    const atTolerance = result.caseDiffs.find((d) => d.index === 0);
+    assert.ok(atTolerance);
     assert.strictEqual(
       atTolerance.scorerDeltas['accuracy'].change,
       'unchanged',
       'delta of 0.125 (== tolerance) should be unchanged',
     );
 
-    const aboveTolerance = result.caseDiffs.find((d) => d.index === 1)!;
+    const aboveTolerance = result.caseDiffs.find((d) => d.index === 1);
+    assert.ok(aboveTolerance);
     assert.strictEqual(
       aboveTolerance.scorerDeltas['accuracy'].change,
       'improved',
       'delta of 0.25 (> tolerance) should be improved',
     );
 
-    const belowTolerance = result.caseDiffs.find((d) => d.index === 2)!;
+    const belowTolerance = result.caseDiffs.find((d) => d.index === 2);
+    assert.ok(belowTolerance);
     assert.strictEqual(
       belowTolerance.scorerDeltas['accuracy'].change,
       'regressed',

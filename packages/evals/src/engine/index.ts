@@ -261,19 +261,23 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
       const expected = expectedOf(input);
 
       let finalResult: WrappedResult;
+      let failed: boolean;
       let finalScores: Record<string, ScorerResult>;
 
       if (trials > 1) {
         const trialResults: Array<{
           result: WrappedResult;
+          failed: boolean;
           scores: Record<string, ScorerResult>;
         }> = [];
 
         for (let t = 0; t < trials; t++) {
           const result = await wrapTask(task, input, timeout);
-          if (result.error) {
+          const trialFailed = Boolean(result.error);
+          if (trialFailed) {
             trialResults.push({
               result,
+              failed: trialFailed,
               scores: failureScores(scorerNames, result.error),
             });
           } else {
@@ -290,15 +294,17 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
                 metadata: sr.metadata,
               };
             }
-            trialResults.push({ result, scores });
+            trialResults.push({ result, failed: trialFailed, scores });
           }
         }
 
-        const lastSuccessful = trialResults
-          .toReversed()
-          .find((t) => !t.result.error);
-        const baseResult =
-          lastSuccessful?.result ?? trialResults.at(-1)!.result;
+        const lastTrial = trialResults.at(-1);
+        if (lastTrial === undefined) {
+          throw new Error(`No trial ran for case ${index}`);
+        }
+        const lastSuccessful = trialResults.toReversed().find((t) => !t.failed);
+        const baseResult = (lastSuccessful ?? lastTrial).result;
+        failed = lastSuccessful === undefined;
         finalResult = {
           output: baseResult.output,
           latencyMs: Math.round(
@@ -323,13 +329,14 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
             trials;
           finalScores[sName] = {
             score: meanScore,
-            reason: trialResults.at(-1)!.scores[sName]?.reason,
-            metadata: trialResults.at(-1)!.scores[sName]?.metadata,
+            reason: lastTrial.scores[sName].reason,
+            metadata: lastTrial.scores[sName].metadata,
           };
         }
       } else {
         finalResult = await wrapTask(task, input, timeout);
-        if (finalResult.error) {
+        failed = Boolean(finalResult.error);
+        if (failed) {
           finalScores = failureScores(scorerNames, finalResult.error);
         } else {
           finalScores = {};
@@ -360,9 +367,7 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
         latency_ms: finalResult.latencyMs,
         tokens_in: finalResult.tokensIn,
         tokens_out: finalResult.tokensOut,
-        error: finalResult.error
-          ? serializeError(finalResult.error)
-          : undefined,
+        error: failed ? serializeError(finalResult.error) : undefined,
       };
       store.saveCases([caseData]);
 
@@ -385,7 +390,7 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
         tokensOut: finalResult.tokensOut,
       });
 
-      if (finalResult.error) {
+      if (failed) {
         emitter.emit('case:error', {
           runId,
           index,
@@ -410,11 +415,12 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
     }
   };
 
-  const batches = batchSize
-    ? Array.from({ length: Math.ceil(items.length / batchSize) }, (_, i) =>
-        items.slice(i * batchSize, (i + 1) * batchSize),
-      )
-    : [items];
+  const batches =
+    batchSize != null && batchSize !== 0 && !Number.isNaN(batchSize)
+      ? Array.from({ length: Math.ceil(items.length / batchSize) }, (_, i) =>
+          items.slice(i * batchSize, (i + 1) * batchSize),
+        )
+      : [items];
 
   try {
     for (const batch of batches) {
