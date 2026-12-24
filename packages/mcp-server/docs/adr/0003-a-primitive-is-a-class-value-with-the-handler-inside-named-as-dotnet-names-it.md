@@ -1,6 +1,6 @@
 # A primitive is a class value with the handler inside, named as .NET names it
 
-Status: proposed for review (#10096, 2026-12-24).
+Status: ruled by Ezz on 2026-12-24 in the paper review (#10096): the package @deepagents/mcp-server with the classes McpServerTool, McpServerPrompt, McpServerResource and McpServerPrimitives. The handler shape was shown in that review and not objected to.
 
 ## Context
 
@@ -73,4 +73,4 @@ No tool in the survey spreads the host's values over the SDK's context. The orig
 - A primitive needs no server, so a host exports it from its own file and tests that import it need no transport.
 - A host writes `new`, where most TypeScript helpers are a function call.
 - A handler that needs only the host's values still destructures them from the second argument: `(input, { context })`.
-- The first release has no resource templates. A host registers a template on the SDK's server itself. That template then has no access rule and no named call event (ADR 0006).
+- The first release has no resource templates. A host registers a template on the SDK's server itself. That template then has no access rule and no report to the observers (ADR 0006).

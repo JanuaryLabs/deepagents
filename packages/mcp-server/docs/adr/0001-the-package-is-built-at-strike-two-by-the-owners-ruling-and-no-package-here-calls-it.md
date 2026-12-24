@@ -1,6 +1,6 @@
 # The package is built at strike two by the owner's ruling and no package here calls it
 
-Status: proposed for review (#10096, 2026-12-24).
+Status: ruled by Ezz on 2026-12-24 (#10096): public, built now at strike two, token verification stays out, no consumer moves until the framework here is finished.
 
 ## Context
 
@@ -19,12 +19,12 @@ The two places that hold the whole framework are one lineage, so the count alone
 
 Three checks came first:
 
-| Checked                                   | Verdict                                                                                                                                                                                                   |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Our own packages                          | Gap. No package of zukhruf, deepagents, sdk-it or elt hosts an MCP server. `@deepagents/agent/mcp` is the client side.                                                                                    |
-| Node 26.15.0                              | Nothing. No built-in module exports a name with `mcp`, `jsonrpc` or `rpc`.                                                                                                                                |
-| npm, `@modelcontextprotocol/server` 2.6.0 | The base, not the layer. It serves, validates and traces, but it has no definition value, no typed request values, no rule that hides and refuses, and no event that tells a throw from a returned error. |
-| npm, everything else                      | No package is the layer. The README gives the reason for each one ([Why not an npm package](../../README.md#why-not-an-npm-package)).                                                                     |
+| Checked                                   | Verdict                                                                                                                                                                                                  |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Our own packages                          | Gap. No package of zukhruf, deepagents, sdk-it or elt hosts an MCP server. `@deepagents/agent/mcp` is the client side.                                                                                   |
+| Node 26.15.0                              | Nothing. No built-in module exports a name with `mcp`, `jsonrpc` or `rpc`.                                                                                                                               |
+| npm, `@modelcontextprotocol/server` 2.6.0 | The base, not the layer. It serves, validates and traces, but it has no definition value, no typed request values, no rule that hides and refuses, and nothing that tells a throw from a returned error. |
+| npm, everything else                      | No package is the layer. The README gives the reason for each one ([Why not an npm package](../../README.md#why-not-an-npm-package)).                                                                    |
 
 Popular servers write this layer by hand over the SDK:
 
@@ -53,7 +53,7 @@ The count says when to extract, never what shape the result takes. The design co
 ## Alternatives
 
 - Wait for a third place and mirror each fix in both copies. This is what the rule asks for. The owner ruled otherwise.
-- Use the SDK alone, with one plain function `(server, deps) => server.registerTool(…)` for each tool. This covers the definition and the request values. It leaves each server to write the rule and the call event again, and tmcp shows how the rule goes wrong: its hidden tools still run when they are called (probed on tmcp 1.20.1).
+- Use the SDK alone, with one plain function `(server, deps) => server.registerTool(…)` for each tool. This covers the definition and the request values. It leaves each server to write the rule and the report again, and tmcp shows how the rule goes wrong: its hidden tools still run when they are called (probed on tmcp 1.20.1).
 - Adopt xmcp or Effect. Both hide and refuse for all three kinds. xmcp needs its own compiler and file routing. Effect makes each handler an Effect program.
 - Put the package in zukhruf. That is the planned home of the OAuth part, at a third consumer. The owner asked for this part here.
 

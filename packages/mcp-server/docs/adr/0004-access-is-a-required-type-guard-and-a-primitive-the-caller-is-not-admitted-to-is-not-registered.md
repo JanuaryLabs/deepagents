@@ -1,6 +1,6 @@
 # Access is a required type guard and a primitive the caller is not admitted to is not registered
 
-Status: proposed for review (#10096, 2026-12-24).
+Status: ruled by Ezz on 2026-12-24 in the paper review (#10096): a required type guard, and no ranked audiences in the package.
 
 ## Context
 
@@ -31,9 +31,9 @@ The answer on the SDK's [issue 836](https://github.com/modelcontextprotocol/type
 - A rule that lets everyone in is written out: `(c: Ctx): c is Ctx => true`. There is no default.
 - `registerAll` runs each rule once and registers only what it admits. Hide and refuse are this one act. The caller gets the SDK's own "not found".
 - The rule is synchronous. The host finds out who the caller is before it calls `registerAll`. A plain boolean function and an async rule do not compile, so a promise can never count as "admitted".
-- A rule that throws is not caught. Over `createMcpHandler` the client gets HTTP 500 and `onerror` gets the same error object.
+- The package does not catch what a rule throws. Over `createMcpHandler` the client gets HTTP 500 and `onerror` gets the same error object.
 - The package has no ranked audiences (`everyone < staff < admin`). The host writes its own guards, and one guard can call another.
-- `scopeChallenge` stays the host's separate step for OAuth scopes. It needs the item to stay visible, so that the client can ask for the scope and try again. It passes through like any SDK field (ADR 0002).
+- `scopeChallenge` stays the host's separate step for OAuth scopes. It needs the item to stay visible, so that the client can ask for the scope and try again. It passes through like any SDK field (ADR 0002). Only the SDK's Streamable HTTP transport checks it: in memory, the handler ran although the challenge refused (probed on SDK 2.6.0). A host uses `access` for what must never run.
 
 Probed on SDK 2.6.0, over the in-memory transport and both eras of `createMcpHandler`: for a primitive that the caller is not admitted to, 30 of 30 answers and 3 of 3 handshakes were byte for byte those of a server where it never existed.
 

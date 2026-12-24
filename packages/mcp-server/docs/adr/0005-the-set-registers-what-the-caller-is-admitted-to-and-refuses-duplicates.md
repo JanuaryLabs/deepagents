@@ -1,10 +1,10 @@
-# The set registers once per server and refuses duplicates
+# The set registers what the caller is admitted to and refuses duplicates
 
-Status: proposed for review (#10096, 2026-12-24).
+Status: shown to Ezz in the paper review of 2026-12-24 (#10096) and not objected to; amended the same day when the call event changed.
 
 ## Context
 
-The primitives of ADR 0003 are values. Something has to put them on a server, run the access rule for one caller (ADR 0004) and report the calls (ADR 0006). With `createMcpHandler` this happens on each request, because each request has a new server.
+The primitives of ADR 0003 are values. Something has to put them on a server, run the access rule for one caller (ADR 0004) and report each handler run (ADR 0006). With `createMcpHandler` this happens on each request, because each request has a new server.
 
 | Tool                        | Shape                                                                 | Source                                                                                                                                                                             |
 | --------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -23,27 +23,20 @@ The majority gives plain lists to a server that the tool owns. Here the host own
 
 ## Decision
 
-- `new McpServerPrimitives([...], { calls? })` takes one list with all three kinds. The host builds it once, at module scope. It is a Registry (Fowler): one known object that holds the primitives. It registers them for each request.
+- `new McpServerPrimitives([...], { observe? })` takes one list with all three kinds. The host builds it once, at module scope. It is a Registry (Fowler): one known object that holds the primitives. It registers them for each request.
 - `registerAll(server, context)` is its one method. It puts on this server what this context is admitted to.
 - The set infers the host's context type from its primitives. A primitive with a smaller base context joins the set. A primitive whose base context does not fit, and a call of `registerAll` with the wrong context, do not compile (probed on SDK 2.6.0 with TypeScript 5.9.3 and 7.1.2).
-- The constructor throws `McpDuplicatePrimitiveError` for two primitives of one kind with the same name, and for two resources with the same URI. URIs are compared as the SDK compares them, by `new URL(uri).href`, so `UI://app/cards.html` equals `ui://app/cards.html`. A tool and a prompt may share a name. The prototype makes these checks with a plain `Error` (probed); the class comes with the code.
-- `registerAll` on a server that already had a `registerAll`, of this set or another one, throws `McpPrimitivesAlreadyRegisteredError`.
-- `registerAll` runs before `server.connect`. After it, the SDK throws "Cannot register capabilities after connecting to transport" (probed on SDK 2.6.0). The package adds no error of its own for this.
-
-Each error class has the house form: its own file, `extends Error`, a literal `name`, and no shared base class.
-
-### Why one set per server
-
-Each set with a channel installs its own middleware, and middleware sees every call on its server. With two sets on one server, each call gave two events: the right one, and one from the other set with no name (probed on SDK 2.6.0). A host would count each call twice.
-
-The guard itself is not proven. The prototype does not have it, and the README lists it under [Open](../../README.md#open) with its probe: a second `registerAll` on one server throws, and two servers in one process still work.
+- The constructor throws `McpDuplicatePrimitiveError` for two primitives of one kind with the same name, and for two resources with the same URI. URIs are compared as the SDK compares them, by `new URL(uri).href`, so `UI://app/cards.html` equals `ui://app/cards.html`. A tool and a prompt may share a name. The prototype makes these checks with a plain `Error` (probed); the class comes with the code. It has the house form: its own file, `extends Error` and a literal `name`.
+- The package does not count the sets on a server. Two sets with different names and URIs on one server work: both lists were whole, and each run was reported to its own set only (probed on SDK 2.6.0). A second `registerAll` that brings a tool or prompt name, or a resource URI, that the server already has throws the SDK's own error, such as "Tool a is already registered" or "Resource x://1 is already registered" (probed). The package adds none.
+- The SDK keys a resource by its URI, as raw text, and not by its name. So two sets on one server may repeat a resource name, and a URI that differs only in case, `UI://app/c` beside `ui://app/c`, is accepted across sets (both probed on SDK 2.6.0). Within one set the constructor refuses both.
+- `registerAll` runs before `server.connect`. After it, the SDK throws "Cannot register capabilities after connecting to transport" when the set holds a kind the server has not declared (probed on SDK 2.6.0). The package adds no error of its own for this.
 
 ## Alternatives
 
 - Three lists, one for each kind, as most tools have. The class of a primitive already says its kind, so the lists would repeat it, and a tool in the wrong list would need a check.
-- A plain function `registerAll(server, primitives, context)`. The duplicate check would run on each request, and the channel would travel with each call.
-- A `register(server, context)` method on each primitive, as the origin has. A host that calls it alone skips the duplicate check, the capabilities and the middleware. GitHub has such a method too, and hides it behind `RegisterAll`.
-- Let two sets share one server and merge their events. The sets would have to know each other. A host that wants two groups joins two arrays: `new McpServerPrimitives([...a, ...b])`.
+- A plain function `registerAll(server, primitives, context)`. The duplicate check would run on each request, and the observers would travel with each call.
+- A `register(server, context)` method on each primitive, as the origin has. A host that calls it alone skips the duplicate check, the capabilities and the observers. GitHub has such a method too, and hides it behind `RegisterAll`.
+- Refuse a second set on one server with an error of our own. A wrap around the handler reports to its own set only, so there is nothing to protect.
 - Keep the last of two duplicates. The tool that disappears is then found by a user.
 
 ## Consequences
@@ -51,5 +44,5 @@ The guard itself is not proven. The prototype does not have it, and the README l
 - A duplicate name fails when the host starts, not on the first request that meets it.
 - The duplicate check ignores the rule. Two tools with one name and rules that never admit the same caller are refused too.
 - The check covers the set only. An item that the host registers on the server by itself is outside it.
-- A plugin that wants to add tools gives its primitives to the host. It cannot register a set of its own on the host's server.
-- The guard needs a record of the servers that were used. It must not keep a server alive.
+- A plugin that wants to add tools gives its primitives to the host, which joins two arrays: `new McpServerPrimitives([...a, ...b])`. Or it registers a set of its own on the host's server. The duplicate check at startup covers one set, so a tool or prompt name, or a resource URI, that two sets share fails at the second `registerAll`, on a request.
+- On a server that is connected and already declares the set's kinds, the SDK accepts a late `registerAll` and sends `list_changed` notices, although the capability says `listChanged: false` (probed on SDK 2.6.0). The package does not refuse it.

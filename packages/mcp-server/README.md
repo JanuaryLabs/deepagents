@@ -1,8 +1,8 @@
 # @deepagents/mcp-server
 
-> **Design for review: no code yet.** This folder is the API on paper. It has no package.json and no tsconfig until each decision in [docs/adr](./docs/adr) has been ruled on.
+> **Design ruled on 2026-12-24 (#10096). No code yet.** This folder has no package.json and no tsconfig until the scaffold; the decisions are in [docs/adr](./docs/adr).
 
-Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each call. The package is a layer over the official SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk) 2.6.0, and adds four things the SDK lacks: a primitive as a value at module scope, typed request values in the handler, one access rule for all three kinds, and one event for each call.
+Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each handler run. The package is a layer over the official SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk) 2.6.0, and adds four things the SDK lacks: a primitive as a value at module scope, typed request values in the handler, one access rule for all three kinds, and one report for each handler run.
 
 The SDK keeps everything it already does: serving over HTTP (`createMcpHandler`), a server for each request, both protocol eras, input and output validation, MCP Apps, OpenTelemetry spans and skills. Your code calls the SDK for these directly.
 
@@ -10,14 +10,15 @@ A behavior stated here as a fact was probed on SDK 2.6.0 with a prototype of thi
 
 ## Scope
 
-| Now (first release)                                                                       | Later                                                                                                                               | Never                                                                                                   |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `McpServerTool`, `McpServerPrompt` (with `argsSchema`), `McpServerResource` (a fixed URI) | `McpServerResourceTemplate`: a URI template passes variables to its handler, so it needs its own handler shape and so its own class | Token verification and OAuth metadata: at a third consumer they go to a zukhruf package (#8603, #8604)  |
-| `access`: a required type guard on every primitive                                        | A ready subscriber that times calls with a clock                                                                                    | HTTP hosting: the SDK's `createMcpHandler` owns it                                                      |
-| `McpServerPrimitives` and `registerAll(server, context)`                                  | Routing an error the SDK caught to its own request, around `createMcpHandler`                                                       | Result helpers: the SDK writes the JSON text itself when a tool declares `outputSchema`                 |
-| The call event: `McpCall` on a `TracingChannel` the host creates                          |                                                                                                                                     | An error class, an error hook or masking for handler errors (proposed for the owner's ruling, ADR 0007) |
-| `McpDuplicatePrimitiveError`, `McpPrimitivesAlreadyRegisteredError`                       |                                                                                                                                     | Skill files as prompts: the SDK's `ext/skills` owns skills                                              |
-|                                                                                           |                                                                                                                                     | Ranked audiences (`everyone < staff < admin`): the host writes its own guards                           |
+| Now (first release)                                                                       | Later                                                                                                                               | Never                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `McpServerTool`, `McpServerPrompt` (with `argsSchema`), `McpServerResource` (a fixed URI) | `McpServerResourceTemplate`: a URI template passes variables to its handler, so it needs its own handler shape and so its own class | Token verification and OAuth metadata: at a third consumer they go to a zukhruf package (#8603, #8604)                                                          |
+| `access`: a required type guard on every primitive                                        | A `run` hook that lets an observer wrap the handler in its own context (nitro-mcp-toolkit has one)                                  | HTTP hosting: the SDK's `createMcpHandler` owns it                                                                                                              |
+| `McpServerPrimitives` and `registerAll(server, context)`                                  | A `cancelled` outcome                                                                                                               | Result helpers: the SDK writes the JSON text itself when a tool declares `outputSchema`                                                                         |
+| Observers: one report for each handler run                                                | Routing an error the SDK caught to its own request, around `createMcpHandler`                                                       | An error class, an error hook or masking for handler errors ([ADR 0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)) |
+| `McpDuplicatePrimitiveError`, `McpObserverFailedWarning`                                  |                                                                                                                                     | Protocol-level events and spans: the SDK's `openTelemetry` and request middleware own them                                                                      |
+|                                                                                           |                                                                                                                                     | Skill files as prompts: the SDK's `ext/skills` owns skills                                                                                                      |
+|                                                                                           |                                                                                                                                     | Ranked audiences (`everyone < staff < admin`): the host writes its own guards                                                                                   |
 
 ## Define a tool, a prompt and a resource
 
@@ -112,7 +113,7 @@ A primitive whose rule refuses the context is not registered on that request's s
 
 The rule is required, so a primitive for everyone says so. It is synchronous: find who the caller is before `registerAll`. A plain boolean function or an async function does not compile.
 
-`scopeChallenge` is a separate step for OAuth scopes. It keeps the tool in the list and answers a call with HTTP 403, so that the client can ask for the scope.
+`scopeChallenge` is a separate step for OAuth scopes. It keeps the tool in the list and answers a call with HTTP 403, so that the client can ask for the scope. Only the SDK's HTTP transport checks it: on another transport the handler runs. Use `access` for what must never run.
 
 ## Register for one request
 
@@ -152,7 +153,7 @@ Build the set once, at module scope. The SDK calls the factory for each request,
 
 `verifyToken` is your code. The package takes a caller that the host has already verified. With `responseMode: 'json'`, the SDK drops the notifications a handler sends during a call.
 
-A long-lived server registers once, before it connects:
+A long-lived server registers before it connects:
 
 ```ts
 const server = new McpServer({ name: 'support', version: '1.0.0' });
@@ -164,77 +165,107 @@ What the caller is admitted to is then fixed for the life of the connection.
 
 The server declares the capability of every kind the set holds, whoever the caller is, because a 2025-11-25 client keeps the capabilities of its handshake. A kind with nobody admitted answers its list with an empty list. `listChanged` is `false`, because each request has a new server and nothing sends that notice.
 
-## Report each call
+## Report each handler run
 
 ```ts
-import { tracingChannel } from 'node:diagnostics_channel';
-
-import { type McpCall, McpServerPrimitives } from '@deepagents/mcp-server';
+import { type McpObserver, McpServerPrimitives } from '@deepagents/mcp-server';
 
 import { logger } from './logger.ts';
 import { findTicket, openingHours, replyToTicket } from './primitives.ts';
 
-const calls = tracingChannel<McpCall, McpCall>('support:mcp');
-const startedAt = new WeakMap<McpCall, number>();
-calls.subscribe({
-  start: (call) => {
-    startedAt.set(call, performance.now());
-  },
-  asyncEnd: (call) => {
-    const { kind, name, outcome } = call;
-    const ms = performance.now() - (startedAt.get(call) ?? NaN);
-    logger.info({ kind, name, outcome, ms });
-  },
-});
+const logRun: McpObserver =
+  ({ kind, name }) =>
+  ({ outcome, durationMs }) => {
+    logger.info({ kind, name, outcome, durationMs });
+  };
 
 export const primitives = new McpServerPrimitives(
   [findTicket, replyToTicket, openingHours],
-  { calls },
+  { observe: { clock: globalThis, observers: [logRun] } },
 );
 ```
 
-The host creates the channel and names it. Every `tools/call`, `prompts/get` and `resources/read` gives one event, with the same `call` object at `start` and at `asyncEnd`. `outcome` is absent at `start` and set at `asyncEnd`:
+An observer is a function you give the set. The package calls it when a handler is about to run, and calls the function it returns when the handler has settled:
 
-| Outcome          | Meaning                                                                                                                    |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `ok`             | the handler returned and the SDK sent its result                                                                           |
-| `tool-error`     | the tool's handler returned `isError: true`                                                                                |
-| `error`          | the handler threw                                                                                                          |
-| `invalid-input`  | the SDK refused the arguments, and the handler never ran                                                                   |
-| `invalid-output` | the handler returned, and the SDK refused the result                                                                       |
-| `input-required` | the handler asked the user; on a 2026-07-28 client the use after the answer is a second event                              |
-| `not-found`      | no primitive of that name for this caller: it does not exist, or the caller is not admitted to it. The event has no `name` |
+| Outcome          | Meaning                                                                          |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `success`        | the handler returned                                                             |
+| `tool_error`     | a tool's handler returned `isError: true`                                        |
+| `input_required` | the handler asked the user; the run after the answer is reported as a second one |
+| `error`          | the handler threw; `error` is the thrown value                                   |
 
-The event never holds the input, the result, an error message, your context or the name a client sent for something that is not there. A resource's `name` is its registered name, never its URI. The channel's `error` event never fires: read `outcome` at `asyncEnd`.
+`durationMs` is the time of the handler alone, read from the clock you pass: `globalThis` in production, a fake clock in a test. An observer gets the registered name, and for a resource never its URI. It never gets the input, the result or your context.
 
-Give each call a store to add your own times to it:
+The thrown value is there for your log. The SDK itself keeps only its message:
 
 ```ts
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { tracingChannel } from 'node:diagnostics_channel';
-
-import type { McpCall } from '@deepagents/mcp-server';
+import type { McpObserver } from '@deepagents/mcp-server';
 
 import { logger } from './logger.ts';
 
-type CallTimes = { startedAt: number; databaseMs: number };
-export const callTimes = new AsyncLocalStorage<CallTimes>();
+export const logThrown: McpObserver =
+  ({ kind, name }) =>
+  (end) => {
+    if (end.outcome === 'error') {
+      logger.error({ kind, name, error: end.error });
+    }
+  };
+```
 
-const calls = tracingChannel<McpCall, CallTimes>('support:mcp');
-calls.start.bindStore(callTimes, () => ({
-  startedAt: performance.now(),
-  databaseMs: 0,
-}));
-calls.subscribe({
-  asyncEnd: ({ kind, name, outcome }) => {
-    logger.info({ kind, name, outcome, ...callTimes.getStore() });
-  },
+It is the same object that the SDK reads next, so do not change it: a new `message` on it is what the client gets. Nothing an observer returns or throws reaches the client.
+
+An observer that fails does not fail the call. When it throws, or the promise its end function returns rejects, the client still gets the handler's own result or error, and the other observers still get their start and their end. The package emits the failure as a Node process warning:
+
+```ts
+import { McpObserverFailedWarning } from '@deepagents/mcp-server';
+
+import { logger } from './logger.ts';
+
+process.on('warning', (warning) => {
+  if (warning instanceof McpObserverFailedWarning) {
+    logger.error({ operation: warning.detail, error: warning.cause });
+  }
 });
 ```
 
-The database code adds to `callTimes.getStore()` while a handler runs, and the subscriber reads the sum. This is a second handle on the channel `support:mcp`: Node's types fix the store type on the handle, so the handle given to `McpServerPrimitives` stays `tracingChannel<McpCall, McpCall>`.
+An observer sees what your handler did, not what the client got:
 
-Without `calls`, the package installs no middleware. With a channel that has no subscriber, a call costs about 0.5 µs more than on the bare SDK. With one subscriber it costs about 2.0 µs more at the median. The p95 was 9.3 µs more, and noisy: 3.2 to 11.2 µs over the 5 processes (in-memory transport, a tool that does nothing, Node 26.15.0).
+| Case                                                                      | The observer gets | The SDK's spans | The SDK's `use` for that method |
+| ------------------------------------------------------------------------- | ----------------- | --------------- | ------------------------------- |
+| a tool's input, refused by its schema                                     | nothing           | `tool_error`    | a result with `isError`         |
+| a prompt's arguments, refused by its schema                               | nothing           | code -32602     | throws -32602                   |
+| an unknown name, or one the caller is not admitted to                     | nothing           | code -32602     | throws -32602                   |
+| a tool's result, refused by its `outputSchema` after the handler returned | `success`         | `tool_error`    | a result with `isError`         |
+| a `scopeChallenge` that answers HTTP 403                                  | nothing           | nothing         | nothing                         |
+
+For all but the last case, the SDK has two seams of its own, which this package does not call. The HTTP 403 shows only in the response of `handler.fetch`.
+
+```ts
+import { McpServer } from '@modelcontextprotocol/server';
+
+import { logger } from './logger.ts';
+
+export const server = new McpServer(
+  { name: 'support', version: '1.0.0' },
+  { openTelemetry: true },
+);
+
+server.server.use('tools/call', async (request, ctx, next) => {
+  try {
+    const result = await next(request, ctx);
+    const failed = 'isError' in result && result.isError === true;
+    logger.info({ method: request.method, failed });
+    return result;
+  } catch (error) {
+    logger.error({ method: request.method, error });
+    throw error;
+  }
+});
+```
+
+`openTelemetry: true` writes spans, once your application registers an OpenTelemetry SDK. They record resource URIs and carry no server name. The SDK marks `use` experimental. Neither can tell a tool that threw from one that returned `isError`; an observer can.
+
+Without `observe`, a handler is wrapped only to pass it `{ context, mcp }`. A wrap with a listener measured about 0.25 µs over a bare call at the median (range 0.22 to 0.27 over 9 processes; Node 26.15.0, SDK 2.6.0, in-memory transport, a tool that does nothing). The listener only counted: the two clock reads and your own log write are not in that number ([ADR 0006](./docs/adr/0006-each-handler-run-is-reported-to-observers-the-host-gives-the-set.md)).
 
 ## Link a tool to an MCP App view
 
@@ -287,7 +318,7 @@ import type {
   StandardSchemaWithJSON,
   ToolResultFor,
 } from '@modelcontextprotocol/server';
-import type { TracingChannel } from 'node:diagnostics_channel';
+import type { Clock } from '@zukhruf/async';
 
 /** The access rule: a type guard over the host's request context. */
 export type McpAccess<Context, Admitted extends Context> = (
@@ -394,87 +425,92 @@ export class McpServerResource<
   );
 }
 
-/** One tool call, prompt get or resource read. `outcome` is absent at `start` and set before `asyncEnd`. */
-export type McpCall =
+/** One run of a handler. */
+export type McpOperation = {
+  kind: 'tool' | 'prompt' | 'resource';
+  name: string;
+};
+
+export type McpOperationEnd =
   | {
-      kind: 'tool';
-      name: string;
-      outcome?:
-        | 'ok'
-        | 'tool-error'
-        | 'error'
-        | 'invalid-input'
-        | 'invalid-output'
-        | 'input-required';
+      outcome: 'success' | 'tool_error' | 'input_required';
+      durationMs: number;
     }
-  | {
-      kind: 'prompt';
-      name: string;
-      outcome?:
-        'ok' | 'error' | 'invalid-input' | 'invalid-output' | 'input-required';
-    }
-  | {
-      kind: 'resource';
-      name: string;
-      outcome?: 'ok' | 'error' | 'invalid-output' | 'input-required';
-    }
-  // Not in the set for this caller. Only `not-found`, unless the host registered an item without the set.
-  | {
-      kind: 'tool' | 'prompt' | 'resource';
-      name?: never;
-      outcome?: 'not-found' | 'ok' | 'input-required';
-    };
+  | { outcome: 'error'; error: unknown; durationMs: number };
+
+/** Called when a handler is about to run; the function it returns is called when the handler has settled. */
+export type McpObserver = (
+  operation: McpOperation,
+) => (end: McpOperationEnd) => void;
 
 export class McpServerPrimitives<Context> {
   constructor(
     primitives: readonly McpServerPrimitive<Context>[],
-    options?: { calls?: TracingChannel<McpCall, McpCall> },
+    options?: {
+      observe?: {
+        clock: Pick<Clock, 'performance'>;
+        observers: readonly McpObserver[];
+      };
+    },
   );
-  /** Registers on this server what this context is admitted to. Call it once per server, before the server connects. */
+  /** Registers on this server what this context is admitted to. Call it before the server connects. */
   registerAll(server: McpServer, context: Context): void;
 }
 
 export class McpDuplicatePrimitiveError extends Error {}
-export class McpPrimitivesAlreadyRegisteredError extends Error {}
+
+/** An observer failed, and the call went on without it. The package emits it with `process.emitWarning`; `cause` is what the observer threw. */
+export class McpObserverFailedWarning extends Error {
+  readonly code: 'DEEPAGENTS_MCP_SERVER_OBSERVER_FAILED';
+  /** The kind and the name, such as `tool: find_ticket`. */
+  readonly detail: string;
+  constructor(failure: unknown, operation: McpOperation);
+}
 ```
 
 `admit` is a property and not a method, because TypeScript compares a method's parameters in both directions: as a method, a set declared with too small a context would compile.
 
-The SDK does not export its tool and prompt config types, so the package derives them from `registerTool` and `registerPrompt`. A field that a later SDK adds passes through when the SDK adds it to the overload the types are derived from. For tools and prompts that is the deprecated raw-shape overload, so each SDK bump needs a check. With the peer range `~2.6.0`, each SDK minor gets one.
+The SDK does not export its tool and prompt config types, so the package derives them from `registerTool` and `registerPrompt`. A field that a later SDK adds passes through when the SDK adds it to the overload the types are derived from. For tools and prompts that is the deprecated raw-shape overload, so each SDK bump in this repo needs a check.
 
 ## What each call does underneath
 
-| Call                                                                                        | Underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `new McpServerTool(config)`, `new McpServerPrompt(config)`, `new McpServerResource(config)` | Keeps the config. No I/O.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `new McpServerPrimitives(primitives, options)`                                              | Checks for duplicates: two primitives of one kind with one name, or two resources with one URI, compared as the SDK compares it (`new URL(uri).href`). A tool and a prompt may share a name. No I/O.                                                                                                                                                                                                                                                                                                                                                        |
-| `primitives.registerAll(server, context)`                                                   | Runs each rule once. For each kind in the set, declares the capability with `listChanged: false`, unless the host has declared it. Calls `registerTool`, `registerPrompt` or `registerResource` for each admitted primitive, with `description(context)` already resolved. For a kind with nobody admitted, registers one placeholder and removes it, because the SDK installs a kind's list handler only on a first registration. With `calls`, adds the SDK's request middleware `server.server.use` for `tools/call`, `prompts/get` or `resources/read`. |
-| a call, with `calls`                                                                        | The middleware traces the call with `tracePromise`, and the handler leaves a mark in an `AsyncLocalStorage` of the set: it returned, returned `isError`, or threw. The middleware reads the mark to name the outcome, and parses no result text. The traced promise resolves to nothing, because Node writes a traced promise's result and error on the event. Without a subscriber the middleware calls the SDK at once.                                                                                                                                   |
+| Call                                                                                        | Underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new McpServerTool(config)`, `new McpServerPrompt(config)`, `new McpServerResource(config)` | Keeps the config. No I/O.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `new McpServerPrimitives(primitives, options)`                                              | Checks for duplicates: two primitives of one kind with one name, or two resources with one URI, compared as the SDK compares it (`new URL(uri).href`). A tool and a prompt may share a name. No I/O.                                                                                                                                                                                                                                                                                                                            |
+| `primitives.registerAll(server, context)`                                                   | Runs each rule once. For each kind in the set, declares the capability with `listChanged: false`, unless the server already has it. Calls `registerTool`, `registerPrompt` or `registerResource` for each admitted primitive, with `description(context)` already resolved. For a kind with nobody admitted, registers one placeholder and removes it, because the SDK installs a kind's list handler only on a first registration. With `observe`, each handler it registers is wrapped.                                       |
+| a handler run, with `observe`                                                               | Calls each observer with the kind and the name, in the order of the list. Reads `clock.performance.now()`, runs the handler, reads the clock again, and calls each returned function with the outcome. Then it returns the handler's result, or throws what the handler threw. What an observer throws, or its end function's promise rejects with, goes to `process.emitWarning` as an `McpObserverFailedWarning`. `input_required` is read with the SDK's `isInputRequiredResult`. No SDK middleware, no `AsyncLocalStorage`. |
 
 ## Errors
 
-| Error                                                                              | When                                                                                                                                              | What the caller does                                               |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `McpDuplicatePrimitiveError`                                                       | `new McpServerPrimitives`: two primitives of one kind share a name, or two resources share a URI                                                  | rename one; it fails when the module loads, before any request     |
-| `McpPrimitivesAlreadyRegisteredError`                                              | `registerAll` on a server that already had a `registerAll`, of this set or another (not probed, see [Open](#open))                                | build one set of all primitives, and a new server for each request |
-| your rule's own error                                                              | a rule throws in `registerAll`; the package does not catch it. Over `createMcpHandler` the client gets HTTP 500 and `onerror` gets the same error | fix the rule: it returns `false` for a caller it refuses           |
-| the SDK's `SdkError`, "Cannot register capabilities after connecting to transport" | `registerAll` after `server.connect`                                                                                                              | register first, then connect                                       |
+| Error                                                                              | When                                                                                                                                                                                                                | What the caller does                                                                                            |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `McpDuplicatePrimitiveError`                                                       | `new McpServerPrimitives`: two primitives of one kind share a name, or two resources share a URI                                                                                                                    | rename one; it fails when the module loads, before any request                                                  |
+| the SDK's `Error`, "Tool find_ticket is already registered"                        | `registerAll` on a server that already has a tool or prompt of that name, or a resource of that URI ("Resource x://1 is already registered"), from this set, another set or the host. The package does not catch it | build a new server for each request; give two sets different tool and prompt names, and different resource URIs |
+| your rule's own error                                                              | a rule throws in `registerAll`; the package does not catch it. Over `createMcpHandler` the client gets HTTP 500 and `onerror` gets the same error                                                                   | fix the rule: it returns `false` for a caller it refuses                                                        |
+| the SDK's `SdkError`, "Cannot register capabilities after connecting to transport" | `registerAll` after `server.connect`, when the set holds a kind the server has not declared                                                                                                                         | register first, then connect                                                                                    |
+| `McpObserverFailedWarning`, a process warning and never thrown                     | an observer throws, or the promise its end function returns rejects. One warning for each failure; the call goes on unchanged                                                                                       | listen with `process.on('warning', …)` and fix the observer; without a listener Node prints it to stderr        |
 
-An error a handler throws is not the package's. Its message reaches the client word for word, as the SDK sends it: in the tool result with `isError`, or in the JSON-RPC error of a prompt or a resource. Catch what the client must not read. The Go SDK does the same; the C# SDK, Effect and langfuse mask the message ([ADR 0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)).
+An error a handler throws is not the package's. Its message reaches the client word for word, as the SDK sends it: in the tool result with `isError`, or in the JSON-RPC error of a prompt or a resource. The exception is a tool that throws the SDK's `ProtocolError` with the code `UrlElicitationRequired` or, on 2026-07-28, `MissingRequiredClientCapability`: it stays a JSON-RPC error, and on 2026-07-28 the SDK writes its own text for the first. Catch what the client must not read. An observer gets the thrown value for your log. Nothing it returns or throws reaches the client; only a change to the thrown error object does, so do not change it. The Go SDK does the same; the C# SDK, Effect and langfuse mask the message ([ADR 0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)).
 
 ## What the package does not do
 
-- **It does not see a call the SDK refuses before the middleware.** A `scopeChallenge` 403, a rule that throws and a server factory that throws give no event.
-- **It does not name what it did not register.** An item registered on the server without the set gives an event with no `name`: `ok` when the item answers, and `not-found` when it fails. Register every item through the set.
-- **It does not guard a subscriber.** A subscriber that throws ends the process, as Node does for every `diagnostics_channel`.
+- **It does not see a call the SDK answers without the handler.** Refused input, an unknown name, a name the caller is not admitted to and a `scopeChallenge` 403 give no report. The SDK's own seams show all but the 403 ([Report each handler run](#report-each-handler-run)).
+- **It does not check what the SDK did with a result.** A result the SDK refuses after the handler returned reads `success`. So does a malformed prompt or resource result, which the SDK sends unchecked. A handler that asks for input from a client without that capability reads `input_required`, and the client gets an error.
+- **It does not see what it did not register.** An item registered on the server without the set gives no report. Register every item through the set.
+- **It does not protect the thrown error from an observer.** An observer gets the object that the SDK reads next, not a copy. One that changes its `message` changes what the client reads.
+- **It does not log a failing observer.** It has no logger and writes nothing to the console. It emits an `McpObserverFailedWarning`, which Node prints to stderr unless the process runs with `--no-warnings`.
+- **It does not wait for an observer.** When an end function returns a promise, the client has its answer first. A rejection is still caught and becomes the same warning.
+- **It does not know that a client cancelled.** The report says what the handler did: a handler that rejects when `mcp.mcpReq.signal` aborts reads `error`.
+- **It does not refuse a late `registerAll`.** On a connected server that already declares the set's kinds, the SDK accepts it and sends `list_changed` notices, although the capability says `listChanged: false`. Register before you connect.
 - **It does not set list cache hints.** The SDK's default (`ttlMs: 0`, `cacheScope: 'private'`) is safe for a list that differs by caller. With a positive `ttlMs`, even a private list outlived a change of token.
 - **It does not hide that completions exist.** The server declares the `completions` capability only when an admitted prompt has a completer, so that capability differs by caller.
-- **It does not split every outcome.** A handler that asks for input from a client without that capability reads `invalid-output`. A read of an invalid URI reads `not-found`. A malformed prompt or resource result reads `ok`, because the SDK sends it unchecked.
 
 ## Dependencies
 
-- Peer: `@modelcontextprotocol/server` `~2.6.0`, so 2.6.x only. The host builds the `McpServer` and passes it in, and two copies of the SDK would be two `McpServer` types. The range is proposed for the owner's ruling, because a host sees it. The call event needs the SDK's `use`, which the SDK marks "Experimental: may change in a minor release while the extensions SEPs settle". A host that moves to a new SDK minor then sees npm's peer conflict at install, before a `registerAll` that throws or events that stop. npm 12.2.3 reports it as a warning and still installs. The cost: each SDK minor needs a release of this package, after its tests pass on that minor ([ADR 0006](./docs/adr/0006-calls-are-traced-on-a-tracingchannel-the-host-creates-from-the-sdks-request-middleware.md)).
-- Runtime: nothing else. `node:async_hooks` and `node:diagnostics_channel` are built in. The package has no zod, clock, environment variable or console output.
+- Peer: `@modelcontextprotocol/server` `^2.6.0`. The host builds the `McpServer` and passes it in, and two copies of the SDK would be two `McpServer` types. The package calls no API that the SDK marks experimental.
+- Runtime: `@zukhruf/async` (`Clock`, the type of `observe.clock`; [ADR 0002](./docs/adr/0002-the-package-is-a-layer-over-modelcontextprotocol-server-and-passes-the-sdks-registration-config-through.md)). It is a type only, and a dependency because the package's published types name it.
+- The package has no zod, environment variable or console output (a failing observer is a Node process warning), and no clock of its own: it reads the one you pass with `observe`.
 - The direction rule: the package has the Nx tag `scope:gap` and never imports an agent engine. `@deepagents/agent/mcp` is the other side, the client.
 
 ## Decisions
@@ -485,34 +521,35 @@ An error a handler throws is not the package's. Its message reaches the client w
 | [0002](./docs/adr/0002-the-package-is-a-layer-over-modelcontextprotocol-server-and-passes-the-sdks-registration-config-through.md) | [the package is a layer over @modelcontextprotocol/server and passes the SDK's registration config through](./docs/adr/0002-the-package-is-a-layer-over-modelcontextprotocol-server-and-passes-the-sdks-registration-config-through.md) |
 | [0003](./docs/adr/0003-a-primitive-is-a-class-value-with-the-handler-inside-named-as-dotnet-names-it.md)                           | [a primitive is a class value with the handler inside, named as .NET names it](./docs/adr/0003-a-primitive-is-a-class-value-with-the-handler-inside-named-as-dotnet-names-it.md)                                                        |
 | [0004](./docs/adr/0004-access-is-a-required-type-guard-and-a-primitive-the-caller-is-not-admitted-to-is-not-registered.md)         | [access is a required type guard and a primitive the caller is not admitted to is not registered](./docs/adr/0004-access-is-a-required-type-guard-and-a-primitive-the-caller-is-not-admitted-to-is-not-registered.md)                   |
-| [0005](./docs/adr/0005-the-set-registers-once-per-server-and-refuses-duplicates.md)                                                | [the set registers once per server and refuses duplicates](./docs/adr/0005-the-set-registers-once-per-server-and-refuses-duplicates.md)                                                                                                 |
-| [0006](./docs/adr/0006-calls-are-traced-on-a-tracingchannel-the-host-creates-from-the-sdks-request-middleware.md)                  | [calls are traced on a TracingChannel the host creates, from the SDK's request middleware](./docs/adr/0006-calls-are-traced-on-a-tracingchannel-the-host-creates-from-the-sdks-request-middleware.md)                                   |
+| [0005](./docs/adr/0005-the-set-registers-what-the-caller-is-admitted-to-and-refuses-duplicates.md)                                 | [the set registers what the caller is admitted to and refuses duplicates](./docs/adr/0005-the-set-registers-what-the-caller-is-admitted-to-and-refuses-duplicates.md)                                                                   |
+| [0006](./docs/adr/0006-each-handler-run-is-reported-to-observers-the-host-gives-the-set.md)                                        | [each handler run is reported to observers the host gives the set](./docs/adr/0006-each-handler-run-is-reported-to-observers-the-host-gives-the-set.md)                                                                                 |
 | [0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)                                      | [the package adds no error class, hook or masking for handler errors](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)                                                                            |
 
 ## Open
 
-| Question                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | The probe that settles it                                                                                                 | Result  |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------- |
-| Does the design hold over stdio? The in-memory transport stood for a long-lived connection.                                                                                                                                                                                                                                                                                                                                                                                                                                      | Run the outcome cases of every kind over the SDK's `StdioServerTransport`.                                                | not run |
-| Does one set per server hold? The prototype has no guard: two sets on one server each saw every call, and each call gave a second event with no name.                                                                                                                                                                                                                                                                                                                                                                            | A second `registerAll` on one server throws `McpPrimitivesAlreadyRegisteredError`; two servers in one process still work. | not run |
-| Does `server.server.use` stay? SDK 2.6.0 marks it "Experimental: may change in a minor release while the extensions SEPs settle". So the proposed peer range is `~2.6.0`, for the owner's ruling, and each SDK minor needs a release of this package. [Pull request 3427](https://github.com/modelcontextprotocol/typescript-sdk/pull/3427), open on 2026-12-24, adds `useIncoming` and deprecates `use`, which keeps working there. One internal function holds the call to it, so a rename is a one-line change and a release. | `gh pr view 3427 -R modelcontextprotocol/typescript-sdk`: whether it merges, and in which release.                        | not run |
-| What do Claude's clients do with a list that has a positive `ttlMs`?                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Read the request log of a test server with a 60 s hint.                                                                   | not run |
-| Does `tool-error` stay with tools? The SDK's types let a prompt or resource handler return an extra `isError`, and the prototype reported it as `tool-error`, which `McpCall` does not have for those kinds.                                                                                                                                                                                                                                                                                                                     | In the built package, a prompt and a resource whose handler returns `isError: true` report `ok`.                          | not run |
+| Question                                                                                                | The probe that settles it                                                                                                                                                                                                                                              | Result                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does the design hold over stdio? The in-memory transport stood for a long-lived connection.             | Run the outcome cases of every kind over the SDK's `StdioServerTransport`.                                                                                                                                                                                             | not run                                                                                                                                                                                                                                                    |
+| Do two sets on one server stay apart in the built package?                                              | Two sets with different names and URIs on one server: both lists are whole, and each run is reported to its own set's observers only. A second `registerAll` with a tool or prompt name, or a resource URI, that the server has throws the SDK's "already registered". | holds on the prototype; built package not run                                                                                                                                                                                                              |
+| Does a failing observer stay contained in the built package?                                            | Between two other observers: one that throws at the start, one that throws at the end, and one whose end function returns a promise that rejects, with a tool, a prompt and a resource.                                                                                | holds on the prototype, in memory and on both eras over HTTP: the client gets the bytes it gets without the failing observer, the two others get one start and one end each, one warning is emitted and the process goes on. Built package not run         |
+| What does a call do when an observer throws a value with no string form, such as `Object.create(null)`? | Throw it at the start and in the end function.                                                                                                                                                                                                                         | does not hold on the prototype: building the warning's message with `String()` throws. At the start, the client gets that error; in the end function, the client has its answer and the Node process ends. The build must make the message without a throw |
+| What does the whole package add to a call?                                                              | Time a call with `observe`, both clock reads and one observer, against the same tool on the bare SDK; also a prompt, a resource and HTTP.                                                                                                                              | not run: only a wrap whose listener counted was timed, without the clock reads and before failures were contained                                                                                                                                          |
+| What do Claude's clients do with a list that has a positive `ttlMs`?                                    | Read the request log of a test server with a 60 s hint.                                                                                                                                                                                                                | not run                                                                                                                                                                                                                                                    |
 
 ## The same concepts in other systems
 
-| System            | Their word                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Ours                                                                           |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| C# SDK            | [`McpServerTool`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol.Core/Server/McpServerTool.cs#L185), [`McpServerPrompt`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol.Core/Server/McpServerPrompt.cs#L176), [`McpServerResource`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol.Core/Server/McpServerResource.cs#L211); [`WithTools`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol/McpServerBuilderExtensions.cs#L108); [`[Authorize]`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol.AspNetCore/AuthorizationFilterSetup.cs#L96) with `AddAuthorizationFilters`; [request filters](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/docs/concepts/filters.md#L411) | the three classes, same names; `McpServerPrimitives`; `access`; `calls`        |
-| Go SDK (official) | [`AddTool`](https://github.com/modelcontextprotocol/go-sdk/blob/efaaa89e081427590ed1b6bb085666495a83c148/mcp/server.go#L631); [`getServer func(*http.Request)`](https://github.com/modelcontextprotocol/go-sdk/blob/efaaa89e081427590ed1b6bb085666495a83c148/mcp/streamable.go#L288); [`AddReceivingMiddleware`](https://github.com/modelcontextprotocol/go-sdk/blob/efaaa89e081427590ed1b6bb085666495a83c148/mcp/server.go#L2149)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `McpServerTool`; the factory of `createMcpHandler` with `registerAll`; `calls` |
-| mcp-go            | [`ServerTool`](https://github.com/mark3labs/mcp-go/blob/47bf7a57871699750e84531d1e30dc5074693fbe/server/server.go#L110); [`AddTools`](https://github.com/mark3labs/mcp-go/blob/47bf7a57871699750e84531d1e30dc5074693fbe/server/server.go#L1174); [`WithToolFilter`](https://github.com/mark3labs/mcp-go/blob/47bf7a57871699750e84531d1e30dc5074693fbe/server/server.go#L96); [`Hooks`](https://github.com/mark3labs/mcp-go/blob/47bf7a57871699750e84531d1e30dc5074693fbe/server/hooks.go#L29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `McpServerTool`; `registerAll`; `access`; `calls`                              |
-| GitHub MCP server | [`Inventory.RegisterAll(ctx, server, deps)`](https://github.com/github/github-mcp-server/blob/abadc771cdadacb4de16dc59dd8faf748ee82ab6/pkg/inventory/registry.go#L341)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `McpServerPrimitives.registerAll(server, context)`                             |
-| nitro-mcp-toolkit | [`defineMcpTool`](https://github.com/nuxt-modules/mcp-toolkit/blob/3b42aad3a795b911f16c7069163c3151b0c64974/packages/nitro-mcp-toolkit/src/runtime/tool.ts#L173); [observers](https://github.com/nuxt-modules/mcp-toolkit/blob/3b42aad3a795b911f16c7069163c3151b0c64974/packages/nitro-mcp-toolkit/src/runtime/observe.ts#L277)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `McpServerTool`; `calls`                                                       |
-| tmcp              | [`defineTool(options, execute)`](https://github.com/paoloricciuti/tmcp/blob/44fe3378beb448191baf45d22082efc5d282f16a/packages/tmcp/src/tool.js#L1), with `enabled`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `McpServerTool`; `access`, which also refuses the call                         |
-| xmcp              | [`authorize(ctx, component, operation)`](https://github.com/basementstudio/xmcp/blob/8dda944f7a93bdca9c266534f8b0231effa5e3d9/packages/xmcp/src/types/mcp-middleware.ts#L138), one predicate for the app                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `access`, one rule on each primitive                                           |
-| Effect            | [`Tool.make`](https://github.com/Effect-TS/effect/blob/dae59779ac627a6c5ba76f1f6e9a5977d52aa2ac/packages/effect/src/ai/Tool.ts#L1583); [`McpServer.visibility`](https://github.com/Effect-TS/effect/blob/dae59779ac627a6c5ba76f1f6e9a5977d52aa2ac/packages/effect/src/ai/McpServer.ts#L631)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `McpServerTool`, with the handler inside; `access`                             |
-| tRPC              | [`initTRPC.context<T>()`](https://github.com/trpc/trpc/blob/cc244082da130563811707d8d3bd0bbfef1c99dd/packages/server/src/unstable-core-do-not-import/initTRPC.ts#L141), the context typed once; [middleware that narrows it](https://trpc.io/docs/server/authorization)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the request context; the admitted context of `access`                          |
-| AI SDK            | [`tool()`](https://github.com/vercel/ai/blob/d772fe3868e9822eab3fe91aacef2b34a050f0d4/packages/provider-utils/src/types/tool.ts#L380); [`options.context`](https://github.com/vercel/ai/blob/d772fe3868e9822eab3fe91aacef2b34a050f0d4/packages/provider-utils/src/types/tool-execute-function.ts#L38)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `McpServerTool`; `context` in the handler's second argument                    |
+| System            | Their word                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Ours                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| C# SDK            | [`McpServerTool`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol.Core/Server/McpServerTool.cs#L185), [`McpServerPrompt`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol.Core/Server/McpServerPrompt.cs#L176), [`McpServerResource`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol.Core/Server/McpServerResource.cs#L211); [`WithTools`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol/McpServerBuilderExtensions.cs#L108); [`[Authorize]`](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/src/ModelContextProtocol.AspNetCore/AuthorizationFilterSetup.cs#L96) with `AddAuthorizationFilters`; [request filters](https://github.com/modelcontextprotocol/csharp-sdk/blob/0dd2cf46329d74658ba3e14291c40d389f6ff5a3/docs/concepts/filters.md#L411) | the three classes, same names; `McpServerPrimitives`; `access`; `observe`                     |
+| Go SDK (official) | [`AddTool`](https://github.com/modelcontextprotocol/go-sdk/blob/efaaa89e081427590ed1b6bb085666495a83c148/mcp/server.go#L631); [`getServer func(*http.Request)`](https://github.com/modelcontextprotocol/go-sdk/blob/efaaa89e081427590ed1b6bb085666495a83c148/mcp/streamable.go#L288); [`AddReceivingMiddleware`](https://github.com/modelcontextprotocol/go-sdk/blob/efaaa89e081427590ed1b6bb085666495a83c148/mcp/server.go#L2149)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `McpServerTool`; the factory of `createMcpHandler` with `registerAll`; `observe`              |
+| mcp-go            | [`ServerTool`](https://github.com/mark3labs/mcp-go/blob/47bf7a57871699750e84531d1e30dc5074693fbe/server/server.go#L110); [`AddTools`](https://github.com/mark3labs/mcp-go/blob/47bf7a57871699750e84531d1e30dc5074693fbe/server/server.go#L1174); [`WithToolFilter`](https://github.com/mark3labs/mcp-go/blob/47bf7a57871699750e84531d1e30dc5074693fbe/server/server.go#L96); [`Hooks`](https://github.com/mark3labs/mcp-go/blob/47bf7a57871699750e84531d1e30dc5074693fbe/server/hooks.go#L29)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `McpServerTool`; `registerAll`; `access`; `observe`                                           |
+| GitHub MCP server | [`Inventory.RegisterAll(ctx, server, deps)`](https://github.com/github/github-mcp-server/blob/abadc771cdadacb4de16dc59dd8faf748ee82ab6/pkg/inventory/registry.go#L341); [the outcomes](https://github.com/github/github-mcp-server/blob/abadc771cdadacb4de16dc59dd8faf748ee82ab6/pkg/github/tool_call_logging.go#L38) `success`, `tool_error`, `error`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `McpServerPrimitives.registerAll(server, context)`; the same three words                      |
+| nitro-mcp-toolkit | [`defineMcpTool`](https://github.com/nuxt-modules/mcp-toolkit/blob/3b42aad3a795b911f16c7069163c3151b0c64974/packages/nitro-mcp-toolkit/src/runtime/tool.ts#L173); [an observer](https://github.com/nuxt-modules/mcp-toolkit/blob/3b42aad3a795b911f16c7069163c3151b0c64974/packages/nitro-mcp-toolkit/src/runtime/observe.ts#L127), `operation(info) => ({ end, run })`, in the server's `observers`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `McpServerTool`; `McpObserver`, which returns the end function itself, in `observe.observers` |
+| tmcp              | [`defineTool(options, execute)`](https://github.com/paoloricciuti/tmcp/blob/44fe3378beb448191baf45d22082efc5d282f16a/packages/tmcp/src/tool.js#L1), with `enabled`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `McpServerTool`; `access`, which also refuses the call                                        |
+| xmcp              | [`authorize(ctx, component, operation)`](https://github.com/basementstudio/xmcp/blob/8dda944f7a93bdca9c266534f8b0231effa5e3d9/packages/xmcp/src/types/mcp-middleware.ts#L138), one predicate for the app                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `access`, one rule on each primitive                                                          |
+| Effect            | [`Tool.make`](https://github.com/Effect-TS/effect/blob/dae59779ac627a6c5ba76f1f6e9a5977d52aa2ac/packages/effect/src/ai/Tool.ts#L1583); [`McpServer.visibility`](https://github.com/Effect-TS/effect/blob/dae59779ac627a6c5ba76f1f6e9a5977d52aa2ac/packages/effect/src/ai/McpServer.ts#L631)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `McpServerTool`, with the handler inside; `access`                                            |
+| tRPC              | [`initTRPC.context<T>()`](https://github.com/trpc/trpc/blob/cc244082da130563811707d8d3bd0bbfef1c99dd/packages/server/src/unstable-core-do-not-import/initTRPC.ts#L141), the context typed once; [middleware that narrows it](https://trpc.io/docs/server/authorization)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the request context; the admitted context of `access`                                         |
+| AI SDK            | [`tool()`](https://github.com/vercel/ai/blob/d772fe3868e9822eab3fe91aacef2b34a050f0d4/packages/provider-utils/src/types/tool.ts#L380); [`options.context`](https://github.com/vercel/ai/blob/d772fe3868e9822eab3fe91aacef2b34a050f0d4/packages/provider-utils/src/types/tool-execute-function.ts#L38)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `McpServerTool`; `context` in the handler's second argument                                   |
 
 ## Why not an npm package
 
@@ -528,7 +565,7 @@ An error a handler throws is not the package's. Its message reaches the client w
 | `mcp-use` 2.14.0                     | It owns the Hono app and brings a CLI and an inspector. Access is middleware written by hand, for the list and the call apart.                                   |
 | `@mastra/mcp` 2.13.2                 | It needs `@mastra/core`, and its access check covers tools.                                                                                                      |
 | `@rekog/mcp-nest` 2.4.0              | NestJS only.                                                                                                                                                     |
-| `agents` 0.38.1 (Cloudflare)         | Its `createMcpHandler` is the SDK's factory with a Worker signature: no definition value, no access rule, no call event.                                         |
+| `agents` 0.38.1 (Cloudflare)         | Its `createMcpHandler` is the SDK's factory with a Worker signature: no definition value, no access rule, no report of a handler run.                            |
 | `@cyanheads/mcp-ts-core` 0.13.27     | It takes over the process, logging and storage.                                                                                                                  |
 | `nitro-mcp-toolkit` 0.5.0            | Its handlers take an H3 event, and it depends on `h3` (read, not run).                                                                                           |
 | Node                                 | It has nothing: a search of the built-in modules' exports on Node 26.15.0 found no MCP or JSON-RPC.                                                              |
@@ -537,6 +574,6 @@ An error a handler throws is not the package's. Its message reaches the client w
 
 No consumer yet: the owner ruled on 2026-12-24 that no consumer moves until the framework here is finished.
 
-| Consumer                                                                  | Uses                                                        |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| planned, on the owner's word: the origin, an MCP server in a private repo | the three classes, `access`, `McpServerPrimitives`, `calls` |
+| Consumer                                                                  | Uses                                                          |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| planned, on the owner's word: the origin, an MCP server in a private repo | the three classes, `access`, `McpServerPrimitives`, `observe` |

@@ -1,6 +1,6 @@
 # The package is a layer over `@modelcontextprotocol/server` and passes the SDK's registration config through
 
-Status: proposed for review (#10096, 2026-12-24).
+Status: ruled by Ezz on 2026-12-24 in the paper review (#10096): a layer over the SDK whose registration config passes through, with title, annotations and outputSchema optional as in the SDK.
 
 ## Context
 
@@ -24,21 +24,23 @@ The TypeScript SDK has no definition value on its main branch. [Issue 3271](http
 
 ## Decision
 
-- `@modelcontextprotocol/server` is a peer dependency and the only runtime dependency. The proposed range is `~2.6.0` (2.6.x only), for the owner's ruling: the call event uses a method that the SDK marks "Experimental: may change in a minor release while the extensions SEPs settle" (ADR 0006). The host builds the `McpServer` and passes it in. Two copies of the SDK would be two `McpServer` types.
+- `@modelcontextprotocol/server` is a peer dependency with the range `^2.6.0`. The host builds the `McpServer` and passes it in. Two copies of the SDK would be two `McpServer` types. The package calls no API that the SDK marks experimental, so a caret range is enough.
+- `@zukhruf/async` is the one dependency, for a type: `Pick<Clock, 'performance'>`, the clock of `observe` (ADR 0006). It is a dependency and not a dev dependency, because the package's published types name it. `@deepagents/providers` takes its clock the same way (`packages/providers/docs/adr/0002-providers-takes-its-clock-from-zukhruf-async.md`).
 - The config of each class is the SDK's own registration config, taken from the SDK's types: `Parameters<McpServer['registerTool']>[1]`, `Parameters<McpServer['registerPrompt']>[1]` and `Parameters<McpServer['registerResource']>[2]`. The SDK does not export the first two under a name.
 - The layer types only what it changes or adds: `name`, `uri`, `access`, `handler`, the schemas (so that they type the handler) and `description` (text, or a function of the admitted context).
+- `title`, `annotations` and `outputSchema` are optional, as in the SDK.
 - Every other field passes through and is not named here. Probed on SDK 2.6.0: `icons`, `_meta`, `scopeChallenge` and `cacheHint` are accepted where the SDK has them for that kind, and a misspelled field does not compile.
 - Schemas are the SDK's `StandardSchemaWithJSON`. The package does not depend on zod.
 
 What stays the SDK's:
 
-| Job                                        | Owner                                          |
-| ------------------------------------------ | ---------------------------------------------- |
-| HTTP serving, for both protocol eras       | `createMcpHandler`                             |
-| Checking input and output against a schema | `registerTool`, `registerPrompt`               |
-| The JSON text beside `structuredContent`   | the SDK, when the tool declares `outputSchema` |
-| Spans                                      | the SDK's `openTelemetry` option               |
-| Skills                                     | the SDK's `ext/skills`                         |
+| Job                                        | Owner                                                             |
+| ------------------------------------------ | ----------------------------------------------------------------- |
+| HTTP serving, for both protocol eras       | `createMcpHandler`                                                |
+| Checking input and output against a schema | `registerTool`, `registerPrompt`                                  |
+| The JSON text beside `structuredContent`   | the SDK, when the tool declares `outputSchema`                    |
+| Protocol-level events and spans            | the SDK's request middleware `use` and its `openTelemetry` option |
+| Skills                                     | the SDK's `ext/skills`                                            |
 
 ### No result helpers
 
@@ -60,13 +62,16 @@ With both keys, `tools/list` is byte for byte the answer that `registerAppTool` 
 - Write the protocol ourselves, as tmcp does. The SDK already owns it, for both eras.
 - Make the SDK a plain dependency. The host needs the SDK for its own `McpServer`, so two versions could be installed.
 - Register through the SDK's `ServerExtension`, its one value that can be mounted. It is experimental, needs an `id` with a prefix, and shows that `id` to each client as a protocol extension.
+- Require `title`, `annotations` and `outputSchema` on a tool, as the origin did. The SDK does not, and a tool that has no structured result has no output schema.
+- Declare a clock type of our own. `@zukhruf/async` already holds it, and our own packages come first.
 - Ship `toolResult` and `toolError`. Five places hold such helpers, but the SDK now does the work of the first, and the second is an object literal.
 
 ## Consequences
 
-- A field that a later SDK adds passes through when the SDK adds it to the overload the types are derived from. `Parameters<…>` reads the last overload of a method, and for tools and prompts that is the deprecated raw-shape one. It carries the same fields today. A field that the SDK adds only to the current overload does not compile here until this package changes, so each SDK bump needs a check. With the range `~2.6.0`, each SDK minor gets one.
+- A field that a later SDK adds passes through when the SDK adds it to the overload the types are derived from. `Parameters<…>` reads the last overload of a method, and for tools and prompts that is the deprecated raw-shape one. It carries the same fields today. A field that the SDK adds only to the current overload does not compile here until this package changes, so each SDK bump needs a check.
 - A field that the SDK removes stops compiling in the host, which is where the fix belongs.
-- Each SDK minor needs a release of this package, after its tests pass on that minor. Until then npm reports a peer conflict for that SDK. An SDK major is a major of this package.
+- With the caret range a host can install an SDK minor before this repo has tested it. Two things here rest on how SDK 2.6.0 works: the overload above, and the placeholder of ADR 0004. The package's tests must hold both, and run on each SDK minor when this repo takes it.
+- An SDK major is a major of this package.
 - The prototype needs eight type assertions, all where a generic schema meets the SDK's overloads.
 - A host that shows an MCP App writes one key that ext-apps marks deprecated, until its clients read the other one.
 - Resource templates do not come through this path. They need their own class (ADR 0003).
