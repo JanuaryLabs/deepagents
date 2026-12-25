@@ -61,7 +61,6 @@ async function openPostgresStorage(
 }
 
 const testbed = new DockerTestbed({ environment: process.env });
-const defaults = await testbed.defaults();
 const testPostgres = new Postgres({ environment: process.env });
 
 /** The idle wakes' queue, named after the storages' default turn queue. */
@@ -123,9 +122,16 @@ const storages = [
   ): Promise<{ storage: AgentStorage; boss: PgBoss }>;
 }[];
 
-/** A chat environment of its own namespace, as one worker process builds it. */
-function chatEnvironment(namespace: string) {
-  return new DockerSandboxEnvironment({ namespace, container: defaults });
+/**
+ * A chat environment of its own namespace, as one worker process builds it.
+ * Each test awaits the engine itself: a rejection while the file loads would
+ * end its process with no test reported.
+ */
+async function chatEnvironment(namespace: string) {
+  return new DockerSandboxEnvironment({
+    namespace,
+    container: await testbed.defaults(),
+  });
 }
 
 /** A turn's command, which the model calls for only once `after` settles. */
@@ -661,7 +667,7 @@ void describe.each(storages, ({ name, open }) =>
             'cat note.txt && hostname',
           ),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 4_000,
           }),
         });
@@ -720,7 +726,7 @@ void describe.each(storages, ({ name, open }) =>
           name: 'root',
           model: bashEachTurn('hostname', 'hostname'),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 10_000,
           }),
         });
@@ -788,7 +794,7 @@ void describe.each(storages, ({ name, open }) =>
             'echo second',
           ),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 15_000,
           }),
         });
@@ -851,7 +857,7 @@ void describe.each(storages, ({ name, open }) =>
           model: bashEachTurn('hostname'),
           instructions: [],
           toolApproval: { bash: 'user-approval' },
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 1_000,
           }),
         });
@@ -898,7 +904,7 @@ void describe.each(storages, ({ name, open }) =>
           name: 'root',
           model: bashEachTurn('hostname', 'hostname'),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 10_000,
           }),
         });
@@ -960,7 +966,7 @@ void describe.each(storages, ({ name, open }) =>
             after: looked.promise,
           }),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 20_000,
           }),
         });
@@ -1040,7 +1046,7 @@ void describe.each(storages, ({ name, open }) =>
           name: 'root',
           model: bashEachTurn('hostname', 'hostname'),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 0,
           }),
         });
@@ -1123,7 +1129,7 @@ void describe.each(storages, ({ name, open }) =>
             `cat ${UPLOADS}/${uploadScope.userId}/${uploadScope.sessionId}/* && hostname`,
           ),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 10_000,
           }),
           plugins: [uploaded],
@@ -1183,7 +1189,7 @@ void describe.each(storages, ({ name, open }) =>
           name: 'root',
           model: bashEachTurn('hostname'),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 30_000,
           }),
           plugins: [uploadsPlugin],
@@ -1287,7 +1293,7 @@ void describe.each(storages, ({ name, open }) =>
             },
           }),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 20_000,
           }),
           plugins: [uploadsPlugin],
@@ -1360,7 +1366,7 @@ void describe.each(storages, ({ name, open }) =>
           name: 'root',
           model: bashEachTurn('hostname'),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: false,
           }),
         });
@@ -1398,7 +1404,7 @@ void describe.each(storages, ({ name, open }) =>
           name: 'root',
           model: bashEachTurn('hostname'),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 1_000,
           }),
         });
@@ -1430,7 +1436,7 @@ void describe.each(storages, ({ name, open }) =>
             'cat note.txt && hostname',
           ),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 600_000,
           }),
         });
@@ -1503,7 +1509,7 @@ void describe.each(storages, ({ name, open }) =>
           name: 'root',
           model: bashEachTurn('hostname'),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 600_000,
           }),
         });
@@ -1589,7 +1595,7 @@ void describe.each(storages, ({ name, open }) =>
           name: 'root',
           model,
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(namespace), {
+          sandbox: defineSandbox(await chatEnvironment(namespace), {
             idleTimeoutMs: 600_000,
           }),
         });
@@ -1670,7 +1676,7 @@ void describe.each(storages, ({ name, open }) =>
             doStream: async () => rootSteps.shift() ?? textResult('done'),
           }),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(rootNamespace), {
+          sandbox: defineSandbox(await chatEnvironment(rootNamespace), {
             idleTimeoutMs: 600_000,
           }),
           subagents: [
@@ -1678,7 +1684,7 @@ void describe.each(storages, ({ name, open }) =>
               name: 'worker',
               model: bashEachTurn('hostname', 'hostname'),
               instructions: [],
-              sandbox: defineSandbox(chatEnvironment(childNamespace), {
+              sandbox: defineSandbox(await chatEnvironment(childNamespace), {
                 idleTimeoutMs: 600_000,
               }),
             }),
@@ -1770,7 +1776,7 @@ void describe.each(storages, ({ name, open }) =>
         await using resources = new AsyncDisposableStack();
         const { storage, boss } = await open(resources);
         const environment = new FailOnceStopEnvironment(
-          chatEnvironment(namespace),
+          await chatEnvironment(namespace),
         );
         const root = defineAgent({
           name: 'root',
@@ -1821,7 +1827,7 @@ test("postgres: a chat's idle stop, delivered by a worker that never ran its tur
         name: 'root',
         model,
         instructions: [],
-        sandbox: defineSandbox(chatEnvironment(namespace), {
+        sandbox: defineSandbox(await chatEnvironment(namespace), {
           idleTimeoutMs: 10_000,
         }),
       });
@@ -1937,7 +1943,7 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
       name: 'root',
       model: rootModel,
       instructions: [],
-      sandbox: defineSandbox(chatEnvironment(rootNamespace), {
+      sandbox: defineSandbox(await chatEnvironment(rootNamespace), {
         idleTimeoutMs: 3_000,
       }),
       subagents: [
@@ -1945,7 +1951,7 @@ test("postgres: a child agent whose turn ends while its parent waits in wait_age
           name: 'worker',
           model: bashEachTurn('hostname'),
           instructions: [],
-          sandbox: defineSandbox(chatEnvironment(childNamespace), {
+          sandbox: defineSandbox(await chatEnvironment(childNamespace), {
             idleTimeoutMs: 3_000,
           }),
         }),
