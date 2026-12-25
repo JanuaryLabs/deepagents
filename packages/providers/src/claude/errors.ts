@@ -6,7 +6,7 @@ export type ClaudeAuthErrorCode =
   | 'access-token-invalid'
   | 'models-request-failed';
 
-/** Raised by Claude subscription accounts; branch on `code`, not the message. */
+/** Raised by the local Claude login and by Claude subscription accounts; branch on `code`, not the message. */
 export class ClaudeAuthError extends Error {
   readonly code: ClaudeAuthErrorCode;
 

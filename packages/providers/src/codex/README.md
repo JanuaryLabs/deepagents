@@ -73,6 +73,19 @@ still hold the old refresh token. A rotated token is still lost when the
 server's answer lacks a field the provider needs, when the process ends during
 the refresh, or when the native CLI races the refresh.
 
+A local login that gives no usable token rejects with `CodexAuthError`, the
+class of the application-owned accounts. Branch on its `code`:
+
+| `code`                  | When                                                                                                      | What to do                                                      |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `not-connected`         | no login, one the provider cannot use, `ephemeral` mode, or a `cli_auth_credentials_store` it cannot read | run `codex login`, or correct `config.toml` as the message says |
+| `refresh-token-invalid` | OpenAI answered the refresh with a top-level `error` such as `invalid_grant`                              | run `codex login`                                               |
+| `refresh-failed`        | any other refresh failure, or a login that changed during each of three refreshes                         | try the request again; if it fails again, run `codex login`     |
+
+An aborted request rejects with its abort instead. A file or keyring that
+cannot be read or written, other than a missing one, rejects with its own error,
+and so does the lock folder.
+
 ## Model behavior
 
 Requests use stateless Responses streaming. The provider forces `store: false`

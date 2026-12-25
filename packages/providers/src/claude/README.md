@@ -83,6 +83,20 @@ still hold the old refresh token. A rotated token is still lost when the
 server's answer lacks a field the provider needs, when the process ends during
 the refresh, or when the native CLI races the refresh.
 
+A stored login that gives no usable token rejects with `ClaudeAuthError`, the
+class of the application-owned accounts. Branch on its `code`:
+
+| `code`                   | When                                                                                                     | What to do              |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `not-connected`          | no stored login, one the provider cannot use, or a refresh whose answer lacks the `user:inference` scope | run `claude auth login` |
+| `refresh-token-invalid`  | Anthropic answered the refresh with 400 or 401                                                           | run `claude auth login` |
+| `refresh-failed`         | another status, no answer, or a login that changed during each of three refreshes                        | try the request again   |
+| `invalid-token-response` | the refresh answer is not JSON or lacks a field the provider needs                                       | try again later         |
+
+An aborted request rejects with its abort instead. A file or keychain that
+cannot be read or written, other than a missing one, rejects with its own error,
+and so does the lock folder.
+
 API-key environment variables and `ANTHROPIC_BASE_URL` do not redirect this
 provider; requests go to Anthropic's Messages endpoint using the selected OAuth
 token. For credentials your application owns, see

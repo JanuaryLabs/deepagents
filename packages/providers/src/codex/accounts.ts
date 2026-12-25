@@ -327,6 +327,7 @@ async function refreshTokens(
       tokens: await ensureFreshTokens(config, current, { force: true }),
     };
   } catch (error) {
+    // ./local-credentials.ts splits the failures the same way: mirror a fix in both.
     if (isRefreshTokenInvalid(error)) return { status: 'revoked' };
     // The library keeps token endpoint bodies on the error; never forward them.
     throw new CodexAuthError(

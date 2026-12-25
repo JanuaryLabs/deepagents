@@ -506,6 +506,7 @@ async function refreshTokens(
       'Could not reach Anthropic to refresh the Claude connection. Retry the request.',
     );
   }
+  // The statuses of a refused token, as in ./local-credentials.ts: mirror a fix in both.
   if (response.status === 400 || response.status === 401) {
     await response.body?.cancel();
     return { status: 'revoked' };

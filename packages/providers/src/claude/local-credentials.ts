@@ -7,6 +7,7 @@ import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 
+import { ClaudeAuthError } from './errors.ts';
 import { CLAUDE_CLIENT_ID, CLAUDE_TOKEN_URL } from './oauth.ts';
 
 const nativeLogin = z.looseObject({
@@ -25,8 +26,6 @@ const tokenResponse = z.object({
   expires_in: z.number().positive(),
   scope: z.string().optional(),
 });
-const signInMessage =
-  'No usable local Claude login. Run `claude auth login` on this machine.';
 
 /** Reads Claude Code's native store without running the Claude agent. */
 export async function getLocalClaudeAuth(
@@ -46,7 +45,7 @@ export async function getLocalClaudeAuth(
   ).normalize('NFC');
   const home = await realpath(directory).catch((error: unknown) => {
     if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
-      throw new Error(signInMessage);
+      throw notConnected();
     throw error;
   });
   const initial = await snapshot(home, env);
@@ -84,15 +83,32 @@ export async function getLocalClaudeAuth(
           });
           if (!response.ok) {
             await response.body?.cancel();
-            throw new Error('Token refresh rejected');
+            // The statuses of a refused token, as in refreshTokens of
+            // ./accounts.ts: mirror a fix in both.
+            throw response.status === 400 || response.status === 401
+              ? new ClaudeAuthError(
+                  'refresh-token-invalid',
+                  'The local Claude login expired or was revoked. Run `claude auth login` again.',
+                )
+              : new ClaudeAuthError(
+                  'refresh-failed',
+                  `Anthropic could not refresh the local Claude login (${response.status}). Retry the request.`,
+                );
           }
           fresh = tokenResponse.parse(await response.json());
-        } catch {
+        } catch (error) {
           signal?.throwIfAborted();
           if ((await current.store.read()) !== current.raw) continue;
-          throw new Error(
-            'Could not refresh the local Claude login. Run `claude auth login` again.',
-          );
+          if (error instanceof ClaudeAuthError) throw error;
+          throw error instanceof SyntaxError || error instanceof z.ZodError
+            ? new ClaudeAuthError(
+                'invalid-token-response',
+                'Anthropic returned an invalid token refresh response. Try again later.',
+              )
+            : new ClaudeAuthError(
+                'refresh-failed',
+                'Could not reach Anthropic to refresh the local Claude login. Retry the request.',
+              );
         }
         // ponytail: the Claude CLI does not share this lock. Detect completed
         // login changes; a single credential owner is needed to eliminate CLI refresh races.
@@ -110,13 +126,25 @@ export async function getLocalClaudeAuth(
         await current.store.write(JSON.stringify(value, null, 2) + '\n');
         // Only after the save: the server has already replaced the old refresh
         // token, so a login that fails this check must still be saved.
-        return nativeLogin.parse(value).claudeAiOauth.accessToken;
+        const saved = nativeLogin.safeParse(value);
+        if (saved.success) return saved.data.claudeAiOauth.accessToken;
+        signal?.throwIfAborted();
+        throw notConnected();
       }
-      throw new Error(
+      signal?.throwIfAborted();
+      throw new ClaudeAuthError(
+        'refresh-failed',
         'The local Claude login changed repeatedly during refresh. Retry the request.',
       );
     },
     { signal },
+  );
+}
+
+function notConnected() {
+  return new ClaudeAuthError(
+    'not-connected',
+    'No usable local Claude login. Run `claude auth login` on this machine.',
   );
 }
 
@@ -126,7 +154,7 @@ async function snapshot(home: string, env: NodeJS.ProcessEnv) {
   try {
     return { store, raw, value: nativeLogin.parse(JSON.parse(raw ?? 'null')) };
   } catch {
-    throw new Error(signInMessage);
+    throw notConnected();
   }
 }
 

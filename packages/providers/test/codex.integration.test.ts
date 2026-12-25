@@ -17,12 +17,23 @@ import { http } from 'msw';
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { getEventListeners } from 'node:events';
-import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, getTestContext, mock } from 'node:test';
 import { z } from 'zod';
 
-import { codex, createCodex } from '@deepagents/providers/codex';
+import {
+  CodexAuthError,
+  codex,
+  createCodex,
+} from '@deepagents/providers/codex';
 
 import { TestLocal } from '../src/testing/per-test-local.fixture.ts';
 
@@ -127,6 +138,14 @@ async function localHome(t: TestContext) {
   });
   await writeFile(join(directory.path, 'auth.json'), JSON.stringify(login()));
   return directory;
+}
+
+/** The error of a request that must fail, to compare whole. */
+function rejection(request: Promise<unknown>): Promise<unknown> {
+  return request.then(
+    () => assert.fail('the request must fail'),
+    (error: unknown) => error,
+  );
 }
 
 function response(text: string, toolCall = false) {
@@ -866,6 +885,221 @@ test('a request aborted while it refreshes the login saves the rotated tokens fo
       },
     ],
   );
+});
+
+void test.each(
+  [
+    { name: 'a login that is not JSON', stored: '{' },
+    {
+      name: 'an API key login',
+      stored: JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'key' }),
+    },
+    {
+      name: 'a login without an account id',
+      stored: JSON.stringify({
+        auth_mode: 'chatgpt',
+        tokens: { access_token: accessToken(), refresh_token: 'refresh-a' },
+      }),
+    },
+  ],
+  ({ name, stored }) =>
+    test(`${name} fails the request with not-connected`, async (t) => {
+      await using home = await localHome(t);
+      await writeFile(join(home.path, 'auth.json'), stored);
+      await using network = new Msw().intercept();
+
+      const error = await rejection(
+        generateText({
+          model: codex('gpt-5.5'),
+          prompt: 'hello',
+          maxRetries: 0,
+        }),
+      );
+
+      assert.deepStrictEqual(
+        error,
+        new CodexAuthError(
+          'not-connected',
+          'No usable local ChatGPT login. Run `codex login` on this machine.',
+        ),
+      );
+      assert.deepStrictEqual(network.requests, []);
+    }),
+);
+
+void test.each(['auth.json', '.'], (missing) =>
+  test(`a home whose ${missing === '.' ? 'folder' : 'login file'} does not exist fails the request with not-connected`, async (t) => {
+    await using home = await localHome(t);
+    await rm(join(home.path, missing), { recursive: true });
+    await using network = new Msw().intercept();
+
+    const error = await rejection(
+      generateText({
+        model: codex('gpt-5.5'),
+        prompt: 'hello',
+        maxRetries: 0,
+      }),
+    );
+
+    assert.deepStrictEqual(
+      error,
+      new CodexAuthError(
+        'not-connected',
+        'No usable local ChatGPT login. Run `codex login` on this machine.',
+      ),
+    );
+    assert.deepStrictEqual(network.requests, []);
+  }),
+);
+
+void test.each(
+  [
+    {
+      store: 'ephemeral',
+      message:
+        'Codex uses ephemeral credentials, which cannot be shared. Run `codex login` with a persistent credential store.',
+    },
+    {
+      store: 'unknown',
+      message:
+        'Cannot read cli_auth_credentials_store from the local Codex config.toml.',
+    },
+  ],
+  ({ store, message }) =>
+    test(`the credential store ${store} fails the request with not-connected`, async (t) => {
+      await using home = await localHome(t);
+      await writeFile(
+        join(home.path, 'config.toml'),
+        `cli_auth_credentials_store = "${store}"\n`,
+      );
+      await using network = new Msw().intercept();
+
+      const error = await rejection(
+        generateText({
+          model: codex('gpt-5.5'),
+          prompt: 'hello',
+          maxRetries: 0,
+        }),
+      );
+
+      assert.deepStrictEqual(
+        error,
+        new CodexAuthError('not-connected', message),
+      );
+      assert.deepStrictEqual(network.requests, []);
+    }),
+);
+
+void test.each(
+  [
+    {
+      name: 'refused with invalid_grant',
+      code: 'refresh-token-invalid' as const,
+      message:
+        'The local ChatGPT login expired or was revoked. Run `codex login` again.',
+      answer: () => Response.json({ error: 'invalid_grant' }, { status: 400 }),
+    },
+    {
+      name: 'answered with status 503',
+      code: 'refresh-failed' as const,
+      message:
+        'Could not refresh the local ChatGPT login. Retry the request; if it fails again, run `codex login`.',
+      answer: () => new Response('unavailable', { status: 503 }),
+    },
+    {
+      name: 'cut by the network',
+      code: 'refresh-failed' as const,
+      message:
+        'Could not refresh the local ChatGPT login. Retry the request; if it fails again, run `codex login`.',
+      answer: () => Response.error(),
+    },
+    {
+      name: 'answered without an access token',
+      code: 'refresh-failed' as const,
+      message:
+        'Could not refresh the local ChatGPT login. Retry the request; if it fails again, run `codex login`.',
+      answer: () => Response.json({}),
+    },
+  ],
+  ({ name, code, message, answer }) =>
+    test(`a refresh ${name} fails the request with ${code} and keeps the stored login`, async (t) => {
+      await using home = await localHome(t);
+      const path = join(home.path, 'auth.json');
+      const original = JSON.stringify(login('account-a', 0));
+      await writeFile(path, original);
+      await using _network = new Msw().intercept(
+        http.post('https://auth.openai.com/oauth/token', answer),
+      );
+
+      const error = await rejection(
+        generateText({
+          model: codex('gpt-5.5'),
+          prompt: 'hello',
+          maxRetries: 0,
+        }),
+      );
+
+      assert.deepStrictEqual(error, new CodexAuthError(code, message));
+      assert.equal(await readFile(path, 'utf8'), original);
+    }),
+);
+
+test('a login that changes during each refresh fails the request with refresh-failed', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, 'auth.json');
+  await writeFile(path, JSON.stringify(login('account-a', 0)));
+  let refreshes = 0;
+  await using _network = new Msw().intercept(
+    http.post('https://auth.openai.com/oauth/token', async () => {
+      refreshes++;
+      await writeFile(path, JSON.stringify(login(`changed-${refreshes}`, 0)));
+      return Response.json({ access_token: accessToken(), expires_in: 3600 });
+    }),
+  );
+
+  const error = await rejection(
+    generateText({
+      model: codex('gpt-5.5'),
+      prompt: 'hello',
+      maxRetries: 0,
+    }),
+  );
+
+  assert.deepStrictEqual(
+    error,
+    new CodexAuthError(
+      'refresh-failed',
+      'The local Codex login changed repeatedly during refresh. Retry the request.',
+    ),
+  );
+  assert.equal(refreshes, 3);
+});
+
+test('a request aborted during the last refresh of a login that keeps changing rejects with its abort', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, 'auth.json');
+  await writeFile(path, JSON.stringify(login('account-a', 0)));
+  const controller = new AbortController();
+  let refreshes = 0;
+  await using _network = new Msw().intercept(
+    http.post('https://auth.openai.com/oauth/token', async () => {
+      refreshes++;
+      await writeFile(path, JSON.stringify(login(`changed-${refreshes}`, 0)));
+      if (refreshes === 3) controller.abort();
+      return Response.json({ access_token: accessToken(), expires_in: 3600 });
+    }),
+  );
+
+  await assert.rejects(
+    generateText({
+      model: codex('gpt-5.5'),
+      prompt: 'hello',
+      maxRetries: 0,
+      abortSignal: controller.signal,
+    }),
+    { name: 'AbortError' },
+  );
+  assert.equal(refreshes, 3);
 });
 
 test('a request aborted while its refresh fails rejects with its abort', async (t) => {

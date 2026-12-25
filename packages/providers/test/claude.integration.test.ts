@@ -20,7 +20,11 @@ import { join } from 'node:path';
 import { type TestContext, getTestContext, mock } from 'node:test';
 import { z } from 'zod';
 
-import { claude, createClaude } from '@deepagents/providers/claude';
+import {
+  ClaudeAuthError,
+  claude,
+  createClaude,
+} from '@deepagents/providers/claude';
 
 import { TestLocal } from '../src/testing/per-test-local.fixture.ts';
 
@@ -145,6 +149,14 @@ async function localHome(t: TestContext, platform: NodeJS.Platform = 'linux') {
     JSON.stringify(login()),
   );
   return directory;
+}
+
+/** The error of a request that must fail, to compare whole. */
+function rejection(request: Promise<unknown>): Promise<unknown> {
+  return request.then(
+    () => assert.fail('the request must fail'),
+    (error: unknown) => error,
+  );
 }
 
 function response(text: string, stream = false, toolCall = false) {
@@ -652,18 +664,18 @@ test('refresh failures preserve credentials and hide server response bodies', as
     t,
     async () => new Response('sensitive-server-detail', { status: 401 }),
   );
-  await assert.rejects(
-    generateText({
-      model: claude('claude-sonnet-4-6'),
-      prompt: 'hello',
-      maxRetries: 0,
-    }),
-    (error) => {
-      assert.ok(Error.isError(error));
-      assert.match(error.message, /Could not refresh/);
-      assert.doesNotMatch(error.message, /sensitive-server-detail/);
-      return true;
-    },
+  assert.deepStrictEqual(
+    await rejection(
+      generateText({
+        model: claude('claude-sonnet-4-6'),
+        prompt: 'hello',
+        maxRetries: 0,
+      }),
+    ),
+    new ClaudeAuthError(
+      'refresh-token-invalid',
+      'The local Claude login expired or was revoked. Run `claude auth login` again.',
+    ),
   );
   assert.equal(await readFile(path, 'utf8'), original);
 });
@@ -764,13 +776,18 @@ test('a refresh that answers without the inference scope fails the request and s
       }),
     ),
   );
-  await assert.rejects(
-    generateText({
-      model: claude('claude-sonnet-4-6'),
-      prompt: 'hello',
-      maxRetries: 0,
-    }),
-    { name: 'ZodError' },
+  assert.deepStrictEqual(
+    await rejection(
+      generateText({
+        model: claude('claude-sonnet-4-6'),
+        prompt: 'hello',
+        maxRetries: 0,
+      }),
+    ),
+    new ClaudeAuthError(
+      'not-connected',
+      'No usable local Claude login. Run `claude auth login` on this machine.',
+    ),
   );
 
   const saved = savedLogin.parse(JSON.parse(await readFile(path, 'utf8')));
@@ -794,6 +811,231 @@ test('a refresh that answers without the inference scope fails the request and s
     network.requests.map((request) => request.url),
     ['https://platform.claude.com/v1/oauth/token'],
   );
+});
+
+void test.each(
+  [
+    { name: 'a login that is not JSON', stored: '{' },
+    {
+      name: 'a login without the inference scope',
+      stored: JSON.stringify({
+        claudeAiOauth: {
+          ...login().claudeAiOauth,
+          scopes: ['user:profile'],
+        },
+      }),
+    },
+  ],
+  ({ name, stored }) =>
+    test(`${name} fails the request with not-connected`, async (t) => {
+      await using home = await localHome(t);
+      await writeFile(join(home.path, '.credentials.json'), stored);
+      await using network = new Msw().intercept();
+
+      const error = await rejection(
+        generateText({
+          model: claude('claude-sonnet-4-6'),
+          prompt: 'hello',
+          maxRetries: 0,
+        }),
+      );
+
+      assert.deepStrictEqual(
+        error,
+        new ClaudeAuthError(
+          'not-connected',
+          'No usable local Claude login. Run `claude auth login` on this machine.',
+        ),
+      );
+      assert.deepStrictEqual(network.requests, []);
+    }),
+);
+
+void test.each(['.credentials.json', '.'], (missing) =>
+  test(`a home whose ${missing === '.' ? 'folder' : 'login file'} does not exist fails the request with not-connected`, async (t) => {
+    await using home = await localHome(t);
+    await rm(join(home.path, missing), { recursive: true });
+    await using network = new Msw().intercept();
+
+    const error = await rejection(
+      generateText({
+        model: claude('claude-sonnet-4-6'),
+        prompt: 'hello',
+        maxRetries: 0,
+      }),
+    );
+
+    assert.deepStrictEqual(
+      error,
+      new ClaudeAuthError(
+        'not-connected',
+        'No usable local Claude login. Run `claude auth login` on this machine.',
+      ),
+    );
+    assert.deepStrictEqual(network.requests, []);
+  }),
+);
+
+void test.each(
+  [
+    {
+      name: 'refused with status 400',
+      code: 'refresh-token-invalid' as const,
+      message:
+        'The local Claude login expired or was revoked. Run `claude auth login` again.',
+      answer: () => Response.json({ error: 'invalid_grant' }, { status: 400 }),
+    },
+    {
+      name: 'refused with status 401',
+      code: 'refresh-token-invalid' as const,
+      message:
+        'The local Claude login expired or was revoked. Run `claude auth login` again.',
+      answer: () => Response.json({ error: 'invalid_grant' }, { status: 401 }),
+    },
+    {
+      name: 'answered with status 503',
+      code: 'refresh-failed' as const,
+      message:
+        'Anthropic could not refresh the local Claude login (503). Retry the request.',
+      answer: () => new Response('unavailable', { status: 503 }),
+    },
+    {
+      name: 'cut by the network',
+      code: 'refresh-failed' as const,
+      message:
+        'Could not reach Anthropic to refresh the local Claude login. Retry the request.',
+      answer: () => Response.error(),
+    },
+    {
+      name: 'answered with a body that is not JSON',
+      code: 'invalid-token-response' as const,
+      message:
+        'Anthropic returned an invalid token refresh response. Try again later.',
+      answer: () => new Response('<html>'),
+    },
+    {
+      name: 'answered without a lifetime',
+      code: 'invalid-token-response' as const,
+      message:
+        'Anthropic returned an invalid token refresh response. Try again later.',
+      answer: () => Response.json({ access_token: 'fresh' }),
+    },
+  ],
+  ({ name, code, message, answer }) =>
+    test(`a refresh ${name} fails the request with ${code} and keeps the stored login`, async (t) => {
+      await using home = await localHome(t);
+      const path = join(home.path, '.credentials.json');
+      const original = JSON.stringify(login('old', Date.now() - 1000));
+      await writeFile(path, original);
+      await using _network = new Msw().intercept(
+        http.post('https://platform.claude.com/v1/oauth/token', answer),
+      );
+
+      const error = await rejection(
+        generateText({
+          model: claude('claude-sonnet-4-6'),
+          prompt: 'hello',
+          maxRetries: 0,
+        }),
+      );
+
+      assert.deepStrictEqual(error, new ClaudeAuthError(code, message));
+      assert.equal(await readFile(path, 'utf8'), original);
+    }),
+);
+
+test('a login that changes during each refresh fails the request with refresh-failed', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, '.credentials.json');
+  await writeFile(path, JSON.stringify(login('old', Date.now() - 1000)));
+  let refreshes = 0;
+  await using _network = new Msw().intercept(
+    http.post('https://platform.claude.com/v1/oauth/token', async () => {
+      refreshes++;
+      await writeFile(
+        path,
+        JSON.stringify(login(`changed-${refreshes}`, Date.now() - 1000)),
+      );
+      return Response.json({ access_token: 'fresh', expires_in: 3600 });
+    }),
+  );
+
+  const error = await rejection(
+    generateText({
+      model: claude('claude-sonnet-4-6'),
+      prompt: 'hello',
+      maxRetries: 0,
+    }),
+  );
+
+  assert.deepStrictEqual(
+    error,
+    new ClaudeAuthError(
+      'refresh-failed',
+      'The local Claude login changed repeatedly during refresh. Retry the request.',
+    ),
+  );
+  assert.equal(refreshes, 3);
+});
+
+test('a request aborted during the last refresh of a login that keeps changing rejects with its abort', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, '.credentials.json');
+  await writeFile(path, JSON.stringify(login('old', Date.now() - 1000)));
+  const controller = new AbortController();
+  let refreshes = 0;
+  await using _network = new Msw().intercept(
+    http.post('https://platform.claude.com/v1/oauth/token', async () => {
+      refreshes++;
+      await writeFile(
+        path,
+        JSON.stringify(login(`changed-${refreshes}`, Date.now() - 1000)),
+      );
+      if (refreshes === 3) controller.abort();
+      return Response.json({ access_token: 'fresh', expires_in: 3600 });
+    }),
+  );
+
+  await assert.rejects(
+    generateText({
+      model: claude('claude-sonnet-4-6'),
+      prompt: 'hello',
+      maxRetries: 0,
+      abortSignal: controller.signal,
+    }),
+    { name: 'AbortError' },
+  );
+  assert.equal(refreshes, 3);
+});
+
+test('a request aborted while its refresh answers without the inference scope rejects with its abort', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, '.credentials.json');
+  await writeFile(path, JSON.stringify(login('old', Date.now() - 1000)));
+  const controller = new AbortController();
+  await using _network = new Msw().intercept(
+    http.post('https://platform.claude.com/v1/oauth/token', () => {
+      controller.abort();
+      return Response.json({
+        access_token: 'fresh',
+        refresh_token: 'rotated',
+        expires_in: 3600,
+        scope: 'user:profile',
+      });
+    }),
+  );
+
+  await assert.rejects(
+    generateText({
+      model: claude('claude-sonnet-4-6'),
+      prompt: 'hello',
+      maxRetries: 0,
+      abortSignal: controller.signal,
+    }),
+    { name: 'AbortError' },
+  );
+  const saved = savedLogin.parse(JSON.parse(await readFile(path, 'utf8')));
+  assert.equal(saved.claudeAiOauth.refreshToken, 'rotated');
 });
 
 test('a request aborted while its refresh fails rejects with its abort', async (t) => {

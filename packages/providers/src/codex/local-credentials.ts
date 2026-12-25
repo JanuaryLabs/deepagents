@@ -5,6 +5,7 @@ import {
   ensureFreshTokens,
   getTokenExpiry,
   isAccessTokenExpired,
+  isRefreshTokenInvalid,
   resolveConfig,
 } from '@opencoredev/loginwithchatgpt-core';
 import { Mutex } from '@zukhruf/mutex';
@@ -15,6 +16,8 @@ import { readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
+
+import { CodexAuthError } from './errors.ts';
 
 const nativeLogin = z.looseObject({
   auth_mode: z.literal('chatgpt'),
@@ -29,8 +32,6 @@ const storageMode = z.enum(['file', 'keyring', 'auto', 'ephemeral']);
 const nativeConfig = z.looseObject({
   cli_auth_credentials_store: storageMode.default('file'),
 });
-const signInMessage =
-  'No usable local ChatGPT login. Run `codex login` on this machine.';
 
 type CredentialStore = {
   read(): Promise<string | undefined>;
@@ -46,7 +47,7 @@ export async function getLocalCodexAuth(
     resolve(process.env.CODEX_HOME ?? join(homedir(), '.codex')),
   ).catch((error: unknown) => {
     if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
-      throw new Error(signInMessage);
+      throw notConnected();
     throw error;
   });
   const initial = await snapshot(home);
@@ -78,13 +79,20 @@ export async function getLocalCodexAuth(
         let fresh;
         try {
           fresh = await ensureFreshTokens(config, current.tokens);
-        } catch {
+        } catch (error) {
           signal?.throwIfAborted();
           if ((await current.store.read()) !== current.raw) continue;
           // Do not leak token endpoint response bodies through errors or logs.
-          throw new Error(
-            'Could not refresh the local ChatGPT login. Run `codex login` again.',
-          );
+          // refreshTokens of ./accounts.ts splits the failures the same way: mirror a fix in both.
+          throw isRefreshTokenInvalid(error)
+            ? new CodexAuthError(
+                'refresh-token-invalid',
+                'The local ChatGPT login expired or was revoked. Run `codex login` again.',
+              )
+            : new CodexAuthError(
+                'refresh-failed',
+                'Could not refresh the local ChatGPT login. Retry the request; if it fails again, run `codex login`.',
+              );
         }
         // ponytail: the Codex CLI does not share this lock. Detect completed
         // login changes; a single credential owner is needed to eliminate CLI refresh races.
@@ -111,11 +119,20 @@ export async function getLocalCodexAuth(
           accountId: fresh.accountId ?? current.tokens.accountId,
         });
       }
-      throw new Error(
+      signal?.throwIfAborted();
+      throw new CodexAuthError(
+        'refresh-failed',
         'The local Codex login changed repeatedly during refresh. Retry the request.',
       );
     },
     { signal },
+  );
+}
+
+function notConnected() {
+  return new CodexAuthError(
+    'not-connected',
+    'No usable local ChatGPT login. Run `codex login` on this machine.',
   );
 }
 
@@ -130,10 +147,10 @@ async function snapshot(home: string) {
   try {
     json = raw === undefined ? undefined : JSON.parse(raw);
   } catch {
-    throw new Error(signInMessage);
+    throw notConnected();
   }
   const parsed = nativeLogin.safeParse(json);
-  if (!parsed.success) throw new Error(signInMessage);
+  if (!parsed.success) throw notConnected();
   const value = parsed.data;
   const expiresAt = getTokenExpiry(value.tokens.access_token);
   const accountId = [
@@ -146,7 +163,7 @@ async function snapshot(home: string) {
     !Number.isFinite(expiresAt) ||
     accountId === undefined
   )
-    throw new Error(signInMessage);
+    throw notConnected();
   return {
     store,
     raw,
@@ -170,12 +187,14 @@ async function credentialStore(home: string): Promise<CredentialStore> {
         ? nativeConfig.parse(parse(configuration)).cli_auth_credentials_store
         : 'file';
   } catch {
-    throw new Error(
+    throw new CodexAuthError(
+      'not-connected',
       'Cannot read cli_auth_credentials_store from the local Codex config.toml.',
     );
   }
   if (mode === 'ephemeral') {
-    throw new Error(
+    throw new CodexAuthError(
+      'not-connected',
       'Codex uses ephemeral credentials, which cannot be shared. Run `codex login` with a persistent credential store.',
     );
   }

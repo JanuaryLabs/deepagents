@@ -2,7 +2,7 @@
 
 **Use case.** Explain a failed model call and the next step: sign in again for a rejected token, or wait for an account usage limit to reset. For other HTTP 429 responses, show the available rate-limit headers.
 
-**What you need.** The AI SDK's `APICallError` for model request failures, including calls using an [environment token](../../README.md#environment-token) or a [stored login](../../README.md#stored-claude-code-login). Use the provider's `ClaudeAuthError` for authentication failures from [application-owned accounts](../../README.md#application-owned-accounts), which keep their tokens in a Postgres database through `PostgresAccountStore`; this program reads its address from `DATABASE_URL`.
+**What you need.** The AI SDK's `APICallError` for model request failures, including calls using an [environment token](../../README.md#environment-token) or a [stored login](../../README.md#stored-claude-code-login). Use the provider's `ClaudeAuthError` when a stored login or an [application-owned account](../../README.md#application-owned-accounts) gives no usable token. The accounts keep their tokens in a Postgres database through `PostgresAccountStore`; this program reads its address from `DATABASE_URL`.
 
 ## The steps
 
@@ -14,7 +14,7 @@
 
 ## The program
 
-The program makes two model calls: one through `claude`, and one through an application-owned account with no connected tokens.
+The program makes two model calls: one through `claude`, which uses the environment token or the stored login, and one through an application-owned account with no connected tokens.
 
 ```ts title="handle-failures.ts"
 import { APICallError, type LanguageModel, generateText } from 'ai';
@@ -42,7 +42,7 @@ async function ask(model: LanguageModel) {
 
 function describe(error: unknown) {
   if (error instanceof ClaudeAuthError) {
-    return { failed: 'application-owned account', code: error.code };
+    return { failed: 'authentication', code: error.code };
   }
   if (!APICallError.isInstance(error)) throw error;
   if (error.statusCode === 401) {
@@ -86,7 +86,14 @@ Output with `CLAUDE_CODE_OAUTH_TOKEN=not-a-real-token`:
 
 ```
 login: { failed: 'token rejected' }
-account: { failed: 'application-owned account', code: 'not-connected' }
+account: { failed: 'authentication', code: 'not-connected' }
+```
+
+Output with no environment token and no stored login:
+
+```
+login: { failed: 'authentication', code: 'not-connected' }
+account: { failed: 'authentication', code: 'not-connected' }
 ```
 
 Output with a stored login at its 7-day limit:
@@ -99,22 +106,22 @@ login: {
   resetsAt: '2026-11-01T19:00:00.000Z',
   extraUsage: 'org_level_disabled'
 }
-account: { failed: 'application-owned account', code: 'not-connected' }
+account: { failed: 'authentication', code: 'not-connected' }
 ```
 
 ## Why it works
 
-The AI SDK exposes Anthropic model request failures as `APICallError`, retaining the HTTP status and response headers. Subscription responses can include `anthropic-ratelimit-unified-*` headers describing the status, utilization, and reset time of account limits: `5h` for five hours and `7d` for seven days. Application-owned accounts throw `ClaudeAuthError` when they cannot get a usable token or list models. In this example, the owner has no tokens, so the provider throws `not-connected` before sending a request.
+The AI SDK exposes Anthropic model request failures as `APICallError`, retaining the HTTP status and response headers. Subscription responses can include `anthropic-ratelimit-unified-*` headers describing the status, utilization, and reset time of account limits: `5h` for five hours and `7d` for seven days. A stored login and an application-owned account both throw `ClaudeAuthError` when they cannot give a usable token; an account also throws it when it cannot list models. In this example, the owner has no tokens, so the provider throws `not-connected` before sending a request.
 
 ## Things to know
 
-- **`ClaudeAuthError` codes:**
-  - `not-connected`: the owner has no tokens. Call `connect`.
-  - `refresh-token-invalid`: the connection expired, or the user revoked it. The provider deleted the tokens. Call `connect`.
-  - `access-token-invalid`: Anthropic rejected the token after one refresh. Call `connect`.
+- **`ClaudeAuthError` codes.** The class covers both sources of tokens, but the next step differs. Your code knows which one it called.
+  - `not-connected`: there is no usable login. For an account, call `connect`. For a stored login, run `claude auth login`.
+  - `refresh-token-invalid`: the login expired, or the user revoked it. For an account, the provider deleted the tokens; call `connect`. For a stored login, the provider keeps the tokens; run `claude auth login`.
   - `refresh-failed`: the refresh did not complete. Try the request again.
   - `invalid-token-response`: Anthropic sent a refresh response that the provider cannot read. Try again later.
-  - `models-request-failed`: `listModels` failed.
+  - `access-token-invalid` (accounts only): Anthropic rejected the token after one refresh. Call `connect`.
+  - `models-request-failed` (accounts only): `listModels` failed.
 - **Default retries repeat requests while the account is at its limit.** Without `maxRetries: 0`, the AI SDK retries HTTP 429 responses twice. If both retries fail, it throws a `RetryError` with the last `APICallError` in `lastError`.
 - **A 401 needs a new login.** For an environment token, run `claude setup-token`. For a stored login, run `claude auth login`. The provider does not use the stored login after it rejects an environment token.
 - **`anthropic-ratelimit-unified-overage-disabled-reason`** explains why extra usage is unavailable after the account reaches its limit.

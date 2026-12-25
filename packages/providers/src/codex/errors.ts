@@ -6,7 +6,7 @@ export type CodexAuthErrorCode =
   | 'access-token-invalid'
   | 'models-request-failed';
 
-/** Raised by ChatGPT subscription accounts; branch on `code`, not the message. */
+/** Raised by the local ChatGPT login and by ChatGPT subscription accounts; branch on `code`, not the message. */
 export class CodexAuthError extends Error {
   readonly code: CodexAuthErrorCode;
 
