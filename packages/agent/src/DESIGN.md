@@ -194,8 +194,7 @@ Mechanism:
    never samples, as Codex records a started turn's input on every early exit
    (`core/src/session/turn.rs`, `core/src/tasks/admission.rs`); one that lands later aborts
    provider setup or the active model call. Terminal writes are conditional, so neither path can be
-   overwritten by a late completion or failure. A turn that was running when it was cancelled keeps its partial answer, its
-   unfinished tool calls end `output-error` with Codex's `aborted`, and then the executor records
+   overwritten by a late completion or failure. A turn that was running when it was cancelled keeps its partial answer without the hosted (provider-executed) tool parts of the step that was cut, its other unfinished tool calls end `output-error` with Codex's `aborted` (a call whose input was still streaming is dropped), and then the executor records
    Codex's `<turn_aborted>` marker as Codex's ContextualUser mode writes it: a user message with
    `INTERRUPTED_GUIDANCE` ("The user interrupted the previous turn on purpose…",
    `core/src/context/turn_aborted.rs`, chosen in `core/src/tasks/mod.rs`), not the multi-agent V2
