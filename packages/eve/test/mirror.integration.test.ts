@@ -8,6 +8,7 @@ import pg from 'pg';
 import { PostgresContextStore, isRecord } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import {
+  type Outgoing,
   RetentionNotDefaultError,
   SessionMirror,
   agentTurnId,
@@ -104,6 +105,19 @@ async function latest(
   const data: unknown = found.data;
   assert.ok(isRecord(data));
   return { ...data };
+}
+
+/** A person's message `id` as the channel admits it before its send. */
+function outgoing(id: string): Outgoing {
+  return {
+    key: id,
+    content: {
+      kind: 'message',
+      message: { id, role: 'user', parts: [{ type: 'text', text: id }] },
+      digest: 'a digest',
+    },
+    from: 0,
+  };
 }
 
 function messageText(message: UIMessage): string {
@@ -684,6 +698,9 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
   };
   const { latest: turn } = await mirror.session(root);
   assert.ok(turn);
+  await mirror.admit(root, outgoing('acknowledged'));
+  await mirror.sent(root, 'acknowledged', 'delivery');
+  await mirror.admit(root, outgoing('open'));
 
   await assert.rejects(
     mirror.delete({ chatId: root.chatId, userId: 'mallory' }),
@@ -705,6 +722,13 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
   assert.equal(await tombstones.has(root.chatId), true);
   assert.equal(await store.getChat(child.chatId), undefined);
   assert.equal(await tombstones.has(child.chatId), true);
+  const { rows: kept } = await pool.query(
+    `SELECT message_id AS id FROM eve_mirror_messages WHERE session_id = $1
+     UNION ALL
+     SELECT idempotency_key FROM eve_mirror_outbox WHERE session_id = $1`,
+    [session.id],
+  );
+  assert.deepEqual(kept, []);
   assert.deepEqual(
     await mirror.history(root.userId, { archived: false, agentName }),
     [],
@@ -727,6 +751,47 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
   await assert.rejects(
     mirror.register({ sessionId: session.id, conversation: root, agentName }),
     ConversationNotFoundError,
+  );
+});
+
+test('a send admitted and acknowledged a second time under its id keeps the first record and leaves nothing open', async (t) => {
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using app = await buildEveApp(fixture('parity-fixture'), {
+    env,
+    skipSandboxPrewarm: true,
+    signal: t.signal,
+  });
+  await using eve = await app.serve(env, t.signal);
+  await using pool = await mirrorPool(database.connectionString);
+  const client = eveClient(eve.origin);
+  await using mirror = await openMirror(pool, client);
+  const chat = { chatId: 'twice-sent-chat', userId: 'judy' };
+  const { session } = await client.sessions.create();
+  await mirror.register({
+    sessionId: session.id,
+    conversation: chat,
+    agentName,
+  });
+  await mirror.admit(chat, outgoing('message'));
+  await mirror.sent(chat, 'message', 'first delivery');
+
+  await mirror.admit(chat, outgoing('message'));
+  const [again] = await Promise.allSettled([
+    mirror.sent(chat, 'message', 'second delivery'),
+  ]);
+
+  assert.deepStrictEqual(
+    {
+      again,
+      message: await mirror.message(chat, 'message'),
+      open: await mirror.outgoing(chat),
+    },
+    {
+      again: { status: 'fulfilled', value: undefined },
+      message: { digest: 'a digest', deliveryId: 'first delivery' },
+      open: undefined,
+    },
   );
 });
 

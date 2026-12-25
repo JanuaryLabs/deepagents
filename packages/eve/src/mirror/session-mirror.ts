@@ -18,6 +18,7 @@ import {
   PostgresContextStore,
   PostgresStoreDatabase,
   type PostgresTransaction,
+  isRecord,
 } from '@deepagents/context';
 import {
   type AgentHistoryItem,
@@ -48,7 +49,13 @@ import {
 } from '@deepagents/team';
 
 import { declaration } from './declaration.ts';
-import { LineProjection, agentTurnId, turnRequestId } from './projection.ts';
+import type { Outgoing, OutgoingContent } from './outgoing.ts';
+import {
+  LineProjection,
+  agentTurnId,
+  attachUploads,
+  turnRequestId,
+} from './projection.ts';
 import { RetentionNotDefaultError } from './retention-not-default-error.ts';
 import { notifyTeamMail } from './team-mail.ts';
 
@@ -110,6 +117,12 @@ const admittedRow = z.object({
   turn_id: z.string().nullable(),
 });
 const uploadsRow = z.object({ uploads: z.unknown() });
+const outgoingRow = z.object({
+  idempotency_key: z.string(),
+  content: z.custom<OutgoingContent>(isRecord),
+  from_line: z.number(),
+});
+const consumedRow = z.object({ turn_id: z.string() });
 const uiMessage = z.custom<UIMessage>();
 const xminRow = z.object({ xid: z.string() });
 const feedRow = z.object({
@@ -529,7 +542,7 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   /**
-   * The message a conversation's caller sent with `messageId`, as `admit`
+   * The message a conversation's caller sent with `messageId`, as `sent`
    * recorded it; `undefined` for an id never sent. Throws
    * `ConversationNotFoundError` as `read` does.
    */
@@ -555,35 +568,112 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   /**
-   * Records that the caller's message `messageId` went to eve as
-   * `deliveryId`, so a resend of the id answers with its turn (`consumed`)
-   * and a resend with other content is told apart by `digest`. Its
-   * `uploads`, the message's `metadata.uploads` as sent, go on the user
-   * message the session's chat projects for `deliveryId`. Throws
-   * `ConversationNotFoundError` as `read` does, and a unique violation for an
-   * id already recorded.
+   * Stores what the channel is about to send, before the send, so a process
+   * that dies on the way leaves it to the next request (`outgoing`). Throws
+   * `ConversationNotFoundError` as `read` does, and a unique violation while
+   * the conversation has an open row: one message at a time is on its way.
    */
-  async admit(
-    conversation: ConversationId,
-    message: {
-      readonly messageId: string;
-      readonly digest: string;
-      readonly deliveryId: string;
-      readonly uploads?: unknown;
-    },
-  ): Promise<void> {
+  async admit(conversation: ConversationId, outgoing: Outgoing): Promise<void> {
     const session = await this.#member(conversation);
     await this.#database.query(
-      `INSERT INTO ${this.#table('messages')} (session_id, message_id, digest, delivery_id, turn_id, uploads)
-       VALUES ($1, $2, $3, $4, NULL, $5)`,
+      `INSERT INTO ${this.#table('outbox')} (session_id, idempotency_key, content, from_line)
+       VALUES ($1, $2, $3, $4)`,
       [
         session.session_id,
-        message.messageId,
-        message.digest,
-        message.deliveryId,
-        message.uploads === undefined ? null : JSON.stringify(message.uploads),
+        outgoing.key,
+        JSON.stringify(outgoing.content),
+        outgoing.from,
       ],
     );
+  }
+
+  /**
+   * What was admitted and never acknowledged with `sent`: eve may have it or
+   * not, so the caller sends it again under its key. Throws
+   * `ConversationNotFoundError` as `read` does.
+   */
+  async outgoing(conversation: ConversationId): Promise<Outgoing | undefined> {
+    const session = await this.#member(conversation);
+    const row = (
+      await this.#database.rows(
+        outgoingRow,
+        `SELECT idempotency_key, content, from_line FROM ${this.#table('outbox')}
+          WHERE session_id = $1`,
+        [session.session_id],
+      )
+    ).at(0);
+    if (row === undefined) return undefined;
+    return {
+      key: row.idempotency_key,
+      content: row.content,
+      from: row.from_line,
+    };
+  }
+
+  /**
+   * Acknowledges that eve has the admitted send `key` as `deliveryId`, in one
+   * transaction: its outbox row goes, and its message id is kept, so a resend
+   * of the id answers with its turn (`consumed`) and a resend with other
+   * content is told apart by its digest. Its `metadata.uploads` go on the user
+   * message the session's chat projects for `deliveryId`, also when the leader
+   * projected it first. Repeating it changes nothing, and an id already
+   * recorded keeps its first record. Throws `ConversationNotFoundError` as
+   * `read` does.
+   */
+  async sent(
+    conversation: ConversationId,
+    key: string,
+    deliveryId: string,
+  ): Promise<void> {
+    await this.#database.transaction(async (tx) => {
+      const db = this.#database.bind(tx);
+      // The registry row's lock takes turns with the leader's commit of this
+      // session: either that commit finds the uploads, or this one finds its line.
+      const { session_id: sessionId } = await this.#locked(conversation, tx);
+      const open = (
+        await db.rows(
+          outgoingRow,
+          `DELETE FROM ${this.#table('outbox')}
+            WHERE session_id = $1 AND idempotency_key = $2
+            RETURNING idempotency_key, content, from_line`,
+          [sessionId, key],
+        )
+      ).at(0);
+      if (open === undefined) return;
+      const { message, digest } = open.content;
+      const uploads =
+        (isRecord(message.metadata) ? message.metadata.uploads : null) ?? null;
+      await db.query(
+        `INSERT INTO ${this.#table('messages')} (session_id, message_id, digest, delivery_id, turn_id, uploads)
+         VALUES ($1, $2, $3, $4, NULL, $5)
+         ON CONFLICT (session_id, message_id) DO NOTHING`,
+        [
+          sessionId,
+          message.id,
+          digest,
+          deliveryId,
+          uploads === null ? null : JSON.stringify(uploads),
+        ],
+      );
+      if (uploads === null) return;
+      const consumed = (
+        await db.rows(
+          consumedRow,
+          `SELECT event->'data'->>'turnId' AS turn_id FROM ${this.#table('lines')}
+            WHERE session_id = $1 AND line >= $2
+              AND event->>'type' = 'delivery.consumed'
+              AND event->'data'->>'deliveryId' = $3`,
+          [sessionId, open.from_line, deliveryId],
+        )
+      ).at(0);
+      if (consumed === undefined) return;
+      await attachUploads(
+        this.#store.bind(tx),
+        sessionId,
+        { turnId: consumed.turn_id, deliveryId },
+        uploads,
+      );
+    });
   }
 
   /** Records eve's turn that took in the admitted message `messageId`; repeating it changes nothing. */
@@ -735,12 +825,12 @@ export class SessionMirror implements AsyncDisposable {
 
   /**
    * Deletes a root session and every subagent session of its tree from our
-   * copy, in one transaction: each member's chat, lines and turns go, its
-   * tombstone is added, so its chat id is refused from then on, and it gets
-   * a `deleted` feed row, subagents first and the root last. The registry
-   * rows stay, ended, so a line the leader commits meanwhile finds the
-   * tombstone and only ends its follow. Ending the eve session is the
-   * caller's (`end()`): eve keeps its run data. Throws
+   * copy, in one transaction: each member's chat, lines, turns and messages,
+   * the unacknowledged one too, go, its tombstone is added, so its chat id is
+   * refused from then on, and it gets a `deleted` feed row, subagents first
+   * and the root last. The registry rows stay, ended, so a line the leader
+   * commits meanwhile finds the tombstone and only ends its follow. Ending
+   * the eve session is the caller's (`end()`): eve keeps its run data. Throws
    * `ConversationNotFoundError` as `archive` does, for a deleted root too.
    *
    * Ledger (#8799, strike 2 of the delete saga): the source is
@@ -771,14 +861,12 @@ export class SessionMirror implements AsyncDisposable {
         root,
       ];
       for (const member of order) {
-        await db.query(
-          `DELETE FROM ${this.#table('lines')} WHERE session_id = $1`,
-          [member.session_id],
-        );
-        await db.query(
-          `DELETE FROM ${this.#table('turns')} WHERE session_id = $1`,
-          [member.session_id],
-        );
+        for (const table of ['lines', 'turns', 'messages', 'outbox'] as const) {
+          await db.query(
+            `DELETE FROM ${this.#table(table)} WHERE session_id = $1`,
+            [member.session_id],
+          );
+        }
         await store.deleteChat(member.chat_id, { userId: member.user_id });
         await tombstones.add(member.chat_id, deletedAt);
       }
@@ -1482,7 +1570,13 @@ export class SessionMirror implements AsyncDisposable {
 
   #table(
     name:
-      'sessions' | 'lines' | 'turns' | 'team_children' | 'messages' | 'feed',
+      | 'sessions'
+      | 'lines'
+      | 'turns'
+      | 'team_children'
+      | 'messages'
+      | 'outbox'
+      | 'feed',
   ): string {
     return this.#database.table(`eve_mirror_${name}`);
   }

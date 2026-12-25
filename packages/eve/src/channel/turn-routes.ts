@@ -1,12 +1,16 @@
 import { validate } from '@sdk-it/hono/runtime';
-import { type UIMessage, createUIMessageStreamResponse } from 'ai';
+import {
+  type UIMessage,
+  createUIMessageStreamResponse,
+  isTextUIPart,
+} from 'ai';
 import type { AuthResult } from 'eve/channels/auth';
-import type { SessionStreamEvent } from 'eve/client';
+import type { MessagePart, SessionStreamEvent } from 'eve/client';
 import type { Delivery, Session } from 'eve/sessions';
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { isDeepStrictEqual } from 'node:util';
 
-import { isRecord } from '@deepagents/context';
 import {
   ConversationArchivedError,
   type ConversationId,
@@ -20,11 +24,12 @@ import {
 
 import {
   type MirroredSession,
+  type Outgoing,
   type SessionMirror,
   agentTurnId,
   turnActivity,
 } from '../mirror/index.ts';
-import { regenerate } from '../regenerate/index.ts';
+import { RegenerateRefusedError, regenerate } from '../regenerate/index.ts';
 import {
   type ChannelEnv,
   type ChannelHost,
@@ -51,6 +56,12 @@ const SESSION_TURN_CANCEL_ROUTE_PATH =
 
 /** How long a cancel waits for eve to settle it before it answers 202. */
 const CANCEL_WAIT_MS = 10_000;
+
+/** The longest idempotency key eve takes; a message's id is its key. */
+const MAX_MESSAGE_ID_LENGTH = 256;
+
+/** The `reason` eve settles a delivery with when it already has its idempotency key. */
+const DUPLICATE_KEY = 'duplicate idempotency key';
 
 const sessionParams = validate((payload) => ({
   sessionId: payload.params('sessionId', sessionIdSchema),
@@ -93,6 +104,7 @@ export function turnRoutes(host: ChannelHost) {
       const auth = context.var.auth;
       const signal = context.req.raw.signal;
       const request = await turnRequest(body);
+      if (request.kind === 'message') refuseUnsendableId(request.message.id);
       const mirror = await host.mirror();
       const known = await registered(mirror, conversation);
       if (
@@ -115,24 +127,33 @@ export function turnRoutes(host: ChannelHost) {
           ? await started(context.env.args, mirror, conversation, auth)
           : await ownedBy(context.env.args, conversation, known);
       const session = context.env.args.attachSession(mirrored.sessionId);
+      const sending: Sending = {
+        host,
+        mirror,
+        session,
+        conversation,
+        auth,
+        signal,
+      };
       const eveTurn =
         request.kind === 'message'
-          ? await messageTurn({
-              host,
-              mirror,
-              session,
-              conversation,
-              message: request.message,
-              auth,
-              signal,
-            })
+          ? await messageTurn(sending, request.message)
           : await consumingTurn(
               await host.serialized(mirrored.sessionId, async () => {
                 // Under the lock the archive route takes too, so no turn
                 // starts once an archive has answered.
                 await refuseArchived(mirror, conversation);
+                const redelivered = await redeliver(sending);
                 switch (request.kind) {
                   case 'regenerate':
+                    // The mirror may not have recorded the open message's
+                    // turn yet, so its latest turn can be the one before.
+                    if (redelivered !== undefined) {
+                      throw new RegenerateRefusedError(sessionId, {
+                        reason: 'in-progress',
+                        turnId: redelivered,
+                      });
+                    }
                     return regenerate({
                       marks: host.marks,
                       mirror,
@@ -140,20 +161,24 @@ export function turnRoutes(host: ChannelHost) {
                       send: (message) => session.send(message, { auth }),
                     });
                   case 'answers': {
-                    // A predicting check: eve takes a stale answer as a new
-                    // message and runs a turn for it, so trying it is not
-                    // harmless.
-                    const current = await currentWindow(session, mirrored);
-                    if (
-                      current === undefined ||
-                      agentTurnId(
-                        conversation,
-                        mirrored.sessionId,
-                        current.turnId,
-                      ) !== request.turnId
-                    ) {
-                      throw new StaleTurnError(request.turnId);
-                    }
+                    // A predicting check: eve gives the model an answer to a
+                    // settled approval as a new message, so trying it is not
+                    // harmless. The turn's id does not tell: a message that
+                    // joins a paused turn withdraws its approvals, and the
+                    // turn keeps its id.
+                    const waiting = await openInteractions(session, mirrored);
+                    const stale = request.answers.some(({ interactionId }) => {
+                      const askingTurn = waiting.get(interactionId);
+                      return (
+                        askingTurn === undefined ||
+                        agentTurnId(
+                          conversation,
+                          mirrored.sessionId,
+                          askingTurn,
+                        ) !== request.turnId
+                      );
+                    });
+                    if (stale) throw new StaleTurnError(request.turnId);
                     return session.respond(request.answers, { auth });
                   }
                 }
@@ -336,6 +361,135 @@ async function refuseArchived(
   return current;
 }
 
+/** What a send to a conversation's eve session needs. */
+interface Sending {
+  readonly host: ChannelHost;
+  readonly mirror: SessionMirror;
+  readonly session: Session;
+  readonly conversation: ConversationId;
+  readonly auth: AuthResult;
+  readonly signal: AbortSignal;
+}
+
+/**
+ * Refuses, as a 400, a message id eve takes for no idempotency key. Checked
+ * before the message is admitted: eve refuses the key on every send, so its
+ * outbox row could never be sent and would hold up the session for good.
+ */
+function refuseUnsendableId(messageId: string): void {
+  if (messageId.length > 0 && messageId.length <= MAX_MESSAGE_ID_LENGTH) return;
+  throw new HTTPException(400, {
+    message: 'Invalid message',
+    cause: {
+      code: 'api/validation-failed',
+      detail: `A message ID must have 1 to ${MAX_MESSAGE_ID_LENGTH} characters`,
+    },
+  });
+}
+
+/** Sends an admitted message under its key, with its uploads' reminder; eve ignores a key it already has. */
+function send(
+  { host, session, conversation, auth }: Sending,
+  { key, content }: Outgoing,
+  parts: MessagePart[],
+): Promise<Delivery> {
+  const reminder = host.uploads?.reminder(conversation, content.message);
+  return session.send(parts, {
+    auth,
+    idempotencyKey: key,
+    ...(reminder === undefined ? {} : { context: [reminder] }),
+  });
+}
+
+/**
+ * Finishes the send that was never acknowledged, since its process died or a
+ * call failed: sends it again under its key and records the delivery that
+ * carries it. Resolves with eve's turn that took it in, or `undefined` when no
+ * send was open. Runs under the session's lock, before anything else is sent.
+ * Throws `DeliveryStartedNoTurnError`, as the first send does, when eve
+ * settled that delivery without a turn.
+ */
+async function redeliver(sending: Sending): Promise<string | undefined> {
+  const { mirror, session, conversation, signal } = sending;
+  const open = await mirror.outgoing(conversation);
+  if (open === undefined) return undefined;
+  const { message } = open.content;
+  const repeat = await send(sending, open, await messageParts(message));
+  const carried = await carryingDelivery(
+    session.stream({ startIndex: open.from, signal }),
+    message,
+    repeat,
+  );
+  await mirror.sent(conversation, open.key, carried.deliveryId);
+  if (carried.turnId === undefined) {
+    throw new DeliveryStartedNoTurnError(
+      session.id,
+      carried.deliveryId,
+      carried.outcome,
+    );
+  }
+  await mirror.consumed(conversation, message.id, carried.turnId);
+  return carried.turnId;
+}
+
+/** The delivery that carried a message to eve: the turn that took it in, or how it ended without one. */
+type CarryingDelivery =
+  | { readonly deliveryId: string; readonly turnId: string }
+  | {
+      readonly deliveryId: string;
+      readonly turnId?: undefined;
+      readonly outcome: string;
+    };
+
+/**
+ * Which delivery carried `message`: the first send's when eve had it, else
+ * the `repeat`'s. eve names no first delivery for a repeated key, so it is
+ * told by its text, in `events` from the line the message was admitted at; no
+ * other message is sent from there on. A delivery of this channel that ended
+ * without a turn is it too, unless eve ignored it as a repeat; a cancel, and
+ * the team's mail, are deliveries of other sources.
+ */
+async function carryingDelivery(
+  events: AsyncIterable<SessionStreamEvent>,
+  message: UIMessage,
+  repeat: Delivery,
+): Promise<CarryingDelivery> {
+  const texts = message.parts.filter(isTextUIPart).map((part) => part.text);
+  const channels = new Map<string, string>();
+  const turnless = new Map<string, string>();
+  for await (const event of events) {
+    if (event.type === 'delivery.admitted') {
+      const { deliveryId, source } = event.data;
+      if (source !== undefined && 'channel' in source) {
+        channels.set(deliveryId, source.channel);
+      }
+    }
+    if (event.type === 'delivery.consumed') {
+      const { deliveryId, turnId, parts } = event.data;
+      const taken = parts.flatMap((part) =>
+        part.kind === 'text' ? [part.text] : [],
+      );
+      if (isDeepStrictEqual(taken, texts)) return { deliveryId, turnId };
+    }
+    if (event.type === 'delivery.settled') {
+      const { deliveryId, turnId, outcome, reason } = event.data;
+      if (turnId === undefined && reason !== DUPLICATE_KEY) {
+        turnless.set(deliveryId, outcome);
+      }
+    }
+    const channel = channels.get(repeat.deliveryId);
+    if (channel === undefined) continue;
+    for (const [deliveryId, outcome] of turnless) {
+      if (channels.get(deliveryId) === channel) return { deliveryId, outcome };
+    }
+  }
+  throw new DeliveryStartedNoTurnError(
+    repeat.sessionId,
+    repeat.deliveryId,
+    'unread',
+  );
+}
+
 /** What the session lock decided for a person's message. */
 type MessageOutcome =
   | { readonly kind: 'sent'; readonly turnId: string }
@@ -353,27 +507,25 @@ type MessageOutcome =
  *   sent once the session is idle, unless the conversation was archived
  *   meanwhile (`ConversationArchivedError`): eve would run a message it
  *   holds once the archive's cancel ends the running turn, and a held
- *   message cannot be withdrawn.
+ *   message cannot be withdrawn;
+ * - a new message is stored before eve gets it (`admit`), so a process that
+ *   dies on the way leaves it to the session's next send (`redeliver`).
  *
  * The send waits under the session lock until eve consumes it, which an
  * idle session does at once, so the next message sees its turn running.
  */
-async function messageTurn(options: {
-  readonly host: ChannelHost;
-  readonly mirror: SessionMirror;
-  readonly session: Session;
-  readonly conversation: ConversationId;
-  readonly message: UIMessage;
-  readonly auth: AuthResult;
-  readonly signal: AbortSignal;
-}): Promise<string> {
-  const { host, mirror, session, conversation, message, signal } = options;
+async function messageTurn(
+  sending: Sending,
+  message: UIMessage,
+): Promise<string> {
+  const { host, mirror, session, conversation, signal } = sending;
   const digest = messageDigest(message);
   for (;;) {
     const outcome = await host.serialized(
       session.id,
       async (): Promise<MessageOutcome> => {
         const current = await refuseArchived(mirror, conversation);
+        await redeliver(sending);
         const admitted = await mirror.message(conversation, message.id);
         if (admitted !== undefined) {
           if (admitted.digest !== digest) {
@@ -385,20 +537,17 @@ async function messageTurn(options: {
         }
         const now = await activity(session, current.latest?.line ?? 0);
         if (now.running) return { kind: 'busy', from: now.next };
-        const reminder = host.uploads?.reminder(conversation, message);
-        const delivery = await session.send(await messageParts(message), {
-          auth: options.auth,
-          idempotencyKey: message.id,
-          ...(reminder === undefined ? {} : { context: [reminder] }),
-        });
-        await mirror.admit(conversation, {
-          messageId: message.id,
-          digest,
-          deliveryId: delivery.deliveryId,
-          ...(isRecord(message.metadata) && 'uploads' in message.metadata
-            ? { uploads: message.metadata.uploads }
-            : {}),
-        });
+        // Made before the admission: a message with no eve form is refused
+        // here, not left in the outbox.
+        const parts = await messageParts(message);
+        const outgoing: Outgoing = {
+          key: message.id,
+          content: { kind: 'message', message, digest },
+          from: now.next,
+        };
+        await mirror.admit(conversation, outgoing);
+        const delivery = await send(sending, outgoing, parts);
+        await mirror.sent(conversation, outgoing.key, delivery.deliveryId);
         const turnId = await consumingTurn(delivery, signal);
         await mirror.consumed(conversation, message.id, turnId);
         return { kind: 'sent', turnId };
@@ -559,6 +708,31 @@ async function currentWindow(
     start: { turnStarted: latest.turnId },
     turnId: latest.turnId,
   };
+}
+
+/**
+ * The interactions eve still waits on, each with eve's id of the turn that
+ * asked for it, read from eve's stream from the mirror's latest turn on: the
+ * mirror can lag an answer or a message eve has just taken.
+ */
+async function openInteractions(
+  session: Session,
+  mirrored: MirroredSession,
+): Promise<ReadonlyMap<string, string>> {
+  const startIndex = mirrored.latest?.line ?? 0;
+  const open = new Map<string, string>();
+  for await (const event of session.stream({ startIndex, follow: false })) {
+    if (
+      event.type === 'interaction.opened' &&
+      event.scope?.turnId !== undefined
+    ) {
+      open.set(event.data.interactionId, event.scope.turnId);
+    }
+    if (event.type === 'interaction.settled') {
+      open.delete(event.data.interactionId);
+    }
+  }
+  return open;
 }
 
 /** The session's events from the window's first one on, so a turn that settled earlier on the same line does not end the stream. */

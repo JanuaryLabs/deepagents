@@ -47,6 +47,13 @@ Update 2026-12-17 (owner ruling): the old engine is not deleted, so `runtime/con
 
 Update 2026-12-17 (#9101, 21d74df0): the host no longer passes `store` and `tombstones`. `SessionMirror.open({ pool, client, schema? })` opens the context store, the tombstone store and the leader lock itself; the host still applies their declarations (`PostgresContextStore.declaration`, `PostgresDeletedConversationStore.declaration` and the mirror's) before it opens the mirror.
 
+Update 2026-12-25 (#8946): the mirror holds an outbox, so a send and its record no longer race. Where it differs from the text above and below:
+
+- `eve_mirror_outbox` holds at most one open send per session: its idempotency key, the message with its digest, and the line after eve's tail. The channel writes it before the send (`admit`), reads what was never acknowledged (`outgoing`), and acknowledges it after the send (`sent`). The step 4b-c3 bullet on `eve_mirror_messages` still holds, but `sent` writes that row, not `admit`.
+- Before, the channel recorded the message after eve had it. A leader that committed the consumed line first projected the message without its `metadata.uploads`, and nothing repaired it. `sent` takes the registry row's lock, which the leader's commit of a line takes too: either that commit finds the uploads, or `sent` finds the stored line and puts them on the projected message.
+- `delete` also removes the tree's rows of `eve_mirror_messages` and `eve_mirror_outbox`, which hold a person's text and file names.
+- A database made before this has no `eve_mirror_outbox`: `open` throws `SchemaDriftError` until the host applies `SessionMirror.declaration(schema)`, which adds the table and rebuilds no other. A message already stored without its uploads stays so.
+
 ## Context
 
 eve 1.16.0 has no session list, no title, archive or delete route, and no cross-session feed (`channels/eve.mdx` route table; probe-mirror). Our UI needs all of them: `/history`, the session read, `/events` with `ConversationStatusEvent` (`@deepagents/sessions`).

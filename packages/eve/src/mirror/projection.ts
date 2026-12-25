@@ -34,6 +34,32 @@ export function turnRequestId(sessionId: string, turnId: string): string {
   return `${sessionId}:${turnId}`;
 }
 
+/**
+ * Puts `uploads` on the user message a consumed delivery is stored under,
+ * for a line that was projected before the delivery's uploads were recorded.
+ */
+export async function attachUploads(
+  store: PostgresContextStore,
+  sessionId: string,
+  consumed: { readonly turnId: string; readonly deliveryId: string },
+  uploads: unknown,
+): Promise<void> {
+  const first = turnRequestId(sessionId, consumed.turnId);
+  const stored =
+    (await store.getMessage(joinedRequestId(first, consumed.deliveryId))) ??
+    (await store.getMessage(first));
+  if (stored === undefined) return;
+  await store.addMessage({
+    ...stored,
+    data: { ...uiMessage.parse(stored.data), metadata: { uploads } },
+  });
+}
+
+/** The id of the user message a delivery that joined a turn is stored under, after the turn's first. */
+function joinedRequestId(first: string, deliveryId: string): string {
+  return `${first}:${deliveryId}`;
+}
+
 /** What a session's chat holds of one tree member, as sessions' `AgentThread`. */
 export interface ThreadPlace {
   readonly conversation: ConversationId;
@@ -132,7 +158,7 @@ export class LineProjection {
     if (parts.length === 0) return;
     const first = turnRequestId(this.#sessionId, event.data.turnId);
     const id = (await this.#has(first))
-      ? `${first}:${event.data.deliveryId}`
+      ? joinedRequestId(first, event.data.deliveryId)
       : first;
     const uploads = await this.#uploads(event.data.deliveryId);
     const message: UIMessage = {

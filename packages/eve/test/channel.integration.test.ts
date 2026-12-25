@@ -19,13 +19,16 @@ import { z } from 'zod';
 
 import { PostgresContextStore } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
+import type { SessionMirror } from '@deepagents/eve/mirror';
 import {
   AgentThread,
+  type ConversationId,
   ZUKHRUF_SESSION_ID_HEADER,
   ZUKHRUF_TURN_ID_HEADER,
 } from '@deepagents/sessions';
 
 import {
+  auth,
   credentials,
   facts,
   fixture,
@@ -90,9 +93,15 @@ async function served(signal: AbortSignal) {
     const moved = resources.move();
     return {
       origin: eve.origin,
+      eve,
       client,
       pool,
       mirror,
+      /** Starts the built app again on the same port, for a test that killed `eve`. */
+      restart: () =>
+        app
+          .command(eve.port, env)
+          .start({ ready: { line: /Listening on/ }, signal }),
       /** The last user text of every prompt the model read, in order. */
       async asked(): Promise<string[]> {
         return parsePrompts(await readFile(promptsFile, 'utf8'))
@@ -136,6 +145,8 @@ async function served(signal: AbortSignal) {
     throw error;
   }
 }
+
+type Served = Awaited<ReturnType<typeof served>>;
 
 function userMessage(text: string, id: string = randomUUID()): UIMessage {
   return { id, role: 'user', parts: [{ type: 'text', text }] };
@@ -494,9 +505,14 @@ test('GET /health answers without auth, GET /info describes the agent, and POST 
         },
       }),
     ),
+    posted(
+      `/session/${sessionId}`,
+      body({ message: userMessage('hello', 'x'.repeat(257)) }),
+    ),
     posted(`/session/${sessionId}`, '{'),
   ]);
   assert.deepEqual(await Promise.all(answers.map(refused)), [
+    { status: 400, code: 'api/validation-failed' },
     { status: 400, code: 'api/validation-failed' },
     { status: 400, code: 'api/validation-failed' },
     { status: 400, code: 'api/validation-failed' },
@@ -1320,18 +1336,7 @@ test('an approval answered through POST /session/:sessionId runs the approved to
   const message = paused.message;
   assert.ok(message);
   assert.equal(message.id, asked.turnId);
-  const answer: UIMessage = {
-    ...message,
-    parts: message.parts.map((part) =>
-      isToolUIPart(part) && part.state === 'approval-requested'
-        ? {
-            ...part,
-            state: 'approval-responded',
-            approval: { id: part.approval.id, approved: true },
-          }
-        : part,
-    ),
-  };
+  const answer = approved(message);
   assert.notDeepEqual(answer.parts, message.parts);
 
   const answered = await accepted(await post(app.origin, sessionId, answer));
@@ -1380,7 +1385,7 @@ test('an approval answered through POST /session/:sessionId runs the approved to
     error: 'Session turn is stale',
     cause: {
       code: 'zukhruf/session-turn-stale',
-      detail: `Turn ${asked.turnId} is not the latest turn of session ${sessionId}`,
+      detail: `The approvals of turn ${asked.turnId} are no longer open in session ${sessionId}`,
     },
   });
   const after = readSchema.parse(
@@ -1733,4 +1738,543 @@ test('a chat another agent registered on the shared mirror schema is absent here
   );
   assert.deepEqual(await history(app.origin, 'grace'), []);
   assert.deepEqual(await history(app.origin, 'grace', '?archived=true'), []);
+});
+
+/** A receipt as the composer's upload route gives it, for a message's `metadata.uploads`. */
+const receipt = {
+  path: '/workspace/uploads/a.png',
+  name: 'a.png',
+  mediaType: 'image/png',
+  size: 3,
+  url: '/uploads/a.png',
+};
+
+/**
+ * Holds off every write to `table` with a SHARE lock, which lets reads and
+ * row locks through. Disposal lets the writes go on.
+ */
+async function heldWrites(
+  pool: pg.Pool,
+  table: 'eve_mirror_messages' | 'eve_mirror_sessions',
+) {
+  const holder = await pool.connect();
+  await holder.query('BEGIN');
+  await holder.query(`LOCK TABLE ${table} IN SHARE MODE`);
+  return {
+    async [Symbol.asyncDispose]() {
+      await holder.query('ROLLBACK');
+      holder.release();
+    },
+  };
+}
+
+/** How many of the app's connections named `applications` wait for a lock another transaction holds. */
+async function lockWaiters(
+  pool: pg.Pool,
+  applications: string,
+): Promise<number> {
+  const { rows } = await pool.query<{ waiting: number }>(
+    `SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND application_name LIKE $1
+        AND wait_event_type = 'Lock'`,
+    [applications],
+  );
+  return rows.at(0)?.waiting ?? 0;
+}
+
+/** Leaves `message` as a process does that admitted it and died before it sent it. */
+async function leftOpen(
+  { pool, mirror }: Pick<Served, 'pool' | 'mirror'>,
+  conversation: ConversationId,
+  message: UIMessage,
+): Promise<void> {
+  const { rows } = await pool.query<{ next_line: number }>(
+    'SELECT next_line FROM eve_mirror_sessions WHERE chat_id = $1',
+    [conversation.chatId],
+  );
+  await mirror.admit(conversation, {
+    key: message.id,
+    content: { kind: 'message', message, digest: 'a digest' },
+    from: rows.at(0)?.next_line ?? 0,
+  });
+}
+
+/** What eve's turns and the read hold once eve has settled every turn it started and the mirror has recorded the last. */
+function allSettled(
+  { origin, mirror, asked }: Pick<Served, 'origin' | 'mirror' | 'asked'>,
+  conversation: ConversationId,
+  signal: AbortSignal,
+) {
+  return waitFor(
+    async () => {
+      const { sessionId, latest } = await mirror.session(conversation);
+      const all = await facts(origin, sessionId);
+      const started = all.filter((fact) => fact.type === 'turn.started');
+      assert.equal(settled(all).length, started.length);
+      assert.equal(latest?.turnId, started.at(-1)?.data.turnId);
+      assert.notEqual(latest?.status, 'inProgress');
+      const read = await mirror.read(conversation);
+      return {
+        interactions: all
+          .filter((fact) => fact.type === 'interaction.settled')
+          .map((fact) => [fact.data.outcome, fact.data.reason]),
+        turns: settled(all).map((fact) => fact.data.outcome),
+        questions: read.messages
+          .filter((each) => each.role === 'user')
+          .map(text),
+        outputs: read.messages
+          .flatMap((each) => each.parts)
+          .flatMap((part) =>
+            isToolUIPart(part) && part.state === 'output-available'
+              ? [part.output]
+              : [],
+          ),
+        asked: await asked(),
+        open: await mirror.outgoing(conversation),
+      };
+    },
+    { signal },
+  );
+}
+
+/** The assistant message with a yes to each approval it asks for, as the kit's client posts it. */
+function approved(asking: UIMessage): UIMessage {
+  return {
+    ...asking,
+    parts: asking.parts.map((part) =>
+      isToolUIPart(part) && part.state === 'approval-requested'
+        ? {
+            ...part,
+            state: 'approval-responded',
+            approval: { id: part.approval.id, approved: true },
+          }
+        : part,
+    ),
+  };
+}
+
+/** The status of an answer to a POST, with the code of a refusal. */
+async function outcome(response: Response) {
+  const { cause } = z
+    .looseObject({ cause: z.looseObject({ code: z.string() }).optional() })
+    .parse(await response.json());
+  return { status: response.status, code: cause?.code };
+}
+
+/** The eve session of grace's conversation, once a request registered it. */
+function eveSession(
+  mirror: SessionMirror,
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<string> {
+  return waitFor(
+    async () =>
+      (await mirror.session({ chatId: sessionId, userId: 'grace' })).sessionId,
+    { signal },
+  );
+}
+
+test("a message keeps its metadata.uploads in the read when eve and the mirror's leader take it in before the channel has recorded the send", async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const message: UIMessage = {
+    ...userMessage('hello'),
+    metadata: { uploads: [receipt] },
+  };
+
+  let sent: Promise<Response>;
+  {
+    await using _held = await heldWrites(app.pool, 'eve_mirror_messages');
+    sent = post(app.origin, sessionId, message);
+    const eveSessionId = await eveSession(app.mirror, sessionId, t.signal);
+    // The leader has reached the consumed message once it stored that line,
+    // or waits for the channel's transaction to end before it can.
+    await waitFor(
+      async () => {
+        const consumed = (await facts(app.origin, eveSessionId)).some(
+          (fact) => fact.type === 'delivery.consumed',
+        );
+        assert.ok(consumed);
+        const { rows } = await app.pool.query(
+          `SELECT 1 FROM eve_mirror_lines
+            WHERE session_id = $1 AND event->>'type' = 'delivery.consumed'`,
+          [eveSessionId],
+        );
+        assert.ok(
+          rows.length === 1 ||
+            (await lockWaiters(app.pool, 'eve-mirror-%')) > 0,
+        );
+      },
+      { signal: t.signal },
+    );
+  }
+
+  const { turnId } = await accepted(await sent);
+  await turnStatus(
+    app.origin,
+    sessionId,
+    turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  const read = readSchema.parse(
+    await (await get(app.origin, `/session/${sessionId}`, 'grace')).json(),
+  );
+  assert.deepEqual(
+    read.messages
+      .filter((each) => each.role === 'user')
+      .map((each) => [text(each), each.metadata]),
+    [['hello', { uploads: [receipt] }]],
+  );
+});
+
+test("the same POST answers 202 with the first one's turn, and runs nothing again, when every process died after eve took the message and before the channel recorded it", async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const message: UIMessage = {
+    ...userMessage('hello'),
+    metadata: { uploads: [receipt] },
+  };
+
+  let eveSessionId: string;
+  {
+    await using _held = await heldWrites(app.pool, 'eve_mirror_messages');
+    const cut = assert.rejects(post(app.origin, sessionId, message), TypeError);
+    eveSessionId = await eveSession(app.mirror, sessionId, t.signal);
+    await waitFor(
+      async () => {
+        assert.equal(settled(await facts(app.origin, eveSessionId)).length, 1);
+        assert.equal(await lockWaiters(app.pool, 'eve-channel'), 1);
+      },
+      { signal: t.signal },
+    );
+    app.eve.signal('SIGKILL', { to: 'group' });
+    await app.eve.ended;
+    await cut;
+    // Postgres still runs a dead client's waiting statement, which would
+    // commit the record once the lock goes.
+    await waitFor(
+      async () => {
+        const { rows } = await app.pool.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND (application_name = 'eve-channel' OR application_name LIKE 'eve-mirror-%')`,
+        );
+        assert.equal(rows.length, 0);
+      },
+      { signal: t.signal },
+    );
+  }
+
+  await using restarted = await app.restart();
+  assert.match(restarted.readyLine, /Listening on/);
+  const read = async () =>
+    readSchema.parse(
+      await (await get(app.origin, `/session/${sessionId}`, 'grace')).json(),
+    );
+  const [ran] = await waitFor(
+    async () => {
+      const { turns } = await read();
+      assert.deepEqual(
+        turns.map((turn) => turn.status),
+        ['completed'],
+      );
+      return turns;
+    },
+    { signal: t.signal },
+  );
+
+  assert.equal(
+    (await accepted(await post(app.origin, sessionId, message))).turnId,
+    ran.turnId,
+  );
+  const after = await read();
+  assert.deepEqual(
+    {
+      turns: after.turns.map((turn) => turn.turnId),
+      questions: after.messages
+        .filter((each) => each.role === 'user')
+        .map((each) => [text(each), each.metadata]),
+      started: (await facts(app.origin, eveSessionId)).filter(
+        (fact) => fact.type === 'turn.started',
+      ).length,
+      asked: await app.asked(),
+    },
+    {
+      turns: [ran.turnId],
+      questions: [['hello', { uploads: [receipt] }]],
+      started: 1,
+      asked: ['hello'],
+    },
+  );
+});
+
+test('a message that a process admitted and died before sending is sent under its key, with its uploads, ahead of the next message', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const conversation = { chatId: sessionId, userId: 'grace' };
+  const completed = (turnId: string) =>
+    turnStatus(
+      app.origin,
+      sessionId,
+      turnId,
+      t.signal,
+      (status) => status === 'completed',
+    );
+  const first = await accepted(
+    await post(app.origin, sessionId, userMessage('hello')),
+  );
+  await completed(first.turnId);
+  await leftOpen(app, conversation, {
+    ...userMessage('lost'),
+    metadata: { uploads: [receipt] },
+  });
+
+  const next = await accepted(
+    await post(app.origin, sessionId, userMessage('next')),
+  );
+  await completed(next.turnId);
+
+  const read = readSchema.parse(
+    await (await get(app.origin, `/session/${sessionId}`, 'grace')).json(),
+  );
+  assert.deepEqual(
+    {
+      questions: read.messages
+        .filter((each) => each.role === 'user')
+        .map((each) => [text(each), each.metadata]),
+      last: read.turns.at(-1)?.turnId,
+      asked: await app.asked(),
+      open: await app.mirror.outgoing(conversation),
+    },
+    {
+      questions: [
+        ['hello', undefined],
+        ['lost', { uploads: [receipt] }],
+        ['next', undefined],
+      ],
+      last: next.turnId,
+      asked: ['hello', 'lost', 'next'],
+      open: undefined,
+    },
+  );
+});
+
+test("the next POST answers 202 after the open message's one turn when eve already holds that message, and refuses its repeat as a duplicate before any turn takes it in", async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const conversation = { chatId: sessionId, userId: 'grace' };
+  const approval = await accepted(
+    await post(app.origin, sessionId, userMessage('write:alpha')),
+  );
+  await streamed(app.origin, sessionId);
+  const { sessionId: eveSessionId } = await app.mirror.session(conversation);
+  const held = userMessage('held');
+  await leftOpen(app, conversation, held);
+  // The dead process's send, which the turn paused on its approval keeps waiting.
+  const firstSend = await fetch(
+    `${app.origin}/eve/v1/session/${eveSessionId}`,
+    {
+      method: 'POST',
+      headers: { authorization: auth, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        message: 'held',
+        idempotencyKey: held.id,
+        turnPolicy: 'queue',
+      }),
+    },
+  );
+  assert.ok(firstSend.ok, await firstSend.text());
+
+  const next = post(app.origin, sessionId, userMessage('next'));
+  await waitFor(
+    async () => {
+      const all = await facts(app.origin, eveSessionId);
+      assert.ok(
+        all.some((fact) => fact.data.reason === 'duplicate idempotency key'),
+      );
+      assert.equal(
+        all.filter((fact) => fact.type === 'delivery.consumed').length,
+        1,
+      );
+    },
+    { signal: t.signal },
+  );
+  const stopped = await cancel(
+    app.origin,
+    `/session/${sessionId}/cancel`,
+    'grace',
+  );
+  assert.equal(stopped.status, 204);
+
+  const { turnId } = await accepted(await next);
+  await turnStatus(
+    app.origin,
+    sessionId,
+    turnId,
+    t.signal,
+    (status) => status === 'completed',
+  );
+  const read = readSchema.parse(
+    await (await get(app.origin, `/session/${sessionId}`, 'grace')).json(),
+  );
+  assert.deepEqual(
+    {
+      statuses: read.turns.map((turn) => turn.status),
+      first: read.turns.at(0)?.turnId,
+      last: read.turns.at(-1)?.turnId,
+      questions: read.messages.filter((each) => each.role === 'user').map(text),
+      asked: await app.asked(),
+      open: await app.mirror.outgoing(conversation),
+    },
+    {
+      statuses: ['interrupted', 'completed', 'completed'],
+      first: approval.turnId,
+      last: turnId,
+      questions: ['write:alpha', 'held', 'next'],
+      asked: ['write:alpha', 'held', 'next'],
+      open: undefined,
+    },
+  );
+});
+
+test('an approval answer that finds an open message is refused with 409 turn-stale once that message is sent, since eve withdraws the approval for it, and so is the same answer posted again; neither reaches the model', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const conversation = { chatId: sessionId, userId: 'grace' };
+  await accepted(await post(app.origin, sessionId, userMessage('write:alpha')));
+  const { message: asking } = await streamed(app.origin, sessionId);
+  assert.ok(asking);
+  await leftOpen(app, conversation, userMessage('lost'));
+
+  const answer = await outcome(
+    await post(app.origin, sessionId, approved(asking)),
+  );
+  const again = await outcome(
+    await post(app.origin, sessionId, approved(asking)),
+  );
+
+  assert.deepStrictEqual(
+    { answer, again, ...(await allSettled(app, conversation, t.signal)) },
+    {
+      answer: { status: 409, code: 'zukhruf/session-turn-stale' },
+      again: { status: 409, code: 'zukhruf/session-turn-stale' },
+      interactions: [['withdrawn', 'superseded-by-message']],
+      turns: ['completed'],
+      questions: ['write:alpha', 'lost'],
+      outputs: [],
+      asked: ['write:alpha', 'lost'],
+      open: undefined,
+    },
+  );
+});
+
+test('an approval answer is accepted and runs the tool when the open message is the one whose turn asked for it, since eve ignores the repeat and still waits', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const conversation = { chatId: sessionId, userId: 'grace' };
+  const question = userMessage('write:alpha');
+  await accepted(await post(app.origin, sessionId, question));
+  const { message: asking } = await streamed(app.origin, sessionId);
+  assert.ok(asking);
+  // As a process does that died after eve took the message: it is open from the line it was admitted at.
+  await app.mirror.admit(conversation, {
+    key: question.id,
+    content: { kind: 'message', message: question, digest: 'a digest' },
+    from: 0,
+  });
+
+  const answer = await outcome(
+    await post(app.origin, sessionId, approved(asking)),
+  );
+
+  // Before the wait: a refused answer leaves the turn paused, and it never settles.
+  assert.deepStrictEqual(answer, { status: 202, code: undefined });
+  assert.deepStrictEqual(await allSettled(app, conversation, t.signal), {
+    interactions: [['accepted', undefined]],
+    turns: ['completed'],
+    questions: ['write:alpha'],
+    outputs: [{ wrote: 'alpha' }],
+    asked: ['write:alpha', 'write:alpha'],
+    open: undefined,
+  });
+});
+
+test('an approval answer is refused with 409 turn-stale once a message sent meanwhile joined the paused turn, which keeps its id, and never reaches the model', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const conversation = { chatId: sessionId, userId: 'grace' };
+  await accepted(await post(app.origin, sessionId, userMessage('write:alpha')));
+  const { message: asking } = await streamed(app.origin, sessionId);
+  assert.ok(asking);
+  const joined = await accepted(
+    await post(app.origin, sessionId, userMessage('hello')),
+  );
+
+  const answer = await outcome(
+    await post(app.origin, sessionId, approved(asking)),
+  );
+
+  assert.deepStrictEqual(
+    {
+      joined: joined.turnId,
+      answer,
+      ...(await allSettled(app, conversation, t.signal)),
+    },
+    {
+      joined: asking.id,
+      answer: { status: 409, code: 'zukhruf/session-turn-stale' },
+      interactions: [['withdrawn', 'superseded-by-message']],
+      turns: ['completed'],
+      questions: ['write:alpha', 'hello'],
+      outputs: [],
+      asked: ['write:alpha', 'hello'],
+      open: undefined,
+    },
+  );
+});
+
+test("a regenerate that finds an open message is refused with 409 regenerate-refused once that message is sent, also before the mirror's leader has recorded its turn, and regenerates nothing", async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  const conversation = { chatId: sessionId, userId: 'grace' };
+  const asked = userMessage('hello');
+  await accepted(await post(app.origin, sessionId, asked));
+  await allSettled(app, conversation, t.signal);
+  await leftOpen(app, conversation, userMessage('lost'));
+
+  let answered = false;
+  let regenerated: Promise<Response>;
+  {
+    // Neither the leader's commit of the open message's turn nor the mark of
+    // a regenerate that goes on gets through.
+    await using _held = await heldWrites(app.pool, 'eve_mirror_sessions');
+    regenerated = post(app.origin, sessionId, asked, {
+      trigger: 'regenerate-message',
+    }).finally(() => {
+      answered = true;
+    });
+    await waitFor(
+      async () => {
+        assert.ok(
+          answered || (await lockWaiters(app.pool, 'eve-channel')) === 1,
+        );
+      },
+      { signal: t.signal },
+    );
+  }
+  const answer = await outcome(await regenerated);
+
+  assert.deepStrictEqual(
+    { answer, ...(await allSettled(app, conversation, t.signal)) },
+    {
+      answer: { status: 409, code: 'zukhruf/session-regenerate-refused' },
+      interactions: [],
+      turns: ['completed', 'completed'],
+      questions: ['hello', 'lost'],
+      outputs: [],
+      asked: ['hello', 'lost'],
+      open: undefined,
+    },
+  );
 });

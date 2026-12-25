@@ -174,7 +174,7 @@ export function deepagentsChannel(
         {
           cause: {
             code: 'zukhruf/session-turn-stale',
-            detail: `Turn ${error.turnId} is not the latest turn of session ${context.req.param('sessionId') ?? ''}`,
+            detail: `The approvals of turn ${error.turnId} are no longer open in session ${context.req.param('sessionId') ?? ''}`,
           },
           error: 'Session turn is stale',
         },
