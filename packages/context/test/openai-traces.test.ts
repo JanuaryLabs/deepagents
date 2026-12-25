@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { isRecord } from '@deepagents/context';
 import {
   BatchTraceProcessor,
+  OpenAIExportError,
   OpenAITracesExporter,
   type SpanData,
   type TraceItem,
@@ -1457,6 +1458,400 @@ describe('OpenAI Traces Integration', () => {
         assert.deepStrictEqual(bodies, [{ data: items }, { data: items }]);
       }),
     );
+
+    const items: TraceItem[] = [
+      { object: 'trace', id: 'trace_retry', workflow_name: 'retry-test' },
+    ];
+
+    /**
+     * Exports `items` to an endpoint that gives `replies` in turn, on a clock
+     * that jumps to each timer once the event loop is idle. `sent` holds the
+     * time of each request on that clock, so it shows each wait exactly.
+     */
+    async function exportAgainst(
+      replies: ResponseInit[],
+      { start = 0, maxDelayMs = 5000 } = {},
+    ) {
+      const clock = createClock(start);
+      const sent: { at: number; body: unknown }[] = [];
+      await using interception = msw.intercept(
+        http.post(
+          'https://api.openai.com/v1/traces/ingest',
+          async ({ request }) => {
+            const body: unknown = await request.json();
+            sent.push({ at: clock.now - start, body });
+            return new HttpResponse('the reply', replies[sent.length - 1]);
+          },
+        ),
+      );
+      const exporter = new OpenAITracesExporter({
+        clock,
+        apiKey: 'test',
+        maxRetries: 2,
+        baseDelayMs: 100,
+        maxDelayMs,
+      });
+      clock.setTickMode({ mode: 'nextAsync' });
+      try {
+        const [outcome] = await Promise.allSettled([exporter.export(items)]);
+        return { outcome, sent };
+      } finally {
+        clock.setTickMode({ mode: 'manual' });
+      }
+    }
+
+    it('resends after the seconds of Retry-After on a 429', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst([
+          { status: 429, headers: { 'Retry-After': '1' } },
+          { status: 200 },
+        ]),
+        {
+          outcome: { status: 'fulfilled', value: undefined },
+          sent: [
+            { at: 0, body: { data: items } },
+            { at: 1000, body: { data: items } },
+          ],
+        },
+      );
+    });
+
+    it('resends at the date of Retry-After on a 429', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst(
+          [
+            {
+              status: 429,
+              headers: { 'Retry-After': 'Sun, 12 Jul 2026 10:00:03 GMT' },
+            },
+            { status: 200 },
+          ],
+          { start: Date.parse('2026-07-12T10:00:00.000Z') },
+        ),
+        {
+          outcome: { status: 'fulfilled', value: undefined },
+          sent: [
+            { at: 0, body: { data: items } },
+            { at: 3000, body: { data: items } },
+          ],
+        },
+      );
+    });
+
+    it('resends after retry-after-ms on a 503, before Retry-After and its own backoff', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst([
+          {
+            status: 503,
+            headers: { 'retry-after-ms': '400', 'Retry-After': '1' },
+          },
+          { status: 200 },
+        ]),
+        {
+          outcome: { status: 'fulfilled', value: undefined },
+          sent: [
+            { at: 0, body: { data: items } },
+            { at: 400, body: { data: items } },
+          ],
+        },
+      );
+    });
+
+    it('waits maxDelayMs when Retry-After is longer', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst([
+          { status: 503, headers: { 'Retry-After': '60' } },
+          { status: 200 },
+        ]),
+        {
+          outcome: { status: 'fulfilled', value: undefined },
+          sent: [
+            { at: 0, body: { data: items } },
+            { at: 5000, body: { data: items } },
+          ],
+        },
+      );
+    });
+
+    it('waits maxDelayMs when baseDelayMs is longer', async (t) => {
+      fakeRandom(t, 0.5);
+      assert.deepStrictEqual(
+        await exportAgainst([{ status: 503 }, { status: 200 }], {
+          maxDelayMs: 50,
+        }),
+        {
+          outcome: { status: 'fulfilled', value: undefined },
+          sent: [
+            { at: 0, body: { data: items } },
+            { at: 50, body: { data: items } },
+          ],
+        },
+      );
+    });
+
+    void it.each([408, 409, 429] as const, (status) =>
+      it(`resends after its own backoff on a ${status} whose Retry-After it cannot read`, async (t) => {
+        fakeRandom(t, 0);
+        assert.deepStrictEqual(
+          await exportAgainst([
+            { status, headers: { 'Retry-After': 'soon' } },
+            { status: 200 },
+          ]),
+          {
+            outcome: { status: 'fulfilled', value: undefined },
+            sent: [
+              { at: 0, body: { data: items } },
+              { at: 90, body: { data: items } },
+            ],
+          },
+        );
+      }),
+    );
+
+    void it.each(
+      [
+        ['a date in the past', 'Sun, 12 Jul 2026 09:59:00 GMT'],
+        // Date.parse reads this number as the year 2099.
+        ['a negative number', '-2099'],
+      ] as const,
+      ([name, retryAfter]) =>
+        it(`resends after its own backoff on a 503 whose Retry-After is ${name}`, async (t) => {
+          fakeRandom(t, 0.5);
+          assert.deepStrictEqual(
+            await exportAgainst(
+              [
+                { status: 503, headers: { 'Retry-After': retryAfter } },
+                { status: 200 },
+              ],
+              { start: Date.parse('2026-07-12T10:00:00.000Z') },
+            ),
+            {
+              outcome: { status: 'fulfilled', value: undefined },
+              sent: [
+                { at: 0, body: { data: items } },
+                { at: 100, body: { data: items } },
+              ],
+            },
+          );
+        }),
+    );
+
+    it('resends after Retry-After on a 503 whose retry-after-ms is negative', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst([
+          {
+            status: 503,
+            headers: { 'retry-after-ms': '-400', 'Retry-After': '1' },
+          },
+          { status: 200 },
+        ]),
+        {
+          outcome: { status: 'fulfilled', value: undefined },
+          sent: [
+            { at: 0, body: { data: items } },
+            { at: 1000, body: { data: items } },
+          ],
+        },
+      );
+    });
+
+    it('resends at once on a 503 whose Retry-After is 0', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst([
+          { status: 503, headers: { 'Retry-After': '0' } },
+          { status: 200 },
+        ]),
+        {
+          outcome: { status: 'fulfilled', value: undefined },
+          sent: [
+            { at: 0, body: { data: items } },
+            { at: 0, body: { data: items } },
+          ],
+        },
+      );
+    });
+
+    void it.each(
+      [
+        [
+          { baseDelayMs: 0 },
+          'baseDelayMs must be a positive number of milliseconds, not 0',
+        ],
+        [
+          { maxDelayMs: 0 },
+          'maxDelayMs must be a positive, finite number of milliseconds, not 0',
+        ],
+        [
+          { maxDelayMs: Infinity },
+          'maxDelayMs must be a positive, finite number of milliseconds, not Infinity',
+        ],
+      ] as const,
+      ([delays, message]) =>
+        it(`refuses a delay: ${message}`, () => {
+          assert.throws(
+            () =>
+              new OpenAITracesExporter({
+                clock: createClock(),
+                apiKey: 'test',
+                ...delays,
+              }),
+            { name: 'RangeError', message },
+          );
+        }),
+    );
+
+    /**
+     * Flushes one trace through a BatchTraceProcessor, both with their default
+     * options. The export timeout holds one timer, so a second one shows that
+     * the exporter waits; only then does the clock move, and a request takes
+     * no time on it.
+     */
+    async function flushAgainst(t: TestContext, replies: ResponseInit[]) {
+      const clock = createClock();
+      const sent: number[] = [];
+      await using interception = msw.intercept(
+        http.post('https://api.openai.com/v1/traces/ingest', () => {
+          sent.push(clock.now);
+          return new HttpResponse('the reply', replies[sent.length - 1]);
+        }),
+      );
+      const processor = new BatchTraceProcessor(
+        new OpenAITracesExporter({ clock, apiKey: 'test' }),
+        { clock },
+      );
+      processor.onTraceEnd({
+        object: 'trace',
+        id: 'trace_retry',
+        workflow_name: 'retry-test',
+      });
+      const flushed = Promise.allSettled([processor.forceFlush()]);
+      for (;;) {
+        const settled = await Promise.race([
+          flushed,
+          waitFor(() => assert.strictEqual(clock.countTimers(), 2), {
+            signal: t.signal,
+            interval: 5,
+          }),
+        ]);
+        if (settled) return { outcome: settled[0], sent };
+        await clock.tickAsync(1000);
+      }
+    }
+
+    it('delivers a batch after a long Retry-After within the default export timeout', async (t) => {
+      assert.deepStrictEqual(
+        await flushAgainst(t, [
+          { status: 429, headers: { 'Retry-After': '60' } },
+          { status: 200 },
+        ]),
+        {
+          outcome: { status: 'fulfilled', value: undefined },
+          sent: [0, 10_000],
+        },
+      );
+    });
+
+    it('rejects a batch with the 429 that outlasts the retries within the default export timeout', async (t) => {
+      assert.deepStrictEqual(
+        await flushAgainst(t, [
+          { status: 429, headers: { 'Retry-After': '60' } },
+          { status: 429, headers: { 'Retry-After': '60' } },
+          { status: 429, headers: { 'Retry-After': '60' } },
+        ]),
+        {
+          outcome: {
+            status: 'rejected',
+            reason: new OpenAIExportError(429, 'the reply'),
+          },
+          sent: [0, 10_000, 20_000],
+        },
+      );
+    });
+
+    it('rejects with the status and the body of a 429 that outlasts the retries', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst([
+          { status: 429, headers: { 'Retry-After': '1' } },
+          { status: 429, headers: { 'Retry-After': '1' } },
+        ]),
+        {
+          outcome: {
+            status: 'rejected',
+            reason: new OpenAIExportError(429, 'the reply'),
+          },
+          sent: [
+            { at: 0, body: { data: items } },
+            { at: 1000, body: { data: items } },
+          ],
+        },
+      );
+    });
+
+    it('rejects a 503 with x-should-retry: false after one attempt', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst([
+          { status: 503, headers: { 'x-should-retry': 'false' } },
+          { status: 200 },
+        ]),
+        {
+          outcome: {
+            status: 'rejected',
+            reason: new OpenAIExportError(503, 'the reply'),
+          },
+          sent: [{ at: 0, body: { data: items } }],
+        },
+      );
+    });
+
+    it('rejects a 400 after one attempt', async () => {
+      assert.deepStrictEqual(
+        await exportAgainst([
+          { status: 400, headers: { 'Retry-After': '1' } },
+          { status: 200 },
+        ]),
+        {
+          outcome: {
+            status: 'rejected',
+            reason: new OpenAIExportError(400, 'the reply'),
+          },
+          sent: [{ at: 0, body: { data: items } }],
+        },
+      );
+    });
+
+    it('rejects with the reason of an abort during the wait and sends nothing more', async (t) => {
+      const clock = createClock();
+      const bodies: unknown[] = [];
+      await using interception = msw.intercept(
+        http.post(
+          'https://api.openai.com/v1/traces/ingest',
+          async ({ request }) => {
+            bodies.push(await request.json());
+            return new HttpResponse(null, {
+              status: 429,
+              headers: { 'Retry-After': '1' },
+            });
+          },
+        ),
+      );
+      const exporter = new OpenAITracesExporter({ clock, apiKey: 'test' });
+      const controller = new AbortController();
+      const exported = exporter.export(items, controller.signal);
+      await Promise.race([
+        exported,
+        waitFor(() => assert.strictEqual(clock.countTimers(), 1), {
+          signal: t.signal,
+          interval: 5,
+        }),
+      ]);
+
+      const reason = new Error('shutting down');
+      controller.abort(reason);
+
+      await assert.rejects(exported, (error) => error === reason);
+      assert.strictEqual(clock.countTimers(), 0);
+      assert.deepStrictEqual(bodies, [{ data: items }]);
+    });
 
     it('throws on missing API key', async () => {
       const exporter = new OpenAITracesExporter({

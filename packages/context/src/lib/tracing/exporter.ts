@@ -1,4 +1,4 @@
-import { type Clock, delay } from '@zukhruf/async';
+import { Backoff, type WallClock, delay } from '@zukhruf/async';
 
 import type { TracingExporter } from './processor.ts';
 import type {
@@ -86,26 +86,66 @@ export class OpenAIExportError extends Error {
 
 export interface OpenAITracesExporterOptions {
   /** An entry gives `globalThis`; a test gives `createClock()`. */
-  clock: Clock;
+  clock: WallClock;
   apiKey?: string | (() => string | Promise<string>);
   endpoint?: string;
   baseURL?: string;
   organization?: string;
   project?: string;
   maxRetries?: number;
+  /** The first backoff: a positive number, 1000 by default. */
   baseDelayMs?: number;
+  /**
+   * The cap of the backoff, before its jitter, and of a wait that a reply asks
+   * for: a positive, finite number, 10000 by default. With the default 3
+   * attempts, both waits end inside the 30 s that `BatchTraceProcessor` gives
+   * an export by default.
+   */
   maxDelayMs?: number;
 }
 
+/** `Backoff` refuses these values too, but its error names its own options. */
+function refuseUnusableDelays(baseDelayMs: number, maxDelayMs: number): void {
+  if (!(baseDelayMs > 0)) {
+    throw new RangeError(
+      `baseDelayMs must be a positive number of milliseconds, not ${baseDelayMs}`,
+    );
+  }
+  if (!(maxDelayMs > 0 && Number.isFinite(maxDelayMs))) {
+    throw new RangeError(
+      `maxDelayMs must be a positive, finite number of milliseconds, not ${maxDelayMs}`,
+    );
+  }
+}
+
+function isRetryable({ status, headers }: Response): boolean {
+  if (headers.get('x-should-retry') === 'false') return false;
+  return status === 408 || status === 409 || status === 429 || status >= 500;
+}
+
+/**
+ * The wait that the reply asks for, in milliseconds. A header that is not a
+ * wait of 0 or more is skipped.
+ */
+function requestedWait(headers: Headers, now: number): number | undefined {
+  const retryAfter = headers.get('retry-after') ?? '';
+  const seconds = Number.parseFloat(retryAfter);
+  return [
+    Number.parseFloat(headers.get('retry-after-ms') ?? ''),
+    // Date.parse reads a negative number as a date: -2099 is the year 2099.
+    Number.isNaN(seconds) ? Date.parse(retryAfter) - now : seconds * 1000,
+  ].find((wait) => wait >= 0);
+}
+
 export class OpenAITracesExporter implements TracingExporter {
-  #clock: Clock;
+  #clock: WallClock;
   #apiKey: string | (() => string | Promise<string>);
   #endpoint: string;
   #organization?: string;
   #project?: string;
   #maxRetries: number;
-  #baseDelayMs: number;
   #maxDelayMs: number;
+  #backoff: Backoff;
 
   constructor(options: OpenAITracesExporterOptions) {
     this.#clock = options.clock;
@@ -116,8 +156,15 @@ export class OpenAITracesExporter implements TracingExporter {
     this.#organization = options.organization;
     this.#project = options.project;
     this.#maxRetries = options.maxRetries ?? 3;
-    this.#baseDelayMs = options.baseDelayMs ?? 1000;
-    this.#maxDelayMs = options.maxDelayMs ?? 30000;
+    const { baseDelayMs = 1000, maxDelayMs = 10_000 } = options;
+    refuseUnusableDelays(baseDelayMs, maxDelayMs);
+    this.#maxDelayMs = maxDelayMs;
+    this.#backoff = new Backoff({
+      initial: Math.min(baseDelayMs, maxDelayMs),
+      multiplier: 2,
+      max: maxDelayMs,
+      jitter: { kind: 'ratio', ratio: 0.1 },
+    });
   }
 
   async export(items: TraceItem[], signal?: AbortSignal): Promise<void> {
@@ -159,32 +206,33 @@ export class OpenAITracesExporter implements TracingExporter {
   async #fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
     let lastError: unknown;
     for (let attempt = 0; attempt < this.#maxRetries; attempt++) {
+      let requested: number | undefined;
       try {
         const response = await fetch(url, init);
         if (response.ok) return response;
-        if (response.status >= 400 && response.status < 500) {
+        const retryable = isRetryable(response);
+        if (retryable && response.status >= 500) {
+          lastError = new Error(`Server error ${response.status}`);
+        } else {
           const text = await response
             .text()
             .catch(
               (error: unknown) =>
                 `(the error body could not be read: ${Error.isError(error) ? error.message : String(error)})`,
             );
-          throw new OpenAIExportError(response.status, text);
+          lastError = new OpenAIExportError(response.status, text);
         }
-        lastError = new Error(`Server error ${response.status}`);
+        if (!retryable) break;
+        requested = requestedWait(response.headers, this.#clock.Date.now());
       } catch (error) {
-        if (error instanceof OpenAIExportError) {
-          throw error;
-        }
         lastError = error;
       }
       if (attempt < this.#maxRetries - 1) {
-        const backoff = Math.min(
-          this.#baseDelayMs * 2 ** attempt,
-          this.#maxDelayMs,
-        );
-        const jitter = backoff * (0.9 + Math.random() * 0.2);
-        await delay(jitter, {
+        const wait =
+          requested === undefined
+            ? this.#backoff.duration(attempt)
+            : Math.min(requested, this.#maxDelayMs);
+        await delay(wait, {
           clock: this.#clock,
           signal: init.signal ?? undefined,
         });

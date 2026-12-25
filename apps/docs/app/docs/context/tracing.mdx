@@ -34,8 +34,8 @@ const assistant = agent({
 ```
 
 Spans are queued by a `BatchTraceProcessor`, shipped in batches via an
-`OpenAITracesExporter`, and retried with exponential backoff plus jitter on
-5xx responses.
+`OpenAITracesExporter`, and [retried](#retries) after a network error or a 408,
+409, 429 or 5xx response.
 
 ## `createOpenAITracesIntegration(options)`
 
@@ -118,26 +118,49 @@ const exporter = new OpenAITracesExporter({
   clock: globalThis,
   apiKey: process.env.OPENAI_API_KEY,
   organization: 'org-123',
-  maxRetries: 5,
-  baseDelayMs: 500,
-  maxDelayMs: 15000,
 });
 
 await exporter.export(items, abortSignal);
 ```
 
-| Option                    | Default                      | Description                                                                   |
-| ------------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
-| `apiKey`                  | `process.env.OPENAI_API_KEY` | String or async resolver                                                      |
-| `baseURL`                 | `https://api.openai.com`     | —                                                                             |
-| `endpoint`                | `<baseURL>/v1/traces/ingest` | —                                                                             |
-| `organization`, `project` | —                            | Headers                                                                       |
-| `maxRetries`              | `3`                          | Only 5xx and network errors retry; 4xx throws `OpenAIExportError` immediately |
-| `baseDelayMs`             | `1000`                       | Initial backoff                                                               |
-| `maxDelayMs`              | `30000`                      | Upper bound on backoff                                                        |
+| Option                    | Default                      | Description                                                                                                          |
+| ------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `apiKey`                  | `process.env.OPENAI_API_KEY` | String or async resolver                                                                                             |
+| `baseURL`                 | `https://api.openai.com`     | —                                                                                                                    |
+| `endpoint`                | `<baseURL>/v1/traces/ingest` | —                                                                                                                    |
+| `organization`, `project` | —                            | Headers                                                                                                              |
+| `maxRetries`              | `3`                          | Number of attempts, the first one included                                                                           |
+| `baseDelayMs`             | `1000`                       | First backoff. Must be positive                                                                                      |
+| `maxDelayMs`              | `10000`                      | Upper bound on the backoff before jitter, and on a wait that a response header asks for. Must be positive and finite |
 
-Retries use exponential backoff with 10% jitter. `OpenAIExportError` carries
-both the HTTP status code and the raw response body for debugging.
+The constructor throws a `RangeError` for any other `baseDelayMs` or
+`maxDelayMs`.
+
+### Retries
+
+The exporter retries a network error and a 408, 409, 429 or 5xx response. A
+response with `x-should-retry: false` is final, and so is every other status
+that is not a success.
+
+The wait before the next attempt is the first of these that applies:
+
+1. `retry-after-ms`, in milliseconds.
+2. `Retry-After`, in seconds or as an HTTP date.
+3. Exponential backoff from `baseDelayMs`, with 10% jitter.
+
+A header that cannot be read, or that asks for a negative wait such as a date in
+the past, is skipped. A header wait has no jitter and is cut to `maxDelayMs`.
+
+With the defaults, the two waits take at most 20 seconds of the batch
+processor's 30-second `exportTimeoutMs`. When the waits and the requests
+together outlast `exportTimeoutMs`, the export rejects with a `TimeoutError`
+instead of the response's error, so raise `exportTimeoutMs` along with
+`maxRetries` or `maxDelayMs`.
+
+`OpenAIExportError` carries the HTTP status code and the raw response body. A
+final response rejects with it, and so does a 408, 409 or 429 on the last
+attempt. A 5xx that uses up the attempts rejects with a plain `Error` that names
+the status.
 
 ## `BatchTraceProcessor`
 

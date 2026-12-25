@@ -6,6 +6,7 @@
 
 import { Clock } from '@zukhruf/async';
 import type { Telemetry } from 'ai';
+import { WallClock } from '@zukhruf/async';
 
 // @public (undocumented)
 export interface AgentSpanData {
@@ -224,14 +225,12 @@ export class OpenAITracesExporter implements TracingExporter {
 export interface OpenAITracesExporterOptions {
     // (undocumented)
     apiKey?: string | (() => string | Promise<string>);
-    // (undocumented)
     baseDelayMs?: number;
     // (undocumented)
     baseURL?: string;
-    clock: Clock;
+    clock: WallClock;
     // (undocumented)
     endpoint?: string;
-    // (undocumented)
     maxDelayMs?: number;
     // (undocumented)
     maxRetries?: number;
