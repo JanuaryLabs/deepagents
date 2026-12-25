@@ -915,7 +915,7 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
     };
   }
 
-  async function copyOf(
+  async function renderAndCopy(
     stack: DisposableStack,
     answer: UIMessage,
     elements: GenAIInteractiveElement[],
@@ -953,7 +953,7 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
           : `<${name} question="Next?" />`;
       const answer = makeAssistantMessage(`${sentence} ${tag}`);
 
-      const copied = await copyOf(stack, answer, [declared(name)]);
+      const copied = await renderAndCopy(stack, answer, [declared(name)]);
 
       expect({
         element: screen.queryByRole('button', { name: 'Next?' }) !== null,
@@ -969,7 +969,7 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
       'The paint dries in an hour. <followup question="Next?"></followup> Then add a second coat.',
     );
 
-    const copied = await copyOf(stack, answer, [declared('followup')]);
+    const copied = await renderAndCopy(stack, answer, [declared('followup')]);
 
     expect(copied).toBe('The paint dries in an hour. Then add a second coat.');
   });
@@ -982,7 +982,7 @@ describe('CompactMessages copy of a host’s declared elements (#6090)', () => {
       `${text} <followup question="Next?" />`,
     );
 
-    const copied = await copyOf(stack, answer, [declared('followup')]);
+    const copied = await renderAndCopy(stack, answer, [declared('followup')]);
 
     expect(copied.trimEnd()).toBe(text);
   });

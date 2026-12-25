@@ -1,7 +1,19 @@
 import { Attachment } from '@zukhruf/shadcn';
 import type { TextUIPart, ToolUIPart } from 'ai';
 import { cn } from 'cn';
-import type { Nodes, PhrasingContent, Root } from 'mdast';
+import type {
+  Delete,
+  Emphasis,
+  Heading,
+  Link,
+  LinkReference,
+  Nodes,
+  Paragraph,
+  PhrasingContent,
+  Root,
+  Strong,
+  TableCell,
+} from 'mdast';
 import { createContext, use, useMemo } from 'react';
 import { defaultRemarkPlugins } from 'streamdown';
 import { CONTINUE, SKIP, visit } from 'unist-util-visit';
@@ -215,20 +227,29 @@ function isMarkerAt(
 }
 
 // The nodes whose children are sentence text, where a citation tag can sit.
-function phrasingChildrenOf(node: Nodes): PhrasingContent[] | undefined {
-  switch (node.type) {
-    case 'paragraph':
-    case 'heading':
-    case 'tableCell':
-    case 'emphasis':
-    case 'strong':
-    case 'delete':
-    case 'link':
-    case 'linkReference':
-      return node.children;
-    default:
-      return undefined;
-  }
+type PhrasingParent =
+  | Paragraph
+  | Heading
+  | TableCell
+  | Emphasis
+  | Strong
+  | Delete
+  | Link
+  | LinkReference;
+
+const PHRASING_PARENTS: ReadonlySet<string> = new Set<PhrasingParent['type']>([
+  'paragraph',
+  'heading',
+  'tableCell',
+  'emphasis',
+  'strong',
+  'delete',
+  'link',
+  'linkReference',
+]);
+
+function isPhrasingParent(node: Nodes): node is PhrasingParent {
+  return PHRASING_PARENTS.has(node.type);
 }
 
 function groupCitationRuns(
@@ -289,8 +310,7 @@ function groupCitations({ names }: { names: ReadonlySet<string> }) {
   return (tree: Root) => {
     visit(tree, (node) => {
       if (node.type === 'citationGroup') return SKIP;
-      const children = phrasingChildrenOf(node);
-      if (children) groupCitationRuns(children, names);
+      if (isPhrasingParent(node)) groupCitationRuns(node.children, names);
       return CONTINUE;
     });
   };

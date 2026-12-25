@@ -103,41 +103,6 @@ function renderStatic(parts: UIMessage['parts']) {
   );
 }
 
-/** The stream the AI SDK reads for `parts`: each text part streams in small deltas and gets its citations at its text-end, as ai 7 gives them. */
-function chunksOf(parts: UIMessage['parts']): UIMessageChunk[] {
-  return [
-    { type: 'start', messageId: 'answer' },
-    { type: 'start-step' },
-    ...parts.flatMap((part, index): UIMessageChunk[] => {
-      if (part.type === 'source-url')
-        return [
-          {
-            type: 'source-url',
-            sourceId: part.sourceId,
-            url: part.url,
-            ...(part.title === undefined ? {} : { title: part.title }),
-          },
-        ];
-      if (part.type !== 'text') return [];
-      const id = `text-${index}`;
-      const deltas = part.text.match(/[\s\S]{1,24}/g) ?? [];
-      return [
-        { type: 'text-start', id },
-        ...deltas.map((delta): UIMessageChunk => ({
-          type: 'text-delta',
-          id,
-          delta,
-        })),
-        {
-          type: 'text-end',
-          id,
-          ...(part.citations ? { citations: part.citations } : {}),
-        },
-      ];
-    }),
-  ];
-}
-
 /** A transport that streams `parts` and holds the stream open, so the chat stays in its streaming state. */
 class OpenStreamTransport extends StoredMessagesTransport {
   readonly #chunks: UIMessageChunk[];
@@ -145,7 +110,42 @@ class OpenStreamTransport extends StoredMessagesTransport {
 
   constructor(parts: UIMessage['parts']) {
     super();
-    this.#chunks = chunksOf(parts);
+    this.#chunks = this.#toChunks(parts);
+  }
+
+  /** The stream the AI SDK reads for `parts`: each text part streams in small deltas and gets its citations at its text-end, as ai 7 gives them. */
+  #toChunks(parts: UIMessage['parts']): UIMessageChunk[] {
+    return [
+      { type: 'start', messageId: 'answer' },
+      { type: 'start-step' },
+      ...parts.flatMap((part, index): UIMessageChunk[] => {
+        if (part.type === 'source-url')
+          return [
+            {
+              type: 'source-url',
+              sourceId: part.sourceId,
+              url: part.url,
+              ...(part.title === undefined ? {} : { title: part.title }),
+            },
+          ];
+        if (part.type !== 'text') return [];
+        const id = `text-${index}`;
+        const deltas = part.text.match(/[\s\S]{1,24}/g) ?? [];
+        return [
+          { type: 'text-start', id },
+          ...deltas.map((delta): UIMessageChunk => ({
+            type: 'text-delta',
+            id,
+            delta,
+          })),
+          {
+            type: 'text-end',
+            id,
+            ...(part.citations ? { citations: part.citations } : {}),
+          },
+        ];
+      }),
+    ];
   }
 
   override sendMessages = (): Promise<ReadableStream<UIMessageChunk>> =>
