@@ -109,6 +109,8 @@ export type DockerContainerConfig = Omit<EngineApi.ContainerCreateRequest, 'Imag
 //
 // @public
 export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOptions>, TemplateContainerEngine<DockerCommonOptions> {
+    // Warning: (ae-forgotten-export) The symbol "TemplateBuild" needs to be exported by the entry point index.d.ts
+    acquireBuild(name: string, image: string, opts: DockerCommonOptions, signal: AbortSignal | undefined): Promise<TemplateBuild>;
     // (undocumented)
     readonly bindMountsOnClient = false;
     // Warning: (ae-forgotten-export) The symbol "ImageBuildSpec" needs to be exported by the entry point index.d.ts

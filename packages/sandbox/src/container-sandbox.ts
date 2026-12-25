@@ -1,4 +1,5 @@
 import { createHash, hash, randomUUID } from 'node:crypto';
+import { addAbortListener } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 
 import type {
@@ -182,11 +183,13 @@ export abstract class ContainerSandboxStrategy<
   /**
    * The template of `key` on this strategy's image, `sandbox-template:<hash>`
    * of the image, `identity` and `key`: given when the engine has it, built
-   * otherwise. The build container's name is the build's lock on the engine:
-   * the caller that creates it runs `prepare` in it, stops it, commits it to
-   * the template and removes it; a caller that finds it waits until it is
-   * removed and looks again, so a failed build leaves the key to the next.
-   * The build container mounts no volume and runs no `readiness`.
+   * otherwise. One build of a template runs at a time on the engine: it runs
+   * `prepare` in a build container, commits that to the template and removes
+   * it, and the others wait for its end and look again, so a build that failed
+   * or whose process was killed leaves the key to the next. A build that this
+   * process loses before the end of `prepare` rejects at once and commits
+   * nothing; one that it loses later rejects or gives a complete template. The
+   * build container mounts no volume and runs no `readiness`.
    */
   async buildTemplate(
     this: ContainerSandboxStrategy<TOpts, TemplateContainerEngine<TOpts>>,
@@ -200,42 +203,39 @@ export abstract class ContainerSandboxStrategy<
       JSON.stringify([image, identity ?? '', key]),
     ).slice(0, 24);
     const template = `sandbox-template:${digest}`;
-    for (;;) {
-      signal?.throwIfAborted();
-      // Predicting check, not EAFP: the trial is a build that runs `prepare`.
-      if (await this.engine.imageExists(template)) return template;
-      const { created, container } = await this.engine.createChat(
-        image,
-        `sandbox-template-${digest}-build`,
-        this.opts,
-        this.workdir,
-        {},
+    signal?.throwIfAborted();
+    // Predicting check, not EAFP: the trial is a build that runs `prepare`.
+    if (await this.engine.imageExists(template)) return template;
+    await using build = await this.engine.acquireBuild(
+      `sandbox-template-${digest}`,
+      image,
+      this.opts,
+      signal,
+    );
+    // Another build can have committed it since the look.
+    if (await this.engine.imageExists(template)) return template;
+    const container = await build.run(this.workdir);
+    await using onEnd = new AsyncDisposableStack();
+    onEnd.defer(() => container.remove());
+    await this.engine.ensureWorkdir(container, this.workdir);
+    await this.configure(container, image);
+    await this.assertBashAvailable(container);
+    {
+      await using sandbox = chatContainerSandbox(
+        container,
+        this.engine.errors,
+        container.name,
+        async () => {},
       );
-      if (!created) {
-        await container.removed(signal);
-        continue;
-      }
-      await using build = new AsyncDisposableStack();
-      build.defer(() => container.remove());
-      // Another build can have committed it between the look and the create.
-      if (await this.engine.imageExists(template)) return template;
-      await this.engine.ensureWorkdir(container, this.workdir);
-      await this.configure(container, image);
-      await this.assertBashAvailable(container);
-      {
-        await using sandbox = chatContainerSandbox(
-          container,
-          this.engine.errors,
-          container.name,
-          async () => {},
-        );
-        await input.prepare(sandbox);
-      }
-      signal?.throwIfAborted();
-      await container.stop();
-      await container.commit(template, signal);
-      return template;
+      const lost = Promise.withResolvers<never>();
+      using _onLost = addAbortListener(build.lost, () => {
+        lost.reject(build.lost.reason);
+      });
+      await Promise.race([input.prepare(sandbox), lost.promise]);
     }
+    signal?.throwIfAborted();
+    await container.commit(template, signal);
+    return template;
   }
 
   /** Runs the one-off's container under a generated name. */

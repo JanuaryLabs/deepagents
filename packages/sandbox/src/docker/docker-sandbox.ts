@@ -13,12 +13,18 @@ import {
   DockerError,
   type EngineApi,
   type Environment,
+  type ExecResult,
   ImageNotFoundError,
   NameConflictError,
   NotAFileError,
   type OwnedContainer,
   PathNotFoundError,
 } from '@zukhruf/docker';
+import {
+  type DockerLease,
+  DockerLeases,
+  LeaseLostError,
+} from '@zukhruf/docker-lease';
 import spawn, { SubprocessError } from 'nano-spawn';
 import { hash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -40,6 +46,7 @@ import type {
   SandboxBindVolume,
   SandboxNamedVolume,
   SandboxVolume,
+  TemplateBuild,
   TemplateContainerEngine,
   TemplateEngineContainer,
   UnstartedChatContainerEngine,
@@ -229,9 +236,35 @@ function mount(volume: SandboxVolume): EngineApi.Mount {
   };
 }
 
-/** How long a container lives: removed when it stops, or kept for its chat. */
+/**
+ * How long a container lives: removed when it stops, kept for its chat, or
+ * ended with the lease whose process namespace it runs in and then removed.
+ */
 type ContainerLifetime =
-  { kind: 'one-off' } | { kind: 'chat'; labels: Record<string, string> };
+  | { kind: 'one-off' }
+  | { kind: 'chat'; labels: Record<string, string> }
+  | { kind: 'build'; leaseId: string };
+
+/** The part of the host configuration that the lifetime of a container sets. */
+function lifetimeHostConfig(lifetime: ContainerLifetime): EngineApi.HostConfig {
+  switch (lifetime.kind) {
+    case 'one-off':
+      return { AutoRemove: true };
+    case 'chat':
+      // A chat container lives for days: tini as PID 1 reaps the processes
+      // that killed commands leave behind, and passes `docker stop` on.
+      return { AutoRemove: false, Init: true };
+    case 'build':
+      // The kernel ends each process of a namespace when its first one ends.
+      // The engine refuses AutoRemove with a restart policy, which is for the
+      // chat containers of the environment.
+      return {
+        AutoRemove: true,
+        PidMode: `container:${lifetime.leaseId}`,
+        RestartPolicy: { Name: 'no' },
+      };
+  }
+}
 
 /** The body of `POST /containers/create` for a sandbox container. */
 function containerCreateRequest(
@@ -258,11 +291,7 @@ function containerCreateRequest(
         : { Cmd: [...opts.command] }),
     HostConfig: {
       ...HostConfig,
-      // A chat container lives for days: tini as PID 1 reaps the processes
-      // that killed commands leave behind, and passes `docker stop` on.
-      ...(lifetime.kind === 'chat'
-        ? { AutoRemove: false, Init: true }
-        : { AutoRemove: true }),
+      ...lifetimeHostConfig(lifetime),
       Mounts: (opts.volumes ?? []).map(mount),
     },
   };
@@ -365,6 +394,28 @@ function failureReason(error: unknown): string {
 function failedCommand(error: unknown): CommandResult {
   if (!(error instanceof DockerError)) throw error;
   return { stdout: '', stderr: error.message, exitCode: 1 };
+}
+
+/**
+ * Why the kernel starts no process in the container, or undefined when it
+ * starts one. It starts none in a process namespace that ended, though the
+ * engine's record can say for a moment after that end that the container still
+ * runs, and none in a container that is paused or at its limit of processes.
+ */
+async function startRefusal(
+  container: Container,
+  signal: AbortSignal | undefined,
+): Promise<DockerEngineError | ExecResult | undefined> {
+  try {
+    const result = await container.exec(
+      { Cmd: ['sh', '-c', 'exit 0'] },
+      { signal },
+    );
+    return result.exitCode === 0 ? undefined : result;
+  } catch (error) {
+    if (error instanceof DockerEngineError) return error;
+    return unavailable(error);
+  }
 }
 
 /**
@@ -661,7 +712,7 @@ class DockerContainer implements EngineContainer {
 /** The container of a chat, which the engine keeps when it stops. */
 class DockerChatContainer
   extends DockerContainer
-  implements TemplateEngineContainer
+  implements ChatEngineContainer
 {
   readonly #container: Container;
   readonly #containers: Containers;
@@ -705,18 +756,62 @@ class DockerChatContainer
   async remove(): Promise<void> {
     await this.#container.remove({ force: true, v: true }).catch(unavailable);
   }
+}
 
-  async commit(reference: string, signal: AbortSignal | undefined) {
-    await this.#container.commit({ reference, signal }).catch(unavailable);
+/** The container of the template build `leaseName`, which runs in the process namespace of `lease`. */
+class DockerBuildContainer
+  extends DockerChatContainer
+  implements TemplateEngineContainer
+{
+  readonly #container: Container;
+  readonly #containers: Containers;
+  readonly #lease: DockerLease;
+  readonly #leaseName: string;
+
+  constructor(
+    name: string,
+    container: Container,
+    layout: FileLayout,
+    commandTimeout: number | undefined,
+    containers: Containers,
+    lease: DockerLease,
+    leaseName: string,
+  ) {
+    super(name, container, layout, commandTimeout, containers);
+    this.#container = container;
+    this.#containers = containers;
+    this.#lease = lease;
+    this.#leaseName = leaseName;
   }
 
-  async removed(signal: AbortSignal | undefined): Promise<void> {
-    try {
-      await this.#container.wait({ condition: 'removed', signal });
-    } catch (error) {
-      if (error instanceof ContainerNotFoundError) return;
-      unavailable(error);
+  async commit(reference: string, signal: AbortSignal | undefined) {
+    const refusal = await startRefusal(this.#container, signal);
+    if (refusal) {
+      const error = dockerErrors.generic(
+        `No command starts in the build container "${this.name}" before its commit`,
+      );
+      error.cause = refusal;
+      throw await this.#failure(error, signal);
     }
+    try {
+      await this.#container.commit({ reference, signal });
+    } catch (error) {
+      if (!(error instanceof DockerEngineError)) unavailable(error);
+      throw await this.#failure(error, signal);
+    }
+  }
+
+  /** The loss of the lease because of `error`, or `error` when the lease did not end. */
+  async #failure(
+    error: Error,
+    signal: AbortSignal | undefined,
+  ): Promise<Error> {
+    const lease = await this.#containers
+      .find(this.#lease.id, { signal })
+      .catch(unavailable);
+    return lease && !(await startRefusal(lease, signal))
+      ? error
+      : new LeaseLostError(this.#leaseName, { cause: error });
   }
 }
 
@@ -845,20 +940,84 @@ export class DockerEngine
     return container;
   }
 
-  /** The chat container of a create; one this call created is removed when its inspect fails. */
+  /**
+   * The build `name` is a lease of `@zukhruf/docker-lease`: a small container
+   * of `image` that the engine removes when this process ends, also when it is
+   * killed. The container of the build, `<name>-build`, runs in the process
+   * namespace of the lease, so the kernel ends it with the lease.
+   */
+  async acquireBuild(
+    name: string,
+    image: string,
+    opts: DockerCommonOptions,
+    signal: AbortSignal | undefined,
+  ): Promise<TemplateBuild> {
+    const leases = new DockerLeases({ docker: this.docker, image });
+    const lease = await this.#withImage(image, opts.platform, signal, () =>
+      leases.acquire(name, { signal }),
+    ).catch((error: unknown) => {
+      signal?.throwIfAborted();
+      throw this.#runError(error, image, []);
+    });
+    return {
+      lost: lease.signal,
+      run: (workdir) => this.#runBuild(name, lease, image, opts, workdir),
+      [Symbol.asyncDispose]: () => lease[Symbol.asyncDispose](),
+    };
+  }
+
+  async #runBuild(
+    leaseName: string,
+    lease: DockerLease,
+    image: string,
+    opts: DockerCommonOptions,
+    workdir: string,
+  ): Promise<DockerBuildContainer> {
+    const name = `${leaseName}-build`;
+    // Only the holder of the lease uses the name, so a container that has it is
+    // of a build that ended: killed before the start, or not removed yet.
+    const left = await this.docker.containers.find(name).catch(unavailable);
+    await left?.remove({ force: true, v: true }).catch(unavailable);
+    const result = await this.#createAndStart(image, name, opts, workdir, {
+      kind: 'build',
+      leaseId: lease.id,
+    });
+    if (!result.created) {
+      throw new ContainerCreationError(
+        `Container name "${name}" is already in use`,
+        image,
+      );
+    }
+    const info = await this.#inspect(result);
+    return new DockerBuildContainer(
+      name,
+      result.container,
+      fileLayout(info.Config, info.HostConfig),
+      this.#commandTimeout,
+      this.docker.containers,
+      lease,
+      leaseName,
+    );
+  }
+
+  /** The chat container of a create. */
   async #chat(
     name: string,
     result: Created<'container', OwnedContainer, Container>,
   ): Promise<{ created: boolean; container: DockerChatContainer }> {
+    const info = await this.#inspect(result);
+    return {
+      created: result.created,
+      container: this.#chatContainer(name, result.container, info),
+    };
+  }
+
+  /** The inspect of a create; a container that this call created is removed when it fails. */
+  async #inspect(
+    result: Created<'container', OwnedContainer, Container>,
+  ): Promise<EngineApi.ContainerInspectResponse> {
     try {
-      return {
-        created: result.created,
-        container: this.#chatContainer(
-          name,
-          result.container,
-          await result.container.inspect(),
-        ),
-      };
+      return await result.container.inspect();
     } catch (error) {
       if (result.created) await result.container[Symbol.asyncDispose]();
       unavailable(error);
@@ -929,22 +1088,34 @@ export class DockerEngine
   ): Promise<Created<'container', OwnedContainer, Container>> {
     try {
       const body = containerCreateRequest(image, opts, workdir, lifetime);
-      const create = () =>
+      return await this.#withImage(image, opts.platform, undefined, () =>
         this.docker.containers.createOrGet(body, {
           name,
           platform: opts.platform,
-        });
-      return await create().catch(async (error: unknown) => {
-        if (!(error instanceof ImageNotFoundError)) throw error;
-        if (this.#images === 'templates') {
-          throw new SandboxTemplateNotFoundError(image, { cause: error });
-        }
-        await this.docker.images.pull(image, { platform: opts.platform });
-        return create();
-      });
+        }),
+      );
     } catch (error) {
       throw this.#runError(error, image, opts.volumes ?? []);
     }
+  }
+
+  /** Runs `create`, and once more after a pull of `image` when the engine does not have it. */
+  async #withImage<T>(
+    image: string,
+    platform: string | undefined,
+    signal: AbortSignal | undefined,
+    create: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await create();
+    } catch (error) {
+      if (!(error instanceof ImageNotFoundError)) throw error;
+      if (this.#images === 'templates') {
+        throw new SandboxTemplateNotFoundError(image, { cause: error });
+      }
+    }
+    await this.docker.images.pull(image, { platform, signal });
+    return create();
   }
 
   #runError(error: unknown, image: string, volumes: SandboxVolume[]): Error {
@@ -1379,7 +1550,14 @@ export class DockerSandboxEnvironment
    * `sandbox-template-<hash>-build` after its template, that `prepare` set
    * up from this environment's image or Dockerfile image, and the template
    * `sandbox-template:<hash>` folds that image, `platform` and `key`. The
-   * template lives on the engine that built it.
+   * template lives on the engine that built it. The build needs `sh`, `cat`,
+   * `head`, `timeout` and `mkfifo` in that image. When another process, such
+   * as `prepare`, ends its lease before the end of `prepare`, it makes no
+   * template and rejects with `LeaseLostError` of `@zukhruf/docker-lease`, or
+   * with the error of `prepare` when that comes first; a lease that ends later
+   * gives a `LeaseLostError` or a complete template. The build container ends
+   * with this process, so its `PidMode`, `Init` and `RestartPolicy` are not
+   * those of this environment's `container`.
    */
   buildTemplate(options: SandboxTemplateOptions): Promise<string> {
     return this.#withEngine((engine) =>

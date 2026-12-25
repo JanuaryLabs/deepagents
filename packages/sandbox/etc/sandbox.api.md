@@ -663,18 +663,19 @@ export interface StoppableSandboxEnvironment extends SandboxEnvironment {
 }
 
 // @public
-export interface TemplateContainerEngine<TOpts extends CommonSandboxOptions = CommonSandboxOptions> extends ChatContainerEngine<TOpts> {
-    // (undocumented)
-    createChat(image: string, name: string, opts: TOpts, workdir: string, labels: Record<string, string>): Promise<{
-        created: boolean;
-        container: TemplateEngineContainer;
-    }>;
+export interface TemplateBuild extends AsyncDisposable {
+    readonly lost: AbortSignal;
+    run(workdir: string): Promise<TemplateEngineContainer>;
+}
+
+// @public
+export interface TemplateContainerEngine<TOpts extends CommonSandboxOptions = CommonSandboxOptions> extends ContainerEngine<TOpts> {
+    acquireBuild(name: string, image: string, opts: TOpts, signal: AbortSignal | undefined): Promise<TemplateBuild>;
 }
 
 // @public
 export interface TemplateEngineContainer extends ChatEngineContainer {
     commit(reference: string, signal: AbortSignal | undefined): Promise<void>;
-    removed(signal: AbortSignal | undefined): Promise<void>;
 }
 
 // @public

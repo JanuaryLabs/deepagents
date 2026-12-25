@@ -83,6 +83,7 @@
     "@ai-sdk/sandbox-just-bash": "^1.0.212",
     "@ai-sdk/tool-bash": "^2.0.8",
     "@zukhruf/docker": "^0.8.767",
+    "@zukhruf/docker-lease": "^0.8.767",
     "@zukhruf/fs": "^0.8.767",
     "ai": "^7.1.8",
     "fast-glob": "^3.3.3",

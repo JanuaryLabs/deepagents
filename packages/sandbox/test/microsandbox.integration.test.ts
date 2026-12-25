@@ -1,6 +1,10 @@
+import { untilAborted } from '@zukhruf/async';
 import spawn from 'nano-spawn';
 import assert from 'node:assert';
 import { randomUUID } from 'node:crypto';
+import { chmod } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { text as streamText } from 'node:stream/consumers';
 import { describe, it } from 'node:test';
 
@@ -39,7 +43,7 @@ async function destroyVm(name: string): Promise<void> {
     if (error instanceof SandboxNotFoundError) return undefined;
     throw error;
   });
-  await handle?.destroy();
+  await handle?.destroy({ force: true });
 }
 
 const usable = await isMicrosandboxUsable();
@@ -398,7 +402,7 @@ describe('Microsandbox Sandbox', () => {
     describe('lifecycle', () => {
       it('removes its VM on dispose, even when configure marks the VM persistent and detached', async () => {
         const sdk = await import('microsandbox');
-        const sandbox = await createMicrosandboxSandbox({
+        await using sandbox = await createMicrosandboxSandbox({
           configure: (builder) => builder.ephemeral(false).detached(true),
         });
         const name = await vmName(sandbox);
@@ -409,7 +413,26 @@ describe('Microsandbox Sandbox', () => {
 
           await assert.rejects(sdk.Sandbox.get(name), sdk.SandboxNotFoundError);
         } finally {
-          await sandbox.dispose();
+          await destroyVm(name);
+        }
+      });
+
+      it('kills and removes a VM that does not shut down when it is disposed', async (t) => {
+        const sdk = await import('microsandbox');
+        await using sandbox = await createMicrosandboxSandbox();
+        const name = await vmName(sandbox);
+        try {
+          const { stdout: pid } = await spawn('pgrep', [
+            '-f',
+            `machine --name ${name}`,
+          ]);
+          // A suspended VM answers no request to shut down.
+          process.kill(Number(pid), 'SIGSTOP');
+
+          await untilAborted(sandbox.dispose(), t.signal);
+
+          await assert.rejects(sdk.Sandbox.get(name), sdk.SandboxNotFoundError);
+        } finally {
           await destroyVm(name);
         }
       });
@@ -486,6 +509,39 @@ describe('Microsandbox Sandbox', () => {
 
       assert.notStrictEqual(name, '', 'the readiness hook read the VM name');
       await assert.rejects(sdk.Sandbox.get(name), sdk.SandboxNotFoundError);
+    });
+
+    it('rejects with the error of a failed start and the one of the removal when the VM cannot be removed', async (t) => {
+      const sdk = await import('microsandbox');
+      const failure = new Error('daemon never came up');
+      await using cleanup = new AsyncDisposableStack();
+      const starting = createMicrosandboxSandbox({
+        readiness: async (booting) => {
+          const name = await vmName(booting);
+          cleanup.defer(() => destroyVm(name));
+          const { stdout: pid } = await spawn('pgrep', [
+            '-f',
+            `machine --name ${name}`,
+          ]);
+          // A suspended VM answers no request to shut down, and the files in a
+          // folder that this user cannot write to cannot be removed.
+          process.kill(Number(pid), 'SIGSTOP');
+          const folder = join(homedir(), '.microsandbox', 'sandboxes', name);
+          cleanup.defer(() => chmod(folder, 0o700));
+          await chmod(folder, 0o500);
+          throw failure;
+        },
+      });
+
+      await assert.rejects(
+        untilAborted(starting, t.signal),
+        (error: unknown) => {
+          assert.ok(error instanceof SuppressedError);
+          assert.strictEqual(error.suppressed, failure);
+          assert.ok(error.error instanceof sdk.IoError);
+          return true;
+        },
+      );
     });
   });
 

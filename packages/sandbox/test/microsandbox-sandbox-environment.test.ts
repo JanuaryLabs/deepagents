@@ -1,3 +1,4 @@
+import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
 import spawn from 'nano-spawn';
@@ -59,11 +60,21 @@ async function status(namespace: string, chatId: string) {
   return (await chatVm(namespace, chatId)).status;
 }
 
+/** Suspends the chat's VM, which then answers no request to shut down. */
+async function suspend(namespace: string, chatId: string): Promise<void> {
+  const { name } = await chatVm(namespace, chatId);
+  const { stdout: pid } = await spawn('pgrep', [
+    '-f',
+    `machine --name ${name}`,
+  ]);
+  process.kill(Number(pid), 'SIGSTOP');
+}
+
 /** Destroys every VM of the test's namespace, by its label. */
 async function removeNamespace(namespace: string): Promise<void> {
   const { SandboxNotFoundError: Gone } = await import('microsandbox');
   for (const vm of await chatVms(namespace)) {
-    await vm.destroy().catch((error: unknown) => {
+    await vm.destroy({ force: true }).catch((error: unknown) => {
       if (!(error instanceof Gone)) throw error;
     });
   }
@@ -495,6 +506,43 @@ describe('MicrosandboxSandboxEnvironment', () => {
       try {
         await using running = await otherWorker.open(chat('c'));
         await environment.delete(chat('c'));
+        assert.deepStrictEqual(await chatVms(namespace, 'c'), []);
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    it('kills a VM that does not shut down when it is stopped, and keeps a file that the guest synced', async (t) => {
+      const namespace = uniqueNamespace();
+      const environment = new MicrosandboxSandboxEnvironment({ namespace });
+      try {
+        const opened = await environment.open(chat('c'));
+        await opened.run({ command: 'echo kept > note.txt && sync' });
+        await opened.close();
+        await suspend(namespace, 'c');
+
+        await untilAborted(environment.stop(chat('c')), t.signal);
+
+        assert.strictEqual(await status(namespace, 'c'), 'stopped');
+        await using resumed = await environment.resume(chat('c'));
+        assert.strictEqual(
+          await resumed.readTextFile({ path: 'note.txt' }),
+          'kept\n',
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    it('kills and removes a VM that does not shut down when its chat is deleted', async (t) => {
+      const namespace = uniqueNamespace();
+      const environment = new MicrosandboxSandboxEnvironment({ namespace });
+      try {
+        await (await environment.open(chat('c'))).close();
+        await suspend(namespace, 'c');
+
+        await untilAborted(environment.delete(chat('c')), t.signal);
+
         assert.deepStrictEqual(await chatVms(namespace, 'c'), []);
       } finally {
         await removeNamespace(namespace);

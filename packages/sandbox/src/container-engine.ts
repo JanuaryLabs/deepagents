@@ -261,28 +261,50 @@ export interface ChatContainerEngine<
   ): Promise<{ created: boolean; container: ChatEngineContainer }>;
 }
 
-/** A chat container that the engine can capture as an image. */
+/** The container of a {@link TemplateBuild}, which the engine can capture as an image. */
 export interface TemplateEngineContainer extends ChatEngineContainer {
   /**
    * Makes the image `reference` of its filesystem and configuration, as
-   * `docker commit` does.
+   * `docker commit` does. When the container ended before the call, what ran
+   * in it can have been cut short, so it rejects and makes no image. A build
+   * that this process loses during the call gives a complete image or none.
+   * When the loss of the build is why it rejects, the error is that loss.
    */
   commit(reference: string, signal: AbortSignal | undefined): Promise<void>;
-  /** Resolves when it is removed, at once when it is already gone. */
-  removed(signal: AbortSignal | undefined): Promise<void>;
 }
 
-/** A chat engine whose containers can become templates, images that new containers start from. */
+/**
+ * A template build that this process holds. The engine ends it when this
+ * process ends, also when it is killed; its disposal ends it before that.
+ */
+export interface TemplateBuild extends AsyncDisposable {
+  /**
+   * Aborts with the reason when this process loses the build before its
+   * disposal, which also ends the container of the build.
+   */
+  readonly lost: AbortSignal;
+  /**
+   * Creates and starts the container of the build, which ends with the build
+   * and is removed then. One that an earlier build of the name left is removed
+   * first.
+   */
+  run(workdir: string): Promise<TemplateEngineContainer>;
+}
+
+/** An engine whose containers can become templates, images that new containers start from. */
 export interface TemplateContainerEngine<
   TOpts extends CommonSandboxOptions = CommonSandboxOptions,
-> extends ChatContainerEngine<TOpts> {
-  createChat(
-    image: string,
+> extends ContainerEngine<TOpts> {
+  /**
+   * Waits until this process holds the build `name` on `image`, which one
+   * build on the engine holds at a time. It needs no other image.
+   */
+  acquireBuild(
     name: string,
+    image: string,
     opts: TOpts,
-    workdir: string,
-    labels: Record<string, string>,
-  ): Promise<{ created: boolean; container: TemplateEngineContainer }>;
+    signal: AbortSignal | undefined,
+  ): Promise<TemplateBuild>;
 }
 
 /**

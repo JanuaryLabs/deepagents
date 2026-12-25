@@ -67,6 +67,13 @@ const NOT_FOUND_MESSAGE = /\(os error (?:2|20)\)$/;
 // The host's errno ends an `IoError` message the same way: EACCES is 13.
 const PERMISSION_DENIED_MESSAGE = /\(os error 13\)$/;
 
+/**
+ * How many milliseconds a VM has to shut down before it is killed. It is below
+ * the 10 s after which the SDK (0.7.16) gives up reaching a VM that does not
+ * answer, because that failure has no type and leaves the VM running.
+ */
+const SHUTDOWN_BUDGET = 8_000;
+
 type MicrosandboxSdk = typeof import('microsandbox');
 // The SDK types the argument of `patch` and `volume` callbacks as `any`.
 type PatchBuilder = InstanceType<MicrosandboxSdk['PatchBuilder']>;
@@ -140,9 +147,11 @@ export class MicrosandboxCreationError extends MicrosandboxSandboxError {
  * Requires the optional peer dependency `microsandbox`.
  *
  * A one-off: the VM gets a generated name, which nothing else reaches, and
- * `dispose` stops and removes it; afterwards every operation rejects. A VM
- * that outlives the process, so that a chat's next turn finds its files, is a
- * chat's, through {@link MicrosandboxSandboxEnvironment}.
+ * `dispose` stops and removes it; afterwards every operation rejects. One that
+ * does not shut down within 8 seconds is killed. A failed start ends the VM in
+ * the same way, and rejects with a `SuppressedError` of both errors when that
+ * fails too. A VM that outlives the process, so that a chat's next turn finds
+ * its files, is a chat's, through {@link MicrosandboxSandboxEnvironment}.
  *
  * @example
  * ```typescript
@@ -177,15 +186,6 @@ export async function createMicrosandboxSandbox(
     throw normalizeMicrosandboxError(error, sdk);
   }
 
-  try {
-    await vm.fs().mkdir(workdir);
-    await assertMicrosandboxBash(vm);
-  } catch (error) {
-    // Stops the VM, which removes it; never rejects.
-    await vm[Symbol.asyncDispose]();
-    throw normalizeMicrosandboxError(error, sdk);
-  }
-
   const { session, release } = guardSession(
     microsandboxSession({
       sdk,
@@ -204,24 +204,24 @@ export async function createMicrosandboxSandbox(
       commandTimeout: options.commandTimeout,
     }),
     {
-      // Stops the VM, which removes it; never rejects.
-      release: () => vm[Symbol.asyncDispose](),
+      release: () => endOneOff(sdk, vm),
       releasedMessage: `The sandbox "${name}" is disposed.`,
     },
   );
+  await using onFailure = new AsyncDisposableStack();
+  onFailure.defer(release);
+  try {
+    await vm.fs().mkdir(workdir);
+    await assertMicrosandboxBash(vm);
+  } catch (error) {
+    throw normalizeMicrosandboxError(error, sdk);
+  }
   const sandbox: DisposableSandbox = Object.assign(session, {
     dispose: release,
     [Symbol.asyncDispose]: release,
   });
-
-  if (options.readiness) {
-    try {
-      await options.readiness(sandbox);
-    } catch (error) {
-      await sandbox.dispose();
-      throw error;
-    }
-  }
+  await options.readiness?.(sandbox);
+  onFailure.move();
   return sandbox;
 }
 
@@ -413,13 +413,21 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
     return sandbox;
   }
 
-  /** The SDK's `stop`, which waits for the VM to shut down. */
+  /**
+   * The SDK's `stopWithTimeout`, and its `kill` of a VM that does not shut
+   * down within 8 seconds. A kill loses what the guest has not synced to its
+   * root filesystem.
+   */
   async stop(chat: SandboxContext): Promise<void> {
     const sdk = await importMicrosandbox();
     await unlessGone(sdk, async () => {
       const vm = await sdk.Sandbox.get(this.#name(chat));
       try {
-        await vm.stop();
+        await shutDownOrKill(
+          sdk,
+          () => vm.stopWithTimeout(SHUTDOWN_BUDGET),
+          () => vm.kill(),
+        );
       } catch (error) {
         // To stop a VM that has already ended, microsandbox 0.7.16 reads
         // `/proc/<pid>/fd/99` of its last process. Linux refuses that read
@@ -437,13 +445,59 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
     });
   }
 
-  /** The SDK's `destroy`: stops a running VM and removes it; volumes stay. */
+  /**
+   * The SDK's `destroy`: stops a running VM, or kills one that does not shut
+   * down within 8 seconds, and removes it; volumes stay.
+   */
   async delete(chat: SandboxContext): Promise<void> {
     const sdk = await importMicrosandbox();
-    await unlessGone(sdk, async () =>
-      (await sdk.Sandbox.get(this.#name(chat))).destroy(),
-    );
+    await unlessGone(sdk, async () => {
+      const vm = await sdk.Sandbox.get(this.#name(chat));
+      await shutDownOrKill(
+        sdk,
+        () => vm.destroy({ timeoutMs: SHUTDOWN_BUDGET }),
+        () => vm.destroy({ force: true }),
+      );
+    });
   }
+}
+
+/**
+ * Runs `shutDown`, and `kill` when the VM did not end within its budget: the
+ * SDK rejects then and leaves the VM running.
+ */
+async function shutDownOrKill(
+  sdk: MicrosandboxSdk,
+  shutDown: () => Promise<void>,
+  kill: () => Promise<void>,
+): Promise<void> {
+  try {
+    await shutDown();
+  } catch (error) {
+    if (!(error instanceof sdk.StopTimeoutError)) throw error;
+    await kill();
+  }
+}
+
+/**
+ * Ends the VM of a one-off. An ephemeral VM removes itself when it shuts down,
+ * and one that is killed cannot, so the kill also removes it.
+ */
+async function endOneOff(
+  sdk: MicrosandboxSdk,
+  vm: MicrosandboxVm,
+): Promise<void> {
+  await unlessGone(sdk, () =>
+    shutDownOrKill(
+      sdk,
+      // As the SDK's own disposal, which has no budget, it ignores every other failure.
+      () =>
+        vm.stopWithTimeout(SHUTDOWN_BUDGET).catch((error: unknown) => {
+          if (error instanceof sdk.StopTimeoutError) throw error;
+        }),
+      () => vm.destroy({ force: true }),
+    ),
+  );
 }
 
 /**

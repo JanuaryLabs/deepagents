@@ -164,10 +164,14 @@ while the container is stopped, such as a tmpfs mount, rejects with
 `SandboxNotRunningError`. `environment.buildTemplate({ key, prepare })` runs
 `prepare` in the build container `sandbox-template-<hash>-build`, which starts
 from the environment's image, mounts no volume and runs no `readiness`; it
-stops, commits it to the image `sandbox-template:<hash>` and removes it. The
-build container's name is the key's lock, so concurrent builds make one image,
-but a build process that dies mid-build leaves the key waiting until that
-container is removed (#9148). `environment.withTemplate(template).open(chat)`
+commits it to the image `sandbox-template:<hash>` and removes it. The build
+holds the key with a second small container of the same image, so concurrent
+builds make one image, and both containers end with the process that builds,
+also when it is killed. That container needs `sh`, `cat`, `head`, `timeout` and
+`mkfifo` in the image. When it ends while `prepare` runs, the build
+makes no template and rejects with `LeaseLostError`, or with the error of
+`prepare` when that comes first. When it ends later, the build rejects with
+`LeaseLostError` or makes the complete template. `environment.withTemplate(template).open(chat)`
 creates a missing chat container from that image. The image stays on the
 engine that built it; remove it with `docker image rm` when no chat needs it.
 
