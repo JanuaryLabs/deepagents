@@ -16,7 +16,6 @@ import {
   textResult,
   toolCallResult,
 } from '../testing/stream-results.fixture.ts';
-import { usage } from '../testing/usage.fixture.ts';
 
 const sandbox = await buildSandbox();
 

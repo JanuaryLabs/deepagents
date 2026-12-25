@@ -341,23 +341,28 @@ function fakeRandom(t: TestContext, value: number) {
 }
 
 /**
- * The arguments of each console.error call of the test `t`, from Node's
- * `console.error` diagnostics channel, so no test replaces the console that
- * the tests beside it log to. The channel gives the array console.error goes
- * on to change, so each call is copied.
+ * Records the arguments of each console.error call of the test `t` until it is
+ * disposed, from Node's `console.error` diagnostics channel, so no test
+ * replaces the console that the tests beside it log to. The channel gives the
+ * array console.error goes on to change, so each call is copied.
  */
-function consoleErrorsOf(t: TestContext) {
-  const calls: unknown[][] = [];
-  const onCall = (data: unknown) => {
-    if (getTestContext() !== t || !Array.isArray(data)) return;
+class ConsoleErrorsRecorder implements Disposable {
+  readonly calls: unknown[][] = [];
+  readonly #t: TestContext;
+  readonly #listener = (data: unknown) => {
+    if (getTestContext() !== this.#t || !Array.isArray(data)) return;
     const args: unknown[] = data;
-    calls.push([...args]);
+    this.calls.push([...args]);
   };
-  subscribe('console.error', onCall);
-  return {
-    calls,
-    [Symbol.dispose]: () => unsubscribe('console.error', onCall),
-  };
+
+  constructor(t: TestContext) {
+    this.#t = t;
+    subscribe('console.error', this.#listener);
+  }
+
+  [Symbol.dispose](): void {
+    unsubscribe('console.error', this.#listener);
+  }
 }
 
 async function tracesExported(
@@ -400,9 +405,7 @@ describe('OpenAI Traces Integration', () => {
         },
       });
 
-      for await (const _chunk of result.textStream) {
-        // consume stream
-      }
+      await Array.fromAsync(result.textStream);
 
       await result.finalStep;
       await tracesExported(t, captured);
@@ -492,9 +495,7 @@ describe('OpenAI Traces Integration', () => {
           },
         });
 
-        for await (const _chunk of result.textStream) {
-          // consume stream
-        }
+        await Array.fromAsync(result.textStream);
 
         await result.finalStep;
       }
@@ -540,9 +541,7 @@ describe('OpenAI Traces Integration', () => {
           },
         });
 
-        for await (const _chunk of result.textStream) {
-          // consume stream
-        }
+        await Array.fromAsync(result.textStream);
 
         await result.finalStep;
       }
@@ -655,9 +654,7 @@ describe('OpenAI Traces Integration', () => {
         },
       });
 
-      for await (const _chunk of result.textStream) {
-        // consume stream
-      }
+      await Array.fromAsync(result.textStream);
 
       await result.finalStep;
       await tracesExported(t, captured);
@@ -710,9 +707,7 @@ describe('OpenAI Traces Integration', () => {
         },
       });
 
-      for await (const _chunk of result.textStream) {
-        // consume
-      }
+      await Array.fromAsync(result.textStream);
 
       await result.finalStep;
       await tracesExported(t, captured);
@@ -763,7 +758,7 @@ describe('OpenAI Traces Integration', () => {
         tools: {
           get_weather: tool({
             inputSchema: z.object({ city: z.string() }),
-            execute: async (_input: { city: string }): Promise<string> => {
+            execute: async (): Promise<string> => {
               throw new Error('boom');
             },
           }),
@@ -972,9 +967,7 @@ describe('OpenAI Traces Integration', () => {
         },
       });
 
-      for await (const _chunk of result.textStream) {
-        // consume
-      }
+      await Array.fromAsync(result.textStream);
 
       await result.finalStep;
       await tracesExported(t, captured);
@@ -1139,7 +1132,7 @@ describe('OpenAI Traces Integration', () => {
             exported.push(items.map((item) => item.id));
           },
         };
-        using logged = consoleErrorsOf(t);
+        using logged = new ConsoleErrorsRecorder(t);
         const clock = createClock();
         const processor = new BatchTraceProcessor(exporter, {
           clock,
@@ -1190,7 +1183,7 @@ describe('OpenAI Traces Integration', () => {
             exported.push(items.map((item) => item.id));
           },
         };
-        using logged = consoleErrorsOf(t);
+        using logged = new ConsoleErrorsRecorder(t);
         const processor = new BatchTraceProcessor(exporter, {
           clock: createClock(),
           maxQueueSize: 2,
@@ -1533,9 +1526,7 @@ describe('OpenAI Traces wire format', () => {
       },
     });
 
-    for await (const _chunk of result.textStream) {
-      // consume
-    }
+    await Array.fromAsync(result.textStream);
     await result.finalStep;
     await tracesExported(t, captured);
 
@@ -1574,9 +1565,7 @@ describe('OpenAI Traces wire format', () => {
       },
     });
 
-    for await (const _chunk of result.textStream) {
-      // consume
-    }
+    await Array.fromAsync(result.textStream);
     await result.finalStep;
     await tracesExported(t, captured);
 
@@ -1621,9 +1610,7 @@ describe('OpenAI Traces wire format', () => {
       },
     });
 
-    for await (const _chunk of result.textStream) {
-      // consume
-    }
+    await Array.fromAsync(result.textStream);
     await result.finalStep;
     await tracesExported(t, captured);
 
@@ -1665,9 +1652,7 @@ describe('OpenAI Traces wire format', () => {
         integrations: [integration],
       },
     });
-    for await (const _chunk of result.textStream) {
-      // consume
-    }
+    await Array.fromAsync(result.textStream);
     await result.finalStep;
     await tracesExported(t, captured);
 
@@ -1793,9 +1778,7 @@ describe('OpenAI Traces wire format', () => {
       },
     });
 
-    for await (const _chunk of result.textStream) {
-      // consume
-    }
+    await Array.fromAsync(result.textStream);
     await result.finalStep;
     await tracesExported(t, captured);
 
@@ -1836,9 +1819,7 @@ describe('OpenAI Traces wire format', () => {
           integrations: [integration],
         },
       });
-      for await (const _chunk of result.textStream) {
-        // consume
-      }
+      await Array.fromAsync(result.textStream);
       await result.finalStep;
     }
 

@@ -545,9 +545,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
 
     const schema = testSchema();
     const pool = container.pool({ max: 1 });
-    const store = await PostgresStreamStore.open(
-      await withNotifyTables({ pool, schema }),
-    );
+    await PostgresStreamStore.open(await withNotifyTables({ pool, schema }));
     const source = await PostgresNotifyChangeSource.open({ pool, schema });
 
     const ac = new AbortController();
@@ -613,9 +611,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
 
     const schema = testSchema();
     const pool = container.pool({ max: 1 });
-    const store = await PostgresStreamStore.open(
-      await withNotifyTables({ pool, schema }),
-    );
+    await PostgresStreamStore.open(await withNotifyTables({ pool, schema }));
     const source = await PostgresNotifyChangeSource.open({ pool, schema });
 
     const blocker = await pool.connect();
@@ -694,9 +690,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       // Above one connect through an SSH forward to a remote engine.
       connectionTimeoutMillis: 2_000,
     });
-    const store = await PostgresStreamStore.open(
-      await withNotifyTables({ pool, schema }),
-    );
+    await PostgresStreamStore.open(await withNotifyTables({ pool, schema }));
     const source = await PostgresNotifyChangeSource.open({ pool, schema });
     // Holds the pool's only connection, so the LISTEN setup cannot connect.
     const blocker = await pool.connect();

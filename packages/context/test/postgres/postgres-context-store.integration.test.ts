@@ -81,7 +81,7 @@ describe('PostgreSQL ContextStore Integration', () => {
     it('opens an existing schema while other stores open it at the same time', async () => {
       await using container = await testPostgres.database();
       const schema = `open_${randomUUID().replaceAll('-', '_')}`;
-      const initial = await PostgresContextStore.open(
+      await PostgresContextStore.open(
         await withPostgresContextTables({
           pool: container.pool(),
           schema,

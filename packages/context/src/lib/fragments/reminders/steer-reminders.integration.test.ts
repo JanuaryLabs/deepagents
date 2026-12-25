@@ -44,14 +44,30 @@ import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
 import { DateFollowsClock } from '../../../testing/date-follows-clock.fixture.ts';
 import { usage } from '../../../testing/usage.fixture.ts';
+import { getTextParts } from '../../text.ts';
 import { isUIMessage, requireUIMessage } from '../../ui-message-guards.ts';
 
-function messageOf(entry: MessageData): UIMessage {
-  return requireUIMessage(entry.data, `stored ${entry.name} message`);
-}
+/** One message of the stored chain. */
+class StoredMessage {
+  readonly name: string;
+  readonly #data: unknown;
 
-function isSyntheticEntry(entry: MessageData): boolean {
-  return isUIMessage(entry.data) && isSyntheticReminderMessage(entry.data);
+  constructor(entry: MessageData) {
+    this.name = entry.name;
+    this.#data = entry.data;
+  }
+
+  get message(): UIMessage {
+    return requireUIMessage(this.#data, `stored ${this.name} message`);
+  }
+
+  get text(): string {
+    return getTextParts(this.message).join('');
+  }
+
+  get synthetic(): boolean {
+    return isUIMessage(this.#data) && isSyntheticReminderMessage(this.#data);
+  }
 }
 
 type StepSpec =
@@ -154,11 +170,15 @@ function userMessage(text: string): UIMessage {
   return { id: generateId(), role: 'user', parts: [{ type: 'text', text }] };
 }
 
-async function storedEntries(store: InMemoryContextStore, chatId: string) {
+async function storedEntries(
+  store: InMemoryContextStore,
+  chatId: string,
+): Promise<StoredMessage[]> {
   const branch = await store.getActiveBranch(chatId);
   const headMessageId = branch?.headMessageId ?? '';
   assert.notStrictEqual(headMessageId, '', 'expected a branch head');
-  return store.getMessageChain(headMessageId);
+  const chain = await store.getMessageChain(headMessageId);
+  return chain.map((entry) => new StoredMessage(entry));
 }
 
 async function runDelayedChat(options: {
@@ -224,17 +244,6 @@ async function runDelayedChat(options: {
   };
 }
 
-function textOf(message: UIMessage): string {
-  return message.parts
-    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-    .map((p) => p.text)
-    .join('');
-}
-
-function rolesOf(modelMessages: { role: string }[]): string[] {
-  return modelMessages.map((m) => m.role);
-}
-
 function planFile(tasks: unknown[]) {
   return JSON.stringify({
     revision: 3,
@@ -287,7 +296,7 @@ describe('steer reminders integration (chat flow)', () => {
       'everyNToolCalls(5) must fire on the next model call after tools 5 and 10',
     );
     const syntheticReminders = entries.filter(
-      (entry) => entry.name === 'user' && isSyntheticEntry(entry),
+      (entry) => entry.name === 'user' && entry.synthetic,
     );
     assert.strictEqual(
       syntheticReminders.length,
@@ -309,7 +318,7 @@ describe('steer reminders integration (chat flow)', () => {
     assert.strictEqual(completedTools, 4);
     const assistants = entries
       .filter((entry) => entry.name === 'assistant')
-      .map((entry) => messageOf(entry));
+      .map((entry) => entry.message);
     assert.deepStrictEqual(
       assistants.map((message) => ({
         tools: message.parts.flatMap((part) =>
@@ -323,7 +332,7 @@ describe('steer reminders integration (chat flow)', () => {
           const itemId = openai?.itemId;
           return typeof itemId === 'string' ? [itemId] : [];
         }),
-        text: textOf(message),
+        text: getTextParts(message).join(''),
       })),
       [
         { tools: ['c1'], reasoning: [reasoningItemId], text: '' },
@@ -353,12 +362,12 @@ describe('steer reminders integration (chat flow)', () => {
       entries
         .filter((entry) => entry.name === 'assistant')
         .map((entry) => {
-          const message = messageOf(entry);
+          const { message, text } = entry;
           return {
             tools: message.parts.flatMap((part) =>
               isToolUIPart(part) ? [part.toolCallId] : [],
             ),
-            text: textOf(message),
+            text,
           };
         }),
       [
@@ -445,8 +454,8 @@ describe('steer reminders integration (chat flow)', () => {
     );
 
     const syntheticReviews = (await storedEntries(store, 'plan-review'))
-      .filter((entry) => entry.name === 'user' && isSyntheticEntry(entry))
-      .map((entry) => textOf(messageOf(entry)));
+      .filter((entry) => entry.name === 'user' && entry.synthetic)
+      .map((entry) => entry.text);
     assert.strictEqual(syntheticReviews.length, 1);
     assert.ok(syntheticReviews[0].includes(reviewQuestion));
     assert.ok(
@@ -549,22 +558,22 @@ describe('steer reminders integration (chat flow)', () => {
       `expected user → assistant(pre) → user(synth) → assistant(post); got ${JSON.stringify(chain.map((e) => e.name))}`,
     );
 
-    const synth = messageOf(chain[2]);
+    const synth = chain[2].message;
     assert.ok(
       isSyntheticReminderMessage(synth),
       'middle user must be synthetic steer',
     );
     assert.ok(
-      textOf(synth).includes('<system-reminder>RECAP</system-reminder>'),
+      chain[2].text.includes('<system-reminder>RECAP</system-reminder>'),
     );
 
-    const preSteer = messageOf(chain[1]);
+    const preSteer = chain[1].message;
     assert.ok(
       preSteer.parts.length > 0,
       'pre-steer assistant must hold step-0 content',
     );
     assert.ok(
-      textOf(messageOf(chain[3])).includes('post-steer answer'),
+      chain[3].text.includes('post-steer answer'),
       'post-steer assistant must hold the final step content',
     );
 
@@ -577,7 +586,7 @@ describe('steer reminders integration (chat flow)', () => {
       parts: m.parts.filter((p) => !p.type.startsWith('data-')),
     });
     const storedUi = chain
-      .map((e) => stripData(messageOf(e)))
+      .map((e) => stripData(e.message))
       .filter((m) => !(m.role === 'assistant' && m.parts.length === 0));
     const storedModel = await convertToModelMessages(storedUi, {
       ignoreIncompleteToolCalls: true,
@@ -588,8 +597,8 @@ describe('steer reminders integration (chat flow)', () => {
       (message) => message.role !== 'system',
     );
     assert.deepStrictEqual(
-      rolesOf(storedModel).slice(0, promptNoSystem.length),
-      rolesOf(promptNoSystem),
+      storedModel.map(({ role }) => role).slice(0, promptNoSystem.length),
+      promptNoSystem.map(({ role }) => role),
       'stored chain must reproduce the model prompt role sequence',
     );
     // The model actually saw the steer reminder at the final step.
@@ -618,7 +627,7 @@ describe('steer reminders integration (chat flow)', () => {
 
     const chain = await storedEntries(store, 'spam');
     const synthCount = chain.filter(
-      (e) => e.name === 'user' && isSyntheticEntry(e),
+      (e) => e.name === 'user' && e.synthetic,
     ).length;
     // Two mid-loop steps (before the final text step) each fire — the engine
     // applies no firing control; dedup is the caller's job via once().
@@ -652,11 +661,9 @@ describe('steer reminders integration (chat flow)', () => {
     await drain(await chat(chatAgent));
 
     const chain = await storedEntries(store, 'latch');
-    const synths = chain.filter(
-      (e) => e.name === 'user' && isSyntheticEntry(e),
-    );
+    const synths = chain.filter((e) => e.name === 'user' && e.synthetic);
     assert.strictEqual(synths.length, 1, `once() must latch to one fire`);
-    const synth = messageOf(synths[0]);
+    const synth = synths[0].message;
     assert.ok(isSyntheticReminderMessage(synth));
     assert.deepStrictEqual(
       synth.metadata.synthetic.onceIds,
@@ -704,7 +711,7 @@ describe('steer reminders integration (chat flow)', () => {
 
     const chain = await storedEntries(store, chatId);
     const synthCount = chain.filter(
-      (e) => e.name === 'user' && isSyntheticEntry(e),
+      (e) => e.name === 'user' && e.synthetic,
     ).length;
     assert.strictEqual(
       synthCount,
@@ -754,10 +761,7 @@ describe('steer reminders integration (chat flow)', () => {
 
     const chain = await storedEntries(store, chatId);
     const firedRun2 = chain.some(
-      (e) =>
-        e.name === 'user' &&
-        isSyntheticEntry(e) &&
-        textOf(messageOf(e)).includes('run2-nudge'),
+      (e) => e.name === 'user' && e.synthetic && e.text.includes('run2-nudge'),
     );
     assert.ok(
       firedRun2,
@@ -791,7 +795,7 @@ describe('steer reminders integration (chat flow)', () => {
 
       const chain = await storedEntries(store, `order-${order}`);
       const synthCount = chain.filter(
-        (e) => e.name === 'user' && isSyntheticEntry(e),
+        (e) => e.name === 'user' && e.synthetic,
       ).length;
       assert.strictEqual(
         synthCount,
@@ -821,7 +825,7 @@ describe('steer reminders integration (chat flow)', () => {
       chain.map((e) => e.name),
       ['user', 'assistant'],
     );
-    assert.ok(textOf(messageOf(chain[1])).includes('just text'));
+    assert.ok(chain[1].text.includes('just text'));
   });
 
   it('two steer reminders firing at the same boundary merge into one synthetic user (no consecutive users)', async () => {
@@ -843,21 +847,20 @@ describe('steer reminders integration (chat flow)', () => {
       chain.map((e) => e.name),
       ['user', 'assistant', 'user', 'assistant'],
     );
-    const synth = messageOf(chain[2]);
+    const synth = chain[2].message;
     assert.ok(isSyntheticReminderMessage(synth));
-    const synthText = textOf(synth);
+    const synthText = chain[2].text;
     assert.ok(synthText.includes('FIRST'));
     assert.ok(synthText.includes('SECOND'));
 
     // No two consecutive user messages once converted for the model.
     const storedUi = chain
-      .map((e) => messageOf(e))
+      .map((e) => e.message)
       .filter((m) => !(m.role === 'assistant' && m.parts.length === 0));
-    const roles = rolesOf(
-      await convertToModelMessages(storedUi, {
-        ignoreIncompleteToolCalls: true,
-      }),
-    );
+    const storedModel = await convertToModelMessages(storedUi, {
+      ignoreIncompleteToolCalls: true,
+    });
+    const roles = storedModel.map(({ role }) => role);
     for (let i = 1; i < roles.length; i++) {
       assert.ok(
         !(roles[i] === 'user' && roles[i - 1] === 'user'),
@@ -894,13 +897,13 @@ describe('steer reminders integration (chat flow)', () => {
     const last = chain.at(-1);
     assert.ok(last);
     assert.ok(
-      textOf(messageOf(last)).includes('survived'),
+      last.text.includes('survived'),
       'turn must complete despite a throwing predicate',
     );
-    const synth = chain.find((e) => e.name === 'user' && isSyntheticEntry(e));
+    const synth = chain.find((e) => e.name === 'user' && e.synthetic);
     assert.ok(synth, 'the non-throwing steer must still fire');
-    assert.ok(textOf(messageOf(synth)).includes('OK'));
-    assert.ok(!textOf(messageOf(synth)).includes('BOOM'));
+    assert.ok(synth.text.includes('OK'));
+    assert.ok(!synth.text.includes('BOOM'));
   });
 
   it('no steer configured: a multi-step loop persists a single assistant (no split)', async () => {
@@ -931,19 +934,19 @@ describe('steer reminders integration (chat flow)', () => {
     await drain(await chat(chatAgent));
 
     const chain = await storedEntries(store, 'strip');
-    const synth = chain.find((e) => e.name === 'user' && isSyntheticEntry(e));
+    const synth = chain.find((e) => e.name === 'user' && e.synthetic);
     assert.ok(synth);
-    const stripped = stripReminders(messageOf(synth));
+    const stripped = stripReminders(synth.message);
     assert.ok(
-      !textOf(stripped).includes('SECRET'),
+      !getTextParts(stripped).join('').includes('SECRET'),
       'stripped synthetic steer must not leak the reminder text',
     );
 
     // The chain's first user message is the real one, never the synthetic steer.
     const first = chain.find((e) => e.name === 'user');
     assert.ok(first);
-    assert.ok(textOf(messageOf(first)).includes('first real message'));
-    assert.ok(!isSyntheticReminderMessage(messageOf(first)));
+    assert.ok(first.text.includes('first real message'));
+    assert.ok(!isSyntheticReminderMessage(first.message));
   });
 
   it('reminder({ target: "steer" }) without a when predicate throws a steer-specific error', () => {
@@ -994,7 +997,7 @@ describe('steer reminders integration (chat flow)', () => {
 
       const chain = await storedEntries(store, 'recur');
       const synthCount = chain.filter(
-        (e) => e.name === 'user' && isSyntheticEntry(e),
+        (e) => e.name === 'user' && e.synthetic,
       ).length;
       // elapsed (from the real user, never reset by a nudge) is past 60s at all
       // three mid-loop steps, so a bare elapsedExceeds fires at each.

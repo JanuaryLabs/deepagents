@@ -56,8 +56,8 @@ function encodeMetadata(
 
 function toWireItem(item: TraceItem): WireTraceItem {
   if (item.object === 'trace') {
-    const encoded = encodeMetadata(item.metadata);
-    const { metadata: _ignored, ...rest } = item;
+    const { metadata, ...rest } = item;
+    const encoded = encodeMetadata(metadata);
     return encoded != null ? { ...rest, metadata: encoded } : rest;
   }
   const spanData = item.span_data;

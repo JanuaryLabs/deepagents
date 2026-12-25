@@ -276,7 +276,9 @@ const metaTool = tool({
   inputSchema: z.object({}),
   execute: async () => ({ value: 42, meta: { hidden: 'SECRET' } }),
   toModelOutput: ({ output }) => {
-    const { meta: _meta, ...visible } = output;
+    const visible = Object.fromEntries(
+      Object.entries(output).filter(([key]) => key !== 'meta'),
+    );
     return { type: 'json', value: visible };
   },
 });
@@ -403,8 +405,9 @@ async function storedAssistant(
   return requireUIMessage(entry.data, 'stored assistant message');
 }
 
-function toolOutputsOf(message: UIMessage): unknown[] {
-  return message.parts
+function toolOutputs(messages: UIMessage[]): unknown[] {
+  return messages
+    .flatMap((message) => message.parts)
     .filter(isToolUIPart)
     .filter((part) => part.state === 'output-available')
     .map((part) => part.output);
@@ -475,9 +478,7 @@ describe('tool-output reminders', () => {
     await drain(await chat(chatAgent));
 
     const storedMessages = await context.getMessages();
-    assert.deepStrictEqual(storedMessages.flatMap(toolOutputsOf), [
-      { ok: true },
-    ]);
+    assert.deepStrictEqual(toolOutputs(storedMessages), [{ ok: true }]);
 
     const storedReminder = storedMessages.find(isSyntheticReminderMessage);
     assert.strictEqual(storedReminder?.metadata.synthetic.source, 'reminder');
@@ -559,7 +560,7 @@ describe('tool-output reminders', () => {
       '<system-reminder>RECOVER WITH CONTEXT</system-reminder>',
     ]);
     const failedPrompt = latestStreamPrompt(model);
-    assert.deepStrictEqual(chain.flatMap(toolOutputsOf), [{ ok: true }]);
+    assert.deepStrictEqual(toolOutputs(chain), [{ ok: true }]);
     assert.deepStrictEqual(
       chain
         .filter(isSyntheticReminderMessage)
@@ -614,10 +615,7 @@ describe('tool-output reminders', () => {
       '<system-reminder>AFTER SECOND</system-reminder>',
     ]);
     const stored = await context.getMessages();
-    assert.deepStrictEqual(stored.flatMap(toolOutputsOf), [
-      { ok: true },
-      { ok: true },
-    ]);
+    assert.deepStrictEqual(toolOutputs(stored), [{ ok: true }, { ok: true }]);
     assert.deepStrictEqual(
       stored
         .filter(isSyntheticReminderMessage)
@@ -941,10 +939,10 @@ describe('tool-output reminders', () => {
     await context.continue(userMessage('run the task twice'));
     await drain(await chat(chatAgent));
 
-    assert.deepStrictEqual(
-      (await context.getMessages()).flatMap(toolOutputsOf),
-      [{ ok: true }, { ok: true }],
-    );
+    assert.deepStrictEqual(toolOutputs(await context.getMessages()), [
+      { ok: true },
+      { ok: true },
+    ]);
     assert.deepStrictEqual(reminderTextsIn(latestStreamPrompt(model)), [
       '<system-reminder>CHECK THE FS TOOLS</system-reminder>',
       '<system-reminder>CHECK THE FS TOOLS</system-reminder>',
@@ -1095,7 +1093,7 @@ describe('tool-output reminders', () => {
     await drain(await chat(chatAgent));
 
     const assistantMsg = await storedAssistant(store, 'quiet');
-    assert.deepStrictEqual(toolOutputsOf(assistantMsg), [{ ok: true }]);
+    assert.deepStrictEqual(toolOutputs([assistantMsg]), [{ ok: true }]);
 
     const lastPrompt = latestStreamPrompt(model);
     assert.deepStrictEqual(toolResultValuesIn(lastPrompt), [{ ok: true }]);
@@ -1284,10 +1282,9 @@ describe('tool-output reminders', () => {
     await context.continue(userMessage('run the task'));
     await drain(await chat(chatAgent));
 
-    assert.deepStrictEqual(
-      (await context.getMessages()).flatMap(toolOutputsOf),
-      [{ value: 42, meta: { hidden: 'SECRET' } }],
-    );
+    assert.deepStrictEqual(toolOutputs(await context.getMessages()), [
+      { value: 42, meta: { hidden: 'SECRET' } },
+    ]);
     assert.deepStrictEqual(toolResultValuesIn(latestStreamPrompt(model)), [
       { value: 42 },
     ]);

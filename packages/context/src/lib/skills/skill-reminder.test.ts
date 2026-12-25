@@ -5,7 +5,6 @@ import { describe, it } from 'node:test';
 import {
   type AvailableSkill,
   type ClassifierMatch,
-  type ClassifierOptions,
   ContextEngine,
   type IClassifier,
   InMemoryContextStore,
@@ -15,6 +14,7 @@ import {
   user,
 } from '@deepagents/context';
 
+import { getTextParts } from '../text.ts';
 import { requireUIMessage } from '../ui-message-guards.ts';
 
 function makeSkill(name: string, description: string): AvailableSkill {
@@ -67,29 +67,19 @@ async function bakeUserMessage(
   return requireUIMessage(last.data, 'last stored user message');
 }
 
-function textOf(message: UIMessage): string {
-  return message.parts
-    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-    .map((p) => p.text)
-    .join('');
-}
-
 describe('skillsReminder', () => {
   it('creates a factory reminder that resolves with skill matches', async () => {
     const message = await bakeUserMessage(
       'deploy my app to production',
       skillsReminder(testSkills, { topN: 3 }),
     );
-    const textParts = textOf(message);
+    const text = getTextParts(message).join('');
 
     assert.ok(
-      textParts.includes('Relevant skills:'),
+      text.includes('Relevant skills:'),
       'Should contain skills reminder header',
     );
-    assert.ok(
-      textParts.includes('SKILL.md'),
-      'Should contain skill file paths',
-    );
+    assert.ok(text.includes('SKILL.md'), 'Should contain skill file paths');
   });
 
   it('includes scores and paths in the formatted output', async () => {
@@ -97,9 +87,9 @@ describe('skillsReminder', () => {
       'optimize my SQL queries',
       skillsReminder(testSkills, { topN: 2 }),
     );
-    const textParts = textOf(message);
+    const text = getTextParts(message).join('');
 
-    const reminderMatch = textParts.match(
+    const reminderMatch = text.match(
       /<system-reminder>([\s\S]*?)<\/system-reminder>/,
     );
     assert.ok(reminderMatch, 'Should contain system-reminder tags');
@@ -119,14 +109,14 @@ describe('skillsReminder', () => {
       'xyzzyplugh zorkbleep',
       skillsReminder(testSkills, { topN: 3 }),
     );
-    const textParts = textOf(message);
+    const text = getTextParts(message).join('');
 
     assert.ok(
-      !textParts.includes('Relevant skills:'),
+      !text.includes('Relevant skills:'),
       'Should not contain skills reminder for unrelated query',
     );
     assert.strictEqual(
-      textParts,
+      text,
       'xyzzyplugh zorkbleep',
       'Message should be unchanged',
     );
@@ -134,10 +124,7 @@ describe('skillsReminder', () => {
 
   it('accepts a custom classifier implementing IClassifier', async () => {
     const customClassifier: IClassifier<AvailableSkill> = {
-      match(
-        _query: string,
-        _options?: ClassifierOptions,
-      ): ClassifierMatch<AvailableSkill>[] {
+      match(): ClassifierMatch<AvailableSkill>[] {
         return [
           {
             item: makeSkill('custom-skill', 'A custom matched skill'),
@@ -151,13 +138,13 @@ describe('skillsReminder', () => {
       'anything',
       skillsReminder(customClassifier, { topN: 5 }),
     );
-    const textParts = textOf(message);
+    const text = getTextParts(message).join('');
 
     assert.ok(
-      textParts.includes('custom-skill'),
+      text.includes('custom-skill'),
       'Should use custom classifier results',
     );
-    assert.ok(textParts.includes('0.99'), 'Should include custom score');
+    assert.ok(text.includes('0.99'), 'Should include custom score');
   });
 });
 
@@ -165,7 +152,7 @@ describe('factory reminders folded into the user message', () => {
   it('resolves factory reminders with message content', async () => {
     const factory = (ctx: { content: string }) => `Echo: ${ctx.content}`;
     const message = await bakeUserMessage('hello world', reminder(factory));
-    const text = textOf(message);
+    const text = getTextParts(message).join('');
 
     assert.ok(
       text.includes('<system-reminder>Echo: hello world</system-reminder>'),
@@ -180,7 +167,7 @@ describe('factory reminders folded into the user message', () => {
     );
 
     assert.strictEqual(message.parts.length, 1);
-    assert.strictEqual(textOf(message), 'hello');
+    assert.strictEqual(getTextParts(message).join(''), 'hello');
     assert.strictEqual(message.metadata, undefined);
   });
 
@@ -191,7 +178,7 @@ describe('factory reminders folded into the user message', () => {
       reminder((ctx) => `dynamic: ${ctx.content}`),
       reminder(() => ''),
     );
-    const text = textOf(message);
+    const text = getTextParts(message).join('');
 
     assert.ok(text.includes('static hint'), 'Should contain static reminder');
     assert.ok(
@@ -224,7 +211,7 @@ describe('factory reminders folded into the user message', () => {
       },
       reminder((ctx) => `Got: ${ctx.content}`),
     );
-    const allText = textOf(message);
+    const allText = getTextParts(message).join('');
 
     assert.ok(
       allText.includes('Got: first part second part'),

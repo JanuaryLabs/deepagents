@@ -470,7 +470,8 @@ function assistantTurnWithReasoning(
   };
 }
 
-async function requestInputOf(providerOptions?: {
+/** The input of the request that replays the stored chat. */
+async function replayedInput(providerOptions?: {
   openai: { store: boolean; include: string[] };
 }) {
   const engine = new ContextEngine({
@@ -520,7 +521,7 @@ async function requestInputOf(providerOptions?: {
 
 describe('one OpenAI reasoning item stored in two assistant messages', () => {
   it('is referenced once in the next request', async () => {
-    const input = await requestInputOf();
+    const input = await replayedInput();
 
     assert.deepStrictEqual(
       input.filter((item) => item.id === 'rs_stored_in_two_messages'),
@@ -529,7 +530,7 @@ describe('one OpenAI reasoning item stored in two assistant messages', () => {
   });
 
   it('is sent once with store: false, carrying both summaries and the later encrypted reasoning', async () => {
-    const input = await requestInputOf({
+    const input = await replayedInput({
       openai: { store: false, include: ['reasoning.encrypted_content'] },
     });
 

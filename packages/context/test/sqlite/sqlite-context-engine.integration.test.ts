@@ -165,19 +165,6 @@ function makeToolClarificationMessage(id: string) {
   };
 }
 
-function getPragmaNumber(db: DatabaseSync, name: string): number {
-  const row = db.prepare(`PRAGMA ${name}`).get();
-  const direct = row?.[name];
-  if (typeof direct === 'number') {
-    return direct;
-  }
-  const fallback = Object.values(row ?? {})[0];
-  if (typeof fallback === 'number') {
-    return fallback;
-  }
-  throw new Error(`Unable to read PRAGMA ${name}`);
-}
-
 describe('Sqlite ContextEngine Integration', () => {
   it('resolves an empty chat without hanging', async (t) => {
     await using database = await sqlite.database();

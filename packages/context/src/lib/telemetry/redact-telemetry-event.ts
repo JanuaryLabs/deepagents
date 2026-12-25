@@ -17,32 +17,32 @@ export function redactTelemetryEvent(data: unknown): unknown {
   const hideOutputs = data.recordOutputs === false;
   if (!hideInputs && !hideOutputs) return data;
 
-  const redacted = { ...data };
-  if (hideInputs && Object.hasOwn(redacted, 'headers')) {
-    redacted.headers = REDACTED;
-  }
+  let event: unknown = { ...data };
+  if (hideInputs) event = hideHeaders(event);
   if (hideOutputs) {
-    if (Object.hasOwn(redacted, 'response')) {
-      redacted.response = redactHeadersOf(redacted.response);
-    }
-    if (Array.isArray(redacted.steps)) {
-      redacted.steps = redacted.steps.map(redactResponseHeadersOf);
-    }
-    if (Object.hasOwn(redacted, 'finalStep')) {
-      redacted.finalStep = redactResponseHeadersOf(redacted.finalStep);
-    }
+    event = hideResponseHeaders(event);
+    event = replaceField(event, 'steps', (steps) =>
+      Array.isArray(steps) ? steps.map(hideResponseHeaders) : steps,
+    );
+    event = replaceField(event, 'finalStep', hideResponseHeaders);
   }
-  return redacted;
+  return event;
 }
 
-function redactHeadersOf(response: unknown): unknown {
-  if (!isRecord(response) || !Object.hasOwn(response, 'headers')) {
-    return response;
-  }
-  return { ...response, headers: REDACTED };
+/** `target` with its field `key` replaced; any other value, or an object without the field, as it came. */
+function replaceField(
+  target: unknown,
+  key: string,
+  replace: (value: unknown) => unknown,
+): unknown {
+  if (!isRecord(target) || !Object.hasOwn(target, key)) return target;
+  return { ...target, [key]: replace(target[key]) };
 }
 
-function redactResponseHeadersOf(step: unknown): unknown {
-  if (!isRecord(step) || !Object.hasOwn(step, 'response')) return step;
-  return { ...step, response: redactHeadersOf(step.response) };
+function hideHeaders(target: unknown): unknown {
+  return replaceField(target, 'headers', () => REDACTED);
+}
+
+function hideResponseHeaders(target: unknown): unknown {
+  return replaceField(target, 'response', hideHeaders);
 }

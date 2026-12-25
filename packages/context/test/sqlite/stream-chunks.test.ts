@@ -1995,11 +1995,7 @@ describe('Stream Chunks', () => {
       await store.createStream(stream);
 
       const readable = streams.watch(stream.id);
-      const consume = (async () => {
-        for await (const _chunk of readable) {
-          /* consume stream */
-        }
-      })();
+      const consume = Array.fromAsync(readable);
 
       const idleCount = () =>
         pollEvents.filter((e) => e.type === 'idle').length;
@@ -2049,11 +2045,7 @@ describe('Stream Chunks', () => {
       await store.createStream(stream);
 
       const readable = streams.watch(stream.id);
-      const consume = (async () => {
-        for await (const _chunk of readable) {
-          /* consume stream */
-        }
-      })();
+      const consume = Array.fromAsync(readable);
 
       await waitFor(
         () =>
@@ -2376,11 +2368,7 @@ describe('Stream Chunks', () => {
       await store.createStream(stream);
 
       const readable = streams.watch(stream.id);
-      const consume = (async () => {
-        for await (const _chunk of readable) {
-          /* consume */
-        }
-      })();
+      const consume = Array.fromAsync(readable);
 
       await assert.rejects(() => consume, /mid-stream failure/);
 

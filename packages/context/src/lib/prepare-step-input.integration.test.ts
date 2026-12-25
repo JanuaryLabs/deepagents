@@ -18,6 +18,7 @@ import {
 } from '@deepagents/context';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
+import { getTextParts } from './text.ts';
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -32,14 +33,6 @@ function message(text: string): UIMessage & { role: 'user' } {
     role: 'user',
     parts: [{ type: 'text', text }],
   };
-}
-
-function textOf(messages: UIMessage[]): string {
-  return messages
-    .flatMap(({ parts }) =>
-      parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])),
-    )
-    .join('\n');
 }
 
 describe('prepare-step input integration', () => {
@@ -123,11 +116,11 @@ describe('prepare-step input integration', () => {
     assert.match(JSON.stringify(prompts[0]), /mail before first request/);
     assert.match(JSON.stringify(prompts[0]), /model-only projection/);
     assert.doesNotMatch(
-      textOf(await context.getMessages()),
+      (await context.getMessages()).flatMap(getTextParts).join('\n'),
       /model-only projection/,
     );
     assert.match(
-      textOf(await context.getMessages()),
+      (await context.getMessages()).flatMap(getTextParts).join('\n'),
       /mail before first request/,
     );
   });
@@ -205,7 +198,9 @@ describe('prepare-step input integration', () => {
     const secondPrompt = JSON.stringify(prompts[1]);
     assert.match(secondPrompt, /mail at the safe boundary/);
     assert.match(secondPrompt, /remember the system rule/);
-    const history = textOf(await context.getMessages());
+    const history = (await context.getMessages())
+      .flatMap(getTextParts)
+      .join('\n');
     assert.match(history, /mail at the safe boundary/);
     assert.match(history, /remember the system rule/);
   });

@@ -75,5 +75,5 @@ commit.
 
 - Context: the OpenAI traces file checks inline for `unhandledRejection` and
   reads `console.error` from Node's `console.error` diagnostics channel
-  (`consoleErrorsOf(t)`), copying each call's arguments, because console.error
-  changes the array after it publishes it.
+  (`new ConsoleErrorsRecorder(t)`, disposed with `using`), copying each call's
+  arguments, because console.error changes the array after it publishes it.

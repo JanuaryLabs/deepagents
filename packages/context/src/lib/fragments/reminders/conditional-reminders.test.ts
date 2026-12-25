@@ -1,6 +1,6 @@
 import { createClock } from '@sinonjs/fake-timers';
 import { describe, it } from '@zukhruf/parameterized-test';
-import { type ToolUIPart, type UIMessage, isStaticToolUIPart } from 'ai';
+import type { UIMessage } from 'ai';
 import assert from 'node:assert';
 import { setImmediate } from 'node:timers/promises';
 
@@ -9,11 +9,9 @@ import {
   type ContextFragment,
   InMemoryContextStore,
   type MessageData,
-  type MessageFragment,
   XmlRenderer,
   afterTurn,
   and,
-  assistant,
   assistantText,
   contentIncludes,
   dayChanged,
@@ -33,15 +31,6 @@ import {
 import { buildSandbox } from '../../../testing/build-sandbox.fixture.ts';
 import { DateFollowsClock } from '../../../testing/date-follows-clock.fixture.ts';
 import { getTextParts } from '../../text.ts';
-
-type TestToolName = 'bash' | 'sql';
-type TestToolType = 'tool-bash' | 'tool-sql';
-type TestToolState =
-  'output-available' | 'output-error' | 'input-available' | 'input-streaming';
-type OutputAvailableToolPart = ToolUIPart & {
-  state: 'output-available';
-  output: unknown;
-};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -69,12 +58,6 @@ function findMessage(messages: MessageData[], name: string): MessageData {
   return message;
 }
 
-function isOutputAvailableToolPart(
-  part: UIMessage['parts'][number],
-): part is OutputAvailableToolPart {
-  return isStaticToolUIPart(part) && part.state === 'output-available';
-}
-
 function getStoredMessageText(message: MessageData): string {
   return getTextParts(requireUIMessage(message.data, message.id)).join('');
 }
@@ -83,89 +66,6 @@ function requireFragmentId(fragment: ContextFragment): string {
   const id = fragment.id ?? '';
   assert.notStrictEqual(id, '', 'Expected fragment to have an id');
   return id;
-}
-
-function toolPart(init: {
-  name: TestToolName;
-  state: TestToolState;
-  output?: unknown;
-  errorText?: string;
-}): ToolUIPart {
-  const type: TestToolType = init.name === 'bash' ? 'tool-bash' : 'tool-sql';
-  const base: {
-    type: TestToolType;
-    toolCallId: string;
-    input: Record<string, never>;
-  } = {
-    type,
-    toolCallId: `${init.name}-call`,
-    input: {},
-  };
-
-  switch (init.state) {
-    case 'output-available':
-      return {
-        ...base,
-        state: 'output-available',
-        output: init.output,
-      };
-    case 'output-error':
-      return {
-        ...base,
-        state: 'output-error',
-        errorText: init.errorText ?? 'failed',
-      };
-    case 'input-available':
-      return {
-        ...base,
-        state: 'input-available',
-      };
-    case 'input-streaming':
-      return {
-        ...base,
-        state: 'input-streaming',
-      };
-    default:
-      throw new Error(`Unsupported tool state: ${JSON.stringify(init.state)}`);
-  }
-}
-
-function assistantWithToolParts(id: string, parts: ToolUIPart[]): UIMessage {
-  return {
-    id,
-    role: 'assistant',
-    parts,
-  };
-}
-
-function codecBackedAssistant(message: UIMessage): MessageFragment {
-  return {
-    id: message.id,
-    name: 'assistant',
-    type: 'message',
-    persist: true,
-    codec: {
-      decode() {
-        return structuredClone(message);
-      },
-      encode() {
-        return structuredClone(message);
-      },
-    },
-  };
-}
-
-function getOnlyToolPart(message: UIMessage): ToolUIPart {
-  const part = message.parts.find((item): item is ToolUIPart =>
-    item.type.startsWith('tool-'),
-  );
-  assert.ok(part, 'Expected an assistant tool part');
-  return part;
-}
-
-function getToolOutput(message: UIMessage): unknown {
-  const part = getOnlyToolPart(message);
-  return part.state === 'output-available' ? part.output : undefined;
 }
 
 function getReminderMetadata(

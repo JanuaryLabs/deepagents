@@ -246,7 +246,7 @@ describe('asTool', () => {
       tools: { researcher: subTool },
     });
 
-    const result = await callerAgent.generate();
+    await callerAgent.generate();
 
     assert.ok(subModel.doGenerateCalls.length >= 1);
     const systemPrompt = extractSystemPrompt(

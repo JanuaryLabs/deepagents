@@ -39,17 +39,18 @@ function matchesName(spec: ToolNameSpec, name: string): boolean {
   return typeof spec === 'function' ? spec(name) : spec === name;
 }
 
-function toolPartsOf(
-  message: UIMessage | undefined,
-): Array<ToolUIPart | DynamicToolUIPart> {
-  if (!message) return [];
-  return message.parts.filter(isToolUIPart);
-}
+/** The tool calls of assistant messages, in call order. */
+class ToolCalls {
+  readonly #calls: Array<ToolUIPart | DynamicToolUIPart>;
 
-export function toolCall(options: ToolCallOptions): WhenPredicate {
-  return (ctx) => {
-    const parts = toolPartsOf(ctx.lastAssistantMessage);
-    return parts.some((part) => {
+  constructor(...messages: Array<UIMessage | undefined>) {
+    this.#calls = messages.flatMap(
+      (message) => message?.parts.filter(isToolUIPart) ?? [],
+    );
+  }
+
+  matches(options: ToolCallOptions): boolean {
+    return this.#calls.some((part) => {
       if (options.state) {
         if (part.state !== options.state) return false;
       } else if (!COMPLETED_STATES.has(part.state)) {
@@ -74,7 +75,41 @@ export function toolCall(options: ToolCallOptions): WhenPredicate {
       }
       return true;
     });
-  };
+  }
+
+  /** The calls whose input is complete, of the tool `name` when given. */
+  completed(name?: ToolNameSpec): number {
+    return this.#calls.filter(
+      (part) =>
+        COMPLETED_STATES.has(part.state) &&
+        (name === undefined || matchesName(name, getToolName(part))),
+    ).length;
+  }
+
+  /** The calls that ended: output, error or denial. */
+  settled(): number {
+    return this.#calls.filter((part) =>
+      ['output-available', 'output-error', 'output-denied'].includes(
+        part.state,
+      ),
+    ).length;
+  }
+
+  failureStreak(name: ToolNameSpec): number {
+    const calls = this.#calls.filter((part) =>
+      matchesName(name, getToolName(part)),
+    );
+    let streak = 0;
+    for (const part of calls.toReversed()) {
+      if (part.state !== 'output-error') break;
+      streak++;
+    }
+    return streak;
+  }
+}
+
+export function toolCall(options: ToolCallOptions): WhenPredicate {
+  return (ctx) => new ToolCalls(ctx.lastAssistantMessage).matches(options);
 }
 
 /** Match the terminal tool outcome currently being evaluated. */
@@ -121,10 +156,7 @@ export function toolFailed(name: ToolNameSpec): WhenPredicate {
 }
 
 export function anyToolCalled(): WhenPredicate {
-  return (ctx) =>
-    toolPartsOf(ctx.lastAssistantMessage).some((part) =>
-      COMPLETED_STATES.has(part.state),
-    );
+  return (ctx) => new ToolCalls(ctx.lastAssistantMessage).completed() > 0;
 }
 
 export function toolCallCount(
@@ -133,11 +165,7 @@ export function toolCallCount(
 ): WhenPredicate {
   assertCountSpec(spec);
   return (ctx) => {
-    const count = toolPartsOf(ctx.lastAssistantMessage).filter(
-      (part) =>
-        COMPLETED_STATES.has(part.state) &&
-        matchesName(name, getToolName(part)),
-    ).length;
+    const count = new ToolCalls(ctx.lastAssistantMessage).completed(name);
     return checkCount(count, spec);
   };
 }
@@ -154,12 +182,7 @@ export function everyNToolCalls(n: number): WhenPredicate {
     throw new Error('everyNToolCalls(n) requires a positive integer');
   }
 
-  return (ctx) =>
-    toolPartsOf(ctx.lastAssistantMessage).filter((part) =>
-      ['output-available', 'output-error', 'output-denied'].includes(
-        part.state,
-      ),
-    ).length >= n;
+  return (ctx) => new ToolCalls(ctx.lastAssistantMessage).settled() >= n;
 }
 
 /**
@@ -175,15 +198,9 @@ export function toolFailureStreak(
   ctx: { lastAssistantMessages?: UIMessage[] },
   name: ToolNameSpec,
 ): number {
-  const parts = (ctx.lastAssistantMessages ?? []).flatMap((message) =>
-    toolPartsOf(message).filter((part) => matchesName(name, getToolName(part))),
+  return new ToolCalls(...(ctx.lastAssistantMessages ?? [])).failureStreak(
+    name,
   );
-  let streak = 0;
-  for (const part of parts.toReversed()) {
-    if (part.state !== 'output-error') break;
-    streak++;
-  }
-  return streak;
 }
 
 /** Gate on a run of consecutive failures, e.g. `toolFailedStreak('bash', { gte: 3 })`. */
