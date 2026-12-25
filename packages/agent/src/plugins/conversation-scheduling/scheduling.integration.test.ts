@@ -2,8 +2,9 @@ import type {
   LanguageModelV4FunctionTool,
   LanguageModelV4StreamPart,
 } from '@ai-sdk/provider';
+import { PGlite } from '@electric-sql/pglite';
 import { createClock } from '@sinonjs/fake-timers';
-import { Latch } from '@zukhruf/async';
+import { Latch, untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
@@ -17,6 +18,7 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { PgBoss, TestClock, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
 import {
@@ -26,6 +28,8 @@ import {
   AgentStorage,
   type AgentTree,
   EmbeddedAgentStorage,
+  PgBossWakeScheduler,
+  type SettleQueue,
   type TurnRef,
   type Wake,
   WakeScheduler,
@@ -124,6 +128,30 @@ function last<T>(values: readonly T[]): T {
   return values.at(-1) ?? assert.fail('expected a value');
 }
 
+/** Holds one operation of a test's double until the test releases it or leaves the gate's scope. */
+class Gate implements Disposable {
+  readonly #started = new Latch();
+  readonly #released = new Latch();
+
+  /** Resolves once the operation is held. */
+  get started(): Promise<void> {
+    return this.#started.wait();
+  }
+
+  async hold(): Promise<void> {
+    this.#started.open();
+    await this.#released.wait();
+  }
+
+  release(): void {
+    this.#released.open();
+  }
+
+  [Symbol.dispose](): void {
+    this.release();
+  }
+}
+
 /** Runs each turn, then the settle follow-ups its completion recorded. */
 class SchedulingTurnQueue extends ControlledTurnQueue {
   readonly pushFaults: Error[] = [];
@@ -139,16 +167,13 @@ class SchedulingTurnQueue extends ControlledTurnQueue {
     await this.#settleQueues.drain();
   }
 
-  readonly #pausedActivityReads: { started: Latch; release: Latch }[] = [];
+  readonly #pausedActivityReads: Gate[] = [];
   readonly #running = new Map<string, TurnRef>();
 
-  pauseNextActivityRead() {
-    const gate = { started: new Latch(), release: new Latch() };
+  pauseNextActivityRead(): Gate {
+    const gate = new Gate();
     this.#pausedActivityReads.push(gate);
-    return {
-      started: gate.started.wait(),
-      release: () => gate.release.open(),
-    };
+    return gate;
   }
 
   override async push(turn: TurnRef) {
@@ -160,11 +185,7 @@ class SchedulingTurnQueue extends ControlledTurnQueue {
   override async getTurnActivity(
     conversation: Pick<TurnRef, 'chatId' | 'userId'>,
   ): Promise<'idle' | 'queued' | 'running'> {
-    const gate = this.#pausedActivityReads.shift();
-    if (gate) {
-      gate.started.open();
-      await gate.release.wait();
-    }
+    await this.#pausedActivityReads.shift()?.hold();
     if (this.#runningTurn(conversation)) return 'running';
     return super.getTurnActivity(conversation);
   }
@@ -205,33 +226,11 @@ class SchedulingTurnQueue extends ControlledTurnQueue {
   }
 }
 
+/** Records the wakes that are scheduled and delivers none: `wakeQueue` is for a claim about delivery, retry or a wake's time. */
 class RecordingWakeScheduler extends WakeScheduler<SchedulingWake> {
   readonly wakes = new Map<string, Wake<SchedulingWake>>();
-  readonly handlers = new Set<(wake: Wake<SchedulingWake>) => Promise<void>>();
-  readonly #pausedSchedules: { started: Latch; release: Latch }[] = [];
-  readonly scheduleFaults: Error[] = [];
-
-  get handler(): ((wake: Wake<SchedulingWake>) => Promise<void>) | undefined {
-    return this.handlers.values().next().value;
-  }
-
-  pauseNextSchedule() {
-    const gate = { started: new Latch(), release: new Latch() };
-    this.#pausedSchedules.push(gate);
-    return {
-      started: gate.started.wait(),
-      release: () => gate.release.open(),
-    };
-  }
 
   override async schedule(wake: Wake<SchedulingWake>): Promise<void> {
-    const fault = this.scheduleFaults.shift();
-    if (fault) throw fault;
-    const gate = this.#pausedSchedules.shift();
-    if (gate) {
-      gate.started.open();
-      await gate.release.wait();
-    }
     this.wakes.set(wake.id, wake);
   }
 
@@ -239,32 +238,157 @@ class RecordingWakeScheduler extends WakeScheduler<SchedulingWake> {
     this.wakes.delete(id);
   }
 
-  override async consume(
+  override async consume(): Promise<AsyncDisposable> {
+    return new AsyncDisposableStack();
+  }
+}
+
+/** The scheduling plugin's real wake queue, whose next schedule a test can make fail or wait. */
+class FaultableWakeScheduler extends PgBossWakeScheduler<SchedulingWake> {
+  readonly scheduleFaults: Error[] = [];
+  /** How the plugin ended each delivery, also one that pg-boss had given up on. */
+  readonly outcomes: string[] = [];
+  readonly #pausedSchedules: Gate[] = [];
+
+  pauseNextSchedule(): Gate {
+    const gate = new Gate();
+    this.#pausedSchedules.push(gate);
+    return gate;
+  }
+
+  override async schedule(wake: Wake<SchedulingWake>): Promise<void> {
+    const fault = this.scheduleFaults.shift();
+    if (fault) throw fault;
+    await this.#pausedSchedules.shift()?.hold();
+    await super.schedule(wake);
+  }
+
+  override consume(
     handler: (wake: Wake<SchedulingWake>) => Promise<void>,
   ): Promise<AsyncDisposable> {
-    this.handlers.add(handler);
-    return {
-      [Symbol.asyncDispose]: async () => {
-        this.handlers.delete(handler);
-      },
-    };
+    return super.consume(async (wake) => {
+      try {
+        await handler(wake);
+        this.outcomes.push('done');
+      } catch (error) {
+        this.outcomes.push(String(error));
+        throw error;
+      }
+    });
+  }
+}
+
+/** How long pg-boss lets one delivery run before it gives the wake to another worker. */
+const DELIVERY_LIMIT_SECONDS = 60;
+
+/** The least that pg-boss waits before a wake's first retry: it picks a random time of 1 to 2 seconds. */
+const FIRST_BACKOFF_MS = 1_000;
+
+/** What pg-boss stores of the error a job's handler threw. */
+const jobFailureSchema = z.looseObject({ message: z.string() });
+
+/**
+ * The scheduling plugin's real wake queue on PGlite. pg-boss, its database and
+ * the plugin read one clock that only the test moves, so a wake comes due, and
+ * a failed delivery is retried, exactly when the test moves the clock there.
+ */
+async function wakeQueue(startsAt: number) {
+  const queue = 'scheduling-wakes';
+  await using opening = new AsyncDisposableStack();
+  const clock = new TestClock(startsAt);
+  const database = opening.adopt(new PGlite(), (value) => value.close());
+  const boss = opening.adopt(
+    new PgBoss({
+      db: fromPglite(database),
+      backend: 'pglite',
+      schedule: false,
+      clock,
+      __test__enableSpies: true,
+    }),
+    (value) => value.stop({ graceful: false }),
+  );
+  boss.on('error', () => {});
+  await boss.start();
+  const scheduler = new FaultableWakeScheduler(boss, {
+    queue,
+    expireInSeconds: DELIVERY_LIMIT_SECONDS,
+  });
+  await scheduler.initialize();
+  const spy = boss.getSpy(queue);
+  const resources = opening.move();
+
+  /** Moves the clock to `at` and lets every idle worker take what is due there. */
+  const passTo = async (at: Date) => {
+    await clock.setTime(at);
+    await clock.tick(0);
+  };
+  /** Resolves once a delivery of the wake succeeded. */
+  const delivered = async (id: string, signal: AbortSignal) => {
+    await untilAborted(spy.waitForJobWithId(id, 'completed'), signal);
+  };
+  return {
+    scheduler,
+    clock,
+    passTo,
+    delivered,
+    bindings: (timezone: string) => [
+      conversationSchedulingCapabilities.scheduler.bind(scheduler),
+      conversationSchedulingCapabilities.timezone.bind(timezone),
+      conversationSchedulingCapabilities.clock.bind({
+        Date: { now: () => clock.now() },
+      }),
+    ],
+    /** The wakes the queue still has to deliver. */
+    pending: async (): Promise<Wake<SchedulingWake>[]> =>
+      (await boss.findJobs<SchedulingWake>(queue))
+        .filter(({ state }) => state !== 'cancelled')
+        .map(({ id, startAfter, data }) => ({ id, runAt: startAfter, data })),
+    /** Lets the wake come due and waits until its delivery succeeded. */
+    deliver: async (
+      wake: Pick<Wake<SchedulingWake>, 'id' | 'runAt'>,
+      signal: AbortSignal,
+    ) => {
+      await passTo(wake.runAt);
+      await delivered(wake.id, signal);
+    },
+    /** Resolves once a delivery of the wake failed and pg-boss set its retry. */
+    failed: async (id: string, signal: AbortSignal) => {
+      const job = await waitFor(
+        async () => {
+          const [found] = await boss.findJobs<SchedulingWake>(queue, { id });
+          assert.equal(found.state, 'retry');
+          return found;
+        },
+        { signal },
+      );
+      return {
+        message: jobFailureSchema.parse(job.output).message,
+        startAfter: job.startAfter,
+        // The first whole millisecond at which the retry is due: a Date drops
+        // the microseconds PostgreSQL keeps.
+        retryAt: new Date(job.startAfter.getTime() + 1),
+      };
+    },
+    [Symbol.asyncDispose]: () => resources.disposeAsync(),
+  };
+}
+
+/** A real store whose next chat update a test can hold before it reads the chat. */
+class PausableStore extends InMemoryContextStore {
+  readonly #pausedUpdates: Gate[] = [];
+
+  pauseNextUpdate(): Gate {
+    const gate = new Gate();
+    this.#pausedUpdates.push(gate);
+    return gate;
   }
 
-  async fire(id: string): Promise<void> {
-    const wake = this.wakes.get(id);
-    const handler = this.handler;
-    assert.ok(wake, `expected wake ${id}`);
-    assert.ok(handler, 'expected a running wake consumer');
-    await handler(wake);
-    this.wakes.delete(id);
-  }
-
-  async deliverAcrossConsumers(id: string): Promise<void> {
-    const wake = this.wakes.get(id);
-    assert.ok(wake, `expected wake ${id}`);
-    assert.ok(this.handlers.size >= 2, 'expected independent wake consumers');
-    await Promise.all([...this.handlers].map((handler) => handler(wake)));
-    this.wakes.delete(id);
+  override async updateChat(
+    chatId: string,
+    update: ChatUpdater,
+  ): Promise<StoredChatData> {
+    await this.#pausedUpdates.shift()?.hold();
+    return super.updateChat(chatId, update);
   }
 }
 
@@ -290,9 +414,14 @@ class FailOnceDispatchClearStore extends InMemoryContextStore {
   }
 }
 
-/** A real storage whose admission's turn push fails while a fault waits, as a queue outage at that moment would. */
+/**
+ * A real storage whose admission's turn push fails while a fault waits, as a
+ * queue outage at that moment would. It records the settle follow-ups that ran
+ * to their end.
+ */
 class FailingTurnPushStorage extends AgentStorage {
   readonly pushFaults: Error[] = [];
+  readonly settled: { followUp: string; turnId: string }[] = [];
   readonly #inner: AgentStorage;
 
   constructor(inner: AgentStorage) {
@@ -324,8 +453,15 @@ class FailingTurnPushStorage extends AgentStorage {
     return this.#inner.deletedConversations;
   }
 
-  settleQueue(followUp: string) {
-    return this.#inner.settleQueue(followUp);
+  async settleQueue(followUp: string): Promise<SettleQueue> {
+    const queue = await this.#inner.settleQueue(followUp);
+    return {
+      consume: (handler) =>
+        queue.consume(async (intent) => {
+          await handler(intent);
+          this.settled.push({ followUp, turnId: intent.turnId });
+        }),
+    };
   }
 
   admit<T>(
@@ -599,7 +735,7 @@ test('configured runtime injects top-level Claude-compatible scheduling tools', 
 });
 
 test('CronCreate, CronList, and CronDelete run through the model loop in one conversation', async () => {
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -624,21 +760,16 @@ test('CronCreate, CronList, and CronDelete run through the model loop in one con
   const runtimeStack2 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('Asia/Amman'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('Asia/Amman'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack2);
   const conversation = { chatId: 'cron-tools', userId: 'user-1' };
   await using _worker = await runtime.work();
 
   await runTurn(runtime, h.queue, conversation, 'create cron');
-  assert.equal(scheduler.wakes.size, 1);
-  const cronWake = [...scheduler.wakes.values()][0];
+  const scheduled = await wakes.pending();
+  assert.equal(scheduled.length, 1);
+  const [cronWake] = scheduled;
   const definitionId = cronWake.data.definitionId;
   assert.match(
     definitionId ?? '',
@@ -667,7 +798,7 @@ test('CronCreate, CronList, and CronDelete run through the model loop in one con
     input: { id: definitionId },
   });
   await runTurn(runtime, h.queue, conversation, 'delete cron');
-  assert.equal(scheduler.wakes.size, 0);
+  assert.deepEqual(await wakes.pending(), []);
 
   commands.set('list empty', { name: 'CronList', input: {} });
   await runTurn(runtime, h.queue, conversation, 'list empty');
@@ -678,9 +809,7 @@ test('CronCreate, CronList, and CronDelete run through the model loop in one con
 });
 
 test('CronCreate reports the exact next run and timezone for a one-shot cron', async () => {
-  const clock = createClock(new Date('2026-08-13T12:09:00Z').getTime());
-
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.parse('2026-08-13T12:09:00Z'));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -707,11 +836,7 @@ test('CronCreate reports the exact next run and timezone for a one-shot cron', a
   const runtimeStack3 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('Asia/Amman'),
-      conversationSchedulingCapabilities.clock.bind(clock),
-    ],
+    bindings: wakes.bindings('Asia/Amman'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack3);
   const conversation = { chatId: 'passed-one-shot', userId: 'user-1' };
@@ -719,11 +844,13 @@ test('CronCreate reports the exact next run and timezone for a one-shot cron', a
 
   await runTurn(runtime, h.queue, conversation, 'create passed one shot');
 
+  const [wake] = await wakes.pending();
+  assert.equal(wake.runAt.toISOString(), '2027-08-13T12:08:00.000Z');
   const result = last(
     await runtime.observe(conversation).engine.getMessages(),
   ).parts.find(isToolUIPart);
   assert.deepEqual(result?.output, {
-    id: [...scheduler.wakes.values()][0].data.definitionId,
+    id: wake.data.definitionId,
     humanSchedule: 'At 03:08 PM, on day 13 of the month, only in August',
     nextRunAt: new Date('2027-08-13T12:08:00Z').getTime(),
     timezone: 'Asia/Amman',
@@ -734,9 +861,7 @@ test('CronCreate reports the exact next run and timezone for a one-shot cron', a
 });
 
 test('CronCreate with a day of month and an nth weekday runs on whichever comes first', async () => {
-  const clock = createClock(new Date('2026-01-01T00:00:00Z').getTime());
-
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const fifteenthOrFirstMonday = {
     name: 'CronCreate',
@@ -758,11 +883,7 @@ test('CronCreate with a day of month and an nth weekday runs on whichever comes 
     defineStack(async () => ({
       storage: new ControlledAgentStorage(h),
       clock: globalThis,
-      bindings: [
-        conversationSchedulingCapabilities.scheduler.bind(scheduler),
-        conversationSchedulingCapabilities.timezone.bind('UTC'),
-        conversationSchedulingCapabilities.clock.bind(clock),
-      ],
+      bindings: wakes.bindings('UTC'),
     })),
   );
   await using _worker = await runtime.work();
@@ -776,9 +897,9 @@ test('CronCreate with a day of month and an nth weekday runs on whichever comes 
           await runtime.observe(conversation).engine.getMessages(),
         ).parts.find(isToolUIPart)?.output,
       );
-    const wake = scheduler.wakes
-      .values()
-      .find(({ data }) => data.definitionId === output.id);
+    const wake = (await wakes.pending()).find(
+      ({ data }) => data.definitionId === output.id,
+    );
     return {
       reported: new Date(output.nextRunAt).toISOString(),
       scheduled: wake?.runAt.toISOString(),
@@ -786,7 +907,7 @@ test('CronCreate with a day of month and an nth weekday runs on whichever comes 
   };
 
   const firstMondayFirst = await nextRun('new-year', 'create on new year');
-  clock.setSystemTime(new Date('2026-01-06T00:00:00Z').getTime());
+  await wakes.clock.setTime('2026-01-06T00:00:00Z');
   const fifteenthFirst = await nextRun(
     'after-first-monday',
     'create after the first monday',
@@ -905,8 +1026,8 @@ test('parallel model tool calls preserve concurrent cron creates and deletes', a
   assert.equal(scheduler.wakes.size, 0);
 });
 
-test('ScheduleWakeup fires an ask and persists scheduled provenance', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('ScheduleWakeup fires an ask and persists scheduled provenance', async (t) => {
+  await using wakes = await wakeQueue(Date.parse('2026-08-12T10:00:00Z'));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -934,13 +1055,7 @@ test('ScheduleWakeup fires an ask and persists scheduled provenance', async () =
   const runtimeStack5 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.parse('2026-08-12T10:00:00Z')),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack5);
   const conversation = { chatId: 'dynamic-tools', userId: 'user-1' };
@@ -959,9 +1074,9 @@ test('ScheduleWakeup fires an ask and persists scheduled provenance', async () =
     { clampedDelaySeconds: 600, wasClamped: false },
   );
 
-  const wake = [...scheduler.wakes.values()][0];
+  const [wake] = await wakes.pending();
   assert.equal(wake.runAt.toISOString(), '2026-08-12T10:10:00.000Z');
-  await scheduler.fire(wake.id);
+  await wakes.deliver(wake, t.signal);
   assert.equal(h.queue.turns.length, 1);
   const scheduledTurn = h.queue.turns.at(0);
   assert.strictEqual(scheduledTurn?.kind, 'message');
@@ -1037,23 +1152,30 @@ test('ScheduleWakeup rejects delays outside its supported window', async () => {
   assert.equal(result?.state, 'output-error');
 });
 
-test('a busy cron window materializes one catch-up ask after queued user work', async () => {
-  const clock = createClock(new Date('2026-08-12T10:00:00Z').getTime());
-
-  const scheduler = new RecordingWakeScheduler();
+test('a busy cron window materializes one catch-up ask after queued user work', async (t) => {
+  await using wakes = await wakeQueue(Date.parse('2026-08-12T10:00:00Z'));
   using h = disposableHarness();
   const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const finishFirst: PromiseWithResolvers<void> = Promise.withResolvers();
   const seenUserText: string[] = [];
+  const commands = new Map<string, { name: string; input: unknown }>([
+    [
+      'create busy cron',
+      {
+        name: 'CronCreate',
+        input: { cron: '*/10 * * * *', prompt: 'scheduled catch-up' },
+      },
+    ],
+  ]);
+  const answering = toolModel(commands, seenUserText);
   const model = new MockLanguageModelV4({
-    doStream: async ({ prompt }) => {
-      const text = lastUserText(prompt);
-      seenUserText.push(text);
-      if (text === 'long user turn') {
+    doStream: async (options) => {
+      const result = await answering.doStream(options);
+      if (lastUserText(options.prompt) === 'long user turn') {
         firstStarted.resolve();
         await finishFirst.promise;
       }
-      return textResult(`done:${text}`);
+      return result;
     },
   });
   const runtimeSetup = new AgentRuntime(
@@ -1068,39 +1190,14 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
   const runtimeStack7 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(clock),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack7);
   const conversation = { chatId: 'busy-cron', userId: 'user-1' };
-  await runtime.createSession(conversation);
-  await h.store.updateChat(conversation.chatId, ({ metadata }) => ({
-    metadata: {
-      ...metadata,
-      zukhruf: {
-        ...storedZukhruf(metadata),
-        scheduling: {
-          cron: {
-            '00000000-0000-4000-8000-000000000001': {
-              id: '00000000-0000-4000-8000-000000000001',
-              expression: '*/10 * * * *',
-              prompt: 'scheduled catch-up',
-              recurring: true,
-              timezone: 'UTC',
-              createdAt: clock.Date.now(),
-              expiresAt: clock.Date.now() + 7 * 24 * 60 * 60 * 1_000,
-              nextRunAt: clock.Date.now() + 10 * 60_000,
-              generation: 1,
-            },
-          },
-        },
-      },
-    },
-  }));
   await using _worker = await runtime.work();
+  await runTurn(runtime, h.queue, conversation, 'create busy cron');
+  const [wake] = await wakes.pending();
+  seenUserText.length = 0;
 
   await runtime.enqueue(
     conversation,
@@ -1115,11 +1212,9 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
 
   const whileBusy: string[][] = [];
   for (let occurrence = 1; occurrence <= 3; occurrence++) {
-    await clock.tickAsync(10 * 60_000);
-    const due = scheduler.wakes
-      .values()
-      .find(({ runAt }) => runAt.getTime() <= clock.Date.now());
-    if (due) await scheduler.fire(due.id);
+    await wakes.passTo(new Date(wakes.clock.now() + 10 * 60_000));
+    // The first occurrence's wake finds the chat busy and arms no successor.
+    await wakes.delivered(wake.id, t.signal);
     whileBusy.push(
       h.queue.turns.map((turn) =>
         turn.kind === 'message' ? messageText(turn) : turn.kind,
@@ -1132,7 +1227,8 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
     'no tick materializes scheduled work while busy',
   );
 
-  await clock.tickAsync(5 * 60_000);
+  assert.deepEqual(await wakes.pending(), []);
+  await wakes.passTo(new Date(wakes.clock.now() + 5 * 60_000));
   finishFirst.resolve();
   await running;
   assert.deepEqual(
@@ -1161,17 +1257,22 @@ test('a busy cron window materializes one catch-up ask after queued user work', 
     'scheduled catch-up',
     'later user turn',
   ]);
-  assert.equal(
-    [...scheduler.wakes.values()].filter(
-      ({ data }) =>
-        data.definitionId === '00000000-0000-4000-8000-000000000001',
-    ).length,
-    1,
+  assert.deepStrictEqual(
+    (await wakes.pending()).map(({ runAt, data }) => ({
+      definitionId: data.definitionId,
+      runAt: runAt.toISOString(),
+    })),
+    [
+      {
+        definitionId: wake.data.definitionId,
+        runAt: '2026-08-12T10:40:00.000Z',
+      },
+    ],
+    'the catch-up at 10:35 arms the next time of the schedule',
   );
 });
 
 test('unconfigured runtime exposes no scheduling tools', async () => {
-  const scheduler = new RecordingWakeScheduler();
   using h = disposableHarness();
   let toolNames: string[] = [];
   const runtimeSetup = new AgentRuntime(
@@ -1204,7 +1305,6 @@ test('unconfigured runtime exposes no scheduling tools', async () => {
     ),
     [],
   );
-  assert.equal(scheduler.handler, undefined);
 });
 
 test('runtime rejects an invalid scheduling timezone during initialization', async () => {
@@ -1321,7 +1421,7 @@ test("one plugin's failing availability neither stops another plugin's nor fails
 });
 
 test('failed wake insertion does not commit a cron definition', async () => {
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -1344,20 +1444,16 @@ test('failed wake insertion does not commit a cron definition', async () => {
   const runtimeStack8 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack8);
   const conversation = { chatId: 'create-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
-  scheduler.scheduleFaults.push(new Error('simulated wake insertion outage'));
+  wakes.scheduler.scheduleFaults.push(
+    new Error('simulated wake insertion outage'),
+  );
   await runTurn(runtime, h.queue, conversation, 'create during outage');
-  assert.equal(scheduler.wakes.size, 0);
+  assert.deepEqual(await wakes.pending(), []);
   const chat = await h.store.getChat(conversation.chatId);
   assert.equal(
     zukhrufMetadataSchema.parse(chat?.metadata).zukhruf.scheduling,
@@ -1366,7 +1462,7 @@ test('failed wake insertion does not commit a cron definition', async () => {
 });
 
 test('retrying a completed CronCreate tool call reuses its definition and wake', async () => {
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -1390,25 +1486,25 @@ test('retrying a completed CronCreate tool call reuses its definition and wake',
   const firstRuntimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const firstRuntime = await firstRuntimeSetup.initialize(firstRuntimeStack);
   const firstWorker = await firstRuntime.work();
   await runTurn(firstRuntime, h.queue, conversation, 'retry create response');
-  const firstWake = [...scheduler.wakes.values()][0];
+  const [firstWake] = await wakes.pending();
   await firstWorker[Symbol.asyncDispose]();
 
   const retriedRuntimeSetup = new AgentRuntime(root(toolModel(commands, [])));
   const retriedRuntimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const retriedRuntime =
     await retriedRuntimeSetup.initialize(retriedRuntimeStack);
   await using _retriedWorker = await retriedRuntime.work();
   await runTurn(retriedRuntime, h.queue, conversation, 'retry create response');
-  assert.deepEqual([...scheduler.wakes.values()], [firstWake]);
+  assert.deepEqual(await wakes.pending(), [firstWake]);
   const chat = await h.store.getChat(conversation.chatId);
   assert.ok(chat?.metadata);
   const { scheduling } = cronSchedulingMetadataSchema.parse(
@@ -1418,8 +1514,8 @@ test('retrying a completed CronCreate tool call reuses its definition and wake',
   assert.ok(!('version' in scheduling));
 });
 
-test('retry after enqueue-before-dispatch-clear executes one scheduled turn', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('retry after enqueue-before-dispatch-clear executes one scheduled turn', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   const store = new FailOnceDispatchClearStore();
   using h = disposableHarness(store);
   const commands = new Map<string, { name: string; input: unknown }>([
@@ -1448,26 +1544,26 @@ test('retry after enqueue-before-dispatch-clear executes one scheduled turn', as
   const runtimeStack9 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack9);
   const conversation = { chatId: 'advance-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'schedule crash window');
-  const wake = [...scheduler.wakes.values()][0];
+  const [wake] = await wakes.pending();
 
   store.dispatchClearFaults.push(
     new Error('simulated dispatch cleanup outage'),
   );
-  await assert.rejects(scheduler.fire(wake.id), /dispatch cleanup outage/);
+  await wakes.passTo(wake.runAt);
+  const failure = await wakes.failed(wake.id, t.signal);
+  assert.match(failure.message, /dispatch cleanup outage/);
+  assert.ok(
+    failure.startAfter.getTime() >= wake.runAt.getTime() + FIRST_BACKOFF_MS,
+    'pg-boss retries after a backoff',
+  );
   assert.equal(h.queue.turns.length, 1);
-  await scheduler.fire(wake.id);
+  await wakes.deliver({ id: wake.id, runAt: failure.retryAt }, t.signal);
   assert.equal(
     h.queue.turns.length,
     1,
@@ -1508,7 +1604,7 @@ test('retry after enqueue-before-dispatch-clear executes one scheduled turn', as
 // DESIGN.md: a queued stream gets a job only in the transaction that made it
 // queued, so a failed push leaves no stream for the retry to find.
 test('retry after claim-before-enqueue executes one scheduled turn', async (t) => {
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   await using directory = await new TemporaryFiles().directory('zukhruf-');
   await using embedded = await openEmbeddedStorage({
     directory: directory.path,
@@ -1540,32 +1636,38 @@ test('retry after claim-before-enqueue executes one scheduled turn', async (t) =
   const runtimeStack10 = defineStack(async () => ({
     storage,
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack10);
   const conversation = { chatId: 'claim-enqueue-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
-  await Array.fromAsync(
-    (
-      await runtime.enqueue(
-        conversation,
-        userTurn('schedule-claim', 'schedule claim crash window'),
-      )
-    ).stream,
+  const scheduling = await runtime.enqueue(
+    conversation,
+    userTurn('schedule-claim', 'schedule claim crash window'),
   );
-  const wake = [...scheduler.wakes.values()][0];
+  await Array.fromAsync(scheduling.stream);
+  // The scheduling turn's own follow-up must not find the wake due. It runs to
+  // its end only once the turn no longer holds its chat.
+  await waitFor(
+    () =>
+      assert.deepStrictEqual(storage.settled, [
+        { followUp: 'conversation-scheduling', turnId: scheduling.id },
+      ]),
+    { signal: t.signal },
+  );
+  const [wake] = await wakes.pending();
 
   storage.pushFaults.push(new Error('simulated turn enqueue outage'));
-  await assert.rejects(scheduler.fire(wake.id), /turn enqueue outage/);
+  await wakes.passTo(wake.runAt);
+  const failure = await wakes.failed(wake.id, t.signal);
+  assert.match(failure.message, /turn enqueue outage/);
+  assert.ok(
+    failure.startAfter.getTime() >= wake.runAt.getTime() + FIRST_BACKOFF_MS,
+    'pg-boss retries after a backoff',
+  );
   assert.equal(await embedded.queue.getTurnActivity(conversation), 'idle');
 
-  await scheduler.fire(wake.id);
+  await wakes.deliver({ id: wake.id, runAt: failure.retryAt }, t.signal);
   const scheduledUserMessages = async () =>
     (await runtime.observe(conversation).engine.getMessages()).filter(
       (message) =>
@@ -1588,8 +1690,8 @@ test('retry after claim-before-enqueue executes one scheduled turn', async (t) =
   );
 });
 
-test('deleting a claimed cron before materialization prevents its scheduled ask', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('deleting a claimed cron before materialization prevents its scheduled ask', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -1612,19 +1714,13 @@ test('deleting a claimed cron before materialization prevents its scheduled ask'
   const runtimeStack11 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack11);
   const conversation = { chatId: 'claimed-delete-race', userId: 'user-1' };
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'create deletion race');
-  const wake = [...scheduler.wakes.values()][0];
+  const [wake] = await wakes.pending();
   const definitionId = wake.data.definitionId ?? '';
   assert.notEqual(definitionId, '');
   commands.set('delete claimed cron', {
@@ -1632,12 +1728,12 @@ test('deleting a claimed cron before materialization prevents its scheduled ask'
     input: { id: definitionId },
   });
 
-  const gate = h.queue.pauseNextActivityRead();
-  const delivery = scheduler.fire(wake.id);
-  await gate.started;
+  using gate = h.queue.pauseNextActivityRead();
+  await wakes.passTo(wake.runAt);
+  await untilAborted(gate.started, t.signal);
   await runTurn(runtime, h.queue, conversation, 'delete claimed cron');
   gate.release();
-  await delivery;
+  await wakes.delivered(wake.id, t.signal);
 
   assert.deepEqual(
     h.queue.turns.map((turn) =>
@@ -1647,8 +1743,8 @@ test('deleting a claimed cron before materialization prevents its scheduled ask'
   );
 });
 
-test('deleting a claimed cron during successor insertion prevents its scheduled ask', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('deleting a claimed cron during successor insertion prevents its scheduled ask', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -1671,19 +1767,13 @@ test('deleting a claimed cron during successor insertion prevents its scheduled 
   const runtimeStack12 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack12);
   const conversation = { chatId: 'successor-delete-race', userId: 'user-1' };
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'create successor race');
-  const wake = [...scheduler.wakes.values()][0];
+  const [wake] = await wakes.pending();
   const definitionId = wake.data.definitionId ?? '';
   assert.notEqual(definitionId, '');
   commands.set('delete successor race', {
@@ -1691,12 +1781,12 @@ test('deleting a claimed cron during successor insertion prevents its scheduled 
     input: { id: definitionId },
   });
 
-  const gate = scheduler.pauseNextSchedule();
-  const delivery = scheduler.fire(wake.id);
-  await gate.started;
+  using gate = wakes.scheduler.pauseNextSchedule();
+  await wakes.passTo(wake.runAt);
+  await untilAborted(gate.started, t.signal);
   await runTurn(runtime, h.queue, conversation, 'delete successor race');
   gate.release();
-  await delivery;
+  await wakes.delivered(wake.id, t.signal);
 
   assert.deepEqual(
     h.queue.turns.map((turn) =>
@@ -1704,14 +1794,14 @@ test('deleting a claimed cron during successor insertion prevents its scheduled 
     ),
     [],
   );
-  const staleSuccessor = [...scheduler.wakes.values()].at(0);
+  const staleSuccessor = (await wakes.pending()).at(0);
   assert.ok(staleSuccessor);
-  await scheduler.fire(staleSuccessor.id);
+  await wakes.deliver(staleSuccessor, t.signal);
   assert.equal(h.queue.turns.length, 0);
 });
 
-test('failed successor insertion leaves the current cron retryable', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('failed successor insertion leaves the current cron retryable', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -1735,13 +1825,7 @@ test('failed successor insertion leaves the current cron retryable', async () =>
   const runtimeStack13 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack13);
   const conversation = { chatId: 'successor-gap', userId: 'user-1' };
@@ -1752,23 +1836,36 @@ test('failed successor insertion leaves the current cron retryable', async () =>
     conversation,
     'create recurring crash window',
   );
-  const first = [...scheduler.wakes.values()][0];
+  const [first] = await wakes.pending();
 
-  scheduler.scheduleFaults.push(new Error('simulated wake insertion outage'));
-  await assert.rejects(scheduler.fire(first.id), /wake insertion outage/);
+  wakes.scheduler.scheduleFaults.push(
+    new Error('simulated wake insertion outage'),
+  );
+  await wakes.passTo(first.runAt);
+  const failure = await wakes.failed(first.id, t.signal);
+  assert.match(failure.message, /wake insertion outage/);
+  assert.ok(
+    failure.startAfter.getTime() >= first.runAt.getTime() + FIRST_BACKOFF_MS,
+    'pg-boss retries after a backoff',
+  );
   assert.equal(h.queue.turns.length, 0);
 
-  await scheduler.fire(first.id);
+  await wakes.deliver({ id: first.id, runAt: failure.retryAt }, t.signal);
   assert.equal(h.queue.turns.length, 1);
-  assert.ok(
-    scheduler.wakes
-      .values()
-      .some(
-        ({ data }) =>
-          data.definitionId === first.data.definitionId &&
-          data.generation === first.data.generation + 1,
-      ),
-    'the successful retry arms the successor',
+  assert.deepStrictEqual(
+    (await wakes.pending()).map(({ runAt, data }) => ({
+      definitionId: data.definitionId,
+      generation: data.generation,
+      runAt: runAt.toISOString(),
+    })),
+    [
+      {
+        definitionId: first.data.definitionId,
+        generation: first.data.generation + 1,
+        runAt: '2026-01-01T00:02:00.000Z',
+      },
+    ],
+    'the successful retry arms the successor at the next time of the schedule',
   );
   await h.queue.runNext();
   assert.equal(
@@ -1777,8 +1874,8 @@ test('failed successor insertion leaves the current cron retryable', async () =>
   );
 });
 
-test('pg-boss can retry successor insertion through a prolonged outage', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('pg-boss can retry successor insertion through a prolonged outage', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -1801,51 +1898,52 @@ test('pg-boss can retry successor insertion through a prolonged outage', async (
   const runtimeStack14 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack14);
   const conversation = { chatId: 'prolonged-successor-gap', userId: 'user-1' };
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'create prolonged outage cron');
-  const first = [...scheduler.wakes.values()][0];
+  const [first] = await wakes.pending();
 
-  scheduler.scheduleFaults.push(
+  wakes.scheduler.scheduleFaults.push(
     new Error('simulated wake insertion outage'),
     new Error('simulated wake insertion outage'),
   );
-  const firstAttempt = scheduler.fire(first.id);
-  await assert.rejects(firstAttempt, /wake insertion outage/);
-  const secondAttempt = scheduler.fire(first.id);
-  await assert.rejects(secondAttempt, /wake insertion outage/);
-  await scheduler.fire(first.id);
+  await wakes.passTo(first.runAt);
+  const firstAttempt = await wakes.failed(first.id, t.signal);
+  assert.match(firstAttempt.message, /wake insertion outage/);
+  assert.ok(
+    firstAttempt.startAfter.getTime() >=
+      first.runAt.getTime() + FIRST_BACKOFF_MS,
+    'pg-boss retries after a backoff',
+  );
+  await wakes.passTo(firstAttempt.retryAt);
+  const secondAttempt = await wakes.failed(first.id, t.signal);
+  assert.match(secondAttempt.message, /wake insertion outage/);
+  assert.ok(secondAttempt.retryAt > firstAttempt.retryAt);
+  assert.deepStrictEqual(wakes.scheduler.scheduleFaults, []);
+  await wakes.deliver({ id: first.id, runAt: secondAttempt.retryAt }, t.signal);
 
   assert.ok(
-    scheduler.wakes
-      .values()
-      .some(
-        ({ data }) =>
-          data.definitionId === first.data.definitionId &&
-          data.generation === first.data.generation + 1,
-      ),
+    (await wakes.pending()).some(
+      ({ data }) =>
+        data.definitionId === first.data.definitionId &&
+        data.generation === first.data.generation + 1,
+    ),
     'the successful retry should persist the successor receipt',
   );
 });
 
-test('ScheduleWakeup replacement and stop leave cron definitions active', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('ScheduleWakeup replacement and stop leave cron definitions active', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
       'create fixed',
       {
         name: 'CronCreate',
-        input: { cron: '0 * * * *', prompt: 'fixed prompt' },
+        input: { cron: '0 12 * * *', prompt: 'fixed prompt' },
       },
     ],
     [
@@ -1880,50 +1978,52 @@ test('ScheduleWakeup replacement and stop leave cron definitions active', async 
   const runtimeStack15 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack15);
   const conversation = { chatId: 'replace-stop', userId: 'user-1' };
   await using _worker = await runtime.work();
 
   await runTurn(runtime, h.queue, conversation, 'create fixed');
-  const cronWake = scheduler.wakes
-    .values()
-    .find(({ data }) => data.kind === 'cron');
-  assert.ok(cronWake);
-  const cronWakeId = cronWake.id;
+  const [cronWake] = await wakes.pending();
+  assert.equal(cronWake.data.kind, 'cron');
   await runTurn(runtime, h.queue, conversation, 'schedule first');
-  const firstDynamic = scheduler.wakes
-    .values()
-    .find(({ data }) => data.kind === 'dynamic');
+  const firstDynamic = (await wakes.pending()).find(
+    ({ data }) => data.kind === 'dynamic',
+  );
   assert.ok(firstDynamic);
+
+  using replacing = h.queue.pauseNextActivityRead();
+  await wakes.passTo(firstDynamic.runAt);
+  await untilAborted(replacing.started, t.signal);
   await runTurn(runtime, h.queue, conversation, 'schedule replacement');
-  const replacement = scheduler.wakes
-    .values()
-    .find(({ data }) => data.kind === 'dynamic');
+  const afterReplacement = await wakes.pending();
+  const replacement = afterReplacement.find(
+    ({ data }) => data.kind === 'dynamic',
+  );
   assert.ok(replacement);
   assert.notEqual(replacement.id, firstDynamic.id);
   assert.equal(replacement.runAt.getTime() - replacement.data.scheduledFor, 0);
-  assert.equal(scheduler.wakes.has(firstDynamic.id), false);
-  const handler = scheduler.handler;
-  assert.ok(handler);
-  await handler(firstDynamic);
+  assert.deepEqual(
+    afterReplacement.map(({ id }) => id).toSorted(),
+    [cronWake.id, replacement.id].toSorted(),
+  );
+  replacing.release();
+  await wakes.delivered(firstDynamic.id, t.signal);
   assert.equal(h.queue.turns.length, 0, 'a replaced receipt must be stale');
 
+  using stopping = h.queue.pauseNextActivityRead();
+  await wakes.passTo(replacement.runAt);
+  await untilAborted(stopping.started, t.signal);
   await runTurn(runtime, h.queue, conversation, 'stop dynamic');
-  assert.deepEqual([...scheduler.wakes.keys()], [cronWakeId]);
-  await handler(replacement);
+  assert.deepEqual(await wakes.pending(), [cronWake]);
+  stopping.release();
+  await wakes.delivered(replacement.id, t.signal);
   assert.equal(h.queue.turns.length, 0, 'a stopped receipt must be stale');
 });
 
-test('a queued scheduled turn can be cancelled through AgentObservation', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('a queued scheduled turn can be cancelled through AgentObservation', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -1951,19 +2051,14 @@ test('a queued scheduled turn can be cancelled through AgentObservation', async 
   const runtimeStack16 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack16);
   const conversation = { chatId: 'scheduled-cancel', userId: 'user-1' };
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'schedule cancellable');
-  await scheduler.fire([...scheduler.wakes.keys()][0]);
+  const [wake] = await wakes.pending();
+  await wakes.deliver(wake, t.signal);
   const scheduled = h.queue.turns.at(0);
   assert.ok(scheduled);
 
@@ -1972,10 +2067,8 @@ test('a queued scheduled turn can be cancelled through AgentObservation', async 
   assert.ok(!seenUserText.includes('must not execute'));
 });
 
-test('cancelling the last queued user turn materializes one overdue occurrence', async () => {
-  const clock = createClock(new Date('2026-08-12T10:00:00Z').getTime());
-
-  const scheduler = new RecordingWakeScheduler();
+test('cancelling the last queued user turn materializes one overdue occurrence', async (t) => {
+  await using wakes = await wakeQueue(Date.parse('2026-08-12T10:00:00Z'));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -1998,23 +2091,18 @@ test('cancelling the last queued user turn materializes one overdue occurrence',
   const runtimeStack17 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(clock),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack17);
   const conversation = { chatId: 'cancel-user-for-cron', userId: 'user-1' };
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'create catch-up cron');
-  const wake = [...scheduler.wakes.values()][0];
+  const [wake] = await wakes.pending();
   const queued = await runtime.enqueue(
     conversation,
     userTurn('cancel-user-turn', 'cancel me'),
   );
-  await clock.tickAsync(10 * 60_000);
-  await scheduler.fire(wake.id);
+  await wakes.deliver(wake, t.signal);
   assert.equal(h.queue.turns.length, 1);
 
   await runtime.observe(conversation).cancel(queued.id);
@@ -2029,10 +2117,8 @@ test('cancelling the last queued user turn materializes one overdue occurrence',
   assert.equal(messageText(catchUp), 'cancel catch-up');
 });
 
-test('an overdue occurrence waits for approval before materializing', async () => {
-  const clock = createClock(new Date('2026-08-12T10:00:00Z').getTime());
-
-  const scheduler = new RecordingWakeScheduler();
+test('an overdue occurrence waits for approval before materializing', async (t) => {
+  await using wakes = await wakeQueue(Date.parse('2026-08-12T10:00:00Z'));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -2064,20 +2150,15 @@ test('an overdue occurrence waits for approval before materializing', async () =
   const runtimeStack18 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(clock),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack18);
   const conversation = { chatId: 'approval-cron', userId: 'user-1' };
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'create approval cron');
-  const wake = [...scheduler.wakes.values()][0];
+  const [wake] = await wakes.pending();
   await runTurn(runtime, h.queue, conversation, 'needs approval');
-  await clock.tickAsync(10 * 60_000);
-  await scheduler.fire(wake.id);
+  await wakes.deliver(wake, t.signal);
   assert.equal(h.queue.turns.length, 0);
 
   await submitApproval(runtime, conversation, 'call-publish-needs approval');
@@ -2091,8 +2172,8 @@ test('an overdue occurrence waits for approval before materializing', async () =
   assert.equal(messageText(catchUp), 'approval catch-up');
 });
 
-test('a non-recurring cron fires once and removes its definition', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('a non-recurring cron fires once and removes its definition', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -2119,23 +2200,17 @@ test('a non-recurring cron fires once and removes its definition', async () => {
   const runtimeStack19 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack19);
   const conversation = { chatId: 'cron-one-shot', userId: 'user-1' };
   await using _worker = await runtime.work();
 
   await runTurn(runtime, h.queue, conversation, 'create one shot');
-  const wake = [...scheduler.wakes.values()][0];
-  await scheduler.fire(wake.id);
+  const [wake] = await wakes.pending();
+  await wakes.deliver(wake, t.signal);
   await h.queue.runNext();
-  assert.equal(scheduler.wakes.size, 0);
+  assert.deepEqual(await wakes.pending(), []);
 
   commands.set('list after one shot', { name: 'CronList', input: {} });
   await runTurn(runtime, h.queue, conversation, 'list after one shot');
@@ -2145,8 +2220,8 @@ test('a non-recurring cron fires once and removes its definition', async () => {
   assert.deepEqual(list?.output, { jobs: [] });
 });
 
-test('recurrence keeps the timezone persisted at creation across runtime restart', async () => {
-  const scheduler = new RecordingWakeScheduler();
+test('recurrence keeps the timezone persisted at creation across runtime restart', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -2169,28 +2244,28 @@ test('recurrence keeps the timezone persisted at creation across runtime restart
   const firstRuntimeStack2 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'Asia/Amman'),
+    bindings: wakes.bindings('Asia/Amman'),
   }));
   const firstRuntime = await firstRuntimeSetup.initialize(firstRuntimeStack2);
   const firstWorker = await firstRuntime.work();
   await runTurn(firstRuntime, h.queue, conversation, 'create zoned cron');
-  const firstWake = [...scheduler.wakes.values()][0];
+  const [firstWake] = await wakes.pending();
   await firstWorker[Symbol.asyncDispose]();
 
   const restartedSetup = new AgentRuntime(declaration);
   const restartedStack = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const restarted = await restartedSetup.initialize(restartedStack);
   await using _restartedWorker = await restarted.work();
-  await scheduler.fire(firstWake.id);
-  const successor = [...scheduler.wakes.values()][0];
+  await wakes.deliver(firstWake, t.signal);
+  const [successor] = await wakes.pending();
   assert.equal(successor.data.kind, 'cron');
   assert.equal(
-    successor.runAt.getUTCHours(),
-    6,
+    successor.runAt.toISOString(),
+    '2026-01-02T06:00:00.000Z',
     '09:00 Asia/Amman remains 06:00 UTC after host timezone changes',
   );
 });
@@ -2569,7 +2644,7 @@ test('CronCreate enforces the 50-definition conversation cap', async () => {
   assert.equal(result?.state, 'output-error');
 });
 
-test('a dynamic wake remains usable across a context-store restart', async () => {
+test('a dynamic wake remains usable across a context-store restart', async (t) => {
   await using directory = await new TemporaryFiles().directory(
     'zukhruf-dynamic-restart-',
   );
@@ -2580,7 +2655,7 @@ test('a dynamic wake remains usable across a context-store restart', async () =>
     rows: 'replace',
   });
   const firstStore = new SqliteContextStore(firstDatabase);
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -2608,7 +2683,7 @@ test('a dynamic wake remains usable across a context-store restart', async () =>
   const firstRuntimeStack3 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const firstRuntime = await firstRuntimeSetup.initialize(firstRuntimeStack3);
   const firstWorker = await firstRuntime.work();
@@ -2629,17 +2704,18 @@ test('a dynamic wake remains usable across a context-store restart', async () =>
       store: new SqliteContextStore(secondDatabase),
     }),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const restarted = await restartedSetup.initialize(restartedStack2);
   await using _restartedWorker = await restarted.work();
-  assert.equal(scheduler.wakes.size, 1);
-  await scheduler.fire([...scheduler.wakes.keys()][0]);
+  const pending = await wakes.pending();
+  assert.equal(pending.length, 1);
+  await wakes.deliver(pending[0], t.signal);
   await h.queue.runNext();
   assert.equal(seenUserText.at(-1), 'restarted dynamic prompt');
 });
 
-test('a cron wake remains usable across a context-store restart', async () => {
+test('a cron wake remains usable across a context-store restart', async (t) => {
   await using directory = await new TemporaryFiles().directory(
     'zukhruf-scheduling-restart-',
   );
@@ -2650,7 +2726,7 @@ test('a cron wake remains usable across a context-store restart', async () => {
     rows: 'replace',
   });
   const firstStore = new SqliteContextStore(firstDatabase);
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -2674,7 +2750,7 @@ test('a cron wake remains usable across a context-store restart', async () => {
   const firstRuntimeStack4 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const firstRuntime = await firstRuntimeSetup.initialize(firstRuntimeStack4);
   const firstWorker = await firstRuntime.work();
@@ -2691,16 +2767,17 @@ test('a cron wake remains usable across a context-store restart', async () => {
       store: restartedStore,
     }),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const restarted = await restartedSetup.initialize(restartedStack3);
   await using _restartedWorker = await restarted.work();
-  assert.equal(scheduler.wakes.size, 1);
-  const persisted = [...scheduler.wakes.values()][0];
+  const pending = await wakes.pending();
+  assert.equal(pending.length, 1);
+  const [persisted] = pending;
 
-  await scheduler.fire(persisted.id);
+  await wakes.deliver(persisted, t.signal);
   assert.equal(h.queue.turns.length, 1);
-  const successor = [...scheduler.wakes.values()][0];
+  const [successor] = await wakes.pending();
   assert.ok(successor.runAt.getTime() > persisted.runAt.getTime());
   await h.queue.runNext();
   assert.equal(
@@ -2709,9 +2786,8 @@ test('a cron wake remains usable across a context-store restart', async () => {
   );
 });
 
-test('a recurring cron does not fire when its first occurrence is beyond its seven-day expiry', async () => {
-  const clock = createClock(new Date('2026-08-13T00:00:00Z').getTime());
-  const scheduler = new RecordingWakeScheduler();
+test('a recurring cron does not fire when its first occurrence is beyond its seven-day expiry', async (t) => {
+  await using wakes = await wakeQueue(Date.parse('2026-08-13T00:00:00Z'));
   using h = disposableHarness();
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -2735,21 +2811,18 @@ test('a recurring cron does not fire when its first occurrence is beyond its sev
   const runtimeStack25 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: [
-      conversationSchedulingCapabilities.scheduler.bind(scheduler),
-      conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(clock),
-    ],
+    bindings: wakes.bindings('UTC'),
   }));
   const runtime = await runtimeSetup.initialize(runtimeStack25);
   const conversation = { chatId: 'sparse-expiry', userId: 'user-1' };
   await using _worker = await runtime.work();
   await runTurn(runtime, h.queue, conversation, 'create sparse cron');
-  const wake = [...scheduler.wakes.values()][0];
-  assert.ok(wake.runAt.getTime() > clock.Date.now() + 7 * 24 * 60 * 60 * 1_000);
+  const [wake] = await wakes.pending();
+  assert.ok(
+    wake.runAt.getTime() > wakes.clock.now() + 7 * 24 * 60 * 60 * 1_000,
+  );
 
-  clock.setSystemTime(wake.runAt.getTime());
-  await scheduler.fire(wake.id);
+  await wakes.deliver(wake, t.signal);
   assert.deepEqual(h.queue.turns, []);
 
   await runTurn(runtime, h.queue, conversation, 'list sparse cron');
@@ -2759,7 +2832,99 @@ test('a recurring cron does not fire when its first occurrence is beyond its sev
   assert.deepEqual(result?.output, { jobs: [] });
 });
 
-test('duplicate wake delivery across runtimes advances PostgreSQL state once', async () => {
+test('a duplicate delivery that claims after the first one dispatched keeps the wakeup its turn scheduled', async (t) => {
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
+  const store = new PausableStore();
+  using h = disposableHarness(store);
+  const commands = new Map<string, { name: string; input: unknown }>([
+    [
+      'schedule check',
+      {
+        name: 'ScheduleWakeup',
+        input: { delaySeconds: 60, reason: 'first', prompt: 'first check' },
+      },
+    ],
+    [
+      'first check',
+      {
+        name: 'ScheduleWakeup',
+        input: { delaySeconds: 600, reason: 'next', prompt: 'next check' },
+      },
+    ],
+  ]);
+  const seenUserText: string[] = [];
+  const declaration = defineAgent({
+    name: 'root',
+    model: toolModel(commands, seenUserText),
+    sandbox: buildSandbox(),
+    instructions: [],
+    plugins: [conversationScheduling()],
+  });
+  const stack = defineStack(async () => ({
+    storage: new ControlledAgentStorage(h),
+    clock: globalThis,
+    bindings: wakes.bindings('UTC'),
+  }));
+  const firstRuntime = await new AgentRuntime(declaration).initialize(stack);
+  const secondRuntime = await new AgentRuntime(declaration).initialize(stack);
+  const conversation = { chatId: 'late-claim', userId: 'user-1' };
+  await using _firstWorker = await firstRuntime.work();
+  await using _secondWorker = await secondRuntime.work();
+  await runTurn(firstRuntime, h.queue, conversation, 'schedule check');
+  const [wake] = await wakes.pending();
+
+  // The first delivery outlasts its limit before it reads the wake's state, so
+  // pg-boss gives the wake to the other runtime, which reads the state while
+  // the wake is unclaimed and is held as it goes to claim it.
+  using firstDelivery = h.queue.pauseNextActivityRead();
+  await wakes.passTo(wake.runAt);
+  await untilAborted(firstDelivery.started, t.signal);
+  await wakes.passTo(
+    new Date(wake.runAt.getTime() + DELIVERY_LIMIT_SECONDS * 1_000),
+  );
+  const { retryAt } = await wakes.failed(wake.id, t.signal);
+  using secondClaim = store.pauseNextUpdate();
+  await wakes.passTo(retryAt);
+  await untilAborted(secondClaim.started, t.signal);
+
+  firstDelivery.release();
+  await waitFor(
+    () => assert.deepStrictEqual(wakes.scheduler.outcomes, ['done']),
+    { signal: t.signal },
+  );
+  await h.queue.runNext();
+  const next = (await wakes.pending()).find(({ id }) => id !== wake.id);
+  assert.ok(next);
+  const scheduled = dynamicState(
+    (await store.getChat(conversation.chatId))?.metadata,
+  );
+  assert.partialDeepStrictEqual(scheduled, { prompt: 'next check' });
+
+  secondClaim.release();
+  await waitFor(
+    () => assert.deepStrictEqual(wakes.scheduler.outcomes, ['done', 'done']),
+    { signal: t.signal },
+  );
+  assert.deepStrictEqual(
+    dynamicState((await store.getChat(conversation.chatId))?.metadata),
+    scheduled,
+    'the late claim finds its wake dispatched and changes nothing',
+  );
+  assert.deepStrictEqual(h.queue.turns, []);
+
+  await wakes.deliver(next, t.signal);
+  await h.queue.runNext();
+  assert.deepStrictEqual(seenUserText, [
+    // The model is called again after its tool ran.
+    'schedule check',
+    'schedule check',
+    'first check',
+    'first check',
+    'next check',
+  ]);
+});
+
+test('duplicate wake delivery across runtimes advances PostgreSQL state once', async (t) => {
   await using container = await testPostgres.database();
 
   await PostgresContextStore.declaration().apply(
@@ -2772,7 +2937,7 @@ test('duplicate wake delivery across runtimes advances PostgreSQL state once', a
   const secondStore = await PostgresContextStore.open({
     pool: container.pool(),
   });
-  const scheduler = new RecordingWakeScheduler();
+  await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([
     [
@@ -2799,7 +2964,7 @@ test('duplicate wake delivery across runtimes advances PostgreSQL state once', a
   const firstRuntimeStack5 = defineStack(async () => ({
     storage: new ControlledAgentStorage(h),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const firstRuntime = await firstRuntimeSetup.initialize(firstRuntimeStack5);
   const secondRuntimeSetup = new AgentRuntime(declaration);
@@ -2809,7 +2974,7 @@ test('duplicate wake delivery across runtimes advances PostgreSQL state once', a
       store: secondStore,
     }),
     clock: globalThis,
-    bindings: schedulingBindings(scheduler, 'UTC'),
+    bindings: wakes.bindings('UTC'),
   }));
   const secondRuntime = await secondRuntimeSetup.initialize(secondRuntimeStack);
   const conversation = {
@@ -2826,9 +2991,26 @@ test('duplicate wake delivery across runtimes advances PostgreSQL state once', a
       'schedule postgres duplicate',
     );
     secondWorker = await secondRuntime.work();
-    assert.equal(scheduler.handlers.size, 2);
-    const wake = [...scheduler.wakes.values()][0];
-    await scheduler.deliverAcrossConsumers(wake.id);
+    const [wake] = await wakes.pending();
+    // The first delivery outlasts its limit, so pg-boss gives the wake to the
+    // other runtime while the first one still runs.
+    using first = h.queue.pauseNextActivityRead();
+    using second = h.queue.pauseNextActivityRead();
+    await wakes.passTo(wake.runAt);
+    await untilAborted(first.started, t.signal);
+    await wakes.passTo(
+      new Date(wake.runAt.getTime() + DELIVERY_LIMIT_SECONDS * 1_000),
+    );
+    const { retryAt } = await wakes.failed(wake.id, t.signal);
+    await wakes.passTo(retryAt);
+    await untilAborted(second.started, t.signal);
+    first.release();
+    second.release();
+    await waitFor(
+      () => assert.deepStrictEqual(wakes.scheduler.outcomes, ['done', 'done']),
+      { signal: t.signal },
+    );
+    await wakes.delivered(wake.id, t.signal);
     assert.equal(h.queue.turns.length, 1);
 
     await h.queue.runNext();

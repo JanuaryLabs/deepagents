@@ -1,5 +1,6 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
-import { createClock } from '@sinonjs/fake-timers';
+import { PGlite } from '@electric-sql/pglite';
+import { untilAborted } from '@zukhruf/async';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { simulateReadableStream } from 'ai';
@@ -7,12 +8,13 @@ import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { PgBoss, TestClock, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
 import {
   AgentRuntime,
+  PgBossWakeScheduler,
   type Wake,
-  WakeScheduler,
   defineAgent,
   defineStack,
 } from '@deepagents/agent';
@@ -38,31 +40,13 @@ function installed(declaration: SqliteDeclaration): DatabaseSync {
   return database;
 }
 
-class RecordingWakeScheduler extends WakeScheduler<SchedulingWake> {
+/** A runtime's real wake queue, which also keeps every wake it was asked to schedule. */
+class RecordedWakeScheduler extends PgBossWakeScheduler<SchedulingWake> {
   readonly scheduled: Wake<SchedulingWake>[] = [];
-  readonly #handlers = new Set<(wake: Wake<SchedulingWake>) => Promise<void>>();
 
   override async schedule(wake: Wake<SchedulingWake>): Promise<void> {
     this.scheduled.push(wake);
-  }
-
-  override async cancel(): Promise<void> {}
-
-  override async consume(
-    handler: (wake: Wake<SchedulingWake>) => Promise<void>,
-  ): Promise<AsyncDisposable> {
-    this.#handlers.add(handler);
-    return {
-      [Symbol.asyncDispose]: async () => {
-        this.#handlers.delete(handler);
-      },
-    };
-  }
-
-  async deliver(wake: Wake<SchedulingWake>): Promise<void> {
-    const handler = [...this.#handlers].at(0);
-    assert.ok(handler, 'expected a running wake consumer');
-    await handler(wake);
+    await super.schedule(wake);
   }
 }
 
@@ -132,13 +116,34 @@ function cronDefinition(
   return definition;
 }
 
-test('one runtime neither discovers nor consumes another runtime cron', async () => {
+test('one runtime neither discovers nor consumes another runtime cron', async (t) => {
+  // pg-boss, its database and both runtimes read one clock that only this test
+  // moves, so B's wake comes due when the test says so.
+  await using resources = new AsyncDisposableStack();
+  const clock = new TestClock(Date.UTC(2026, 0, 1));
+  const pluginClock = { Date: { now: () => clock.now() } };
+  const wakeDatabase = resources.adopt(new PGlite(), (value) => value.close());
+  const boss = resources.adopt(
+    new PgBoss({
+      db: fromPglite(wakeDatabase),
+      backend: 'pglite',
+      schedule: false,
+      clock,
+      __test__enableSpies: true,
+    }),
+    (value) => value.stop({ graceful: false }),
+  );
+  boss.on('error', () => {});
+  await boss.start();
   const database = open(':memory:');
   SqliteContextStore.declaration.apply(database, { rows: 'keep' });
   SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   const store = new SqliteContextStore(database);
-  const schedulerA = new RecordingWakeScheduler();
-  const schedulerB = new RecordingWakeScheduler();
+  const schedulerA = new RecordedWakeScheduler(boss, { queue: 'wakes-a' });
+  const schedulerB = new RecordedWakeScheduler(boss, { queue: 'wakes-b' });
+  await schedulerA.initialize();
+  await schedulerB.initialize();
+  const deliveriesOfB = boss.getSpy('wakes-b');
   const queueA = new ControlledTurnQueue();
   const queueB = new ControlledTurnQueue();
   const streamStoreADatabase = installed(SqliteStreamStore.declaration);
@@ -177,9 +182,7 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(schedulerA),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
+      conversationSchedulingCapabilities.clock.bind(pluginClock),
     ],
   }));
   const runtimeA = await runtimeASetup.initialize(runtimeAStack);
@@ -203,9 +206,7 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
     bindings: [
       conversationSchedulingCapabilities.scheduler.bind(schedulerB),
       conversationSchedulingCapabilities.timezone.bind('UTC'),
-      conversationSchedulingCapabilities.clock.bind(
-        createClock(Date.UTC(2026, 0, 1)),
-      ),
+      conversationSchedulingCapabilities.clock.bind(pluginClock),
     ],
   }));
   const runtimeB = await runtimeBSetup.initialize(runtimeBStack);
@@ -238,7 +239,38 @@ test('one runtime neither discovers nor consumes another runtime cron', async ()
     assert.deepEqual(schedulerA.scheduled, []);
     assert.deepEqual(schedulerB.scheduled, [bWake]);
 
-    await schedulerB.deliver(bWake);
+    // The wake comes due while only A works: A's worker polls at that time and
+    // leaves it.
+    await workerB[Symbol.asyncDispose]();
+    await clock.setTime(bWake.runAt);
+    await clock.tick(0);
+    assert.deepStrictEqual(
+      {
+        wakesOfB: (await boss.findJobs<SchedulingWake>('wakes-b')).map(
+          ({ id, state }) => ({ id, state }),
+        ),
+        workers: boss.getWipData().map(({ name, lastFetchedOn }) => ({
+          name,
+          lastFetchedOn,
+        })),
+        scheduledByA: schedulerA.scheduled,
+        turnsOfA: queueA.turns,
+      },
+      {
+        wakesOfB: [{ id: bWake.id, state: 'created' }],
+        workers: [{ name: 'wakes-a', lastFetchedOn: bWake.runAt.getTime() }],
+        scheduledByA: [],
+        turnsOfA: [],
+      },
+      "A leaves B's due wake in B's queue",
+    );
+
+    workerB = await runtimeB.work();
+    await untilAborted(
+      deliveriesOfB.waitForJobWithId(bWake.id, 'completed'),
+      t.signal,
+    );
+    assert.deepEqual(schedulerA.scheduled, []);
     assert.deepEqual(queueA.turns, []);
     assert.equal(queueB.turns.at(-1)?.chatId, conversationB.chatId);
 
