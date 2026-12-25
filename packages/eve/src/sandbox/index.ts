@@ -48,20 +48,6 @@ type ChatState = {
 };
 
 /**
- * The session's chat: its id names the sandbox, and the person who started the
- * session owns it. A session no person started has no owner (Open R5).
- */
-function chatOf(ctx: SandboxSessionContext): ChatState {
-  const owner = ctx.session.auth.initiator;
-  if (owner === null) {
-    throw new Error(
-      `eve session "${ctx.session.id}" has no initiator, and a @deepagents/sandbox chat needs its owner as userId.`,
-    );
-  }
-  return { chatId: ctx.session.id, userId: owner.principalId };
-}
-
-/**
  * What `prepare` built and ships with the deployment: the template each
  * profile's sessions start from, by profile name; the one environment's is
  * under `''`, as its sessions have no profile.
@@ -144,30 +130,63 @@ function connect(
 }
 
 /** Where a provider environment's sessions live. */
-interface Placement {
+abstract class Placement {
   /** A new session's state, from what its selector opened it with. */
-  state(
+  abstract state(
     ctx: SandboxSessionContext,
     options: Readonly<DeepagentsSandboxProfile> | undefined,
   ): ChatState;
   /** The environment of the session this state belongs to; `undefined` when none holds it any more. */
-  environment(state: ChatState): StoppableSandboxEnvironment | undefined;
+  abstract environment(
+    state: ChatState,
+  ): StoppableSandboxEnvironment | undefined;
   /** Every environment, for a session eve saved no state of. */
-  readonly environments: readonly StoppableSandboxEnvironment[];
+  abstract readonly environments: readonly StoppableSandboxEnvironment[];
   /** Each profile's environment; the one environment's is under `''`. */
-  readonly profiles: ReadonlyMap<string, StoppableSandboxEnvironment>;
+  abstract readonly profiles: ReadonlyMap<string, StoppableSandboxEnvironment>;
+
+  /**
+   * The environments that may hold the session's sandbox: the one its state
+   * names, or every one for the session's chat when eve saved no state.
+   */
+  holding(
+    ctx: SandboxSessionContext,
+    state: ChatState | null,
+  ): (readonly [StoppableSandboxEnvironment, ChatState])[] {
+    if (state === null) {
+      const chat = this.chat(ctx);
+      return this.environments.map((environment) => [environment, chat]);
+    }
+    const environment = this.environment(state);
+    return environment === undefined ? [] : [[environment, state]];
+  }
+
+  /**
+   * The session's chat: its id names the sandbox, and the person who started the
+   * session owns it. A session no person started has no owner (Open R5).
+   */
+  protected chat(ctx: SandboxSessionContext): ChatState {
+    const owner = ctx.session.auth.initiator;
+    if (owner === null) {
+      throw new Error(
+        `eve session "${ctx.session.id}" has no initiator, and a @deepagents/sandbox chat needs its owner as userId.`,
+      );
+    }
+    return { chatId: ctx.session.id, userId: owner.principalId };
+  }
 }
 
 /** Every session in one environment. */
-class OnePlacement implements Placement {
+class OnePlacement extends Placement {
   readonly environments: readonly StoppableSandboxEnvironment[];
   readonly profiles: ReadonlyMap<string, StoppableSandboxEnvironment>;
   constructor(environment: StoppableSandboxEnvironment) {
+    super();
     this.environments = [environment];
     this.profiles = new Map([['', environment]]);
   }
   state(ctx: SandboxSessionContext): ChatState {
-    return chatOf(ctx);
+    return this.chat(ctx);
   }
   environment(): StoppableSandboxEnvironment | undefined {
     return this.environments[0];
@@ -175,10 +194,11 @@ class OnePlacement implements Placement {
 }
 
 /** Each session in the environment of the profile its selector names. */
-class ProfilePlacement implements Placement {
+class ProfilePlacement extends Placement {
   readonly profiles: ReadonlyMap<string, StoppableSandboxEnvironment>;
   readonly environments: readonly StoppableSandboxEnvironment[];
   constructor(environments: DeepagentsProfileSandboxOptions['environments']) {
+    super();
     this.profiles = new Map(Object.entries(environments));
     if (this.profiles.size === 0) {
       throw new TypeError(
@@ -201,7 +221,7 @@ class ProfilePlacement implements Placement {
         `DeepagentsSandbox: no environment for profile "${options.profile}" of eve session "${ctx.session.id}".`,
       );
     }
-    return { ...chatOf(ctx), profile: options.profile };
+    return { ...this.chat(ctx), profile: options.profile };
   }
   environment(state: ChatState): StoppableSandboxEnvironment | undefined {
     return state.profile === undefined
@@ -279,12 +299,12 @@ const provider = defineSandboxProvider<
         }
       },
       async onSessionIdle(ctx, state) {
-        for (const [environment, chat] of held(placement, ctx, state)) {
+        for (const [environment, chat] of placement.holding(ctx, state)) {
           await environment.stop(chat);
         }
       },
       async onSessionEnd(ctx, state) {
-        for (const [environment, chat] of held(placement, ctx, state)) {
+        for (const [environment, chat] of placement.holding(ctx, state)) {
           await environment.delete(chat);
         }
       },
@@ -323,23 +343,6 @@ function notProvisioned(error: unknown): never {
     templateKey: error.template,
     reason: error.message,
   });
-}
-
-/**
- * The environments that may hold the session's sandbox: the one its state
- * names, or every one for the session's chat when eve saved no state.
- */
-function held(
-  placement: Placement,
-  ctx: SandboxSessionContext,
-  state: ChatState | null,
-): (readonly [StoppableSandboxEnvironment, ChatState])[] {
-  if (state === null) {
-    const chat = chatOf(ctx);
-    return placement.environments.map((environment) => [environment, chat]);
-  }
-  const environment = placement.environment(state);
-  return environment === undefined ? [] : [[environment, state]];
 }
 
 /**
