@@ -159,39 +159,47 @@ async function unpack(tarball: string, into: string): Promise<string> {
   return join(into, 'package');
 }
 
-function typesOf(target: unknown): string | undefined {
-  if (typeof target === 'string') {
-    return /\.d\.[cm]?ts$/.test(target) ? target : undefined;
-  }
-  if (typeof target !== 'object' || target === null) return undefined;
-  const conditions = new Map(Object.entries(target));
-  for (const condition of ['types', 'import', 'default', 'node', 'require']) {
-    const found = typesOf(conditions.get(condition));
-    if (found !== undefined && found !== '') return found;
-  }
-  return undefined;
-}
+/** The declaration files a published package names in its manifest. */
+class PackageDeclarations {
+  readonly #manifest: Manifest;
 
-/** Each export subpath of the package and the declaration file that types it. */
-function entryPoints(pkg: Manifest): Map<string, string> {
-  const entries = new Map<string, string>();
-  const exports = pkg.exports;
-  if (typeof exports === 'object' && exports !== null) {
-    for (const [subpath, target] of Object.entries(exports)) {
-      const types = typesOf(target);
-      if (
-        subpath.startsWith('.') &&
-        !subpath.includes('*') &&
-        types !== undefined &&
-        types !== ''
-      ) {
-        entries.set(subpath, types);
-      }
-    }
-  } else if (pkg.types !== undefined && pkg.types !== '') {
-    entries.set('.', pkg.types);
+  constructor(manifest: Manifest) {
+    this.#manifest = manifest;
   }
-  return entries;
+
+  /** Each export subpath of the package and the declaration file that types it. */
+  entryPoints(): Map<string, string> {
+    const entries = new Map<string, string>();
+    const { exports, types } = this.#manifest;
+    if (typeof exports === 'object' && exports !== null) {
+      for (const [subpath, target] of Object.entries(exports)) {
+        const declaration = this.#declaration(target);
+        if (
+          subpath.startsWith('.') &&
+          !subpath.includes('*') &&
+          declaration !== undefined
+        ) {
+          entries.set(subpath, declaration);
+        }
+      }
+    } else if (types !== undefined && types !== '') {
+      entries.set('.', types);
+    }
+    return entries;
+  }
+
+  #declaration(target: unknown): string | undefined {
+    if (typeof target === 'string') {
+      return /\.d\.[cm]?ts$/.test(target) ? target : undefined;
+    }
+    if (typeof target !== 'object' || target === null) return undefined;
+    const conditions = new Map(Object.entries(target));
+    for (const condition of ['types', 'import', 'default', 'node', 'require']) {
+      const found = this.#declaration(conditions.get(condition));
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
 }
 
 function exportNames(declarationFile: string): Set<string> {
@@ -213,7 +221,7 @@ function exportNames(declarationFile: string): Set<string> {
 
 function surface(directory: string, pkg: Manifest): Map<string, Set<string>> {
   return new Map(
-    [...entryPoints(pkg)].map(([subpath, file]) => [
+    [...new PackageDeclarations(pkg).entryPoints()].map(([subpath, file]) => [
       subpath,
       exportNames(join(directory, file)),
     ]),
