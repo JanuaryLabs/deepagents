@@ -185,10 +185,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
         ? { status: 'connected', user: latest.user ?? null }
         : { status: 'unauthenticated' };
     } catch (error) {
-      return {
-        status: 'error',
-        message: messageOf(error, 'Reading the Claude connection failed.'),
-      };
+      return failed(error, 'Reading the Claude connection failed.');
     }
   }
 
@@ -389,7 +386,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
       return fail(
         owner,
         signIn,
-        messageOf(error, 'Saving the Claude connection failed.'),
+        failed(error, 'Saving the Claude connection failed.').message,
       );
     }
     return publish(owner);
@@ -592,6 +589,16 @@ function parseCallback(input: string) {
     : undefined;
 }
 
-function messageOf(error: unknown, fallback: string) {
-  return Error.isError(error) ? error.message : fallback;
+/**
+ * The connection state of a failure: the error's own message, else `fallback`.
+ * Mirror a fix in ../codex/accounts.ts.
+ */
+function failed(
+  error: unknown,
+  fallback: string,
+): Extract<ClaudeConnectionState, { status: 'error' }> {
+  return {
+    status: 'error',
+    message: Error.isError(error) ? error.message : fallback,
+  };
 }

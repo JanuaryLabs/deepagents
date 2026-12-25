@@ -6,6 +6,7 @@ import { generateText } from 'ai';
 import { http } from 'msw';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { aborted } from 'node:util';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
@@ -72,14 +73,6 @@ function interceptWire(
   return Object.assign(requests, {
     [Symbol.asyncDispose]: interception.cleanup,
   });
-}
-
-/** Settles once the client gives up on the request. */
-function abortOf(signal: AbortSignal) {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise<void>((resolve) =>
-    signal.addEventListener('abort', () => resolve(), { once: true }),
-  );
 }
 
 /**
@@ -358,7 +351,7 @@ test('cancelling a sign-in aborts its device poll in flight and polls no more', 
     await accounts.connect('owner-a');
     const poll = await polling.promise;
     await accounts.cancel('owner-a');
-    await untilAborted(abortOf(poll), t.signal);
+    await untilAborted(aborted(poll, requests), t.signal);
     const report = await reported.promise;
 
     assert.deepStrictEqual(report, { status: 'unauthenticated' });
@@ -374,7 +367,7 @@ test('disconnecting during sign-in aborts the device poll in flight', async (t) 
   const accounts = createCodexAccounts({
     store: await openAccountStore({ pool: db.pool() }),
   });
-  await using _wire = interceptWire((request) => {
+  await using requests = interceptWire((request) => {
     if (request.url === POLL_URL) {
       polling.resolve(request.signal);
       return new Promise<never>(() => {});
@@ -386,7 +379,7 @@ test('disconnecting during sign-in aborts the device poll in flight', async (t) 
     await accounts.connect('owner-a');
     const poll = await polling.promise;
     const disconnected = await accounts.disconnect('owner-a');
-    await untilAborted(abortOf(poll), t.signal);
+    await untilAborted(aborted(poll, requests), t.signal);
 
     assert.deepStrictEqual(disconnected, { status: 'unauthenticated' });
   } finally {
@@ -404,7 +397,7 @@ test('cancelling a sign-in aborts its code exchange in flight and saves nothing'
       if (state.status === 'unauthenticated') reported.resolve(state);
     },
   });
-  await using _wire = interceptWire((request) => {
+  await using requests = interceptWire((request) => {
     if (request.url === TOKEN_URL) {
       exchanging.resolve(request.signal);
       return new Promise<never>(() => {});
@@ -416,7 +409,7 @@ test('cancelling a sign-in aborts its code exchange in flight and saves nothing'
     await accounts.connect('owner-a');
     const exchange = await exchanging.promise;
     await accounts.cancel('owner-a');
-    await untilAborted(abortOf(exchange), t.signal);
+    await untilAborted(aborted(exchange, requests), t.signal);
 
     assert.deepStrictEqual(await reported.promise, {
       status: 'unauthenticated',

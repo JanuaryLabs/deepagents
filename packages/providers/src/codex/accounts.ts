@@ -131,10 +131,7 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
       if (!current) return { status: 'unauthenticated' };
       return { status: 'connected', user: parseUser(current.idToken) ?? null };
     } catch (error) {
-      return {
-        status: 'error',
-        message: messageOf(error, 'Reading the ChatGPT connection failed.'),
-      };
+      return failed(error, 'Reading the ChatGPT connection failed.');
     }
   }
 
@@ -193,15 +190,9 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
         return undefined;
     } catch (storeError) {
       // Nothing can end the sign-in, so its report is the store's failure.
-      return {
-        status: 'error',
-        message: messageOf(storeError, 'Ending the ChatGPT sign-in failed.'),
-      };
+      return failed(storeError, 'Ending the ChatGPT sign-in failed.');
     }
-    return {
-      status: 'error',
-      message: messageOf(error, 'ChatGPT sign-in failed.'),
-    };
+    return failed(error, 'ChatGPT sign-in failed.');
   }
 
   /**
@@ -232,10 +223,7 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
     try {
       device = await requestDeviceCode(config);
     } catch (error) {
-      return emit(owner, {
-        status: 'error',
-        message: messageOf(error, 'ChatGPT sign-in failed.'),
-      });
+      return emit(owner, failed(error, 'ChatGPT sign-in failed.'));
     }
 
     await cancel(owner);
@@ -348,6 +336,16 @@ async function refreshTokens(
   }
 }
 
-function messageOf(error: unknown, fallback: string) {
-  return Error.isError(error) ? error.message : fallback;
+/**
+ * The connection state of a failure: the error's own message, else `fallback`.
+ * Mirror a fix in ../claude/accounts.ts.
+ */
+function failed(
+  error: unknown,
+  fallback: string,
+): Extract<CodexConnectionState, { status: 'error' }> {
+  return {
+    status: 'error',
+    message: Error.isError(error) ? error.message : fallback,
+  };
 }
