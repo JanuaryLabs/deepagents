@@ -60,7 +60,8 @@ describe('PostgreSQL ContextStore Integration', () => {
           async () => {
             const { rows } = await blocker.query<{ pid: number }>(
               `SELECT pid FROM pg_stat_activity
-                WHERE application_name = 'store-under-test'
+                WHERE datname = current_database()
+                  AND application_name = 'store-under-test'
                   AND wait_event_type = 'Lock'`,
             );
             assert.strictEqual(rows.length, 1);
@@ -68,9 +69,11 @@ describe('PostgreSQL ContextStore Integration', () => {
           },
           { signal: t.signal },
         );
-        await blocker.query('SELECT pg_terminate_backend($1)', [waiting]);
-
-        await assert.rejects(update, { code: '57P01' });
+        // The update can reject before the blocker hears that the kill was sent.
+        await Promise.all([
+          assert.rejects(update, { code: '57P01' }),
+          blocker.query('SELECT pg_terminate_backend($1)', [waiting]),
+        ]);
       } finally {
         await blocker.end();
       }

@@ -2794,7 +2794,12 @@ describe('Stream Chunks', () => {
         await streams.register(streamId);
 
         using source = streamHarness.source<UIMessageChunk>();
-        const persist = streams.persist(source.stream, streamId);
+        const detections: { streamId: string; latencyMs: number | null }[] = [];
+        const persist = streams.persist(source.stream, streamId, {
+          onCancelDetected: (info) => {
+            detections.push(info);
+          },
+        });
         await using cleanup = new AsyncDisposableStack();
         cleanup.defer(async () => {
           await persist.catch(() => undefined);
@@ -2813,6 +2818,8 @@ describe('Stream Chunks', () => {
         }
         assert.strictEqual(cancelError, undefined);
         await untilAborted(persist, t.signal);
+        // The latency comes from the read that fails: a read that worked gives a number.
+        assert.deepStrictEqual(detections, [{ streamId, latencyMs: null }]);
         assert.strictEqual(await store.getStreamStatus(streamId), 'cancelled');
       } finally {
         store.close();
