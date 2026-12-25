@@ -305,9 +305,9 @@ function answerOrHold(
   return untilAborted(new Promise<never>(() => {}), abortSignal);
 }
 
-function holdingModel() {
+function holdingModel(onHold?: () => void) {
   return new MockLanguageModelV4({
-    doStream: (options) => answerOrHold(options),
+    doStream: (options) => answerOrHold(options, onHold),
   });
 }
 
@@ -541,7 +541,8 @@ void describe.each(storages, ({ name, open }) =>
     test(`${name}: archiving a session interrupts its running turn and drops the turn queued behind it, which never runs, not even once the session is unarchived`, async (t) => {
       await using resources = new AsyncDisposableStack();
       const { storage, boss } = await open(resources);
-      const model = holdingModel();
+      const held: PromiseWithResolvers<void> = Promise.withResolvers();
+      const model = holdingModel(() => held.resolve());
       const { app, runtime } = await serveAgent(
         resources,
         { storage, clock: globalThis },
@@ -555,7 +556,9 @@ void describe.each(storages, ({ name, open }) =>
       const sessionId = randomUUID();
       const root = { chatId: sessionId, userId: 'user-1' };
       const running = await startTurn(app, sessionId, 'hold');
-      await turnStatus(runtime, root, running, 'running', t.signal);
+      // The stream reads running from the claim on, before the model is called.
+      await untilAborted(held.promise, t.signal);
+      const whileHeld = (await runtime.observe(root).status(running))?.status;
       const queued = await startTurn(app, sessionId, 'queued behind');
 
       const response = await answer(await archive(app, sessionId));
@@ -571,6 +574,7 @@ void describe.each(storages, ({ name, open }) =>
 
       assert.deepStrictEqual(
         {
+          whileHeld,
           response,
           whileArchived,
           restored,
@@ -580,6 +584,7 @@ void describe.each(storages, ({ name, open }) =>
           ),
         },
         {
+          whileHeld: 'running',
           response: archived,
           whileArchived: {
             running: 'cancelled',
@@ -600,6 +605,7 @@ void describe.each(storages, ({ name, open }) =>
       const sandbox = defineSandbox(new VirtualSandboxEnvironment());
       const rootSteps = [spawnWorker()];
       let aborted = false;
+      const workerHeld: PromiseWithResolvers<void> = Promise.withResolvers();
       const workerModel = new MockLanguageModelV4({
         doStream: async ({ abortSignal }) => {
           // The worker's second turn, woken by mail, runs until aborted.
@@ -607,6 +613,7 @@ void describe.each(storages, ({ name, open }) =>
             return textResult('worker done');
           }
           assert.ok(abortSignal, 'the model call carries an abort signal');
+          workerHeld.resolve();
           try {
             return await untilAborted(
               new Promise<never>(() => {}),
@@ -649,14 +656,11 @@ void describe.each(storages, ({ name, open }) =>
         }),
         MessageDeliveryModes.TriggerTurn,
       );
-      await waitFor(
-        async () =>
-          assert.equal(
-            (await runtime.observe(child).status())?.status,
-            'running',
-          ),
-        { signal: t.signal },
-      );
+      // The stream reads running from the claim on, before the turn's first
+      // sampling step drains the mailbox: mail delivered before that step
+      // joins this turn instead of waiting behind it.
+      await untilAborted(workerHeld.promise, t.signal);
+      const whileHeld = (await runtime.observe(child).status())?.status;
       const queued = await runtime.enqueue(child, {
         message: {
           id: `message-${randomUUID()}`,
@@ -697,6 +701,7 @@ void describe.each(storages, ({ name, open }) =>
 
       assert.deepStrictEqual(
         {
+          whileHeld,
           response,
           aborted,
           whileArchived,
@@ -708,6 +713,7 @@ void describe.each(storages, ({ name, open }) =>
           callsAfter: workerModel.doStreamCalls.length,
         },
         {
+          whileHeld: 'running',
           response: archived,
           aborted: true,
           whileArchived: { queued: 'cancelled', jobs: [] },
