@@ -33,6 +33,7 @@ import { PgBossWakeScheduler } from '../queue/pg-boss.wake-scheduler.ts';
 import type { SettleQueue } from '../queue/settle-intent.ts';
 import type { TurnQueue } from '../queue/turn-queue.ts';
 import type { WakeScheduler } from '../queue/wake-scheduler.ts';
+import { SqliteSandboxUseStore } from '../sandbox-uses/sqlite.store.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
 import {
   type AdmissionScope,
@@ -95,6 +96,7 @@ const tables = new SqliteDeclaration(
     ...SqliteMailboxStore.declaration.statements,
     ...SqliteDeletedConversationStore.declaration.statements,
     ...SqliteAdmittedMessageStore.declaration.statements,
+    ...SqliteSandboxUseStore.declaration.statements,
     ...TurnOutbox.declaration.statements,
   ],
   { name: '@deepagents/agent/embedded-agent-storage' },
@@ -222,6 +224,7 @@ export class EmbeddedAgentStorage
     const mailboxStore = new SqliteMailboxStore(database);
     const deletedConversations = new SqliteDeletedConversationStore(database);
     const admittedMessages = new SqliteAdmittedMessageStore(database);
+    const sandboxUses = new SqliteSandboxUseStore(database);
     const outbox = new TurnOutbox(database);
     const queueDatabase = resources.adopt(
       new PGlite(join(options.directory, 'zukhruf.queue')),
@@ -284,6 +287,7 @@ export class EmbeddedAgentStorage
         },
         deletedConversations,
         admittedMessages,
+        sandboxUses,
       },
       relay,
       turnQueue: turns.queue,

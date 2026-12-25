@@ -26,6 +26,7 @@ import {
 } from '../queue/pg-boss.turn-queue.ts';
 import { PgBossWakeScheduler } from '../queue/pg-boss.wake-scheduler.ts';
 import type { SettleQueue } from '../queue/settle-intent.ts';
+import { PostgresSandboxUseStore } from '../sandbox-uses/postgres.store.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
 import {
   type AdmissionScope,
@@ -106,6 +107,7 @@ export class PostgresAgentStorage
   readonly #schema: string;
   readonly #streamStore: PostgresStreamStore;
   readonly #admittedMessages: PostgresAdmittedMessageStore;
+  readonly #sandboxUses: PostgresSandboxUseStore;
   readonly #ownedChangeSource: PostgresNotifyChangeSource | undefined;
 
   private constructor(parts: {
@@ -120,6 +122,7 @@ export class PostgresAgentStorage
     sandboxIdleWakes: PgBossWakeScheduler<SandboxIdleWake>;
     deletedConversations: PostgresDeletedConversationStore;
     admittedMessages: PostgresAdmittedMessageStore;
+    sandboxUses: PostgresSandboxUseStore;
     ownedChangeSource: PostgresNotifyChangeSource | undefined;
   }) {
     super();
@@ -134,6 +137,7 @@ export class PostgresAgentStorage
     this.sandboxIdleWakes = parts.sandboxIdleWakes;
     this.deletedConversations = parts.deletedConversations;
     this.#admittedMessages = parts.admittedMessages;
+    this.#sandboxUses = parts.sandboxUses;
     this.#ownedChangeSource = parts.ownedChangeSource;
   }
 
@@ -155,6 +159,7 @@ export class PostgresAgentStorage
       PostgresMailboxStore.declaration(schema),
       PostgresDeletedConversationStore.declaration(schema),
       PostgresAdmittedMessageStore.declaration(schema),
+      PostgresSandboxUseStore.declaration(schema),
     ]) {
       await declaration.apply(queryable, { rows: 'keep' });
     }
@@ -191,6 +196,7 @@ export class PostgresAgentStorage
       pool,
       schema,
     });
+    const sandboxUses = await PostgresSandboxUseStore.open({ pool, schema });
     const queue = await PgBossTurnQueue.create(boss, options.queue);
     const sandboxIdleWakes = new PgBossWakeScheduler<SandboxIdleWake>(boss, {
       queue: `${queue.queue}-sandbox-idle`,
@@ -218,6 +224,7 @@ export class PostgresAgentStorage
       sandboxIdleWakes,
       deletedConversations,
       admittedMessages,
+      sandboxUses,
       ownedChangeSource,
     });
   }
@@ -256,6 +263,7 @@ export class PostgresAgentStorage
         sandboxIdleWakes: this.sandboxIdleWakes.bind(db),
         deletedConversations: this.deletedConversations.bind(tx),
         admittedMessages: this.#admittedMessages.bind(tx),
+        sandboxUses: this.#sandboxUses.bind(tx),
       });
     });
   }

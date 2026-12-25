@@ -102,7 +102,11 @@ export interface AgentPluginHost {
    * host already holds. The handle is borrowed: a plugin never closes it. The
    * environment names the sandbox from `chatId`, so every turn, worker and
    * restart reaches the same one (see `AgentDeclaration.sandbox` in
-   * `agent.ts`), and this works before the conversation exists.
+   * `agent.ts`), and this works before the conversation exists. It rejects
+   * with ConversationNotFoundError for a deleted session; one deleted while
+   * the sandbox opens is found by the record of the borrow, which a sandbox
+   * with a number as its `idleTimeoutMs` has, and that sandbox is removed,
+   * unless a turn that outlived the delete still runs.
    */
   sandbox(conversation: ConversationId): Promise<ZukhrufSandbox>;
   /**
@@ -795,13 +799,19 @@ class RuntimeHost implements AsyncDisposable {
    * conversation through the control plane would create its root thread.
    */
   async #borrowSandbox(conversation: ConversationId): Promise<ZukhrufSandbox> {
-    const sandbox = await this.#sandboxes.acquire(this.#root, {
+    const chat = {
       chatId: conversation.chatId,
       userId: conversation.userId,
+    };
+    const acquire = () => this.#sandboxes.acquire(this.#root, chat);
+    if (!this.#idleStop) return acquire();
+    return this.#idleStop.borrow(chat, {
+      acquire,
+      remove: async () => {
+        await this.#sandboxes.forget(this.#root, chat);
+        await this.#root.sandbox.environment.delete(chat);
+      },
     });
-    // The borrow can start the sandbox, so its idle window starts too.
-    await this.#idleStop?.armAfterBorrow(conversation);
-    return sandbox;
   }
 
   /** Whether the tree `thread` is in is being deleted, or its root is gone. */
@@ -879,6 +889,7 @@ class RuntimeHost implements AsyncDisposable {
         }
         await scope.store.deleteChat(member.chatId, { userId: member.userId });
         await scope.admittedMessages.forget(member.chatId);
+        await scope.sandboxUses.forget(member.chatId);
         await scope.deletedConversations.add(member.chatId, deletedAt);
       }
     });

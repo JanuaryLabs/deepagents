@@ -6,15 +6,20 @@ import {
   type AgentDirectory,
   type AgentThread,
   type ConversationId,
+  ConversationNotFoundError,
   conversationNamespace,
 } from '@deepagents/sessions';
 
 import type {
   StoppableSandboxDeclaration,
+  ZukhrufSandbox,
   ZukhrufSandboxDeclaration,
 } from '../agent.ts';
 import type { AgentDeclarationRegistry } from '../control-plane/agent-declaration-registry.ts';
-import type { AgentResidency } from '../control-plane/agent-residency.ts';
+import type {
+  Admission,
+  AgentResidency,
+} from '../control-plane/agent-residency.ts';
 import { NonRetryableError } from '../non-retryable-error.ts';
 import type { Wake, WakeScheduler } from '../queue/wake-scheduler.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
@@ -34,6 +39,13 @@ const sandboxIdleWakeSchema: z.ZodType<SandboxIdleWake> = z
     scheduledFor: z.number().int().nonnegative(),
   })
   .strict();
+
+/**
+ * How long a borrow may take to open its sandbox before the stop armed in case
+ * its process dies can stop that sandbox: an hour, which is also how long the
+ * storages' turn queues let a turn run by default, its sandbox's open included.
+ */
+const OPEN_LIMIT_MS = 3_600_000;
 
 function stoppable(
   sandbox: ZukhrufSandboxDeclaration,
@@ -61,14 +73,29 @@ class IdleStopCancelWarning extends Error {
   }
 }
 
-/** Arming a chat's idle stop after a plugin borrowed its sandbox failed; the next turn's window stops it instead. */
+/** Recording a plugin's use of a chat's sandbox before it opens failed; the borrow goes on, and records it once the sandbox is open. */
+class SandboxUseWarning extends Error {
+  readonly code = 'DEEPAGENTS_ZUKHRUF_SANDBOX_USE_FAILED';
+  readonly detail: string;
+
+  constructor(failure: unknown, conversation: ConversationId) {
+    super(
+      `Recording a plugin's use of a chat's sandbox before it opens failed, so a stop due for an earlier use can stop it, and no stop is armed for a borrow that ends before it arms its own: ${Error.isError(failure) ? failure.message : String(failure)}`,
+      { cause: failure },
+    );
+    this.name = 'SandboxUseWarning';
+    this.detail = `chat: ${conversation.chatId}`;
+  }
+}
+
+/** Arming a chat's idle stop after a plugin borrowed its sandbox failed; a stop armed earlier or the next turn's stops it instead. */
 class IdleStopArmWarning extends Error {
   readonly code = 'DEEPAGENTS_ZUKHRUF_IDLE_STOP_ARM_FAILED';
   readonly detail: string;
 
   constructor(failure: unknown, conversation: ConversationId) {
     super(
-      `Arming a chat's idle stop after a plugin borrowed its sandbox failed, and the next turn's window stops it instead: ${Error.isError(failure) ? failure.message : String(failure)}`,
+      `Arming a chat's idle stop after a plugin borrowed its sandbox failed, so a stop armed earlier or the next turn's stops it instead: ${Error.isError(failure) ? failure.message : String(failure)}`,
       { cause: failure },
     );
     this.name = 'IdleStopArmWarning';
@@ -90,10 +117,11 @@ export interface SandboxIdleStopOptions {
  * keeping its files: the next turn's resume starts it again. The idle time is
  * the declaration's `idleTimeoutMs`, and none while the chat is archived. The
  * stop is a wake armed by this settle follow-up once a turn has settled and
- * the chat is idle, at the turn's finish plus the idle time, or by the
- * archive itself; when it fires, the chat is checked again inside its tree's
- * admission, so no turn can be pushed between the check and the stop. A
- * runtime has one only when an agent of its tree has a sandbox that can stop.
+ * the chat is idle, at the turn's finish plus the idle time, by a plugin's
+ * borrow, or by the archive itself; when it fires, the chat and the last use
+ * of its sandbox are checked again inside its tree's admission, so no turn can
+ * be pushed and no borrow recorded between the check and the stop. A runtime
+ * has one only when an agent of its tree has a sandbox that can stop.
  */
 export class SandboxIdleStop implements SettleFollowUp {
   readonly name = 'sandbox-idle-stop';
@@ -183,41 +211,102 @@ export class SandboxIdleStop implements SettleFollowUp {
   }
 
   /**
-   * Arms the chat's stop as a plugin borrows its sandbox outside a turn,
-   * which can start it: idleTimeoutMs from now, when the chat is idle, keyed
-   * on its latest turn (none before the first), in place of the stop that
-   * turn armed when it settled. It never rejects, so the borrow succeeds: a
-   * failure is a process warning, and the sandbox then stops on the next
-   * turn's window instead. The borrower uses the sandbox after this, so an
-   * archived chat's window is its declaration's idle time too.
+   * Borrows the chat's sandbox with `acquire` for a plugin, outside a turn.
+   * The borrow is the sandbox's last use from before `acquire` runs, so a
+   * stop due for an earlier use that fires meanwhile stops nothing, and a
+   * stop is armed with that use in case this process dies before it arms
+   * another: due idleTimeoutMs and an hour for the open after it. The idle
+   * window starts once `acquire`, which can start the sandbox, has ended: the
+   * borrow is recorded again, and arms a stop idleTimeoutMs from then. No
+   * earlier stop is cancelled: each finds the later use when it fires. An
+   * active chat's borrow records and arms nothing, as its turn's settle arms
+   * the stop. The borrow rejects as `acquire` does, and with
+   * ConversationNotFoundError when a record finds the session being deleted or
+   * deleted: the first before `acquire` runs, the second once `remove` has
+   * closed the handle and removed the sandbox, which `acquire` can have started
+   * after the delete removed it. Any other failure to record or arm is a
+   * process warning. The borrower uses the sandbox after this, so an archived
+   * chat's window is its declaration's idle time too.
    */
-  async armAfterBorrow(conversation: ConversationId): Promise<void> {
-    const { chatId, userId } = conversation;
+  async borrow(
+    { chatId, userId }: ConversationId,
+    {
+      acquire,
+      remove,
+    }: {
+      acquire: () => Promise<ZukhrufSandbox>;
+      remove: () => Promise<void>;
+    },
+  ): Promise<ZukhrufSandbox> {
+    const conversation = { chatId, userId };
     try {
-      const thread = await this.#directory.load(conversation);
-      const sandbox = this.#stoppableSandbox(thread);
-      if (!sandbox || sandbox.idleTimeoutMs === false) return;
-      const status = await this.#conversationStatus.read(conversation);
-      if (status.type === 'active') return;
-      if (thread) await this.cancel(thread);
-      await this.#wakes.schedule(
-        this.#toWake({
-          conversation: { chatId, userId },
-          turnId: thread?.lastTurnId ?? null,
-          scheduledFor: Date.now() + sandbox.idleTimeoutMs,
-        }),
+      await this.#recordUse(conversation, (admission, stop) =>
+        admission.sandboxIdleWakes.schedule(
+          this.#toWake({
+            ...stop,
+            scheduledFor: stop.scheduledFor + OPEN_LIMIT_MS,
+          }),
+        ),
       );
     } catch (error) {
+      if (error instanceof ConversationNotFoundError) throw error;
+      process.emitWarning(new SandboxUseWarning(error, conversation));
+    }
+    const sandbox = await acquire();
+    try {
+      await this.#recordUse(conversation, (_admission, stop) =>
+        this.#wakes.schedule(this.#toWake(stop)),
+      );
+    } catch (error) {
+      if (error instanceof ConversationNotFoundError) {
+        await remove();
+        throw error;
+      }
       process.emitWarning(new IdleStopArmWarning(error, conversation));
     }
+    return sandbox;
+  }
+
+  /**
+   * Records a use of the chat's sandbox while the chat is idle, in an
+   * admission to its tree, which runs `arm` with the stop due once the sandbox
+   * has been idle since that use, keyed on the chat's latest turn (none before
+   * the first). An active chat's use needs neither, so its status is read
+   * before the admission too: the use then does not wait for the tree's lock.
+   */
+  async #recordUse(
+    conversation: ConversationId,
+    arm: (admission: Admission, stop: SandboxIdleWake) => Promise<void>,
+  ): Promise<void> {
+    const member = await this.#directory.load(conversation);
+    const idleTimeoutMs = this.#stoppableSandbox(member)?.idleTimeoutMs;
+    if (idleTimeoutMs === undefined || idleTimeoutMs === false) return;
+    const { type } = await this.#conversationStatus.read(conversation);
+    if (type === 'active') return;
+    await this.#residency.admit(member ?? conversation, async (admission) => {
+      const status = await conversationStatusOf(admission, conversation);
+      if (status.type === 'active') return;
+      const thread = await admission.directory.load(conversation);
+      const turnId = thread?.lastTurnId ?? null;
+      const usedAt = await admission.sandboxUses.record(
+        conversation.chatId,
+        turnId,
+      );
+      await arm(admission, {
+        conversation,
+        turnId,
+        scheduledFor: usedAt + idleTimeoutMs,
+      });
+    });
   }
 
   /**
    * Schedules the stop of `member`'s sandbox, due at `archivedAt`, in the
    * admission that archives it, keyed on its latest turn: any worker delivers
-   * it, and retries a stop that fails. A turn of the member still running is
-   * cancelled after the admission; its settle arms the stop again, at once,
-   * as an archived chat's idle time is none.
+   * it, and retries a stop that fails. The archive ends the idle window of the
+   * sandbox's last use, so that use is forgotten. A turn of the member still
+   * running is cancelled after the admission; its settle arms the stop again,
+   * at once, as an archived chat's idle time is none.
    */
   async archive(
     scope: AdmissionScope,
@@ -225,6 +314,7 @@ export class SandboxIdleStop implements SettleFollowUp {
     archivedAt: number,
   ): Promise<void> {
     if (!this.#stoppableSandbox(member)) return;
+    await scope.sandboxUses.forget(member.conversation.chatId);
     await scope.sandboxIdleWakes.schedule(
       this.#toWake({
         conversation: member.conversation,
@@ -238,6 +328,16 @@ export class SandboxIdleStop implements SettleFollowUp {
     return this.#wakes.consume((wake) => this.#handle(wake));
   }
 
+  /**
+   * Stops the sandbox when the wake's turn is still the chat's latest and the
+   * chat is idle. A wake that comes before the sandbox has been idle for
+   * idleTimeoutMs since its last use after that turn arms the stop for the end
+   * of that window instead: that use's own stop when it is armed, and a stop
+   * nobody else arms when the borrow could not arm it or a deploy raised
+   * idleTimeoutMs. The wake of a session being deleted, or deleted, removes
+   * the sandbox: a borrow whose process died can have started it after the
+   * delete removed it.
+   */
   async #handle(raw: Wake<SandboxIdleWake>): Promise<void> {
     const wake = sandboxIdleWakeSchema.parse(raw.data);
     // The id covers the payload's due time; `runAt` does not, since a retried
@@ -250,16 +350,36 @@ export class SandboxIdleStop implements SettleFollowUp {
     const thread = await this.#directory.load(wake.conversation);
     const sandbox = this.#stoppableSandbox(thread);
     if (!sandbox) return;
-    await this.#residency.admit(
-      thread ?? wake.conversation,
-      async (admission) => {
-        const current = await admission.directory.load(wake.conversation);
-        if ((current?.lastTurnId ?? null) !== wake.turnId) return;
-        const status = await conversationStatusOf(admission, wake.conversation);
-        if (status.type === 'active') return;
-        await sandbox.environment.stop(wake.conversation);
-      },
-    );
+    try {
+      await this.#residency.admit(
+        thread ?? wake.conversation,
+        async (admission) => {
+          const current = await admission.directory.load(wake.conversation);
+          if ((current?.lastTurnId ?? null) !== wake.turnId) return;
+          const status = await conversationStatusOf(
+            admission,
+            wake.conversation,
+          );
+          if (status.type === 'active') return;
+          const use = await admission.sandboxUses.lastUse(
+            wake.conversation.chatId,
+          );
+          if (use?.turnId === wake.turnId && sandbox.idleTimeoutMs !== false) {
+            const scheduledFor = use.usedAt + sandbox.idleTimeoutMs;
+            if (wake.scheduledFor < scheduledFor) {
+              await admission.sandboxIdleWakes.schedule(
+                this.#toWake({ ...wake, scheduledFor }),
+              );
+              return;
+            }
+          }
+          await sandbox.environment.stop(wake.conversation);
+        },
+      );
+    } catch (error) {
+      if (!(error instanceof ConversationNotFoundError)) throw error;
+      await sandbox.environment.delete(wake.conversation);
+    }
   }
 
   /**

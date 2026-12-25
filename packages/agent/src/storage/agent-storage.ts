@@ -19,6 +19,7 @@ import type {
   TransactionalWakeScheduler,
   WakeScheduler,
 } from '../queue/wake-scheduler.ts';
+import type { SandboxUseStore } from '../sandbox-uses/store.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
 
 /** An agent tree: the root conversation and every sub-agent under it. */
@@ -46,6 +47,8 @@ export interface AdmissionScope {
   deletedConversations: DeletedConversationStore;
   /** The digests of the user messages turns were admitted for: an admission writes one with the turn's stream. */
   admittedMessages: AdmittedMessageStore;
+  /** The last use of each chat's sandbox outside a turn: a plugin's borrow writes it, and a due stop reads it. */
+  sandboxUses: SandboxUseStore;
 }
 
 /**

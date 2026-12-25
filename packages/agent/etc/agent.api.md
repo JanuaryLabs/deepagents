@@ -73,6 +73,7 @@ export interface AdmissionScope {
     // (undocumented)
     queue: TransactionalTurnQueue;
     sandboxIdleWakes: TransactionalWakeScheduler<SandboxIdleWake>;
+    sandboxUses: SandboxUseStore;
     settleIntents: TransactionalSettleIntents;
     // (undocumented)
     store: ContextStore;
@@ -653,6 +654,19 @@ export interface SandboxIdleWake {
 }
 
 // @public
+export interface SandboxUse {
+    turnId: string | null;
+    usedAt: number;
+}
+
+// @public
+export abstract class SandboxUseStore {
+    abstract forget(chatId: string): Promise<void>;
+    abstract lastUse(chatId: string): Promise<SandboxUse | undefined>;
+    abstract record(chatId: string, turnId: string | null): Promise<number>;
+}
+
+// @public
 export interface SessionSandboxDeclaration {
     readonly environment: SandboxEnvironment & {
         readonly stop?: never;
@@ -830,7 +844,7 @@ export type ZukhrufToolSet = Record<string, ToolSet[string] & {
 
 // Warnings were encountered during analysis:
 //
-// src/runtime/agent-runtime.ts:442:3 - (ae-forgotten-export) The symbol "Clock" needs to be exported by the entry point index.d.ts
+// src/runtime/agent-runtime.ts:446:3 - (ae-forgotten-export) The symbol "Clock" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

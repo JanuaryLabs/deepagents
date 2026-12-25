@@ -149,7 +149,7 @@ and mailbox store on one database, the wakes of the sandbox idle stop on their
 own queue beside the turn queue, one queue per settle follow-up (the idle
 stop's arm and each plugin's `conversationAvailable`, recorded before the turn
 queue releases a settled turn), and `admit(tree, work)`, which runs `work`
-with all four bound to one unit under a per-tree lock. Neither storage creates
+with every part of `AdmissionScope` bound to one unit under a per-tree lock. Neither storage creates
 the tables of its stores when it opens: the host first runs its `install`, at deploy or at start,
 which applies the declarations of every store it opens with rows `'keep'`, and
 `open` only checks them, rejecting with `SchemaDriftError` of

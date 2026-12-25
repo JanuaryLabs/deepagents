@@ -7,6 +7,8 @@ import {
   AgentStorage,
   type AgentTree,
   type SandboxIdleWake,
+  type SandboxUse,
+  SandboxUseStore,
   type SettleQueue,
   type TurnQueue,
   WakeScheduler,
@@ -82,6 +84,19 @@ class MemoryAdmittedMessages extends AdmittedMessageStore {
   }
 }
 
+/** Holds no use: only an idle stop records one, and this storage arms none. */
+class UnusedSandboxUses extends SandboxUseStore {
+  override async lastUse(): Promise<SandboxUse | undefined> {
+    return undefined;
+  }
+
+  override async record(): Promise<number> {
+    throw new Error('this storage never records a use of a sandbox');
+  }
+
+  override async forget(): Promise<void> {}
+}
+
 /** The digests live beside the stream rows they are written with, so storages over one stream store share them, as storages on one database do. */
 const admittedMessagesByStreams = new WeakMap<
   StreamStore,
@@ -110,6 +125,7 @@ export class ControlledAgentStorage extends AgentStorage {
   readonly mailboxStore: MailboxStore;
   readonly sandboxIdleWakes = new UnusedSandboxIdleWakes();
   readonly deletedConversations = new MemoryDeletedConversations();
+  readonly #sandboxUses = new UnusedSandboxUses();
   readonly #admittedMessages: MemoryAdmittedMessages;
   readonly settleQueues: ControlledSettleQueues;
   readonly #trees = new Mutex(new MemoryStore());
@@ -142,6 +158,7 @@ export class ControlledAgentStorage extends AgentStorage {
         sandboxIdleWakes: this.sandboxIdleWakes,
         deletedConversations: this.deletedConversations,
         admittedMessages: this.#admittedMessages,
+        sandboxUses: this.#sandboxUses,
       }),
     );
   }

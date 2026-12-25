@@ -1188,9 +1188,9 @@ const traceTelemetry: AgentPluginDefinition<TracePlugin> = {
   `AgentStorage` (`storage/agent-storage.ts`): `store`, `streams`, `queue` and `mailboxStore` on
   one database, `sandboxIdleWakes` (a `PgBossWakeScheduler` on `${turn queue}-sandbox-idle`, polled
   every 0.5 s, for the sandbox idle stop), `settleQueue(name)` (one follow-up's settle intents, see
-  Settle follow-ups), plus `admit(tree, work)`, which runs `work` with the four parts and the settle
-  intents bound to one unit
-  (`AdmissionScope`) while no other admission to the tree runs. `PostgresAgentStorage.open({
+  Settle follow-ups), plus `admit(tree, work)`, which runs `work` with every part that
+  `AdmissionScope` (`storage/agent-storage.ts`) names bound to one unit while no other admission to
+  the tree runs. `PostgresAgentStorage.open({
 pool, boss, schema?, queue?, changeSource? })` checks the stores' tables, which the host made
   first with `PostgresAgentStorage.install({ pool, schema })` (a `SchemaDriftError` when it did not), builds
   the turn queue on PgBoss, throws `AgentStorageDatabaseMismatchError` when `current_database()` or
@@ -1296,13 +1296,40 @@ Only deleting the session removes it (see Session delete and archive).
 - **Cancel.** `AgentTurnExecutor` calls `cancel(thread)` just before the next turn records itself as
   the latest; it derives the previous wake's id from that turn's `finishedAt` and the thread's idle
   time. A failed cancel is a process warning and never fails the turn.
-- **Plugin borrows.** `host.sandbox(conversation)` outside a turn can start the sandbox, so
-  `armAfterBorrow` cancels the latest turn's wake and arms one at now plus `idleTimeoutMs`, keyed on
-  the latest turn (`null` before the first): the window starts when the sandbox starts, if that is
-  later (eve's rule). The borrower uses the sandbox after the arm, so an archived chat's borrow gets
-  the declaration's idle time too, and with `false` nothing stops it. It never fails the borrow. A
-  later borrow cannot cancel an earlier borrow's wake, so the earlier one still stops the sandbox at
-  its own time (#5471).
+- **The last use.** `AdmissionScope.sandboxUses` (`SandboxUseStore`, table `zukhruf_sandbox_uses`)
+  keeps one row per chat: when a plugin last borrowed its sandbox outside a turn, and the chat's
+  latest turn then (`null` before the first). The time is the store's: `clock_timestamp()` of the
+  Postgres server, read under the tree's lock, and the process's own clock on the embedded storage. A
+  later use never moves it back. A turn's end is not written there, since its stream holds
+  `finishedAt`. Deleting the session removes the row.
+- **Plugin borrows.** `host.sandbox(conversation)` outside a turn can start the sandbox, so it goes
+  through `SandboxIdleStop.borrow`. While the chat is idle, that records the use before it acquires
+  the sandbox, so an earlier stop that fires during the acquire stops nothing, as long as the open
+  takes less than `idleTimeoutMs`: one that falls due later than that, before a slower open ends, can
+  still stop the sandbox, and the borrower's first command can fail. In the same
+  transaction it arms a wake through `AdmissionScope.sandboxIdleWakes`, due at the recorded time plus
+  `idleTimeoutMs` plus an hour, which stops the sandbox when the borrow's process dies before it arms
+  the next one. The hour is for the open, so that this wake does not stop a sandbox that opens slower
+  than `idleTimeoutMs`; it is also how long a turn queue lets a turn run by default
+  (`expireInSeconds`), the open of its sandbox included. Once the sandbox is open the borrow records
+  the use again and, in the same admission, arms a wake at that time plus `idleTimeoutMs`, keyed on
+  the latest turn: the window starts when the sandbox starts, if that is later (eve's rule). The
+  borrower uses the sandbox after the arm, so an archived chat's borrow gets the declaration's idle
+  time too, and with `false` nothing is recorded and nothing stops it. A borrow cancels no wake: the
+  latest turn's, an earlier borrow's and its own first one each find the later facts when they fire
+  (#5471). A failure of either step is a process warning and does not fail the borrow, except that a
+  session being deleted, or deleted, rejects it with `ConversationNotFoundError`: at the first
+  record nothing has opened, and at the second the borrow closes the handle and removes the sandbox
+  with `environment.delete` before it rejects (see Residual race under Session delete and archive);
+  when that removal fails, the borrow rejects with the removal's own failure.
+  While the chat is active a borrow records and arms nothing, since the settle of its turn arms the
+  stop, and the status it reads before the admission spares it the wait for the tree's lock.
+- **What no stop covers.** A borrow made while the chat is active has no stop for its own death. When
+  its open outlasts the running turn, its settle and its stop, then starts the sandbox, and the
+  process dies before the second record, no stop is armed, and the sandbox runs until the stop after
+  the chat's next turn or borrow, or for good when the session was deleted meanwhile. A borrow of an
+  idle chat ends the same way when a whole later turn and its stop fit inside its open and the
+  session is not deleted, since the stop for its death is keyed on the turn before.
 - **An archived session is read-only for plugins (#5690).** A plugin that changes what the session
   holds borrows through `host.writableSandbox(conversation)`, which rejects with
   `ConversationArchivedError` (HTTP 409 `zukhruf/session-archived`) while the tree is archived, as
@@ -1315,7 +1342,8 @@ Only deleting the session removes it (see Session delete and archive).
   passed it just before an archive commits still writes once.
 - **Archive.** `archiveSession` stops the tree's sandboxes at once (#5135 step 9). The admission that
   marks every member archived also schedules, for each member whose sandbox can stop, a wake due at
-  `archivedAt`, keyed on the member's latest turn, through `AdmissionScope.sandboxIdleWakes`: the
+  `archivedAt`, keyed on the member's latest turn, through `AdmissionScope.sandboxIdleWakes`, and
+  forgets the member's last use, so no idle window holds that stop back: the
   Postgres storage sends it in the admission's transaction, and the embedded storage keeps it in its
   outbox until the relay sends it, as it does settle intents. So the stop is as durable as the mark,
   though a second archive answers 409. Once the admission commits, each member's armed stop is
@@ -1329,11 +1357,23 @@ Only deleting the session removes it (see Session delete and archive).
   or wholly after it, and its stop is due at once.
 - **Fire.** The handler checks the payload against the wake's id, which covers its due time (not
   against `runAt`: pg-boss delivers a retry later, at its backoff), then, inside the
-  tree's `residency.admit`, stops only when the chat's latest turn is still the wake's and the chat
-  is still idle. Every turn push admits through the same lock, so no turn starts between the check
-  and `environment.stop(chat)`. A cancel is cheap but no barrier (a fetched wake still runs), so this
-  re-check is what makes a late wake harmless. Any worker can deliver the stop, including one that
-  never ran the chat's turns.
+  tree's `residency.admit`, stops only when the chat's latest turn is still the wake's, the chat
+  is still idle, and the wake is not due before the last use after that turn plus `idleTimeoutMs`.
+  Every turn push and every recorded use admits through the same lock, so no turn starts and no use
+  is recorded between the check and `environment.stop(chat)`. A cancel is cheap but no barrier (a
+  fetched wake still runs), so this re-check is what makes a late wake harmless. Any worker can
+  deliver the stop, including one that never ran the chat's turns. The admission refuses the wake of
+  a session being deleted, or deleted, and the handler then removes the sandbox with
+  `environment.delete(chat)`: a borrow whose process died can have started it after the delete
+  removed it. A removal that fails is delivered again, as a stop that fails is.
+- **A wake that comes too early arms the stop for the end of the last use's window**, in the
+  admission that found it early. That is the last borrow's own wake when it armed one, so nothing is
+  added. It is a new wake when nobody else would arm one: the borrow failed or its worker died before
+  it armed, or a deploy raised `idleTimeoutMs`. So a wake that stops nothing for a later use never
+  leaves a sandbox running for good. The handler compares stored times only, never its own clock: a
+  wake is delivered once the database's clock reaches its due time, and a use is stamped by that
+  same clock, so a worker whose clock is wrong cannot cut a borrow's window short. A turn's window
+  still starts at `finishedAt`, which the turn's worker stamps.
 - **A parked approval keeps the sandbox running.** A head that waits on an approval is `active`, so
   nothing arms, as in eve, where a turn waiting for approval is still an open turn. An approval that
   nobody answers keeps the sandbox running until the backend's own limits apply.
@@ -1392,10 +1432,22 @@ lifecycle}` per member.
   host's `reopenable` check, read from the directory, finds the chat an agent of a tree whose
   root is there and not marked `deletingAt`. Otherwise it forgets the handle, closes it and
   rejects with `ConversationNotFoundError`.
-- **Residual race.** A borrow that passed its check just before the marker commits can still
-  finish one open after the delete removed the sandbox. That open is already in flight; the
-  deleting worker waits only for its own, and cannot wait for another worker's. Deleting the
-  session again removes the sandbox.
+- **Residual race.** A plugin's borrow reads the marker and the tombstone before it opens the
+  sandbox. For an idle chat whose sandbox stops after an `idleTimeoutMs`, it then records its use in
+  an admission to the tree, which refuses it with `ConversationNotFoundError` once the marker has
+  committed, however long it waited for the tree's lock, so it opens nothing. A borrow that passed
+  its last check just before the marker commits can still open the sandbox after the delete removed
+  it: the deleting worker waits only for its own opens, and cannot wait for another worker's. The
+  borrow's second record then meets the same refusal, so it removes the sandbox and rejects with that
+  error; when its process dies first, the stop it armed before the open removes the sandbox. Both
+  remove by the chat's exact sandbox name, which the tombstone keeps from any later chat. The sandbox
+  still stays in four cases: `idleTimeoutMs` is `false` or the environment cannot stop, so a borrow
+  records nothing; the borrow was made while the chat was active and its process dies (see What no
+  stop covers under Sandbox idle stop); a turn that outlives the delete's wait keeps the chat
+  `active` at the second record (#10939 for the first and this one); or a removal fails and no stop
+  is left to retry it: an active chat's borrow has none, and a stop is retried 20 times (#10892). While the delete is unfinished, `deleteSession` again removes it;
+  once the session is deleted, that rejects with `ConversationNotFoundError`, and only the
+  environment's own `delete(chat)` removes it.
 
 ### Archive and unarchive
 

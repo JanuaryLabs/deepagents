@@ -14,6 +14,9 @@ import type { TransactionalMailboxStore } from '@deepagents/team';
 
 import type { AdmittedMessageStore } from '../admitted-messages/store.ts';
 import type { TransactionalTurnQueue, TurnRef } from '../queue/turn-queue.ts';
+import type { TransactionalWakeScheduler } from '../queue/wake-scheduler.ts';
+import type { SandboxUseStore } from '../sandbox-uses/store.ts';
+import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
 import type {
   AdmissionScope,
   AgentStorage,
@@ -31,6 +34,8 @@ export class Admission {
   readonly queue: TransactionalTurnQueue;
   readonly directory: AgentDirectory;
   readonly admittedMessages: AdmittedMessageStore;
+  readonly sandboxUses: SandboxUseStore;
+  readonly sandboxIdleWakes: TransactionalWakeScheduler<SandboxIdleWake>;
   readonly #scope: AdmissionScope;
   readonly #tree: AgentTree;
   readonly #member: AgentThread | undefined;
@@ -61,6 +66,8 @@ export class Admission {
     };
     this.directory = new AgentDirectory(scope.store);
     this.admittedMessages = scope.admittedMessages;
+    this.sandboxUses = scope.sandboxUses;
+    this.sandboxIdleWakes = scope.sandboxIdleWakes;
   }
 
   /**

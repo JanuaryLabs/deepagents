@@ -7,8 +7,9 @@ import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
 import { type UIMessage, type UIMessageChunk, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { TestContext } from 'node:test';
+import { type TestContext, getTestContext } from 'node:test';
 import { PgBoss } from 'pg-boss';
+import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 
 import {
@@ -33,6 +34,10 @@ import {
 } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 import {
+  ConversationNotFoundError,
+  conversationNamespace,
+} from '@deepagents/sessions';
+import {
   MessageDeliveryModes,
   createInterAgentCommunication,
 } from '@deepagents/team';
@@ -43,6 +48,7 @@ import {
   toolCallResult,
 } from '../testing/stream-results.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
+import { WarningsRecorder } from '../testing/warnings-recorder.fixture.ts';
 
 /** Installs the storage in its directory, as a host does before the first open, then opens it. */
 async function openEmbeddedStorage(
@@ -558,6 +564,26 @@ class HeldWakes extends RecordedWakes {
   }
 }
 
+/** Held wakes whose worker waits for `meet` before it handles a stop, so a test makes two workers handle theirs at one time. */
+class MeetingWakes extends HeldWakes {
+  readonly #meet: () => Promise<void>;
+
+  constructor(
+    inner: WakeScheduler<SandboxIdleWake>,
+    meet: () => Promise<void>,
+  ) {
+    super(inner);
+    this.#meet = meet;
+  }
+
+  override consume(handler: (wake: Wake<SandboxIdleWake>) => Promise<void>) {
+    return super.consume(async (wake) => {
+      await this.#meet();
+      await handler(wake);
+    });
+  }
+}
+
 /** A real storage whose idle wakes are a decorator of its own ones. */
 class DecoratedIdleWakesStorage<
   Wakes extends WakeScheduler<SandboxIdleWake>,
@@ -651,6 +677,164 @@ class FailOnceStopEnvironment implements StoppableSandboxEnvironment {
     }
     await this.#inner.stop(chat);
   }
+}
+
+/** A real chat environment whose opens wait at the gate, as an engine that is slow to answer does. */
+class HeldOpenEnvironment implements StoppableSandboxEnvironment {
+  readonly #inner: StoppableSandboxEnvironment;
+  readonly #opening: Latch;
+  readonly #gate: Latch;
+
+  constructor(inner: StoppableSandboxEnvironment, opening: Latch, gate: Latch) {
+    this.#inner = inner;
+    this.#opening = opening;
+    this.#gate = gate;
+  }
+
+  async open(chat: SandboxContext) {
+    this.#opening.open();
+    await this.#gate.wait();
+    return this.#inner.open(chat);
+  }
+
+  resume(chat: SandboxContext) {
+    return this.#inner.resume(chat);
+  }
+
+  delete(chat: SandboxContext) {
+    return this.#inner.delete(chat);
+  }
+
+  stop(chat: SandboxContext) {
+    return this.#inner.stop(chat);
+  }
+}
+
+/** A real chat environment whose opens start the sandbox and then never answer, as in a process that dies there, until the test ends them. */
+class DyingOpenEnvironment implements StoppableSandboxEnvironment {
+  readonly #inner: StoppableSandboxEnvironment;
+  readonly #started: Latch;
+  readonly #end: Latch;
+
+  constructor(inner: StoppableSandboxEnvironment, started: Latch, end: Latch) {
+    this.#inner = inner;
+    this.#started = started;
+    this.#end = end;
+  }
+
+  async open(chat: SandboxContext): Promise<never> {
+    await (await this.#inner.open(chat)).close();
+    this.#started.open();
+    await this.#end.wait();
+    throw new Error('the process died');
+  }
+
+  resume(chat: SandboxContext) {
+    return this.#inner.resume(chat);
+  }
+
+  delete(chat: SandboxContext) {
+    return this.#inner.delete(chat);
+  }
+
+  stop(chat: SandboxContext) {
+    return this.#inner.stop(chat);
+  }
+}
+
+/** A real storage that runs `before` ahead of each admission: one that waits is an admission behind another worker's, one that rejects a database out of reach. */
+class InterceptedAdmissionsStorage extends DecoratedIdleWakesStorage<
+  WakeScheduler<SandboxIdleWake>
+> {
+  readonly #before: () => Promise<void>;
+
+  constructor(inner: AgentStorage, before: () => Promise<void>) {
+    super(inner, (wakes) => wakes);
+    this.#before = before;
+  }
+
+  override async admit<T>(
+    tree: AgentTree,
+    work: (scope: AdmissionScope) => Promise<T>,
+  ): Promise<T> {
+    await this.#before();
+    return super.admit(tree, work);
+  }
+}
+
+/** One worker process on the storage, whose agent runs the next of `commands` each turn, and an upload through it. */
+async function uploadHost(
+  resources: AsyncDisposableStack,
+  options: {
+    storage: AgentStorage;
+    environment: StoppableSandboxEnvironment;
+    idleTimeoutMs: number;
+    commands?: (string | HeldCommand)[];
+  },
+) {
+  const uploadsPlugin = uploads({ directory: UPLOADS });
+  const host = resources.use(
+    await new AgentRuntime(
+      defineAgent({
+        name: 'root',
+        model: bashEachTurn(...(options.commands ?? [])),
+        instructions: [],
+        sandbox: defineSandbox(options.environment, {
+          idleTimeoutMs: options.idleTimeoutMs,
+        }),
+        plugins: [uploadsPlugin],
+      }),
+    ).initialize(
+      defineStack(async () => ({
+        storage: options.storage,
+        clock: globalThis,
+      })),
+    ),
+  );
+  const upload = () =>
+    host.plugin(uploadsPlugin).write(uploadScope, {
+      data: new TextEncoder().encode('uploaded\n'),
+      mediaType: 'image/png',
+    });
+  return { host, upload };
+}
+
+/** The stops on the idle queue that wait for their due time. */
+async function armedStops(boss: PgBoss) {
+  return (await boss.findJobs<SandboxIdleWake>(IDLE_QUEUE)).filter(
+    ({ state }) => state === 'created',
+  );
+}
+
+/** The one stop on the idle queue that waits for its due time, once it is there. */
+function armedStop(boss: PgBoss, t: TestContext, waitingFor: string) {
+  return waitUntil(t, waitingFor, async () => {
+    const stops = await armedStops(boss);
+    const stop = stops.at(0);
+    assert.ok(stop, 'no stop is armed');
+    assert.equal(stops.length, 1, 'one stop is armed');
+    return {
+      id: stop.id,
+      runAt: new Date(stop.data.scheduledFor),
+      data: stop.data,
+    };
+  });
+}
+
+/** Waits until the idle queue holds no job: every stop has been handled. */
+function idleQueueEmpty(boss: PgBoss, t: TestContext) {
+  return waitUntil(t, 'an empty idle queue', async () =>
+    assert.deepStrictEqual(await idleJobStates(boss), []),
+  );
+}
+
+/**
+ * Puts a waiting stop back in the queue as due now, its payload unchanged: as
+ * the handler reads no clock, that delivery is the one at the stop's due time.
+ */
+async function passDueTime(boss: PgBoss, { id, data }: Wake<SandboxIdleWake>) {
+  await boss.deleteJob(IDLE_QUEUE, id);
+  await boss.send(IDLE_QUEUE, data, { id });
 }
 
 void describe.each(storages, ({ name, open }) =>
@@ -1207,8 +1391,6 @@ void describe.each(storages, ({ name, open }) =>
           await host.enqueue(conversation, userTurn('turn-1', 'first')),
         );
         const settled = await held.sandboxIdleWakes.armed(t, 0);
-        // In the queue, so only the upload's cancel keeps it from stopping
-        // the container.
         await held.sandboxIdleWakes.release(settled);
         // A third of the way through the settled turn's window.
         await deliveredLater(
@@ -1223,28 +1405,8 @@ void describe.each(storages, ({ name, open }) =>
         });
         const upload = Date.now();
         const uploadStop = await held.sandboxIdleWakes.armed(t, 1);
-        await deliveredLater(
-          boss,
-          new Date(settled.runAt.getTime() + 1_000),
-          t.signal,
-        );
-        // Cancelled, or delivered by now, the stop having run.
-        const settledStop = await waitUntil(
-          t,
-          `the settled turn's stop ${settled.id} to be cancelled or delivered`,
-          async () => {
-            const state = (
-              await boss.findJobs(IDLE_QUEUE, { id: settled.id })
-            ).at(0)?.state;
-            assert.notEqual(state, 'created');
-            assert.notEqual(state, 'active');
-            return state;
-          },
-        );
-        const pastSettledStop = {
-          settledStop,
-          container: await containerStatus(namespace),
-        };
+        await held.sandboxIdleWakes.delivered(t, settled);
+        const pastSettledStop = await containerStatus(namespace);
         await held.sandboxIdleWakes.release(uploadStop);
         await containerExited(namespace, t);
         const stopped = Date.now();
@@ -1261,7 +1423,7 @@ void describe.each(storages, ({ name, open }) =>
             stoppedAfterUploadWindow: stopped - uploading >= 30_000,
           },
           {
-            pastSettledStop: { settledStop: 'cancelled', container: 'running' },
+            pastSettledStop: 'running',
             uploadStop: {
               turnId: settled.data.turnId,
               dueAfterUpload: true,
@@ -1269,6 +1431,901 @@ void describe.each(storages, ({ name, open }) =>
             stoppedAfterUploadWindow: true,
           },
         );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    void test.each(
+      [
+        { chat: 'a chat with no turn', turns: 0 },
+        { chat: 'an idle chat', turns: 1 },
+      ],
+      ({ chat, turns }) =>
+        test(`${name}: two uploads to ${chat}, half of idleTimeoutMs apart, keep its container running past the stop the first armed, until the second has been idle for idleTimeoutMs`, async (t) => {
+          const namespace = `uploads-${crypto.randomUUID()}`;
+          try {
+            await using resources = new AsyncDisposableStack();
+            const { storage, boss } = await open(resources);
+            const uploadsPlugin = uploads({ directory: UPLOADS });
+            const root = defineAgent({
+              name: 'root',
+              model: bashEachTurn('hostname'),
+              instructions: [],
+              sandbox: defineSandbox(await chatEnvironment(namespace), {
+                idleTimeoutMs: 20_000,
+              }),
+              plugins: [uploadsPlugin],
+            });
+            const held = new DecoratedIdleWakesStorage(
+              storage,
+              (wakes) => new HeldWakes(wakes),
+            );
+            await using host = await new AgentRuntime(root).initialize(
+              defineStack(async () => ({ storage: held, clock: globalThis })),
+            );
+            await host.work();
+            const upload = () =>
+              host.plugin(uploadsPlugin).write(uploadScope, {
+                data: new TextEncoder().encode('uploaded\n'),
+                mediaType: 'image/png',
+              });
+
+            if (turns > 0) {
+              await bashOutput(
+                await host.enqueue(conversation, userTurn('turn-1', 'first')),
+              );
+              await held.sandboxIdleWakes.armed(t);
+            }
+            await upload();
+            const firstStop = await held.sandboxIdleWakes.armed(t, turns);
+            await deliveredLater(
+              boss,
+              new Date(firstStop.runAt.getTime() - 10_000),
+              t.signal,
+            );
+            const uploading = Date.now();
+            await upload();
+            const secondStop = await held.sandboxIdleWakes.armed(t, turns + 1);
+            // Queued only now, so no cancel reached it: the handler alone keeps
+            // it from stopping the container.
+            await held.sandboxIdleWakes.release(firstStop);
+            await held.sandboxIdleWakes.delivered(t, firstStop);
+            const pastFirstStop = await containerStatus(namespace);
+            await held.sandboxIdleWakes.release(secondStop);
+            await held.sandboxIdleWakes.delivered(t, secondStop);
+            const stopped = Date.now();
+
+            assert.deepStrictEqual(
+              {
+                pastFirstStop,
+                pastSecondStop: await containerStatus(namespace),
+                stoppedAfterSecondWindow: stopped - uploading >= 20_000,
+                failedDeliveries: held.sandboxIdleWakes.failed,
+              },
+              {
+                pastFirstStop: 'running',
+                pastSecondStop: 'exited',
+                stoppedAfterSecondWindow: true,
+                failedDeliveries: [],
+              },
+            );
+          } finally {
+            await removeNamespace(namespace);
+          }
+        }),
+    );
+
+    test(`${name}: a stop due for an earlier upload, delivered by one worker while a later upload on another is still opening the chat's sandbox, leaves its container running, which stops once the later upload has been idle for idleTimeoutMs`, async (t) => {
+      const namespace = `opening-${crypto.randomUUID()}`;
+      const opening = new Latch();
+      const gate = new Latch();
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const workerHost = async (environment: StoppableSandboxEnvironment) => {
+          const uploadsPlugin = uploads({ directory: UPLOADS });
+          const held = new DecoratedIdleWakesStorage(
+            storage,
+            (wakes) => new HeldWakes(wakes),
+          );
+          const host = resources.use(
+            await new AgentRuntime(
+              defineAgent({
+                name: 'root',
+                model: bashEachTurn(),
+                instructions: [],
+                sandbox: defineSandbox(environment, { idleTimeoutMs: 20_000 }),
+                plugins: [uploadsPlugin],
+              }),
+            ).initialize(
+              defineStack(async () => ({ storage: held, clock: globalThis })),
+            ),
+          );
+          const upload = () =>
+            host.plugin(uploadsPlugin).write(uploadScope, {
+              data: new TextEncoder().encode('uploaded\n'),
+              mediaType: 'image/png',
+            });
+          return { host, upload, wakes: held.sandboxIdleWakes };
+        };
+        const a = await workerHost(await chatEnvironment(namespace));
+        const b = await workerHost(
+          new HeldOpenEnvironment(
+            await chatEnvironment(namespace),
+            opening,
+            gate,
+          ),
+        );
+        await a.host.work();
+
+        await a.upload();
+        const earlierStop = await a.wakes.armed(t);
+        await deliveredLater(
+          boss,
+          new Date(earlierStop.runAt.getTime() - 10_000),
+          t.signal,
+        );
+        const later = b.upload();
+        await untilAborted(opening.wait(), t.signal);
+        await a.wakes.release(earlierStop);
+        await a.wakes.delivered(t, earlierStop);
+        const whileOpening = await containerStatus(namespace);
+        const opened = Date.now();
+        gate.open();
+        await later;
+        await a.wakes.release(await b.wakes.armed(t));
+        await containerExited(namespace, t);
+        const stopped = Date.now();
+
+        assert.deepStrictEqual(
+          {
+            whileOpening,
+            stoppedAfterLaterWindow: stopped - opened >= 20_000,
+            failedDeliveries: a.wakes.failed,
+          },
+          {
+            whileOpening: 'running',
+            stoppedAfterLaterWindow: true,
+            failedDeliveries: [],
+          },
+        );
+      } finally {
+        gate.open();
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload whose process dies once it has started the chat's stopped container, before it arms its stop, leaves a stop armed, due an hour after the upload's idleTimeoutMs, and another worker stops the container then`, async (t) => {
+      const namespace = `dead-borrow-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const survivor = await uploadHost(resources, {
+          storage,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 1_000,
+          commands: ['hostname'],
+        });
+        const started = new Latch();
+        const end = new Latch();
+        const dying = await uploadHost(resources, {
+          storage,
+          environment: new DyingOpenEnvironment(
+            await chatEnvironment(namespace),
+            started,
+            end,
+          ),
+          idleTimeoutMs: 1_000,
+        });
+        // Disposed first, so the dying host's dispose does not wait for its open.
+        resources.defer(() => end.open());
+        await survivor.host.work();
+        await bashOutput(
+          await survivor.host.enqueue(
+            conversation,
+            userTurn('turn-1', 'first'),
+          ),
+        );
+        await containerExited(namespace, t);
+        await idleQueueEmpty(boss, t);
+
+        const died = Promise.allSettled([dying.upload()]);
+        await untilAborted(started.wait(), t.signal);
+        const use = await storage.admit(
+          { userId: conversation.userId, treeId: conversation.chatId },
+          (scope) => scope.sandboxUses.lastUse(conversation.chatId),
+        );
+        const afterDeath = await containerStatus(namespace);
+        const stop = await armedStop(
+          boss,
+          t,
+          'a stop armed for the upload whose process died',
+        );
+        await passDueTime(boss, stop);
+        await containerExited(namespace, t);
+        end.open();
+        const [upload] = await died;
+
+        assert.deepStrictEqual(
+          {
+            afterDeath,
+            dueAfterUse: stop.runAt.getTime() - Number(use?.usedAt),
+            upload: upload.status,
+          },
+          { afterDeath: 'running', dueAfterUse: 3_601_000, upload: 'rejected' },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: the stop armed in case an upload's process dies stops nothing once a later turn has run, nor once the upload's own stop has stopped the container`, async (t) => {
+      const namespace = `guard-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
+        const wakes = held.sandboxIdleWakes;
+        const { host, upload } = await uploadHost(resources, {
+          storage: held,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 1_000,
+          commands: ['hostname'],
+        });
+        await host.work();
+
+        // The uploads' own stops and the turn's are held, so the one stop in
+        // the queue is the one for a death.
+        await upload();
+        const beforeTurn = await armedStop(boss, t, 'the first stop');
+        await bashOutput(
+          await host.enqueue(conversation, userTurn('turn-1', 'first')),
+        );
+        await wakes.armed(t, 1);
+        await passDueTime(boss, beforeTurn);
+        await wakes.delivered(t, beforeTurn);
+        await idleQueueEmpty(boss, t);
+        const afterTurn = await containerStatus(namespace);
+
+        await upload();
+        const beforeStop = await armedStop(boss, t, 'the second stop');
+        await wakes.release(await wakes.armed(t, 2));
+        await containerExited(namespace, t);
+        await passDueTime(boss, beforeStop);
+        await wakes.delivered(t, beforeStop);
+        await idleQueueEmpty(boss, t);
+
+        assert.deepStrictEqual(
+          {
+            afterTurn,
+            afterStop: await containerStatus(namespace),
+            failedDeliveries: wakes.failed,
+          },
+          {
+            afterTurn: 'running',
+            afterStop: 'exited',
+            failedDeliveries: [],
+          },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: the stop armed in case an upload's process dies is done at its first delivery once the session is deleted`, async (t) => {
+      const namespace = `guard-deleted-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
+        const { host, upload } = await uploadHost(resources, {
+          storage: held,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 1_000,
+        });
+        await host.work();
+        await host.createSession(conversation);
+        await upload();
+        // The upload's own stop is held, so this is the one for a death.
+        const stop = await armedStop(boss, t, 'the stop for a death');
+
+        await host.deleteSession(conversation);
+        await passDueTime(boss, stop);
+        const states = await waitUntil(
+          t,
+          "the stop's first delivery to end",
+          async () => {
+            const seen = await idleJobStates(boss);
+            assert.ok(!seen.includes('created'), 'not delivered yet');
+            assert.ok(!seen.includes('active'), 'still handled');
+            return seen;
+          },
+        );
+
+        assert.deepStrictEqual(
+          { states, failedDeliveries: held.sandboxIdleWakes.failed },
+          { states: [], failedDeliveries: [] },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload to an idle chat whose stop cannot be armed succeeds with a warning, and the stop of the chat's last turn still stops the container, once the upload has been idle for idleTimeoutMs`, async (t) => {
+      const namespace = `unarmed-${crypto.randomUUID()}`;
+      try {
+        using warnings = new WarningsRecorder(t, getTestContext);
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const a = await uploadHost(resources, {
+          storage,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 20_000,
+          commands: ['hostname'],
+        });
+        const failing = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new FailOnceWakes(wakes),
+        );
+        const b = await uploadHost(resources, {
+          storage: failing,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 20_000,
+        });
+        await a.host.work();
+        await bashOutput(
+          await a.host.enqueue(conversation, userTurn('turn-1', 'first')),
+        );
+        await armedStop(boss, t, "the turn's stop to be armed");
+
+        const uploading = Date.now();
+        await b.upload();
+        const warning = await warnings.first();
+        await containerExited(namespace, t);
+        const stopped = Date.now();
+
+        assert.deepStrictEqual(
+          {
+            failedSchedules: failing.sandboxIdleWakes.failedSchedules,
+            warning: warning.message,
+            stoppedAfterUploadWindow: stopped - uploading >= 20_000,
+          },
+          {
+            failedSchedules: 1,
+            warning:
+              "Arming a chat's idle stop after a plugin borrowed its sandbox failed, so a stop armed earlier or the next turn's stops it instead: idle wake queue unreachable",
+            stoppedAfterUploadWindow: true,
+          },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload whose use cannot be stored before the container opens succeeds with a warning that says so, and still arms its stop`, async (t) => {
+      const namespace = `unrecorded-${crypto.randomUUID()}`;
+      try {
+        using warnings = new WarningsRecorder(t, getTestContext);
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        let admissions = 0;
+        const { host, upload } = await uploadHost(resources, {
+          storage: new InterceptedAdmissionsStorage(storage, async () => {
+            if (admissions++ === 0) throw new Error('database unreachable');
+          }),
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 1_000,
+        });
+
+        await upload();
+        const warning = await warnings.first();
+        await armedStop(boss, t, "the upload's stop to be armed");
+        await host.work();
+        await containerExited(namespace, t);
+
+        assert.equal(
+          warning.message,
+          "Recording a plugin's use of a chat's sandbox before it opens failed, so a stop due for an earlier use can stop it, and no stop is armed for a borrow that ends before it arms its own: database unreachable",
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload that waits for the tree's admission while another worker deletes the session rejects as for a chat that does not exist, and starts no container`, async (t) => {
+      const namespace = `deleted-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const a = await uploadHost(resources, {
+          storage,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 600_000,
+          commands: ['hostname'],
+        });
+        const admitting = new Latch();
+        const deleted = new Latch();
+        const b = await uploadHost(resources, {
+          storage: new InterceptedAdmissionsStorage(storage, async () => {
+            admitting.open();
+            await untilAborted(deleted.wait(), t.signal);
+          }),
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 600_000,
+        });
+        await a.host.work();
+        await bashOutput(
+          await a.host.enqueue(conversation, userTurn('turn-1', 'first')),
+        );
+        // Armed once the chat is idle: an active chat's upload opens the
+        // sandbox before its first admission.
+        await armedStop(boss, t, "the turn's stop to be armed");
+        const beforeDelete = (await namespaceContainers(namespace)).length;
+
+        const uploading = Promise.allSettled([b.upload()]);
+        await untilAborted(admitting.wait(), t.signal);
+        await a.host.deleteSession(conversation);
+        const afterDelete = (await namespaceContainers(namespace)).length;
+        deleted.open();
+        const [upload] = await uploading;
+
+        assert.deepStrictEqual(
+          {
+            beforeDelete,
+            afterDelete,
+            refusal:
+              upload.status === 'rejected' &&
+              upload.reason instanceof ConversationNotFoundError
+                ? upload.reason.chatId
+                : upload,
+            afterUpload: (await namespaceContainers(namespace)).length,
+          },
+          {
+            beforeDelete: 1,
+            afterDelete: 0,
+            refusal: conversation.chatId,
+            afterUpload: 0,
+          },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload that opens an idle chat's container while another worker deletes the session rejects as for a chat that does not exist, and leaves no container`, async (t) => {
+      const namespace = `deleted-open-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage } = await open(resources);
+        const a = await uploadHost(resources, {
+          storage,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 600_000,
+        });
+        const opening = new Latch();
+        const gate = new Latch();
+        const b = await uploadHost(resources, {
+          storage,
+          environment: new HeldOpenEnvironment(
+            await chatEnvironment(namespace),
+            opening,
+            gate,
+          ),
+          idleTimeoutMs: 600_000,
+        });
+        // Disposed first, so the host's dispose does not wait for its open.
+        resources.defer(() => gate.open());
+        await a.host.createSession(conversation);
+
+        const uploading = Promise.allSettled([b.upload()]);
+        await untilAborted(opening.wait(), t.signal);
+        await a.host.deleteSession(conversation);
+        gate.open();
+        const [upload] = await uploading;
+
+        assert.deepStrictEqual(
+          {
+            refusal:
+              upload.status === 'rejected' &&
+              upload.reason instanceof ConversationNotFoundError
+                ? upload.reason.chatId
+                : upload,
+            containers: (await namespaceContainers(namespace)).length,
+          },
+          { refusal: conversation.chatId, containers: 0 },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload that opens the container of a chat whose turn runs while another worker deletes the session rejects as for a chat that does not exist, and leaves no container`, async (t) => {
+      const namespace = `deleted-busy-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const answer = new Latch();
+        const a = await uploadHost(resources, {
+          storage,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 600_000,
+          commands: [{ command: 'hostname', after: answer.wait() }],
+        });
+        const opening = new Latch();
+        const gate = new Latch();
+        const b = await uploadHost(resources, {
+          storage,
+          environment: new HeldOpenEnvironment(
+            await chatEnvironment(namespace),
+            opening,
+            gate,
+          ),
+          idleTimeoutMs: 600_000,
+        });
+        // Disposed first, so no host's dispose waits for its turn or its open.
+        resources.defer(() => {
+          answer.open();
+          gate.open();
+        });
+        await a.host.work();
+        await a.host.enqueue(conversation, userTurn('turn-1', 'first'));
+        await waitUntil(t, "the turn's container", () =>
+          chatContainer(namespace),
+        );
+
+        const uploading = Promise.allSettled([b.upload()]);
+        await untilAborted(opening.wait(), t.signal);
+        const stopsWhileOpening = await idleJobStates(boss);
+        await a.host.deleteSession(conversation);
+        const afterDelete = (await namespaceContainers(namespace)).length;
+        gate.open();
+        const [upload] = await uploading;
+
+        assert.deepStrictEqual(
+          {
+            stopsWhileOpening,
+            afterDelete,
+            refusal:
+              upload.status === 'rejected' &&
+              upload.reason instanceof ConversationNotFoundError
+                ? upload.reason.chatId
+                : upload,
+            afterUpload: (await namespaceContainers(namespace)).length,
+          },
+          {
+            stopsWhileOpening: [],
+            afterDelete: 0,
+            refusal: conversation.chatId,
+            afterUpload: 0,
+          },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload whose process dies once it has started the container of a session that another worker deleted during the open leaves a container that the stop armed for that death removes`, async (t) => {
+      const namespace = `deleted-dead-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const survivor = await uploadHost(resources, {
+          storage,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 1_000,
+        });
+        const opening = new Latch();
+        const gate = new Latch();
+        const started = new Latch();
+        const end = new Latch();
+        const dying = await uploadHost(resources, {
+          storage,
+          environment: new HeldOpenEnvironment(
+            new DyingOpenEnvironment(
+              await chatEnvironment(namespace),
+              started,
+              end,
+            ),
+            opening,
+            gate,
+          ),
+          idleTimeoutMs: 1_000,
+        });
+        // Disposed first, so the dying host's dispose does not wait for its open.
+        resources.defer(() => {
+          gate.open();
+          end.open();
+        });
+        await survivor.host.work();
+        await survivor.host.createSession(conversation);
+
+        const died = Promise.allSettled([dying.upload()]);
+        await untilAborted(opening.wait(), t.signal);
+        const stop = await armedStop(boss, t, 'the stop for a death');
+        await survivor.host.deleteSession(conversation);
+        gate.open();
+        await untilAborted(started.wait(), t.signal);
+        const afterDeath = await containerStatus(namespace);
+        await passDueTime(boss, stop);
+        await idleQueueEmpty(boss, t);
+        const afterStop = (await namespaceContainers(namespace)).length;
+        end.open();
+        const [upload] = await died;
+
+        assert.deepStrictEqual(
+          { afterDeath, afterStop, upload: upload.status },
+          { afterDeath: 'running', afterStop: 0, upload: 'rejected' },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: the stop of a turn that mail runs in an archived chat stops its container at once, though a file read before that turn has not been idle for idleTimeoutMs`, async (t) => {
+      const namespace = `archived-read-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage } = await open(resources);
+        const uploadsPlugin = uploads({ directory: UPLOADS });
+        const held = new DecoratedIdleWakesStorage(
+          storage,
+          (wakes) => new HeldWakes(wakes),
+        );
+        const wakes = held.sandboxIdleWakes;
+        await using host = await new AgentRuntime(
+          defineAgent({
+            name: 'root',
+            model: bashEachTurn('hostname', 'hostname'),
+            instructions: [],
+            sandbox: defineSandbox(await chatEnvironment(namespace), {
+              idleTimeoutMs: 600_000,
+            }),
+            plugins: [uploadsPlugin],
+          }),
+        ).initialize(
+          defineStack(async () => ({ storage: held, clock: globalThis })),
+        );
+        await host.work();
+        await bashOutput(
+          await host.enqueue(conversation, userTurn('turn-1', 'first')),
+        );
+        const firstTurnStop = await wakes.armed(t, 0);
+        const { fileId } = await host.plugin(uploadsPlugin).write(uploadScope, {
+          data: new TextEncoder().encode('uploaded\n'),
+          mediaType: 'image/png',
+        });
+        await host.archiveSession(conversation);
+        await containerExited(namespace, t);
+
+        await host.plugin(uploadsPlugin).read(uploadScope, fileId);
+        const readStop = await wakes.armed(t, 2);
+        const afterRead = await containerStatus(namespace);
+        await host.deliver(
+          createInterAgentCommunication({
+            author: { chatId: 'worker', userId: conversation.userId },
+            recipient: conversation,
+            content: 'run again',
+          }),
+          MessageDeliveryModes.TriggerTurn,
+        );
+        const mailTurnStop = await wakes.armed(t, 3);
+        await wakes.release(mailTurnStop);
+        await wakes.delivered(t, mailTurnStop);
+
+        assert.deepStrictEqual(
+          {
+            afterRead,
+            readOnFirstTurn: readStop.data.turnId === firstTurnStop.data.turnId,
+            mailOnItsOwnTurn:
+              mailTurnStop.data.turnId !== firstTurnStop.data.turnId,
+            stopDueBeforeReadWindowEnds: mailTurnStop.runAt < readStop.runAt,
+            afterMailTurnStop: await containerStatus(namespace),
+          },
+          {
+            afterRead: 'running',
+            readOnFirstTurn: true,
+            mailOnItsOwnTurn: true,
+            stopDueBeforeReadWindowEnds: true,
+            afterMailTurnStop: 'exited',
+          },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: a stop armed before a deploy that raises idleTimeoutMs leaves the container running when it is delivered after the deploy, and the container stops once the upload has been idle for the raised time`, async (t) => {
+      const namespace = `raised-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage } = await open(resources);
+        const deploy = async (idleTimeoutMs: number) => {
+          const uploadsPlugin = uploads({ directory: UPLOADS });
+          const held = new DecoratedIdleWakesStorage(
+            storage,
+            (wakes) => new HeldWakes(wakes),
+          );
+          const host = await new AgentRuntime(
+            defineAgent({
+              name: 'root',
+              model: bashEachTurn(),
+              instructions: [],
+              sandbox: defineSandbox(await chatEnvironment(namespace), {
+                idleTimeoutMs,
+              }),
+              plugins: [uploadsPlugin],
+            }),
+          ).initialize(
+            defineStack(async () => ({ storage: held, clock: globalThis })),
+          );
+          return { host, uploadsPlugin, wakes: held.sandboxIdleWakes };
+        };
+
+        const uploading = Date.now();
+        let pending: Wake<SandboxIdleWake>;
+        {
+          const { host, uploadsPlugin, wakes } = await deploy(5_000);
+          await using _before = host;
+          await host.plugin(uploadsPlugin).write(uploadScope, {
+            data: new TextEncoder().encode('uploaded\n'),
+            mediaType: 'image/png',
+          });
+          pending = await wakes.armed(t);
+        }
+        const { host, wakes } = await deploy(20_000);
+        await using _after = host;
+        await host.work();
+        await wakes.release(pending);
+        await wakes.delivered(t, pending);
+        await containerExited(namespace, t);
+        const stopped = Date.now();
+
+        assert.deepStrictEqual(
+          {
+            stoppedAfterRaisedWindow: stopped - uploading >= 20_000,
+            failedDeliveries: wakes.failed,
+          },
+          { stoppedAfterRaisedWindow: true, failedDeliveries: [] },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: a stop that waits in the queue from before the storage kept the last use of a sandbox stops the idle chat's container`, async (t) => {
+      const namespace = `pending-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const environment = await chatEnvironment(namespace);
+        await (await environment.open(conversation)).close();
+        const beforeDelivery = await containerStatus(namespace);
+        // Past due, so a worker delivers it at once.
+        const scheduledFor = Date.UTC(2026, 0, 1);
+        await boss.sendAfter(
+          IDLE_QUEUE,
+          { conversation, turnId: null, scheduledFor },
+          {
+            id: uuidv5(
+              JSON.stringify(['sandbox-idle', null, scheduledFor]),
+              conversationNamespace(conversation),
+            ),
+          },
+          new Date(scheduledFor),
+        );
+        await using host = await new AgentRuntime(
+          defineAgent({
+            name: 'root',
+            model: bashEachTurn(),
+            instructions: [],
+            sandbox: defineSandbox(environment, { idleTimeoutMs: 600_000 }),
+          }),
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
+        await host.work();
+        await containerExited(namespace, t);
+        await waitUntil(t, 'an empty idle queue', async () =>
+          assert.deepStrictEqual(await idleJobStates(boss), []),
+        );
+
+        assert.equal(beforeDelivery, 'running');
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload to an idle chat is stored as the last use of its sandbox after the chat's turn, and deleting the session removes it`, async (t) => {
+      const namespace = `delete-upload-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const uploadsPlugin = uploads({ directory: UPLOADS });
+        await using host = await new AgentRuntime(
+          defineAgent({
+            name: 'root',
+            model: bashEachTurn('hostname'),
+            instructions: [],
+            sandbox: defineSandbox(await chatEnvironment(namespace), {
+              idleTimeoutMs: 600_000,
+            }),
+            plugins: [uploadsPlugin],
+          }),
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
+        await host.work();
+        const lastUse = () =>
+          storage.admit(
+            { userId: conversation.userId, treeId: conversation.chatId },
+            (scope) => scope.sandboxUses.lastUse(conversation.chatId),
+          );
+
+        const turn = await host.enqueue(
+          conversation,
+          userTurn('turn-1', 'first'),
+        );
+        await bashOutput(turn);
+        await armedStop(boss, t, "the turn's stop to be armed");
+        const afterTurn = await lastUse();
+        await host.plugin(uploadsPlugin).write(uploadScope, {
+          data: new TextEncoder().encode('uploaded\n'),
+          mediaType: 'image/png',
+        });
+        const afterUpload = await lastUse();
+        await host.deleteSession(conversation);
+
+        assert.deepStrictEqual(
+          {
+            afterTurn,
+            afterUpload: afterUpload?.turnId,
+            afterDelete: await lastUse(),
+          },
+          {
+            afterTurn: undefined,
+            afterUpload: turn.id,
+            afterDelete: undefined,
+          },
+        );
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: archiving an idle chat right after an upload to it stops its container at once, long before the upload's idleTimeoutMs`, async (t) => {
+      const namespace = `archive-upload-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage } = await open(resources);
+        const uploadsPlugin = uploads({ directory: UPLOADS });
+        await using host = await new AgentRuntime(
+          defineAgent({
+            name: 'root',
+            model: bashEachTurn('hostname'),
+            instructions: [],
+            sandbox: defineSandbox(await chatEnvironment(namespace), {
+              idleTimeoutMs: 600_000,
+            }),
+            plugins: [uploadsPlugin],
+          }),
+        ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
+        await host.work();
+        await bashOutput(
+          await host.enqueue(conversation, userTurn('turn-1', 'first')),
+        );
+        await host.plugin(uploadsPlugin).write(uploadScope, {
+          data: new TextEncoder().encode('uploaded\n'),
+          mediaType: 'image/png',
+        });
+        const beforeArchive = await containerStatus(namespace);
+
+        await host.archiveSession(conversation);
+        await containerExited(namespace, t);
+
+        assert.equal(beforeArchive, 'running');
       } finally {
         await removeNamespace(namespace);
       }
@@ -1353,6 +2410,59 @@ void describe.each(storages, ({ name, open }) =>
       } finally {
         running.resolve();
         uploaded.resolve();
+        await removeNamespace(namespace);
+      }
+    });
+
+    test(`${name}: an upload while the chat's turn runs on another worker makes no admission to the tree, stores no use and arms no stop`, async (t) => {
+      const namespace = `busy-admission-${crypto.randomUUID()}`;
+      try {
+        await using resources = new AsyncDisposableStack();
+        const { storage, boss } = await open(resources);
+        const uploaded = new Latch();
+        const a = await uploadHost(resources, {
+          storage,
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 600_000,
+          commands: [{ command: 'hostname', after: uploaded.wait() }],
+        });
+        // Disposed first, so the host's dispose does not wait for the turn.
+        resources.defer(() => uploaded.open());
+        let admissions = 0;
+        const b = await uploadHost(resources, {
+          storage: new InterceptedAdmissionsStorage(storage, async () => {
+            admissions++;
+          }),
+          environment: await chatEnvironment(namespace),
+          idleTimeoutMs: 600_000,
+        });
+        await a.host.work();
+
+        const turn = await a.host.enqueue(
+          conversation,
+          userTurn('turn-1', 'first'),
+        );
+        await b.upload();
+        const afterUpload = {
+          admissions,
+          use: await storage.admit(
+            { userId: conversation.userId, treeId: conversation.chatId },
+            (scope) => scope.sandboxUses.lastUse(conversation.chatId),
+          ),
+          stops: await idleJobStates(boss),
+        };
+        uploaded.open();
+        await bashOutput(turn);
+        const { data } = await armedStop(boss, t, "the turn's stop");
+
+        assert.deepStrictEqual(
+          { afterUpload, stop: data.turnId },
+          {
+            afterUpload: { admissions: 0, use: undefined, stops: [] },
+            stop: turn.id,
+          },
+        );
+      } finally {
         await removeNamespace(namespace);
       }
     });
@@ -1891,6 +3001,102 @@ test("postgres: a chat's idle stop, delivered by a worker that never ran its tur
         stoppedByB: [{ Id: container.id, State: 'exited' }],
         second: bashSucceeded(hostname),
         container: container.id,
+      },
+    );
+  } finally {
+    await removeNamespace(namespace);
+  }
+});
+
+test("postgres: two workers that handle the stops of a chat's two earlier uploads at one time leave its container running, and it stops once the last upload has been idle for idleTimeoutMs", async (t) => {
+  const namespace = `two-stops-${crypto.randomUUID()}`;
+  try {
+    await using resources = new AsyncDisposableStack();
+    const database = resources.use(await testPostgres.database());
+    const handling: string[] = [];
+    const met = new Latch();
+    // Two worker processes on one database, each with its own pool, pg-boss,
+    // environment and held sandboxes.
+    const workerHost = async (worker: string) => {
+      const { storage, boss } = await postgresStorage(resources, database);
+      const uploadsPlugin = uploads({ directory: UPLOADS });
+      const held = new DecoratedIdleWakesStorage(
+        storage,
+        (wakes) =>
+          new MeetingWakes(wakes, async () => {
+            handling.push(worker);
+            if (handling.length === 2) met.open();
+            await untilAborted(met.wait(), t.signal);
+          }),
+      );
+      const host = resources.use(
+        await new AgentRuntime(
+          defineAgent({
+            name: 'root',
+            model: bashEachTurn(),
+            instructions: [],
+            sandbox: defineSandbox(await chatEnvironment(namespace), {
+              idleTimeoutMs: 20_000,
+            }),
+            plugins: [uploadsPlugin],
+          }),
+        ).initialize(
+          defineStack(async () => ({ storage: held, clock: globalThis })),
+        ),
+      );
+      const upload = () =>
+        host.plugin(uploadsPlugin).write(uploadScope, {
+          data: new TextEncoder().encode('uploaded\n'),
+          mediaType: 'image/png',
+        });
+      return { host, boss, upload, wakes: held.sandboxIdleWakes };
+    };
+    const a = await workerHost('a');
+    const b = await workerHost('b');
+    await a.host.work();
+    await b.host.work();
+
+    await a.upload();
+    const firstStop = await a.wakes.armed(t);
+    await b.upload();
+    const secondStop = await b.wakes.armed(t);
+    await deliveredLater(
+      a.boss,
+      new Date(firstStop.runAt.getTime() - 5_000),
+      t.signal,
+    );
+    const uploading = Date.now();
+    await a.upload();
+    const lastStop = await a.wakes.armed(t, 1);
+    await a.wakes.release(firstStop);
+    await b.wakes.release(secondStop);
+    const earlierStops = [firstStop.id, secondStop.id];
+    await waitUntil(t, "the earlier uploads' stops to be handled", async () =>
+      assert.deepStrictEqual(
+        (await a.boss.findJobs(IDLE_QUEUE)).filter(({ id }) =>
+          earlierStops.includes(id),
+        ),
+        [],
+      ),
+    );
+    const afterEarlierStops = {
+      container: await containerStatus(namespace),
+      handledBy: handling.slice(0, 2).toSorted(),
+    };
+    await a.wakes.release(lastStop);
+    await containerExited(namespace, t);
+    const stopped = Date.now();
+
+    assert.deepStrictEqual(
+      {
+        afterEarlierStops,
+        stoppedAfterLastWindow: stopped - uploading >= 20_000,
+        failedDeliveries: [...a.wakes.failed, ...b.wakes.failed],
+      },
+      {
+        afterEarlierStops: { container: 'running', handledBy: ['a', 'b'] },
+        stoppedAfterLastWindow: true,
+        failedDeliveries: [],
       },
     );
   } finally {
