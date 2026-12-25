@@ -1,4 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
+import { untilAborted } from '@zukhruf/async';
+import { test } from '@zukhruf/parameterized-test';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -11,6 +13,7 @@ import { z } from 'zod';
 
 import {
   type AgentDeclaration,
+  type AgentHost,
   AgentRuntime,
   PgBossTurnQueue,
   TurnQueue,
@@ -18,6 +21,8 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { createBashTool } from '@deepagents/sandbox';
+import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import {
   MessageDeliveryModes,
   SqliteMailboxStore,
@@ -52,9 +57,37 @@ const communicationMessageMetadataSchema = z.object({
   interAgentCommunication: z.looseObject({ content: z.string() }),
 });
 
+/** The tag of a user message the runtime writes for the model alone. */
+const contentKindMetadataSchema = z.object({
+  zukhruf: z.object({ contentKind: z.string() }),
+});
+
 const root = { chatId: 'root', userId: 'user-1' };
 const researcher = { chatId: 'researcher', userId: 'user-1' };
 const reviewer = { chatId: 'reviewer', userId: 'user-1' };
+
+/** Runs `beforeClaim` right before each write that moves a stream from queued to running, a worker's claim. */
+class ClaimObservedStreamStore extends SqliteStreamStore {
+  readonly #beforeClaim: (streamId: string) => Promise<void>;
+
+  constructor(
+    database: DatabaseSync,
+    beforeClaim: (streamId: string) => Promise<void>,
+  ) {
+    super(database);
+    this.#beforeClaim = beforeClaim;
+  }
+
+  override async updateStream(
+    ...[streamId, update]: Parameters<SqliteStreamStore['updateStream']>
+  ) {
+    const stream = await this.getStream(streamId);
+    if (stream !== undefined && update(stream)?.status === 'running') {
+      await this.#beforeClaim(streamId);
+    }
+    return super.updateStream(streamId, update);
+  }
+}
 
 async function runtimeHarness(
   model: AgentDeclaration['model'],
@@ -64,12 +97,16 @@ async function runtimeHarness(
       queue: PgBossTurnQueue,
       mailboxStore: SqliteMailboxStore,
     ) => TurnQueue;
+    streamStore?: SqliteStreamStore;
+    sandbox?: AgentDeclaration['sandbox'];
+    providerOptions?: AgentDeclaration['providerOptions'];
   },
 ) {
   const declaration: AgentDeclaration = {
     name: 'researcher',
     model,
-    sandbox: buildSandbox(),
+    sandbox: options?.sandbox ?? buildSandbox(),
+    providerOptions: options?.providerOptions,
     instructions: [],
   };
   const pglite = new PGlite();
@@ -85,7 +122,8 @@ async function runtimeHarness(
   const runtimeQueue =
     options?.turnQueue?.(turnQueue, mailboxStore) ?? turnQueue;
   const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStore =
+    options?.streamStore ?? new SqliteStreamStore(streamStoreDatabase);
   const runtimeSetup = new AgentRuntime(declaration);
   const runtimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage({
@@ -133,6 +171,25 @@ async function waitForStatus(
     { signal, interval: 20 },
   );
 }
+
+const stops = [
+  {
+    name: 'Stop',
+    run: (runtime: AgentHost, turnId: string): Promise<unknown> =>
+      runtime.observe(researcher).cancel(turnId),
+  },
+  {
+    name: 'archive',
+    run: (runtime: AgentHost): Promise<unknown> =>
+      runtime.archiveSession(researcher),
+  },
+];
+
+/** What fails in a regenerate before it samples: `open` runs before the turn records its answer's placeholder, `options` after. */
+const failures = [
+  { name: 'sandbox does not open', step: 'open' },
+  { name: 'provider options throw', step: 'options' },
+] as const;
 
 describe('zukhruf runtime mailbox delivery', () => {
   it('lets the owning conversation cancel a queued mailbox wake', async () => {
@@ -447,4 +504,307 @@ describe('zukhruf runtime mailbox delivery', () => {
         secondPrompt.indexOf('wake after active turn'),
     );
   });
+
+  it('hands queue-only mail that waits during a regenerate to the regenerated answer', async (t) => {
+    const prompts: unknown[] = [];
+    const model = new MockLanguageModelV4({
+      doStream: async ({ prompt }) => {
+        const call = prompts.push(prompt);
+        return textResult(`answer ${call}`);
+      },
+    });
+    await using h = await runtimeHarness(model);
+    await using _worker = await h.runtime.work();
+    const question = userTurn('question', 'what is new?');
+    const answered = await h.runtime.enqueue(researcher, question);
+    await drainStream(answered.stream);
+    await waitFor(
+      async () =>
+        assert.equal(await h.turnQueue.getTurnActivity(researcher), 'idle'),
+      { signal: t.signal, interval: 20 },
+    );
+    await h.runtime.deliver(
+      createInterAgentCommunication({
+        author: root,
+        recipient: researcher,
+        content: 'mail before the regenerate',
+      }),
+      MessageDeliveryModes.QueueOnly,
+    );
+
+    const regenerated = await h.runtime.enqueue(researcher, {
+      message: question.message,
+      trigger: 'regenerate-message',
+    });
+    await drainStream(regenerated.stream);
+
+    assert.equal(prompts.length, 2);
+    assert.match(
+      JSON.stringify(prompts[1]),
+      /mail before the regenerate/,
+      'the regenerated answer reads the waiting mail',
+    );
+    const history = await h.runtime.observe(researcher).engine.getMessages();
+    assert.deepStrictEqual(
+      history.flatMap(({ metadata }) => {
+        const mail = communicationMessageMetadataSchema.safeParse(metadata);
+        return mail.success ? [mail.data.interAgentCommunication.content] : [];
+      }),
+      ['mail before the regenerate'],
+      'the chain holds the mail once',
+    );
+    assert.equal(await h.mailboxStore.hasPending(researcher), false);
+  });
+
+  it('leaves the mail pending for the next wake when a mailbox turn is cancelled before its claim', async (t) => {
+    const prompts: unknown[] = [];
+    const model = new MockLanguageModelV4({
+      doStream: async ({ prompt }) => {
+        prompts.push(prompt);
+        return textResult('received');
+      },
+    });
+    using streamStoreDatabase = installed(SqliteStreamStore.declaration);
+    const cancelled: PromiseWithResolvers<unknown> = Promise.withResolvers();
+    const streamStore = new ClaimObservedStreamStore(
+      streamStoreDatabase,
+      async (streamId) => {
+        if (streamId !== wake?.streamId) return;
+        cancelled.resolve(h.runtime.observe(researcher).cancel(streamId));
+        await waitForStatus(streamStore, streamId, 'cancelled', t.signal);
+      },
+    );
+    await using h = await runtimeHarness(model, { streamStore });
+    await h.runtime.deliver(
+      createInterAgentCommunication({
+        author: root,
+        recipient: researcher,
+        content: 'mail of the cancelled wake',
+      }),
+      MessageDeliveryModes.TriggerTurn,
+    );
+    const wake = await h.turnQueue.getCurrentTurn(researcher);
+    assert.equal(wake?.kind, 'mailbox');
+
+    await using _worker = await h.runtime.work();
+    await untilAborted(cancelled.promise, t.signal);
+    await waitFor(
+      async () =>
+        assert.equal(await h.turnQueue.getTurnActivity(researcher), 'idle'),
+      { signal: t.signal, interval: 20 },
+    );
+
+    assert.equal(
+      await streamStore.getStreamStatus(wake.streamId),
+      'cancelled',
+      'the cancelled wake never ran',
+    );
+    assert.equal(
+      prompts.length,
+      1,
+      'the mail outlives the cancelled wake and starts one turn of its own',
+    );
+    assert.match(JSON.stringify(prompts[0]), /mail of the cancelled wake/);
+    assert.equal(await h.mailboxStore.hasPending(researcher), false);
+  });
+
+  it('ends a mailbox wake as empty when another worker drains its mail after the wake found it', async (t) => {
+    const prompts: unknown[] = [];
+    const model = new MockLanguageModelV4({
+      doStream: async ({ prompt }) => {
+        prompts.push(prompt);
+        return textResult('answer to nothing');
+      },
+    });
+    using streamStoreDatabase = installed(SqliteStreamStore.declaration);
+    const streamStore = new ClaimObservedStreamStore(
+      streamStoreDatabase,
+      async () => {
+        await h.mailboxStore.drain(researcher);
+      },
+    );
+    await using h = await runtimeHarness(model, { streamStore });
+    await h.runtime.deliver(
+      createInterAgentCommunication({
+        author: root,
+        recipient: researcher,
+        content: 'mail another worker takes',
+      }),
+      MessageDeliveryModes.TriggerTurn,
+    );
+    const wake = await h.turnQueue.getCurrentTurn(researcher);
+    assert.equal(wake?.kind, 'mailbox');
+
+    await using _worker = await h.runtime.work();
+    await waitFor(
+      async () =>
+        assert.equal(await h.turnQueue.getTurnActivity(researcher), 'idle'),
+      { signal: t.signal, interval: 20 },
+    );
+
+    assert.deepStrictEqual(
+      {
+        status: await streamStore.getStreamStatus(wake.streamId),
+        modelCalls: prompts.length,
+        chain: await h.runtime.observe(researcher).engine.getMessages(),
+      },
+      { status: 'completed', modelCalls: 0, chain: [] },
+    );
+  });
+
+  void test.each(stops, (stop) =>
+    test(`${stop.name} of a regenerate during its setup records the waiting mail and starts no model call`, async (t) => {
+      const prompts: unknown[] = [];
+      const model = new MockLanguageModelV4({
+        doStream: async ({ prompt }) => {
+          prompts.push(prompt);
+          return textResult('answer');
+        },
+      });
+      const environment = new VirtualSandboxEnvironment();
+      const reopening: PromiseWithResolvers<void> = Promise.withResolvers();
+      const reopened: PromiseWithResolvers<void> = Promise.withResolvers();
+      let opens = 0;
+      await using h = await runtimeHarness(model, {
+        sandbox: {
+          environment,
+          open: async (chat) => {
+            opens++;
+            if (opens === 2) {
+              reopening.resolve();
+              await reopened.promise;
+            }
+            return createBashTool({ sandbox: await environment.open(chat) });
+          },
+        },
+      });
+      await using _worker = await h.runtime.work();
+      const question = userTurn('question', 'what is new?');
+      const answered = await h.runtime.enqueue(researcher, question);
+      await drainStream(answered.stream);
+      await waitFor(
+        async () =>
+          assert.equal(await h.turnQueue.getTurnActivity(researcher), 'idle'),
+        { signal: t.signal, interval: 20 },
+      );
+      await h.runtime.deliver(
+        createInterAgentCommunication({
+          author: root,
+          recipient: researcher,
+          content: 'mail before the stopped regenerate',
+        }),
+        MessageDeliveryModes.QueueOnly,
+      );
+      await environment.delete(researcher);
+      const regenerated = await h.runtime.enqueue(researcher, {
+        message: question.message,
+        trigger: 'regenerate-message',
+      });
+      await untilAborted(reopening.promise, t.signal);
+
+      const stopping = stop.run(h.runtime, regenerated.id);
+      await waitForStatus(h.streamStore, regenerated.id, 'cancelled', t.signal);
+      reopened.resolve();
+      await untilAborted(stopping, t.signal);
+      await waitFor(
+        async () =>
+          assert.equal(await h.turnQueue.getTurnActivity(researcher), 'idle'),
+        { signal: t.signal, interval: 20 },
+      );
+
+      assert.equal(prompts.length, 1, 'no model call follows the stop');
+      const history = await h.runtime.observe(researcher).engine.getMessages();
+      assert.deepStrictEqual(
+        history.map(
+          ({ id, metadata }) =>
+            contentKindMetadataSchema.safeParse(metadata).data?.zukhruf
+              .contentKind ?? id,
+        ),
+        ['question', 'multi_agent.inter_agent_message', 'generic.turn_aborted'],
+      );
+      assert.match(
+        JSON.stringify(history[1]),
+        /mail before the stopped regenerate/,
+      );
+      assert.equal(await h.mailboxStore.hasPending(researcher), false);
+    }),
+  );
+
+  void test.each(failures, (failure) =>
+    test(`a regenerate whose ${failure.name} records the waiting mail and starts no model call`, async (t) => {
+      const prompts: unknown[] = [];
+      const model = new MockLanguageModelV4({
+        doStream: async ({ prompt }) => {
+          prompts.push(prompt);
+          return textResult('answer');
+        },
+      });
+      const environment = new VirtualSandboxEnvironment();
+      const runs = { open: 0, options: 0 };
+      const enter = (step: keyof typeof runs) => {
+        runs[step]++;
+        if (step === failure.step && runs[step] === 2) {
+          throw new Error(`${failure.name} in the regenerate`);
+        }
+      };
+      await using h = await runtimeHarness(model, {
+        sandbox: {
+          environment,
+          open: async (chat) => {
+            enter('open');
+            return createBashTool({ sandbox: await environment.open(chat) });
+          },
+        },
+        providerOptions: () => {
+          enter('options');
+          return {};
+        },
+      });
+      await using _worker = await h.runtime.work();
+      const question = userTurn('question', 'what is new?');
+      const answered = await h.runtime.enqueue(researcher, question);
+      await drainStream(answered.stream);
+      await waitFor(
+        async () =>
+          assert.equal(await h.turnQueue.getTurnActivity(researcher), 'idle'),
+        { signal: t.signal, interval: 20 },
+      );
+      await h.runtime.deliver(
+        createInterAgentCommunication({
+          author: root,
+          recipient: researcher,
+          content: 'mail before the failed regenerate',
+        }),
+        MessageDeliveryModes.QueueOnly,
+      );
+      await environment.delete(researcher);
+
+      const regenerated = await h.runtime.enqueue(researcher, {
+        message: question.message,
+        trigger: 'regenerate-message',
+      });
+      await waitForStatus(h.streamStore, regenerated.id, 'failed', t.signal);
+      await waitFor(
+        async () =>
+          assert.equal(await h.turnQueue.getTurnActivity(researcher), 'idle'),
+        { signal: t.signal, interval: 20 },
+      );
+
+      assert.equal(prompts.length, 1, 'no model call follows the failure');
+      const history = await h.runtime.observe(researcher).engine.getMessages();
+      assert.deepStrictEqual(
+        history.map(
+          ({ id, metadata }) =>
+            contentKindMetadataSchema.safeParse(metadata).data?.zukhruf
+              .contentKind ?? id,
+        ),
+        ['question', 'multi_agent.inter_agent_message'],
+      );
+      assert.match(
+        JSON.stringify(history[1]),
+        /mail before the failed regenerate/,
+      );
+      assert.equal(await h.mailboxStore.hasPending(researcher), false);
+    }),
+  );
 });

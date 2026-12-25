@@ -186,7 +186,7 @@ Mechanism:
 6. cancel = two-layer: `manager.cancel(streamId)` atomically changes only a queued/running stream;
    active same-process monitors are signalled immediately and the durable change watcher covers
    cross-process cancellation. The executor atomically claims `queued → running` before its first
-   write (before the mailbox drain of a user turn, sandbox acquisition and skill loading), as Codex
+   write (before the mailbox drain, sandbox acquisition and skill loading), as Codex
    starts a turn before it records its input (`core/src/tasks/regular.rs`), so a stream that is
    still `queued` holds nothing in the chain and nobody but an interrupt can end it. A cancellation
    that wins the claim race is an interrupt of a queued turn (see Interrupting a turn); one that
@@ -472,12 +472,13 @@ work (long-running executor process):
     → resolve chat metadata → selected declaration
     → archived tree, message turn? interrupt it as Stop would; skip
     → approval-paused head? park                   // before the claim: a parked turn stays queued
-    → mailbox turns drain all; no mail? empty wake
-    → atomically claim stream queued → running     // before any write: orders execution against cancellation
-    → user message turns drain the leading queue-only FIFO prefix
+    → mailbox turn with no pending mail? empty wake
+    → atomically claim stream queued → running     // before any write or drain: orders execution against cancellation
+    → mailbox turns drain all; submitted questions drain the leading queue-only FIFO prefix
+                                                    // a regenerate drains nothing here: its first sampling step does, or its end when it never samples
     → sandbox = sandboxes.acquire(declaration, {chatId, userId}) // per-chat: the first turn attaches or creates; later turns borrow
-    → setup throws? record what the turn keeps; rethrow      // the orphan settles it: input + placeholder; cancelled: as below; deleted session: nothing
-    → stream cancelled? record input, settle answered approvals output-error, <turn_aborted>; skip   // setup done on a cancelled stream
+    → setup throws? record what the turn keeps; rethrow      // the orphan settles it: input + placeholder (a regenerate: then its waiting mail); cancelled: as below; deleted session: nothing
+    → stream cancelled? record input (a regenerate: its waiting mail), settle answered approvals output-error, <turn_aborted>; skip   // setup done on a cancelled stream
     → engine.set(user(input), skills, assistant placeholder id=streamId); save()
     → monitor cancellation → chat({ toolsContext }) → AWAIT persist(preclaimed)
                                                     // worker holds the job for the whole turn
@@ -607,6 +608,39 @@ one exists and reserves one serialized fallback wake. If the safe boundary consu
 a no-op; otherwise the wake delivers it immediately after the active turn settles. Queue-only
 delivery to an idle target still never schedules work.
 
+A turn drains only after it has claimed its stream, so a turn that a worker holds, cancelled before
+its claim, leaves its mail pending, and its end requests the wake that delivers it. A regenerate
+drains nothing at its start, because it records no input of its own: its first sampling step drains
+the leading queue-only prefix and records it in the chain before the model reads it. The chain then
+holds the question, an empty answer segment, the mail and the new answer.
+
+A regenerate can end before that step. One rule covers it (`#recordUnsampledMail`, #10518): the worker
+that claimed the turn and ends it for good drains the prefix and records it in the chain after the
+question, so no wake follows for that mail; in every other case the mail stays pending.
+
+The turn is over for good, and the mail is recorded:
+
+- **Stopped or archived during its setup.** The mail goes before the `<turn_aborted>` marker, with no
+  answer segment.
+- **Setup fails** (the sandbox or the skills). The mail goes after the empty answer segment, and the
+  stream fails.
+- **Fails between its setup and its first step** (the element catalog, the provider options,
+  telemetry, building the model call). The same place as a failed setup.
+- **Fails between its claim and its setup** (a store write). The mail goes at the chain's head, as the
+  turn has recorded nothing yet.
+- **Stopped or archived between its setup and its first step.** The stopped turn's own first step can
+  still start, as a question's does, and then records the mail itself; otherwise the worker does.
+
+The turn runs again, or no worker that holds its claim ends it, and the mail stays pending:
+
+- **Parked behind an approval, or handed back to the queue by a stopping worker.** The turn runs
+  again, and nothing wakes the chat before it.
+- **Ends before its claim**: cancelled, found in an archived tree, or failed. The turn's end requests
+  the wake that delivers the mail.
+- **Its worker dies or loses its lease.** The orphan's end requests that wake.
+
+A deleted session's mail is deleted with it.
+
 ### Intentional differences from Codex
 
 - **The shell tool follows the AI SDK, not Codex.** Codex exposes `exec_command` (`cmd`, `workdir`,
@@ -626,11 +660,12 @@ delivery to an idle target still never schedules work.
   ID tombstone for consumed `FINAL_ANSWER` envelopes: it prevents orphan recovery from projecting
   the same terminal child result twice, but does not make ordinary mail acknowledgeable or
   redeliverable.
-- **Wake scheduling is not crash-reconciled.** Trigger-turn delivery appends first and then requests
-  a payload-free TurnQueue wake. Cross-runtime sender/end-turn races may request more than one; the
-  extra serialized wake drains nothing and completes without a model call. If scheduling fails or
-  the process dies between append and wake, the mail remains pending but worker startup does not
-  scan or manufacture a replacement wake. A later target turn or trigger can consume it.
+- **Wake scheduling is not crash-reconciled.** Delivery writes the mail and the payload-free wake it
+  needs in one admission, so neither commits without the other. The wake for mail left at a turn's
+  end is a second admission after the mailbox end-turn. If it fails or the process dies between the
+  two, the mail remains pending but worker startup does not scan or manufacture a replacement wake.
+  A later target turn or trigger can consume it. Cross-runtime sender/end-turn races may request
+  more than one wake; the extra serialized wake finds no mail and completes without a model call.
 - **Delivery activity is durable but not scheduling.** `MailboxStore` keeps one tiny active-recipient
   row with the active `streamId`, so enqueue and the matching turn-end have a cross-process ordering
   point and stale attempts cannot end successors. It has no watcher, subscription, execution job,
@@ -737,7 +772,7 @@ declarationName}` in existing chat metadata. Runtime execution also records `las
   for the target. Both return Codex's empty success text. Mailbox wakes use the same
   conversation-scoped durable turn identity as asks, so their owner can resume or cancel them.
   Cross-runtime races may enqueue duplicate empty wake receipts; serialized execution and
-  empty-drain handling make them harmless no-ops.
+  the pending-mail check make them harmless no-ops.
 - `list_agents` scans only the caller's metadata-scoped tree, optionally resolves a path prefix
   relative to the caller, and combines each chat's canonical path and persisted context with the
   TurnQueue's required `idle | queued | running` activity. Its status union and strict item shape

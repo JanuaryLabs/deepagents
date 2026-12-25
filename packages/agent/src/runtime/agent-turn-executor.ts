@@ -64,6 +64,7 @@ import type { SandboxIdleStop } from './sandbox-idle-stop.ts';
 import { recordTurnAborted } from './turn-aborted.ts';
 import type { TurnInterruption } from './turn-interruption.ts';
 import type { TurnSettlement } from './turn-settlement.ts';
+import { isUserQuestion } from './user-question.ts';
 
 type TurnPlugins = Pick<
   PluginManager,
@@ -101,6 +102,16 @@ type TurnEnd = 'settled' | 'empty-wake';
 
 interface SamplingMailboxState {
   firstRequest: boolean;
+}
+
+/** A turn its worker has claimed, and so ends itself unless the worker dies. */
+interface ClaimedTurn {
+  turn: TurnRef;
+  declaration: AgentDeclaration;
+  thread: AgentThread;
+  engine: ContextEngine;
+  signal: AbortSignal;
+  mailboxState: SamplingMailboxState;
 }
 
 /** Executes one queued turn without owning host lifecycle or agent routing. */
@@ -211,22 +222,47 @@ export class AgentTurnExecutor {
       }
     }
 
-    let communications: InterAgentCommunication[] = [];
-    if (turn.kind === 'mailbox') {
-      communications = await this.#mailbox.drain(turn);
-      // Duplicate wakes are harmless scheduling receipts once mail is gone.
-      if (communications.length === 0) return 'empty-wake';
+    // Duplicate wakes are harmless scheduling receipts once mail is gone.
+    if (turn.kind === 'mailbox' && !(await this.#mailbox.hasPending(turn))) {
+      return 'empty-wake';
     }
 
     // The claim comes before any write, as Codex starts a turn before it
     // records its input: a turn that is still queued holds nothing in the
     // chain, so an interrupt that wins the claim's CAS records it alone, and
-    // one that loses it leaves the recording to this worker.
+    // one that loses it leaves the recording to this worker. The drain comes
+    // after it, so a turn that loses the claim leaves its mail pending.
     if (!(await this.#streams.claim(turn.streamId))) {
       await this.#projectSkippedTerminalTurn(turn);
       return 'settled';
     }
-    if (turn.kind === 'message' && turn.message.role === 'user') {
+    const claimed = {
+      turn,
+      declaration,
+      thread,
+      engine,
+      signal,
+      mailboxState: { firstRequest: true },
+    } satisfies ClaimedTurn;
+    try {
+      return await this.#executeClaimed(claimed);
+    } catch (error) {
+      await this.#recordUnsampledMail(claimed);
+      throw error;
+    }
+  }
+
+  async #executeClaimed(claimed: ClaimedTurn): Promise<TurnEnd> {
+    const { turn, declaration, thread, engine, signal, mailboxState } = claimed;
+    // A regenerate records no input of its own, so its mail waits for the
+    // first sampling step, which drains it and records it in the chain; a
+    // regenerate that ends before that step records it as it ends.
+    let communications: InterAgentCommunication[] = [];
+    if (turn.kind === 'mailbox') {
+      communications = await this.#mailbox.drain(turn);
+      // A worker that lost its lease can still drain after `#executeTurn`'s check.
+      if (communications.length === 0) return 'empty-wake';
+    } else if (isUserQuestion(turn)) {
       communications = await this.#mailbox.drainLeadingQueueOnly(turn);
     }
     // Claimed = genuinely running. Parked, skipped, and empty-wake turns never
@@ -246,10 +282,10 @@ export class AgentTurnExecutor {
       declaration,
       signal,
     ).catch(async (error: unknown) => {
-      await this.#recordFailedSetup(turn, engine, communications);
+      await this.#recordFailedSetup(claimed, communications);
       throw error;
     });
-    if (await this.#endedBeforeSampling(turn, engine, communications)) {
+    if (await this.#endedBeforeSampling(claimed, communications)) {
       return 'settled';
     }
     await this.#prepareChain(
@@ -297,7 +333,6 @@ export class AgentTurnExecutor {
       engine.chat?.title === undefined
         ? await this.#firstUserText(engine)
         : undefined;
-    const mailboxState: SamplingMailboxState = { firstRequest: true };
     const agentOptions = {
       name: declaration.name,
       model: declaration.model,
@@ -413,6 +448,7 @@ export class AgentTurnExecutor {
       preclaimed: true,
       onCancelDetected: () => abort.abort(),
     });
+    await this.#recordUnsampledMail(claimed);
     // Only persist's cancel watcher aborts `abort`: an in-process cancel also
     // aborts `signal` (the queue's local abort), so `signal` cannot tell a
     // cancel from a worker shutdown.
@@ -490,14 +526,14 @@ export class AgentTurnExecutor {
    * was deleted writes nothing. Whether the turn ended.
    */
   async #endedBeforeSampling(
-    turn: TurnRef,
-    engine: ContextEngine,
+    claimed: ClaimedTurn,
     communications: InterAgentCommunication[],
   ): Promise<boolean> {
+    const { turn } = claimed;
     const status = await this.#streams.store.getStreamStatus(turn.streamId);
     if (status === 'running') return false;
     if (status === 'cancelled') {
-      await this.#recordInterrupted(turn, engine, communications);
+      await this.#recordInterrupted(claimed, communications);
     }
     await this.#projectSkippedTerminalTurn(turn);
     return true;
@@ -509,14 +545,14 @@ export class AgentTurnExecutor {
    * deleted nothing, and any other its input and the answer's placeholder.
    */
   async #recordFailedSetup(
-    turn: TurnRef,
-    engine: ContextEngine,
+    claimed: ClaimedTurn,
     communications: InterAgentCommunication[],
   ): Promise<void> {
+    const { turn, engine } = claimed;
     const status = await this.#streams.store.getStreamStatus(turn.streamId);
     if (status === undefined) return;
     if (status === 'cancelled') {
-      await this.#recordInterrupted(turn, engine, communications);
+      await this.#recordInterrupted(claimed, communications);
       return;
     }
     await this.#prepareChain(turn, engine, communications, []);
@@ -527,12 +563,43 @@ export class AgentTurnExecutor {
    * (`core/src/tasks/admission.rs`), then what `#recordAborted` records.
    */
   async #recordInterrupted(
-    turn: TurnRef,
-    engine: ContextEngine,
+    claimed: ClaimedTurn,
     communications: InterAgentCommunication[],
   ): Promise<void> {
+    const { turn, engine } = claimed;
     await this.#recordInput(turn, engine, communications, []);
+    await this.#recordUnsampledMail(claimed);
     await this.#recordAborted(turn, engine);
+  }
+
+  /**
+   * Records the waiting mail of a regenerate that is over and never sampled,
+   * as the sampling step that would have drained it never runs: left pending,
+   * the mail would wake the chat and call the model for a turn that was
+   * stopped or that failed. It goes after what the turn recorded and before
+   * an interrupted turn's marker. It cannot go before the answer's
+   * placeholder: a regenerate reuses that message, which keeps its parent.
+   */
+  async #recordUnsampledMail({
+    turn,
+    engine,
+    mailboxState,
+  }: ClaimedTurn): Promise<void> {
+    if (
+      !mailboxState.firstRequest ||
+      turn.kind !== 'message' ||
+      turn.trigger !== 'regenerate-message'
+    ) {
+      return;
+    }
+    const communications = await this.#mailbox.drainLeadingQueueOnly(turn);
+    if (communications.length === 0) return;
+    engine.set(
+      ...communications.map((communication) =>
+        user(this.#mailboxInputMessage(communication)),
+      ),
+    );
+    await engine.save({ branch: false });
   }
 
   /**

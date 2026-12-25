@@ -93,6 +93,10 @@ export class MailboxCoordinator {
     }
   }
 
+  hasPending(recipient: ConversationId): Promise<boolean> {
+    return this.#store.hasPending(recipient);
+  }
+
   drainLeadingQueueOnly(
     recipient: ConversationId,
   ): Promise<InterAgentCommunication[]> {
