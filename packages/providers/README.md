@@ -54,10 +54,10 @@ No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `Postg
 
 ## Errors
 
-| Error             | When                                                                                                                                          | What the caller does                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `ClaudeAuthError` | `code`: `not-connected`, `refresh-token-invalid`, `refresh-failed`, `invalid-token-response`, `access-token-invalid`, `models-request-failed` | sign the owner in again, or retry a failed refresh |
-| `CodexAuthError`  | `code`: `not-connected`, `refresh-token-invalid`, `refresh-failed`, `missing-account-id`, `access-token-invalid`, `models-request-failed`     | sign the owner in again, or retry a failed refresh |
+| Error             | When                                                                                                                                          | What the caller does                                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ClaudeAuthError` | `code`: `not-connected`, `refresh-token-invalid`, `refresh-failed`, `invalid-token-response`, `access-token-invalid`, `models-request-failed` | an account: sign the owner in again, or retry a failed refresh; the local login: run `claude auth login`, retry, or try again later, as the code says            |
+| `CodexAuthError`  | `code`: `not-connected`, `refresh-token-invalid`, `refresh-failed`, `missing-account-id`, `access-token-invalid`, `models-request-failed`     | an account: sign the owner in again, or retry a failed refresh; the local login: run `codex login` (or correct config.toml), or retry and then run `codex login` |
 
 ## Dependencies
 
