@@ -100,9 +100,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      # Each packages/*/.env.test defaults to a remote Docker engine
-      # (TEST_PRIMITIVES.md, "Local and remote Docker tests"); CI uses the
-      # runner's own engine.
+      # Every project's tests use the runner's own Docker engine
+      # (TEST_PRIMITIVES.md, "Local and remote Docker tests").
       DOCKER_CONTEXT: default
       DOCKER_HOST: unix:///var/run/docker.sock
       # @zukhruf/nx's machine-wide test permits fill all 4 cores with node:test

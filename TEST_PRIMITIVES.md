@@ -411,13 +411,19 @@ deliver. Jump once, or step on with `database.clock.tick(interval)`.
 
 ### Local and remote Docker tests
 
-The context, text2sql, and agent Nx test targets default to the
-`limerence-dokploy` Docker context (Hetzner). Each project's `.env.test` sets
-this value when `DOCKER_CONTEXT` is unset or empty; a nonempty environment value
-takes precedence. `@zukhruf/testing` gives `DOCKER_HOST` precedence over the
-context, as the Docker CLI does, so a run with `DOCKER_HOST` set, as on devbox
-and in CI, uses that engine. These defaults apply only to the test
-targets and leave the Docker CLI's globally selected context unchanged.
+With `DOCKER_HOST` set, as on devbox and in CI, the tests use that engine and
+ignore `DOCKER_CONTEXT`, as the Docker CLI does, so no command needs a context
+pin ([Running tests](./AGENTS.md#running-tests) in `AGENTS.md`).
+
+Without `DOCKER_HOST`, every project's Nx `test` target uses the local engine at
+`/var/run/docker.sock`, whatever the Docker CLI's current context is: Nx loads
+the `.env.test` at the workspace root, which sets `DOCKER_CONTEXT=default` when
+the variable is unset or empty. A nonempty `DOCKER_CONTEXT` takes precedence. If
+the local engine listens on another socket, set `DOCKER_HOST` to it.
+
+A run outside Nx, or with `NX_LOAD_DOT_ENV_FILES=false`, does not load the file.
+Without either variable it uses the Docker CLI's current context, which can be
+remote.
 
 ```sh
 npx nx run @deepagents/context:test
