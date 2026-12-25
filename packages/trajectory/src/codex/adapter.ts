@@ -46,11 +46,9 @@ export class CodexAdapter implements Adapter<CodexThread> {
     thread: CodexThread,
     options: ReadOptions = {},
   ): Promise<ReadResult> {
-    const diagnostics: Diagnostic[] = [];
     const root = readThread(
       await Promise.all(thread.rolloutPaths.map(rolloutFile)),
       { sessionId: thread.threadId, trajectoryId: undefined },
-      diagnostics,
     );
     const rootTrajectory = root.trajectory;
     if (!rootTrajectory) {
@@ -71,7 +69,6 @@ export class CodexAdapter implements Adapter<CodexThread> {
                   sessionId: thread.threadId,
                   trajectoryId: `agent-${subagent.threadId}`,
                 },
-                diagnostics,
               ),
             })),
           );
@@ -135,7 +132,13 @@ export class CodexAdapter implements Adapter<CodexThread> {
         ? { subagent_trajectories: embedded.map((sub) => sub.trajectory) }
         : {}),
     };
-    return { trajectory, diagnostics };
+    return {
+      trajectory,
+      diagnostics: [
+        ...root.diagnostics,
+        ...subagents.flatMap(({ read }) => read.diagnostics),
+      ],
+    };
   }
 }
 
@@ -215,7 +218,7 @@ class TokenUsage {
     this.totalTokens = counts.totalTokens;
   }
 
-  /** Codex reports OpenAI usage: `input_tokens` includes the cached and cache-write tokens, as ATIF's `prompt_tokens` does. */
+  /** `input_tokens` includes the cached tokens, as ATIF's `prompt_tokens` does. The code assumes that it includes the cache-write tokens too, which is not proven from data (ADR 0013, amended 2026-12-25). */
   metrics(responseId: string | undefined): Metrics {
     return {
       prompt_tokens: this.inputTokens,
@@ -256,6 +259,7 @@ interface ThreadFacts {
 
 interface ThreadRead extends ThreadFacts {
   trajectory: Trajectory | undefined;
+  diagnostics: Diagnostic[];
   spawnCallIds: Map<string, string>;
 }
 
@@ -263,8 +267,8 @@ interface ThreadRead extends ThreadFacts {
 function readThread(
   files: RolloutFile[],
   ids: { sessionId: string; trajectoryId: string | undefined },
-  diagnostics: Diagnostic[],
 ): ThreadRead {
+  const diagnostics: Diagnostic[] = [];
   const cutoffs = revertCutoffs(files);
   const reader = new RolloutReader();
   const { events, facts } = reader;
@@ -346,6 +350,7 @@ function readThread(
   const model = leaf.model();
   return {
     ...facts,
+    diagnostics,
     spawnCallIds: events.spawnCallIds,
     trajectory: first
       ? {

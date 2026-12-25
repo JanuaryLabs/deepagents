@@ -1,13 +1,20 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdir,
+  readFile,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
 import {
   CodexAdapter,
   CodexStore,
+  CodexThread,
   SessionReadError,
   type Trajectory,
   codexInterrupts,
@@ -1086,6 +1093,71 @@ test('a response_item message without a role is counted as unmapped_entry under 
       count: 1,
       message: '1 response_item:message lines carry nothing a step holds',
     },
+  ]);
+});
+
+test("a Codex read lists the root's diagnostics, then each subagent's in the thread's order, also when the first subagent's file loads last", async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const second = OLD;
+  const unmapped = {
+    timestamp: '2026-11-20T10:04:00.000Z',
+    type: 'world_state',
+    payload: {},
+  };
+  const rootPath = await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [...conversation(PARENT), unmapped],
+    { zst: false },
+  );
+  const firstPath = await rollout(
+    dir.path,
+    'sessions',
+    CHILD,
+    [...conversation(CHILD, { parent: PARENT }), unmapped],
+    { zst: false },
+  );
+  const secondPath = await rollout(
+    dir.path,
+    'sessions',
+    second,
+    [...conversation(second, { parent: PARENT }), unmapped],
+    { zst: false },
+  );
+  // readFile reads in chunks of at most 512 KB, so this blank line costs the first subagent 64 more reads than the second.
+  const blankLine = `${' '.repeat(32 * 1024 * 1024)}\n`;
+  await appendFile(firstPath, `${blankLine}{"type":"event_msg","pay`);
+  await appendFile(secondPath, '{"type":"event_msg","pay');
+  const thread = new CodexThread(
+    PARENT,
+    [rootPath],
+    [
+      { threadId: CHILD, rolloutPaths: [firstPath] },
+      { threadId: second, rolloutPaths: [secondPath] },
+    ],
+  );
+
+  const { diagnostics } = await new CodexAdapter().read(thread);
+
+  const unmappedEntry = {
+    code: 'unmapped_entry',
+    entryType: 'world_state',
+    count: 1,
+    message: '1 world_state lines carry nothing a step holds',
+  };
+  const partialLastLine = {
+    code: 'partial_last_line',
+    message:
+      'the last line is not yet a complete rollout line; Codex may still be writing it',
+  };
+  const lineCount = conversation(CHILD, { parent: PARENT }).length + 1;
+  assert.deepStrictEqual(diagnostics, [
+    { ...unmappedEntry, path: rootPath },
+    { ...partialLastLine, path: firstPath, line: lineCount + 2 },
+    { ...unmappedEntry, path: firstPath },
+    { ...partialLastLine, path: secondPath, line: lineCount + 1 },
+    { ...unmappedEntry, path: secondPath },
   ]);
 });
 
