@@ -464,8 +464,13 @@ void suite.each(storages, ({ name, open }) =>
       test("a deleted chat's follow-up intent is done without running", async (t) => {
         await using resources = new AsyncDisposableStack();
         const { storage, boss } = await open(resources);
+        const deleted = new Latch();
+        // The first attempt fails only once the chat is deleted, so its retry
+        // always comes after the delete.
         const plugin = availability('deleted', async (call) => {
-          if (call === 1) throw new Error('first availability attempt fails');
+          if (call !== 1) return;
+          await deleted.wait();
+          throw new Error('first availability attempt fails');
         });
         await using host = await new AgentRuntime(
           plainAgent([plugin]),
@@ -479,7 +484,16 @@ void suite.each(storages, ({ name, open }) =>
         await waitFor(() => assert.equal(plugin.calls, 1), {
           signal: t.signal,
         });
-        await host.deleteSession(conversation);
+        try {
+          await host.deleteSession(conversation);
+          // The delete leaves the intent on its queue, so a retry does come.
+          assert.equal(
+            (await boss.findJobs(settleQueue(plugin.name))).length,
+            1,
+          );
+        } finally {
+          deleted.open();
+        }
         await settled(boss, settleQueue(plugin.name), t);
 
         assert.equal(plugin.calls, 1);
@@ -491,18 +505,18 @@ void suite.each(storages, ({ name, open }) =>
         }
         await using resources = new AsyncDisposableStack();
         const { storage, boss } = await open(resources);
+        // Process warnings reach every suite of this file, so the text names the storage.
+        const chatId = `non-retryable-chat-${name}`;
         const plugin = availability('non-retryable', async () => {
-          throw new CorruptStateError(
-            'state of "non-retryable-chat" is corrupt',
-          );
+          throw new CorruptStateError(`state of "${chatId}" is corrupt`);
         });
         await using host = await new AgentRuntime(
           plainAgent([plugin]),
         ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
-        const conversation = { chatId: 'non-retryable-chat', userId: 'u1' };
+        const conversation = { chatId, userId: 'u1' };
 
         const warnings = await recordingWarnings(
-          '"non-retryable-chat" is corrupt',
+          `"${chatId}" is corrupt`,
           async (warnings) => {
             await host.work();
             await Array.fromAsync(
@@ -522,7 +536,7 @@ void suite.each(storages, ({ name, open }) =>
           {
             calls: 1,
             warnings: [
-              'Settle follow-up "non-retryable" failed and will not be retried: state of "non-retryable-chat" is corrupt',
+              `Settle follow-up "non-retryable" failed and will not be retried: state of "${chatId}" is corrupt`,
             ],
           },
         );
