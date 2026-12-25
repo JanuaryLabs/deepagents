@@ -1,8 +1,9 @@
 # Portable shared test servers — 2026-10-03
 
 Historical implementation report. The function API has since been replaced by
-instance classes. See [the class refactor report](./test-server-classes.md) and
-[Test Primitives](../TEST_PRIMITIVES.md) for the current API.
+instance classes (see [the class refactor report](./test-server-classes.md)), and
+the persistent lifetime by a shared server that ends with its last user. See
+[Test Primitives](../TEST_PRIMITIVES.md) for the current contract.
 
 The test package acquires persistent shared Docker servers itself. The
 user approved keeping servers alive until explicit cleanup. Per-call database
