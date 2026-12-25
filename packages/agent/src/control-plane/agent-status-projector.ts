@@ -1,15 +1,18 @@
-import { type UIMessage, isTextUIPart } from 'ai';
+import { type UIMessage, isTextUIPart, validateUIMessages } from 'ai';
 
 import {
+  ChatNotFoundError,
   ContextEngine,
   type ContextStore,
+  type MessageData,
   type StreamManager,
   type StreamStatus,
 } from '@deepagents/context';
-import type {
-  AgentDirectory,
-  AgentThread,
-  ConversationId,
+import {
+  type AgentDirectory,
+  type AgentThread,
+  type ConversationId,
+  projectSession,
 } from '@deepagents/sessions';
 import type { ListedAgent, ListedAgentStatus } from '@deepagents/team';
 import {
@@ -41,8 +44,31 @@ function recordedError(
     : error;
 }
 
-function messageText(message: UIMessage): string {
-  return message.parts
+/**
+ * The chat's active chain as `projectSession` groups it into turns, with the
+ * empty assistant messages that `ContextEngine.getMessages()` leaves out: one
+ * with a turn's id is all that names a mailbox wake whose answer went to a
+ * later message. Read through the store, as opening an engine creates its chat.
+ */
+export async function storedChain(
+  store: ContextStore,
+  chatId: string,
+): Promise<UIMessage[]> {
+  let chain: MessageData[];
+  try {
+    chain = await store.getMessages(chatId);
+  } catch (error) {
+    if (!(error instanceof ChatNotFoundError)) throw error;
+    return [];
+  }
+  return chain.length === 0
+    ? []
+    : validateUIMessages({ messages: chain.map(({ data }) => data) });
+}
+
+function messagesText(messages: readonly UIMessage[]): string {
+  return messages
+    .flatMap((message) => message.parts)
     .filter(isTextUIPart)
     .map((part) => part.text)
     .join('\n')
@@ -60,7 +86,7 @@ function listedStatus(
     case 'completed':
       return {
         completed:
-          head?.role === 'assistant' ? messageText(head) || null : null,
+          head?.role === 'assistant' ? messagesText([head]) || null : null,
       };
     case 'failed':
       return {
@@ -154,15 +180,15 @@ export class AgentStatusProjector {
       return { finishedAt: stream.finishedAt, status: stream.status };
     }
 
-    const message = (await this.#messages(thread)).find(
-      (candidate) =>
-        candidate.role === 'assistant' && candidate.id === turn.streamId,
-    );
-    if (stream.status === 'completed' && this.#approvals.isPaused(message)) {
+    const answer = await this.#answer(turn, thread);
+    if (
+      stream.status === 'completed' &&
+      this.#approvals.isPaused(answer.at(-1))
+    ) {
       return;
     }
-    const text = message?.role === 'assistant' ? messageText(message) : '';
-    let content = text || 'Agent completed without a text response.';
+    let content =
+      messagesText(answer) || 'Agent completed without a text response.';
     if (stream.status === 'failed') {
       content = `Agent failed: ${recordedError(stream.error, 'unknown error')}`;
     }
@@ -191,6 +217,28 @@ export class AgentStatusProjector {
       MessageDeliveryModes.QueueOnly,
     );
     return { finishedAt: stream.finishedAt, status: stream.status };
+  }
+
+  /**
+   * The turn's assistant messages in chain order. Mail or a reminder inside
+   * the turn splits its answer, and only the first message has the turn's id,
+   * so the turn is the one the session read groups.
+   */
+  async #answer(
+    turn: Pick<TurnRef, 'streamId'>,
+    thread: AgentThread,
+  ): Promise<UIMessage[]> {
+    const { messages, turns } = projectSession(thread.conversation, {
+      chain: await storedChain(this.#store, thread.conversation.chatId),
+      // Only a turn's status comes from its stream, and this reads its messages.
+      streams: new Map(),
+    });
+    const ids = new Set(
+      turns.find(({ turnId }) => turnId === turn.streamId)?.messageIds,
+    );
+    return messages.filter(
+      ({ id, role }) => role === 'assistant' && ids.has(id),
+    );
   }
 
   async #messages(thread: AgentThread): Promise<UIMessage[]> {

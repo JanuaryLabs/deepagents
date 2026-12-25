@@ -40,7 +40,10 @@ import type { Clock } from '../clock.ts';
 import { AgentControlPlane } from '../control-plane/agent-control-plane.ts';
 import type { AgentDeclarationRegistry } from '../control-plane/agent-declaration-registry.ts';
 import { AgentResidency } from '../control-plane/agent-residency.ts';
-import { AgentStatusProjector } from '../control-plane/agent-status-projector.ts';
+import {
+  AgentStatusProjector,
+  storedChain,
+} from '../control-plane/agent-status-projector.ts';
 import { MailboxCoordinator } from '../mailbox/coordinator.ts';
 import type { TurnQueue, TurnRef, TurnRequest } from '../queue/turn-queue.ts';
 import type { AdmissionScope, AgentStorage } from '../storage/agent-storage.ts';
@@ -251,6 +254,7 @@ interface AgentObservationStatus {
 export class AgentObservation {
   readonly engine: ContextEngine;
   readonly #conversation: ConversationId;
+  readonly #store: ContextStore;
   readonly #directory: AgentDirectory;
   readonly #streams: StreamManager;
   readonly #queue: TurnQueue;
@@ -272,6 +276,7 @@ export class AgentObservation {
       userId: conversation.userId,
     });
     this.#conversation = conversation;
+    this.#store = store;
     this.#directory = directory;
     this.#streams = streams;
     this.#queue = queue;
@@ -300,7 +305,7 @@ export class AgentObservation {
       this.#status.read(),
     ]);
     const [chain, streams] = await Promise.all([
-      this.engine.getMessages(),
+      storedChain(this.#store, this.#conversation.chatId),
       this.#turnStreams(),
     ]);
     return {

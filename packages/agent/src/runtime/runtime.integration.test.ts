@@ -3864,6 +3864,59 @@ describe('zukhruf runtime — conversation status', () => {
   });
 });
 
+describe('zukhruf runtime — session read', () => {
+  it('lists a mailbox wake whose model call fails before any output as a failed turn with no messages', async (t) => {
+    const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
+    await using h = await harness(scriptedModel(track));
+    await using _worker = await h.runtime.work();
+    const conversation = { chatId: 'read-failed-wake', userId: 'u1' };
+
+    await h.runtime.deliver(
+      createInterAgentCommunication({
+        author: { chatId: 'read-failed-wake-peer', userId: 'u1' },
+        recipient: conversation,
+        content: 'boom',
+      }),
+      MessageDeliveryModes.TriggerTurn,
+    );
+    await waitFor(
+      async () =>
+        assert.deepStrictEqual(
+          await h.runtime.observe(conversation).conversationStatus(),
+          { type: 'systemError' },
+        ),
+      { interval: 25, signal: t.signal },
+    );
+
+    const [turnId] = await h.streamStore.listStreamIds({ status: 'failed' });
+    assert.deepStrictEqual(await h.runtime.observe(conversation).read(), {
+      messages: [],
+      turns: [
+        {
+          turnId,
+          status: 'failed',
+          messageIds: [],
+          error: 'An error occurred.',
+        },
+      ],
+      status: { type: 'systemError' },
+    });
+  });
+
+  it('creates no chat for a conversation that has none', async () => {
+    const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
+    await using h = await harness(scriptedModel(track));
+    const conversation = { chatId: 'read-unknown', userId: 'u1' };
+
+    assert.deepStrictEqual(await h.runtime.observe(conversation).read(), {
+      messages: [],
+      turns: [],
+      status: { type: 'idle' },
+    });
+    assert.equal(await h.store.getChat(conversation.chatId), undefined);
+  });
+});
+
 describe('zukhruf runtime — cross-process conversation status', () => {
   it('rejects a status subscription with the error of a change source that fails to subscribe, and the next subscription subscribes the source again', async () => {
     const refused = new Error('change source refused');

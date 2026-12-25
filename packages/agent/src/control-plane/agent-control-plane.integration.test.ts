@@ -1,11 +1,14 @@
+import { PGlite } from '@electric-sql/pglite';
 import { Latch, untilAborted } from '@zukhruf/async';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
+import { waitFor } from '@zukhruf/testing/async';
 import { type UIMessage, isToolUIPart, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
 import {
@@ -13,6 +16,7 @@ import {
   AgentRuntime,
   type ConsumeContext,
   type ConsumeOptions,
+  PgBossTurnQueue,
   TurnQueue,
   type TurnRef,
   defineAgent,
@@ -719,6 +723,486 @@ test('a completed child queues its final answer to the parent without waking it'
   assert.equal(completion.recipient.chatId, 'root-chat');
   assert.equal(completion.content, 'research complete');
   assert.equal(completion.triggerTurn, false);
+});
+
+/** The real queue over a Postgres in this process, and the errors its pg-boss reported. */
+async function pgBossQueue(resources: AsyncDisposableStack) {
+  const pglite = resources.adopt(new PGlite(), (database) => database.close());
+  const boss = resources.adopt(
+    new PgBoss({ db: fromPglite(pglite), backend: 'pglite' }),
+    (started) => started.stop({ graceful: false }),
+  );
+  const bossErrors: unknown[] = [];
+  boss.on('error', (error) => void bossErrors.push(error));
+  await boss.start();
+  const queue = await PgBossTurnQueue.create(boss, {
+    pollingIntervalSeconds: 0.5,
+    schema: 'pgboss',
+  });
+  return { queue, bossErrors };
+}
+
+test('a child that gets mail inside its turn sends its parent the text of the whole turn, and the fallback only when the turn has no text', async (t) => {
+  const store = new InMemoryContextStore();
+  await using resources = new AsyncDisposableStack();
+  const streamStoreDatabase = resources.adopt(
+    installed(SqliteStreamStore.declaration),
+    (database) => {
+      database.close();
+    },
+  );
+  const mailboxStoreDatabase = resources.adopt(
+    installed(SqliteMailboxStore.declaration),
+    (database) => {
+      database.close();
+    },
+  );
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const { queue, bossErrors } = await pgBossQueue(resources);
+
+  const parent = { chatId: 'root-chat', userId: 'user-1' };
+  const child = { chatId: 'child-chat', userId: 'user-1' };
+  const sandbox = buildSandbox();
+  const researcher = defineAgent({
+    name: 'researcher',
+    model: new MockLanguageModelV4({
+      doStream: [
+        toolCallResponse('search', 'search-1', {}),
+        textResult('the sources agree'),
+        {
+          stream: simulateReadableStream({
+            chunks: [
+              { type: 'text-start', id: 'text-1' },
+              { type: 'text-delta', id: 'text-1', delta: 'searching again' },
+              { type: 'text-end', id: 'text-1' },
+              {
+                type: 'tool-call',
+                toolCallId: 'search-2',
+                toolName: 'search',
+                input: '{}',
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: '' },
+                usage,
+              },
+            ],
+          }),
+        },
+        textResult('the sources still agree'),
+        toolCallResponse('search', 'search-3', {}),
+        textResult(''),
+      ],
+    }),
+    sandbox,
+    instructions: [],
+    tools: {
+      search: defineTool({
+        description: 'Search the sources',
+        inputSchema: z.object({}),
+        execute: async () => {
+          await runtime.deliver(
+            createInterAgentCommunication({
+              author: parent,
+              recipient: child,
+              content: 'one more fact',
+            }),
+            MessageDeliveryModes.QueueOnly,
+          );
+          return 'searched';
+        },
+      }),
+    },
+  });
+  const runtimeSetup = new AgentRuntime(
+    defineAgent({
+      name: 'root',
+      model: textModel('root reply', []),
+      sandbox,
+      instructions: [],
+      subagents: [researcher],
+    }),
+  );
+  const stack = defineStack(async () => ({
+    storage: new ControlledAgentStorage({
+      store,
+      streams: streamsFor(new SqliteStreamStore(streamStoreDatabase)),
+      mailboxStore,
+      queue,
+    }),
+    clock: globalThis,
+  }));
+  const runtime: AgentHost = await runtimeSetup.initialize(stack);
+  await createAgentChats(store, [
+    {
+      id: parent.chatId,
+      path: '/root',
+      parentChatId: null,
+      declarationName: 'root',
+    },
+    {
+      id: child.chatId,
+      path: '/root/research',
+      parentChatId: parent.chatId,
+      declarationName: 'researcher',
+    },
+  ]);
+  await using _worker = await runtime.work();
+
+  await runtime.enqueue(child, userTurn('answers', 'Research this'));
+  await runtime.enqueue(child, userTurn('two-parts', 'Research it again'));
+  await runtime.enqueue(child, userTurn('no-text', 'Research it silently'));
+  const received: Array<{ type: string; content: string }> = [];
+  await waitFor(
+    async () => {
+      for (const { type, content } of await mailboxStore.drain(parent)) {
+        received.push({ type, content });
+      }
+      assert.equal(received.length, 3);
+    },
+    { signal: t.signal },
+  );
+
+  assert.deepStrictEqual(received, [
+    { type: 'FINAL_ANSWER', content: 'the sources agree' },
+    {
+      type: 'FINAL_ANSWER',
+      content: 'searching again\nthe sources still agree',
+    },
+    {
+      type: 'FINAL_ANSWER',
+      content: 'Agent completed without a text response.',
+    },
+  ]);
+  const chain = await runtime.observe(child).engine.getMessages();
+  assert.equal(
+    chain.filter(({ role }) => role === 'assistant').length,
+    6,
+    'the mail split each turn into two assistant messages',
+  );
+  assert.deepStrictEqual(bossErrors, []);
+});
+
+test('a child that pauses for an approval after mail split its turn sends its parent no final answer', async () => {
+  const store = new InMemoryContextStore();
+  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const queue = new ControlledTurnQueue();
+  using stores = new DisposableStack();
+  stores.defer(() => {
+    streamStoreDatabase.close();
+    mailboxStoreDatabase.close();
+  });
+
+  const parent = { chatId: 'root-chat', userId: 'user-1' };
+  const child = { chatId: 'child-chat', userId: 'user-1' };
+  const sandbox = buildSandbox();
+  const researcher = defineAgent({
+    name: 'researcher',
+    model: new MockLanguageModelV4({
+      doStream: [
+        toolCallResponse('search', 'search-1', {}),
+        toolCallResponse('publish', 'publish-1', {}),
+      ],
+    }),
+    sandbox,
+    instructions: [],
+    toolApproval: { publish: 'user-approval' },
+    tools: {
+      search: defineTool({
+        description: 'Search the sources',
+        inputSchema: z.object({}),
+        execute: async () => {
+          await runtime.deliver(
+            createInterAgentCommunication({
+              author: parent,
+              recipient: child,
+              content: 'one more fact',
+            }),
+            MessageDeliveryModes.QueueOnly,
+          );
+          return 'searched';
+        },
+      }),
+      publish: defineTool({
+        description: 'Publish the report',
+        inputSchema: z.object({}),
+        execute: async () => 'published',
+      }),
+    },
+  });
+  const runtimeSetup = new AgentRuntime(
+    defineAgent({
+      name: 'root',
+      model: textModel('root reply', []),
+      sandbox,
+      instructions: [],
+      subagents: [researcher],
+    }),
+  );
+  const stack = defineStack(async () => ({
+    storage: new ControlledAgentStorage({
+      store,
+      streams: streamsFor(new SqliteStreamStore(streamStoreDatabase)),
+      mailboxStore,
+      queue,
+    }),
+    clock: globalThis,
+  }));
+  const runtime: AgentHost = await runtimeSetup.initialize(stack);
+  await createAgentChats(store, [
+    {
+      id: parent.chatId,
+      path: '/root',
+      parentChatId: null,
+      declarationName: 'root',
+    },
+    {
+      id: child.chatId,
+      path: '/root/research',
+      parentChatId: parent.chatId,
+      declarationName: 'researcher',
+    },
+  ]);
+  await using _worker = await runtime.work();
+
+  await runtime.enqueue(child, userTurn('publishes', 'Research and publish'));
+  await queue.runNext();
+
+  const head = (await runtime.observe(child).engine.getMessages()).at(-1);
+  assert.equal(
+    head?.parts.find(isToolUIPart)?.state,
+    'approval-requested',
+    'the approval is asked for after the mail',
+  );
+  assert.deepStrictEqual(await mailboxStore.drain(parent), []);
+});
+
+/**
+ * An idle child whose sandbox opens only when `sandboxReady` does, beside a
+ * root whose first turn calls `followup_task` on it, so mail can reach the
+ * child after its wake turn took the follow-up and before its first model call.
+ */
+async function rootThatFollowsUp(
+  resources: AsyncDisposableStack,
+  queue: TurnQueue,
+  researcher: Pick<
+    Parameters<typeof defineAgent>[0],
+    'model' | 'tools' | 'toolApproval'
+  >,
+) {
+  const store = new InMemoryContextStore();
+  const streamStoreDatabase = resources.adopt(
+    installed(SqliteStreamStore.declaration),
+    (database) => {
+      database.close();
+    },
+  );
+  const mailboxStoreDatabase = resources.adopt(
+    installed(SqliteMailboxStore.declaration),
+    (database) => {
+      database.close();
+    },
+  );
+  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const root = { chatId: 'root-chat', userId: 'user-1' };
+  const child = { chatId: 'child-chat', userId: 'user-1' };
+  const sandbox = buildSandbox();
+  const sandboxOpening = new Latch();
+  const sandboxReady = new Latch();
+  const runtimeSetup = new AgentRuntime(
+    defineAgent({
+      name: 'root',
+      model: new MockLanguageModelV4({
+        doStream: [
+          toolCallResponse('followup_task', 'followup-1', {
+            target: '/root/research',
+            message: 'Check the sources',
+          }),
+          textResult('delegated'),
+        ],
+      }),
+      sandbox,
+      instructions: [],
+      subagents: [
+        defineAgent({
+          ...researcher,
+          name: 'researcher',
+          sandbox: {
+            ...sandbox,
+            open: async (chat) => {
+              sandboxOpening.open();
+              await sandboxReady.wait();
+              return sandbox.open(chat);
+            },
+          },
+          instructions: [],
+        }),
+      ],
+    }),
+  );
+  const runtime: AgentHost = await runtimeSetup.initialize(
+    defineStack(async () => ({
+      storage: new ControlledAgentStorage({
+        store,
+        streams: streamsFor(new SqliteStreamStore(streamStoreDatabase)),
+        mailboxStore,
+        queue,
+      }),
+      clock: globalThis,
+    })),
+  );
+  await createAgentChats(store, [
+    {
+      id: root.chatId,
+      path: '/root',
+      parentChatId: null,
+      declarationName: 'root',
+    },
+    {
+      id: child.chatId,
+      path: '/root/research',
+      parentChatId: root.chatId,
+      declarationName: 'researcher',
+    },
+  ]);
+  resources.use(await runtime.work());
+  resources.defer(() => {
+    sandboxReady.open();
+  });
+  return {
+    runtime,
+    store,
+    mailboxStore,
+    root,
+    child,
+    /** Sends the child mail while its follow-up turn waits for its sandbox, then lets the sandbox open. */
+    mailBeforeFirstModelCall: async () => {
+      await sandboxOpening.wait();
+      await runtime.deliver(
+        createInterAgentCommunication({
+          author: root,
+          recipient: child,
+          content: 'one more fact',
+        }),
+        MessageDeliveryModes.QueueOnly,
+      );
+      sandboxReady.open();
+    },
+  };
+}
+
+test('a child whose follow-up turn gets mail before its first model call sends its parent the real answer', async (t) => {
+  await using resources = new AsyncDisposableStack();
+  const { queue, bossErrors } = await pgBossQueue(resources);
+  const { runtime, mailboxStore, root, mailBeforeFirstModelCall } =
+    await rootThatFollowsUp(resources, queue, {
+      model: textModel('the sources agree', []),
+    });
+
+  const { stream } = await runtime.enqueue(
+    root,
+    userTurn('delegate', 'Delegate the check'),
+  );
+  await stream.pipeTo(new WritableStream(), { signal: t.signal });
+  await mailBeforeFirstModelCall();
+  const received: Array<{ type: string; content: string }> = [];
+  await waitFor(
+    async () => {
+      for (const { type, content } of await mailboxStore.drain(root)) {
+        received.push({ type, content });
+      }
+      assert.equal(received.length, 1);
+    },
+    { signal: t.signal },
+  );
+
+  assert.deepStrictEqual(received, [
+    { type: 'FINAL_ANSWER', content: 'the sources agree' },
+  ]);
+  assert.deepStrictEqual(bossErrors, []);
+});
+
+test('the session read of a child whose follow-up turn got mail before its first model call lists that turn with its answer', async (t) => {
+  await using resources = new AsyncDisposableStack();
+  const { queue, bossErrors } = await pgBossQueue(resources);
+  const { runtime, store, root, child, mailBeforeFirstModelCall } =
+    await rootThatFollowsUp(resources, queue, {
+      model: textModel('the sources agree', []),
+    });
+
+  const { stream } = await runtime.enqueue(
+    root,
+    userTurn('delegate', 'Delegate the check'),
+  );
+  await stream.pipeTo(new WritableStream(), { signal: t.signal });
+  await mailBeforeFirstModelCall();
+  await waitFor(
+    async () => {
+      assert.deepStrictEqual(
+        await runtime.observe(child).conversationStatus(),
+        { type: 'idle' },
+      );
+    },
+    { signal: t.signal },
+  );
+
+  const answer = (await runtime.observe(child).engine.getMessages()).at(-1);
+  assert.ok(answer);
+  const { lastTurnId } = threadMetadataSchema.parse(
+    (await store.getChat(child.chatId))?.metadata,
+  ).zukhruf;
+  assert.notEqual(answer.id, lastTurnId, 'the mail split the turn');
+  assert.deepStrictEqual(await runtime.observe(child).read(), {
+    messages: [
+      {
+        id: answer.id,
+        role: 'assistant',
+        metadata: answer.metadata,
+        parts: [
+          { type: 'step-start' },
+          { type: 'text', text: 'the sources agree', state: 'done' },
+        ],
+      },
+    ],
+    turns: [
+      { turnId: lastTurnId, status: 'completed', messageIds: [answer.id] },
+    ],
+    status: { type: 'idle' },
+  });
+  assert.deepStrictEqual(bossErrors, []);
+});
+
+test('a child whose follow-up turn got mail before its first model call and pauses for an approval sends its parent no final answer', async () => {
+  await using resources = new AsyncDisposableStack();
+  const queue = new ControlledTurnQueue();
+  const { runtime, mailboxStore, root, child, mailBeforeFirstModelCall } =
+    await rootThatFollowsUp(resources, queue, {
+      model: new MockLanguageModelV4({
+        doStream: [toolCallResponse('publish', 'publish-1', {})],
+      }),
+      toolApproval: { publish: 'user-approval' },
+      tools: {
+        publish: defineTool({
+          description: 'Publish the report',
+          inputSchema: z.object({}),
+          execute: async () => 'published',
+        }),
+      },
+    });
+
+  await runtime.enqueue(root, userTurn('delegate', 'Delegate the check'));
+  await queue.runNext();
+  await Promise.all([queue.runNext(), mailBeforeFirstModelCall()]);
+
+  const head = (await runtime.observe(child).engine.getMessages()).at(-1);
+  assert.equal(
+    head?.parts.find(isToolUIPart)?.state,
+    'approval-requested',
+    'the approval is asked for after the mail',
+  );
+  assert.deepStrictEqual(await mailboxStore.drain(root), []);
 });
 
 test('an approval-paused child sends one final answer only after continuation', async () => {

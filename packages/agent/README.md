@@ -331,7 +331,8 @@ synthetic reminders are left out too. `turns` is
 `interrupted` (a cancelled turn, by Stop or archive), `failed` (with the
 stream's `error`) or `inProgress`, and `messageIds` lists the turn's messages
 in `messages`, so a client draws an interrupted turn as a notice after its last
-message. A user's question that is not stored yet, queued with nothing ahead
+message. A mailbox wake that wrote nothing has an empty `messageIds`.
+A user's question that is not stored yet, queued with nothing ahead
 of it or held by a worker before it records the input, is listed from the
 queued turn as its question under an `inProgress` turn, with the id the chain
 stores it under; nothing is written to the chain at enqueue. A question queued

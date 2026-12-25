@@ -809,8 +809,11 @@ declarationName}` in existing chat metadata. Runtime execution also records `las
   (`core/src/tools/handlers/multi_agents_tests.rs`, `openai/codex` `045a11fe2`). The parent still
   sees the child `interrupted` in `list_agents`. The envelope carries `completed | failed` status
   metadata and a deterministic ID, and SQLite retains terminal-ID tombstones after FIFO consumption, so orphan
-  recovery can retry without duplicating a delivered completion. Projection reads the assistant
-  message whose id matches the terminal stream, never a newer conversation head. An approval pause is not terminal:
+  recovery can retry without duplicating a delivered completion. Projection reads the
+  assistant messages of the terminal stream's turn, grouped as the session read groups them
+  (`projectSession`), never a newer turn. Mail or a reminder inside the turn splits its answer into
+  several messages; the final answer is the text of all of them in order, and the last one tells an
+  approval pause. An approval pause is not terminal:
   projection waits for continuation, guaranteeing one final answer. A failed continuation
   overrides that pause and is projected immediately; a cancelled one projects nothing.
   This matches Codex (`openai/codex` `bdfd769`): `forward_child_completion_to_parent` builds the
