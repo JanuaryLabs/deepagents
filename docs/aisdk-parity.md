@@ -67,7 +67,7 @@ Checked on 2026-11-26 against `ai@7.0.183` ([vercel/ai@0411a13d](https://github.
 | #7733 | C29             | Done: console/file telemetry log `onStepError` (9c23513b)             |
 | #7734 | X6              | Done: OpenAI retention from `openaiModelCapabilities`, 12h (7c789fe0) |
 | #7735 | P1              | History helpers: `groupMessageExchanges`, `validateModelMessages`     |
-| #7736 | C30             | Done: probe says keep ours; the 429 retry gap is #7744                |
+| #7736 | C30             | Done: probe says keep ours; the 429 retry gap is closed (#7744)       |
 
 Already open: #4043 (C35), #5411 (the C20 copy), #3881 (retire `@deepagents/evals`, which moots V2).
 
