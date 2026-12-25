@@ -109,11 +109,11 @@ export function composerRegistrySignature(registry: ComposerRegistry) {
 }
 
 // An icon is a React element: it does not survive JSON.stringify and carries no
-// stable identity to compare, so it stays out of the signature. Nothing about
-// how a suggestion matches, inserts, or submits depends on it.
+// stable identity to compare, so it stays out of the signature (JSON.stringify
+// leaves an undefined property out). Nothing about how a suggestion matches,
+// inserts, or submits depends on it.
 function withoutIcon(item: ComposerItemEntry) {
-  const { icon, ...rest } = item;
-  return rest;
+  return { ...item, icon: undefined };
 }
 
 type RegistrySink = {

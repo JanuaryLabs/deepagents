@@ -28,10 +28,6 @@ export function startsWithTrigger(text: string, triggers: string[]) {
   return triggers.some((trigger) => text.startsWith(trigger));
 }
 
-export function triggerOf(text: string, triggers: string[]) {
-  return triggers.find((trigger) => text.startsWith(trigger));
-}
-
 export function itemToken(item: { trigger: string; value: string }) {
   return `${item.trigger}${item.value}`;
 }

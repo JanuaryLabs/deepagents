@@ -17,13 +17,19 @@ export type DictationSessionSnapshot =
 
 type Devices = { stream: MediaStream; recorder: MediaRecorder };
 
+type Finishing = Extract<DictationSessionSnapshot, { status: 'finishing' }>;
+
+/** Each phase carries the snapshot it shows, so the snapshot stays the same object while the phase does, as `useSyncExternalStore` needs. */
 type Phase =
-  | { status: 'starting' }
-  | ({ status: 'recording' } & Devices)
-  | ({ status: 'stopping'; end: DictationEnd } & Devices)
-  | { status: 'transcribing'; end: DictationEnd }
-  | { status: 'ended' }
-  | { status: 'failed'; error: DictationError };
+  | { status: 'starting'; snapshot: { status: 'starting' } }
+  | ({ status: 'recording'; snapshot: { status: 'recording' } } & Devices)
+  | ({ status: 'stopping'; snapshot: Finishing } & Devices)
+  | { status: 'transcribing'; snapshot: Finishing }
+  | { status: 'ended'; snapshot: { status: 'ended' } }
+  | {
+      status: 'failed';
+      snapshot: { status: 'failed'; error: DictationError };
+    };
 
 type FinalPhase = Extract<Phase, { status: 'ended' | 'failed' }>;
 
@@ -33,28 +39,12 @@ const deviceErrorCodes = new Map<string, DictationErrorCode>([
   ['NotReadableError', 'microphone-in-use'],
 ]);
 
-function snapshotOf(phase: Phase): DictationSessionSnapshot {
-  switch (phase.status) {
-    case 'starting':
-    case 'ended':
-      return { status: phase.status };
-    case 'recording':
-      return { status: 'recording' };
-    case 'stopping':
-    case 'transcribing':
-      return { status: 'finishing', end: phase.end };
-    case 'failed':
-      return { status: 'failed', error: phase.error };
-  }
-}
-
 /**
  * One dictation attempt, from the start to its end: the microphone, the
  * recorder, the transcription of the clip, and the one abort that drops them.
  */
 export class DictationSession {
-  #phase: Phase = { status: 'starting' };
-  #snapshot: DictationSessionSnapshot = { status: 'starting' };
+  #phase: Phase = { status: 'starting', snapshot: { status: 'starting' } };
   readonly #abort = new AbortController();
   readonly #listeners = new Set<() => void>();
   readonly #transcriptListeners = new Set<
@@ -79,7 +69,7 @@ export class DictationSession {
     };
   };
 
-  readonly getSnapshot = (): DictationSessionSnapshot => this.#snapshot;
+  readonly getSnapshot = (): DictationSessionSnapshot => this.#phase.snapshot;
 
   onTranscript(listener: (text: string, end: DictationEnd) => void) {
     this.#transcriptListeners.add(listener);
@@ -100,13 +90,17 @@ export class DictationSession {
         this.cancel();
         return;
       case 'recording':
-        this.#set({ ...phase, status: 'stopping', end });
+        this.#set({
+          ...phase,
+          status: 'stopping',
+          snapshot: { status: 'finishing', end },
+        });
         phase.recorder.stop();
         return;
       case 'stopping':
       case 'transcribing':
         if (end === 'send') {
-          this.#set({ ...phase, end });
+          this.#set({ ...phase, snapshot: { status: 'finishing', end } });
         }
         return;
       case 'ended':
@@ -116,7 +110,7 @@ export class DictationSession {
   }
 
   cancel() {
-    this.#finish({ status: 'ended' });
+    this.#finish({ status: 'ended', snapshot: { status: 'ended' } });
   }
 
   async #open() {
@@ -131,10 +125,7 @@ export class DictationSession {
       if (!code) {
         throw error;
       }
-      this.#finish({
-        status: 'failed',
-        error: new DictationError(code, { cause: error }),
-      });
+      this.#fail(new DictationError(code, { cause: error }));
       return;
     }
     const { signal } = this.#abort;
@@ -162,7 +153,7 @@ export class DictationSession {
         }
         void this.#transcribeClip(
           new Blob(chunks, { type: recorder.mimeType }),
-          phase.end,
+          phase.snapshot.end,
         );
       },
       { signal },
@@ -170,10 +161,7 @@ export class DictationSession {
     recorder.addEventListener(
       'error',
       (event) => {
-        this.#finish({
-          status: 'failed',
-          error: new DictationError('interrupted', { cause: event }),
-        });
+        this.#fail(new DictationError('interrupted', { cause: event }));
       },
       { signal },
     );
@@ -181,21 +169,26 @@ export class DictationSession {
       track.addEventListener(
         'ended',
         () => {
-          this.#finish({
-            status: 'failed',
-            error: new DictationError('interrupted'),
-          });
+          this.#fail(new DictationError('interrupted'));
         },
         { signal },
       );
     }
     recorder.start();
-    this.#set({ status: 'recording', stream, recorder });
+    this.#set({
+      status: 'recording',
+      snapshot: { status: 'recording' },
+      stream,
+      recorder,
+    });
   }
 
   async #transcribeClip(clip: Blob, end: DictationEnd) {
     this.#releaseDevices();
-    this.#set({ status: 'transcribing', end });
+    this.#set({
+      status: 'transcribing',
+      snapshot: { status: 'finishing', end },
+    });
     const { signal } = this.#abort;
     try {
       const { text } = await this.#transcribe(clip, { signal });
@@ -205,19 +198,16 @@ export class DictationSession {
         return;
       }
       for (const listener of this.#transcriptListeners) {
-        listener(text, phase.end);
+        listener(text, phase.snapshot.end);
       }
     } catch (cause) {
       if (signal.aborted) {
         return;
       }
-      this.#finish({
-        status: 'failed',
-        error: new DictationError('transcription-failed', { cause }),
-      });
+      this.#fail(new DictationError('transcription-failed', { cause }));
       return;
     }
-    this.#finish({ status: 'ended' });
+    this.#finish({ status: 'ended', snapshot: { status: 'ended' } });
   }
 
   #releaseDevices() {
@@ -233,6 +223,10 @@ export class DictationSession {
     }
   }
 
+  #fail(error: DictationError) {
+    this.#finish({ status: 'failed', snapshot: { status: 'failed', error } });
+  }
+
   #finish(next: FinalPhase) {
     const { status } = this.#phase;
     if (status === 'ended' || status === 'failed') {
@@ -245,7 +239,6 @@ export class DictationSession {
 
   #set(phase: Phase) {
     this.#phase = phase;
-    this.#snapshot = snapshotOf(phase);
     for (const listener of this.#listeners) {
       listener();
     }
