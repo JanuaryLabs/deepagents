@@ -9,6 +9,7 @@ import {
   CodexAdapter,
   CodexStore,
   SessionReadError,
+  type Trajectory,
   codexInterrupts,
   codexLoadedSkills,
   codexPrompts,
@@ -176,8 +177,10 @@ test('each tool call of a Codex step carries the time of its own line beside its
       function_name: 'read_page',
       arguments: { tab: 1 },
       extra: {
-        namespace: 'browser',
-        codex: { timestamp: '2026-11-20T10:02:05.870Z' },
+        codex: {
+          namespace: 'browser',
+          timestamp: '2026-11-20T10:02:05.870Z',
+        },
       },
     },
     {
@@ -187,6 +190,431 @@ test('each tool call of a Codex step carries the time of its own line beside its
     },
   ]);
 });
+
+test('every key CodexAdapter keeps on an extra is under extra.codex: on a trajectory, a step, a call, a result, a subagent reference and the metrics', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const at = (second: number) =>
+    `2026-11-20T10:02:${String(second).padStart(2, '0')}.000Z`;
+  const item = (second: number, payload: Record<string, unknown>) => ({
+    timestamp: at(second),
+    type: 'response_item',
+    payload,
+  });
+  const [meta, ...turn] = conversation(PARENT);
+  const aborted = {
+    type: 'turn_aborted',
+    turn_id: `turn-${PARENT}`,
+    reason: 'interrupted',
+  };
+  const path = await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      { ...meta, payload: { ...meta.payload, forked_from_id: OLD } },
+      ...turn,
+      ...spawn(CHILD),
+      item(0, { type: 'reasoning', summary: [], encrypted_content: 'gAAAA' }),
+      item(1, {
+        type: 'function_call',
+        call_id: 'call-page',
+        name: 'read_page',
+        namespace: 'browser',
+        arguments: '{}',
+      }),
+      item(2, { type: 'web_search_call', id: 'ws-1', status: 'completed' }),
+      {
+        timestamp: at(3),
+        type: 'token_usage_record',
+        payload: {
+          response_id: 'resp-1',
+          usage: {
+            input_tokens: 100,
+            cached_input_tokens: 80,
+            cache_write_input_tokens: 5,
+            output_tokens: 30,
+            reasoning_output_tokens: 7,
+            total_tokens: 130,
+          },
+        },
+      },
+      item(4, {
+        type: 'function_call_output',
+        call_id: 'call-page',
+        output: 'Exit code: 1\nno such tab',
+      }),
+      {
+        timestamp: at(5),
+        type: 'token_usage_record',
+        payload: { usage: { input_tokens: 10, output_tokens: 2 } },
+      },
+      { timestamp: at(6), type: 'compacted', payload: { message: 'so far' } },
+      item(7, {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_text', text: 'the subagent is done' }],
+        internal_chat_message_metadata_passthrough: {
+          content_item_kinds: ['multi_agent.subagent_notification'],
+        },
+      }),
+      { timestamp: at(8), type: 'event_msg', payload: aborted },
+      item(9, {
+        type: 'function_call_output',
+        call_id: 'call-of-another-thread',
+        output: 'late',
+      }),
+    ],
+    { zst: false },
+  );
+  await writeFile(path, `${await readFile(path, 'utf8')}{"type":"event_ms`);
+  const [childMeta, ...childTurn] = conversation(CHILD, { parent: PARENT });
+  await rollout(
+    dir.path,
+    'sessions',
+    CHILD,
+    [
+      {
+        ...childMeta,
+        payload: {
+          ...childMeta.payload,
+          agent_nickname: 'Euler',
+          agent_role: 'explorer',
+        },
+      },
+      ...childTurn,
+    ],
+    { zst: false },
+  );
+  const thread = (await threads(dir.path)).at(0);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  assert.deepStrictEqual(extras(trajectory), [
+    [
+      'trajectory',
+      {
+        codex: {
+          malformed_line_count: 1,
+          cwd: '/work',
+          gitBranch: null,
+          title: 'fix the failing test',
+          originator: 'codex_cli_rs',
+          source: 'cli',
+          forked_from_id: OLD,
+        },
+      },
+    ],
+    [
+      'final_metrics',
+      {
+        codex: {
+          includes_subagent_trajectories: true,
+          total_cache_creation_tokens: 5,
+          total_steps_including_subagents: 13,
+        },
+      },
+    ],
+    [
+      'step 1 system',
+      {
+        codex: { role: 'user', content_item_kinds: ['agents_md.instructions'] },
+      },
+    ],
+    [
+      'step 2 user',
+      { codex: { role: 'user', content_item_kinds: ['user.text'] } },
+    ],
+    [
+      'step 3 agent',
+      {
+        codex: {
+          message_ids: [`m-assistant-${PARENT}`],
+          phases: ['commentary'],
+        },
+      },
+    ],
+    ['call call-exec', { codex: { timestamp: '2026-11-20T10:00:05.000Z' } }],
+    [
+      'result call-exec',
+      {
+        codex: {
+          is_error: false,
+          duration_ms: 1000,
+          timestamp: '2026-11-20T10:00:06.000Z',
+        },
+      },
+    ],
+    ['step 4 agent', undefined],
+    ['call call-spawn', { codex: { timestamp: '2026-11-20T10:01:00.000Z' } }],
+    [
+      'result call-spawn',
+      {
+        codex: {
+          is_error: false,
+          duration_ms: 2000,
+          timestamp: '2026-11-20T10:01:02.000Z',
+        },
+      },
+    ],
+    [
+      'subagent reference',
+      { codex: { agent_nickname: 'Euler', agent_role: 'explorer' } },
+    ],
+    ['step 5 agent', { codex: { encrypted_reasoning: true } }],
+    [
+      'metrics',
+      {
+        codex: {
+          cache_creation_input_tokens: 5,
+          reasoning_output_tokens: 7,
+          total_tokens: 130,
+          response_id: 'resp-1',
+        },
+      },
+    ],
+    [
+      'call call-page',
+      {
+        codex: { namespace: 'browser', timestamp: '2026-11-20T10:02:01.000Z' },
+      },
+    ],
+    [
+      'call ws-1',
+      { codex: { status: 'completed', timestamp: '2026-11-20T10:02:02.000Z' } },
+    ],
+    [
+      'result call-page',
+      {
+        codex: {
+          is_error: true,
+          duration_ms: 3000,
+          timestamp: '2026-11-20T10:02:04.000Z',
+        },
+      },
+    ],
+    ['step 6 agent', { codex: { usage_only: true } }],
+    [
+      'metrics',
+      {
+        codex: {
+          cache_creation_input_tokens: 0,
+          reasoning_output_tokens: 0,
+          total_tokens: 12,
+        },
+      },
+    ],
+    ['step 7 user', { codex: { is_compact_summary: true } }],
+    [
+      'step 8 user',
+      {
+        codex: {
+          role: 'user',
+          content_item_kinds: ['multi_agent.subagent_notification'],
+          origin_kind: 'multi_agent.subagent_notification',
+        },
+      },
+    ],
+    ['step 9 system', { codex: { event_msg: aborted } }],
+    ['step 10 system', undefined],
+    [
+      'result of no call',
+      {
+        codex: {
+          is_error: false,
+          timestamp: '2026-11-20T10:02:09.000Z',
+          orphan_tool_call_id: 'call-of-another-thread',
+        },
+      },
+    ],
+    [
+      'trajectory',
+      {
+        codex: {
+          agent_id: CHILD,
+          agent_nickname: 'Euler',
+          agent_role: 'explorer',
+          agent_path: null,
+          parent_thread_id: PARENT,
+          spawn_depth: null,
+          source: 'subagent_other',
+        },
+      },
+    ],
+    ['final_metrics', { codex: { total_cache_creation_tokens: 0 } }],
+    [
+      'step 1 system',
+      {
+        codex: { role: 'user', content_item_kinds: ['agents_md.instructions'] },
+      },
+    ],
+    [
+      'step 2 user',
+      { codex: { role: 'user', content_item_kinds: ['user.text'] } },
+    ],
+    [
+      'step 3 agent',
+      {
+        codex: {
+          message_ids: [`m-assistant-${CHILD}`],
+          phases: ['commentary'],
+        },
+      },
+    ],
+    ['call call-exec', { codex: { timestamp: '2026-11-20T10:00:05.000Z' } }],
+    [
+      'result call-exec',
+      {
+        codex: {
+          is_error: false,
+          duration_ms: 1000,
+          timestamp: '2026-11-20T10:00:06.000Z',
+        },
+      },
+    ],
+  ]);
+});
+
+test('a step a revert replaced is marked reverted under extra.codex, whoever wrote it, and the steps of the new history are not', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  await rollout(dir.path, 'sessions', PARENT, conversation(PARENT), {
+    zst: false,
+  });
+  const [meta, turnContext, , prompt] = conversation(PARENT, {
+    prompt: 'fix the other test',
+  });
+  await rollout(
+    dir.path,
+    'sessions',
+    `${PARENT}_${OLD}`,
+    [
+      {
+        ...meta,
+        payload: {
+          ...meta.payload,
+          history_base: { thread_id: PARENT, end_ordinal_exclusive: 2 },
+        },
+      },
+      turnContext,
+      prompt,
+    ],
+    { zst: false },
+  );
+  const thread = (await threads(dir.path)).at(0);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  assert.deepStrictEqual(
+    trajectory.steps.map((step) => [step.source, step.extra]),
+    [
+      [
+        'system',
+        {
+          codex: {
+            role: 'user',
+            content_item_kinds: ['agents_md.instructions'],
+            reverted: true,
+          },
+        },
+      ],
+      [
+        'user',
+        {
+          codex: {
+            role: 'user',
+            content_item_kinds: ['user.text'],
+            reverted: true,
+          },
+        },
+      ],
+      [
+        'agent',
+        {
+          codex: {
+            message_ids: [`m-assistant-${PARENT}`],
+            phases: ['commentary'],
+            reverted: true,
+          },
+        },
+      ],
+      ['user', { codex: { role: 'user', content_item_kinds: ['user.text'] } }],
+    ],
+  );
+});
+
+test("a Codex thread's title is its first typed prompt, not a subagent notification or a compaction summary before it", async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const [meta, turnContext, , prompt] = conversation(PARENT);
+  await rollout(
+    dir.path,
+    'sessions',
+    PARENT,
+    [
+      meta,
+      turnContext,
+      {
+        timestamp: '2026-11-20T10:00:01.000Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'the subagent is done' }],
+          internal_chat_message_metadata_passthrough: {
+            content_item_kinds: ['multi_agent.subagent_notification'],
+          },
+        },
+      },
+      {
+        timestamp: '2026-11-20T10:00:02.000Z',
+        type: 'compacted',
+        payload: { message: 'summary of the work so far' },
+      },
+      prompt,
+    ],
+    { zst: false },
+  );
+  const thread = (await threads(dir.path)).at(0);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  assert.deepStrictEqual(trajectory.extra, {
+    codex: {
+      cwd: '/work',
+      gitBranch: null,
+      title: 'fix the failing test',
+      originator: 'codex_cli_rs',
+      source: 'cli',
+    },
+  });
+});
+
+/** Each `extra` of a trajectory and its subagents, by the place that holds it. */
+function extras(trajectory: Trajectory): [place: string, extra: unknown][] {
+  return [
+    ['trajectory', trajectory.extra],
+    ['final_metrics', trajectory.final_metrics?.extra],
+    ...trajectory.steps.flatMap((step): [string, unknown][] => [
+      [`step ${step.step_id} ${step.source}`, step.extra],
+      ...(step.source === 'agent' && step.metrics
+        ? [['metrics', step.metrics.extra] satisfies [string, unknown]]
+        : []),
+      ...(step.source === 'agent' ? (step.tool_calls ?? []) : []).map(
+        (call): [string, unknown] => [`call ${call.tool_call_id}`, call.extra],
+      ),
+      ...(step.observation?.results ?? []).flatMap(
+        (result): [string, unknown][] => [
+          [`result ${result.source_call_id ?? 'of no call'}`, result.extra],
+          ...(result.subagent_trajectory_ref ?? []).map(
+            (ref): [string, unknown] => ['subagent reference', ref.extra],
+          ),
+        ],
+      ),
+    ]),
+    ...(trajectory.subagent_trajectories ?? []).flatMap(extras),
+  ];
+}
 
 test('a rollout that names a parent thread groups under it and embeds as a linked subagent', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
@@ -692,9 +1120,11 @@ test('a tool output longer than 256 KB is kept whole, not truncated', async () =
   const result = agent?.observation?.results.at(0);
   assert.equal(result?.content, long);
   assert.deepEqual(result.extra, {
-    is_error: false,
-    duration_ms: 1000,
-    timestamp: '2026-11-20T10:00:06.000Z',
+    codex: {
+      is_error: false,
+      duration_ms: 1000,
+      timestamp: '2026-11-20T10:00:06.000Z',
+    },
   });
 });
 
@@ -736,9 +1166,11 @@ test('an output whose call is not in the thread is a system step that keeps its 
     {
       content: 'inherited',
       extra: {
-        is_error: false,
-        timestamp: '2026-11-20T10:05:00.000Z',
-        orphan_tool_call_id: 'call-of-the-parent',
+        codex: {
+          is_error: false,
+          timestamp: '2026-11-20T10:05:00.000Z',
+          orphan_tool_call_id: 'call-of-the-parent',
+        },
       },
     },
   ]);

@@ -1,3 +1,4 @@
+import type { Extra } from '../atif.ts';
 import { type Facts, toolCallFacts } from '../facts.ts';
 import { codexInterrupts, codexPrompts } from './readers.ts';
 
@@ -24,11 +25,16 @@ export const codexFacts: Facts = {
     })),
   toolCalls: (trajectory) =>
     toolCallFacts(trajectory, {
-      timestamp: ({ extra }) => stringOr(record(extra?.codex)?.timestamp),
-      isError: ({ extra }) => extra?.is_error === true,
-      resultTimestamp: ({ extra }) => stringOr(extra?.timestamp),
+      timestamp: ({ extra }) => lineTime(extra),
+      isError: ({ extra }) => record(extra?.codex)?.is_error === true,
+      resultTimestamp: ({ extra }) => lineTime(extra),
     }),
 };
+
+/** The time of the rollout line an `extra` came from; undefined when the line gives none. */
+function lineTime(extra: Extra | null | undefined): string | undefined {
+  return stringOr(record(extra?.codex)?.timestamp);
+}
 
 function stringOr(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;

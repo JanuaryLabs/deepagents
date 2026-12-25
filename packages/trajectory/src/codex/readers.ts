@@ -51,15 +51,16 @@ export interface CodexPrompt {
  * Each prompt the user typed, in the trajectory and its subagents, in step
  * order: the user steps `CodexAdapter` makes from typed messages. An injected
  * event (a subagent notification, another agent's message) carries an
- * `origin_kind` and a compaction summary is marked; neither is typed.
- * Generated and context messages are system steps.
+ * `extra.codex.origin_kind` and a compaction summary is marked; neither is
+ * typed. Generated and context messages are system steps.
  */
 export function codexPrompts(trajectory: Trajectory): CodexPrompt[] {
-  return [...walkSteps(trajectory)].flatMap(({ trajectoryId, step }) =>
-    step.source === 'user' &&
-    typeof step.message === 'string' &&
-    step.extra?.origin_kind === undefined &&
-    step.extra?.is_compact_summary !== true
+  return [...walkSteps(trajectory)].flatMap(({ trajectoryId, step }) => {
+    const codex = record(step.extra?.codex);
+    return step.source === 'user' &&
+      typeof step.message === 'string' &&
+      codex?.origin_kind === undefined &&
+      codex?.is_compact_summary !== true
       ? [
           {
             form: 'typed',
@@ -68,8 +69,8 @@ export function codexPrompts(trajectory: Trajectory): CodexPrompt[] {
             text: step.message,
           },
         ]
-      : [],
-  );
+      : [];
+  });
 }
 
 /** A skill the thread loaded, located at the system step that holds its body. */

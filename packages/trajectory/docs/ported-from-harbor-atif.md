@@ -17,5 +17,5 @@ The ATIF types are a port of Harbor's Pydantic models at `harbor-framework/harbo
 Not ported:
 
 - Two more of Harbor's validators became types: `ContentPart` is a union by `type` (its `validate_content_type`), and `Trajectory.steps` is a non-empty tuple (its `min_length=1`).
-- Harbor's other validators are not ported. Harbor's rule that `llm_call_count === 0` forbids `metrics` and `reasoning_content` needs no check, because neither adapter writes `llm_call_count`: Claude Code transcripts and Codex rollouts do not record it.
+- Harbor's other validators are not ported. Harbor's rule that `llm_call_count === 0` forbids `metrics` and `reasoning_content` needs no check, because neither adapter writes 0: the Codex adapter writes 1 on each agent step that is not copied context, and the Claude Code adapter writes no `llm_call_count`.
 - JSON validation of foreign input ("later").

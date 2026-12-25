@@ -9,6 +9,7 @@ import type {
 import {
   ATIF_SCHEMA_VERSION,
   type AgentStep,
+  type Extra,
   type FinalMetrics,
   type Metrics,
   type ObservationResult,
@@ -80,11 +81,7 @@ export class CodexAdapter implements Adapter<CodexThread> {
             {
               threadId,
               read,
-              trajectory: subagentTrajectory(
-                threadId,
-                read.trajectory,
-                read.meta,
-              ),
+              trajectory: subagentTrajectory(threadId, read.trajectory, read),
             },
           ]
         : [],
@@ -111,24 +108,28 @@ export class CodexAdapter implements Adapter<CodexThread> {
         total_cached_tokens: sum(totals, 'cached'),
         total_steps: rootTrajectory.steps.length,
         extra: {
-          includes_subagent_trajectories: true,
-          total_cache_creation_tokens: sum(totals, 'cacheCreation'),
-          total_steps_including_subagents: all.reduce(
-            (count, each) => count + each.steps.length,
-            0,
-          ),
+          codex: {
+            includes_subagent_trajectories: true,
+            total_cache_creation_tokens: sum(totals, 'cacheCreation'),
+            total_steps_including_subagents: all.reduce(
+              (count, each) => count + each.steps.length,
+              0,
+            ),
+          },
         },
       },
       extra: {
-        ...rootTrajectory.extra,
-        cwd: root.cwd ?? null,
-        gitBranch: root.gitBranches.at(-1) ?? null,
-        title: titleFromPrompt(firstPrompt(rootTrajectory.steps)),
-        originator: meta?.originator ?? null,
-        source: meta?.source ?? null,
-        ...(meta?.forkedFromId !== undefined && meta.forkedFromId !== ''
-          ? { forked_from_id: meta.forkedFromId }
-          : {}),
+        codex: {
+          ...malformedLines(root),
+          cwd: root.cwd ?? null,
+          gitBranch: root.gitBranches.at(-1) ?? null,
+          title: titleFromPrompt(firstPrompt(rootTrajectory.steps)),
+          originator: meta?.originator ?? null,
+          source: meta?.source ?? null,
+          ...(meta?.forkedFromId !== undefined && meta.forkedFromId !== ''
+            ? { forked_from_id: meta.forkedFromId }
+            : {}),
+        },
       },
       ...(embedded.length > 0
         ? { subagent_trajectories: embedded.map((sub) => sub.trajectory) }
@@ -183,7 +184,7 @@ type Item =
       phase: string | undefined;
     }
   | { kind: 'reasoning'; summary: string; content: string; encrypted: boolean }
-  | { kind: 'tool-call'; call: ToolCall }
+  | { kind: 'tool-call'; call: ToolCall; codex: Entry }
   | { kind: 'tool-output'; callId: string; content: string }
   | { kind: 'usage'; usage: TokenUsage; responseId: string | undefined };
 
@@ -221,12 +222,14 @@ class TokenUsage {
       completion_tokens: this.outputTokens,
       cached_tokens: this.cachedInputTokens,
       extra: {
-        cache_creation_input_tokens: this.cacheWriteInputTokens,
-        reasoning_output_tokens: this.reasoningOutputTokens,
-        total_tokens: this.totalTokens,
-        ...(responseId !== undefined && responseId !== ''
-          ? { response_id: responseId }
-          : {}),
+        codex: {
+          cache_creation_input_tokens: this.cacheWriteInputTokens,
+          reasoning_output_tokens: this.reasoningOutputTokens,
+          total_tokens: this.totalTokens,
+          ...(responseId !== undefined && responseId !== ''
+            ? { response_id: responseId }
+            : {}),
+        },
       },
     };
   }
@@ -360,10 +363,6 @@ function readThread(
           },
           steps: [first, ...steps.slice(1)],
           final_metrics: leaf.metrics(),
-          extra:
-            facts.malformed > 0
-              ? { malformed_line_count: facts.malformed }
-              : {},
         }
       : undefined,
   };
@@ -513,12 +512,12 @@ function responseItems(
     case 'function_call':
       return toolCall(item, plain(item.call_id), {
         arguments: parseArguments(item.arguments),
-        extra: definedOnly({ namespace: text(item.namespace) }),
+        codex: definedOnly({ namespace: text(item.namespace) }),
       });
     case 'custom_tool_call':
       return toolCall(item, plain(item.call_id), {
         arguments: { input: plain(item.input) ?? '' },
-        extra: definedOnly({ namespace: text(item.namespace) }),
+        codex: definedOnly({ namespace: text(item.namespace) }),
       });
     case 'local_shell_call':
       return toolCall(item, plain(item.call_id) ?? plain(item.id), {
@@ -534,7 +533,7 @@ function responseItems(
       return toolCall(item, plain(item.id) ?? syntheticId(), {
         name: 'web_search',
         arguments: record(item.action) ?? {},
-        extra: definedOnly({ status: text(item.status) }),
+        codex: definedOnly({ status: text(item.status) }),
       });
     case 'image_generation_call': {
       const callId = plain(item.id) ?? syntheticId();
@@ -811,7 +810,7 @@ function contentToText(content: unknown): string {
 function toolCall(
   item: Entry,
   callId: string | undefined,
-  call: { name?: string; arguments: Entry; extra?: Entry },
+  call: { name?: string; arguments: Entry; codex?: Entry },
 ): Item[] {
   const name = call.name ?? text(item.name);
   if (callId === undefined || callId === '' || name === undefined) return [];
@@ -822,10 +821,8 @@ function toolCall(
         tool_call_id: callId,
         function_name: name,
         arguments: call.arguments,
-        ...(call.extra && Object.keys(call.extra).length > 0
-          ? { extra: call.extra }
-          : {}),
       },
+      codex: call.codex ?? {},
     },
   ];
 }
@@ -884,7 +881,7 @@ function revertCutoffs(files: RolloutFile[]): Map<string, number> {
 
 interface Accumulator {
   step: AgentStep;
-  extra: Entry;
+  codex: Entry;
   texts: string[];
   reasoning: string[];
   encryptedReasoning: boolean;
@@ -942,13 +939,11 @@ function addItem(builder: Builder, item: Positioned): void {
       return;
     case 'turn-aborted':
       closeStep(builder);
-      builder.steps.push(
-        systemStep(item, '', { codex: { event_msg: item.event } }),
-      );
+      builder.steps.push(systemStep(item, '', { event_msg: item.event }));
       return;
     case 'injected':
       if (item.closes) closeStep(builder);
-      builder.steps.push(systemStep(item, item.text, { codex: item.codex }));
+      builder.steps.push(systemStep(item, item.text, item.codex));
       return;
     case 'user':
     case 'compaction':
@@ -1000,7 +995,7 @@ function openStep(builder: Builder, position: Position): Accumulator {
   };
   builder.open = {
     step,
-    extra: position.reverted ? { reverted: true } : {},
+    codex: position.reverted ? { reverted: true } : {},
     texts: [],
     reasoning: [],
     encryptedReasoning: false,
@@ -1028,17 +1023,15 @@ function addModelOutput(
       accumulator.encryptedReasoning ||= item.encrypted;
       return;
     case 'tool-call':
-      accumulator.toolCalls.push(
-        item.timestamp === undefined
-          ? item.call
-          : {
-              ...item.call,
-              extra: {
-                ...item.call.extra,
-                codex: { timestamp: item.timestamp },
-              },
-            },
-      );
+      accumulator.toolCalls.push({
+        ...item.call,
+        ...codexExtra({
+          ...item.codex,
+          ...(item.timestamp === undefined
+            ? {}
+            : { timestamp: item.timestamp }),
+        }),
+      });
       return;
   }
 }
@@ -1057,8 +1050,8 @@ function closeStep(builder: Builder): void {
     accumulator.texts.length === 0 &&
     accumulator.reasoning.length === 0 &&
     accumulator.toolCalls.length === 0;
-  const extra: Entry = {
-    ...accumulator.extra,
+  const codex: Entry = {
+    ...accumulator.codex,
     ...(accumulator.messageIds.length > 0
       ? { message_ids: accumulator.messageIds }
       : {}),
@@ -1066,13 +1059,15 @@ function closeStep(builder: Builder): void {
     ...(accumulator.encryptedReasoning ? { encrypted_reasoning: true } : {}),
     ...(usageOnly ? { usage_only: true } : {}),
   };
-  if (Object.keys(extra).length > 0) step.extra = extra;
+  const { extra } = codexExtra(codex);
+  if (extra) step.extra = extra;
 }
 
 function userStep(
   item: Extract<Positioned, { kind: 'user' | 'compaction' }>,
 ): Step {
-  const extra: Entry = {
+  const codex: Entry = {
+    ...(item.kind === 'user' ? item.codex : {}),
     ...(item.kind === 'user' &&
     item.originKind !== undefined &&
     item.originKind !== ''
@@ -1080,7 +1075,6 @@ function userStep(
       : {}),
     ...(item.kind === 'compaction' ? { is_compact_summary: true } : {}),
     ...(item.reverted ? { reverted: true } : {}),
-    ...(item.kind === 'user' && item.codex ? { codex: item.codex } : {}),
   };
   return {
     step_id: 0,
@@ -1090,15 +1084,11 @@ function userStep(
     source: 'user',
     message: item.kind === 'user' ? item.text : item.summary,
     ...(item.copied ? { is_copied_context: true } : {}),
-    ...(Object.keys(extra).length > 0 ? { extra } : {}),
+    ...codexExtra(codex),
   };
 }
 
-function systemStep(position: Position, message: string, extra: Entry): Step {
-  const all: Entry = {
-    ...(position.reverted ? { reverted: true } : {}),
-    ...extra,
-  };
+function systemStep(position: Position, message: string, codex: Entry): Step {
   return {
     step_id: 0,
     ...(position.timestamp !== undefined && position.timestamp !== ''
@@ -1107,8 +1097,20 @@ function systemStep(position: Position, message: string, extra: Entry): Step {
     source: 'system',
     message,
     ...(position.copied ? { is_copied_context: true } : {}),
-    ...(Object.keys(all).length > 0 ? { extra: all } : {}),
+    ...codexExtra({
+      ...codex,
+      ...(position.reverted ? { reverted: true } : {}),
+    }),
   };
+}
+
+/** What only Codex records, under its own key of an ATIF `extra` (ADR 0013); no `extra` when there is nothing. */
+function codexExtra(codex: Entry): { extra?: Extra } {
+  return Object.keys(codex).length > 0 ? { extra: { codex } } : {};
+}
+
+function malformedLines({ malformed }: ThreadFacts): Entry {
+  return malformed > 0 ? { malformed_line_count: malformed } : {};
 }
 
 /**
@@ -1125,7 +1127,7 @@ function attachToolOutput(
   const durationMs =
     builder.events.durationMsByCallId.get(item.callId) ??
     elapsedMs(builder.callTimestamps.get(item.callId), item.timestamp);
-  const extra: Entry = {
+  const codex: Entry = {
     is_error:
       builder.events.failedCallIds.has(item.callId) ||
       outputLooksFailed(item.content),
@@ -1140,7 +1142,7 @@ function attachToolOutput(
     step.observation.results.push({
       source_call_id: item.callId,
       content: item.content,
-      extra,
+      extra: { codex },
     });
     if (builder.open?.step === step) builder.open.sawToolOutput = true;
     return;
@@ -1151,7 +1153,7 @@ function attachToolOutput(
       results: [
         {
           content: item.content,
-          extra: { ...extra, orphan_tool_call_id: item.callId },
+          extra: { codex: { ...codex, orphan_tool_call_id: item.callId } },
         },
       ],
     },
@@ -1208,7 +1210,9 @@ function sumTokens(steps: readonly Step[]): Tokens {
     totals.prompt += step.metrics.prompt_tokens ?? 0;
     totals.completion += step.metrics.completion_tokens ?? 0;
     totals.cached += step.metrics.cached_tokens ?? 0;
-    const creation = step.metrics.extra?.cache_creation_input_tokens;
+    const creation = record(
+      step.metrics.extra?.codex,
+    )?.cache_creation_input_tokens;
     totals.cacheCreation += typeof creation === 'number' ? creation : 0;
   }
   return totals;
@@ -1250,7 +1254,7 @@ class LeafSteps {
       total_completion_tokens: totals.completion,
       total_cached_tokens: totals.cached,
       total_steps: this.#steps.length,
-      extra: { total_cache_creation_tokens: totals.cacheCreation },
+      extra: { codex: { total_cache_creation_tokens: totals.cacheCreation } },
     };
   }
 }
@@ -1258,19 +1262,22 @@ class LeafSteps {
 function subagentTrajectory(
   threadId: string,
   trajectory: Trajectory,
-  meta: SessionMeta | undefined,
+  facts: ThreadFacts,
 ): Trajectory {
+  const { meta } = facts;
   return {
     ...trajectory,
     extra: {
-      ...trajectory.extra,
-      agent_id: threadId,
-      agent_nickname: meta?.agentNickname ?? null,
-      agent_role: meta?.agentRole ?? null,
-      agent_path: meta?.agentPath ?? null,
-      parent_thread_id: meta?.parentThreadId ?? null,
-      spawn_depth: meta?.spawnDepth ?? null,
-      source: meta?.source ?? null,
+      codex: {
+        ...malformedLines(facts),
+        agent_id: threadId,
+        agent_nickname: meta?.agentNickname ?? null,
+        agent_role: meta?.agentRole ?? null,
+        agent_path: meta?.agentPath ?? null,
+        parent_thread_id: meta?.parentThreadId ?? null,
+        spawn_depth: meta?.spawnDepth ?? null,
+        source: meta?.source ?? null,
+      },
     },
   };
 }
@@ -1314,8 +1321,10 @@ function linkSubagents(
         trajectory_id: trajectory.trajectory_id,
         session_id: sessionId,
         extra: {
-          agent_nickname: read.meta?.agentNickname ?? null,
-          agent_role: read.meta?.agentRole ?? null,
+          codex: {
+            agent_nickname: read.meta?.agentNickname ?? null,
+            agent_role: read.meta?.agentRole ?? null,
+          },
         },
       },
     ];
@@ -1324,13 +1333,15 @@ function linkSubagents(
 
 /** The first typed prompt that is not inherited history and not a compaction summary. */
 function firstPrompt(steps: readonly Step[]): string | undefined {
-  const step = steps.find(
-    (candidate) =>
+  const step = steps.find((candidate) => {
+    const codex = record(candidate.extra?.codex);
+    return (
       candidate.source === 'user' &&
       !candidate.is_copied_context &&
-      candidate.extra?.origin_kind === undefined &&
-      candidate.extra?.is_compact_summary !== true,
-  );
+      codex?.origin_kind === undefined &&
+      codex?.is_compact_summary !== true
+    );
+  });
   return typeof step?.message === 'string' ? step.message : undefined;
 }
 

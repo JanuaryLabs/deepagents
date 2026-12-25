@@ -386,9 +386,11 @@ class Usage {
       completion_tokens: this.#output,
       cached_tokens: this.#cacheRead,
       extra: {
-        input_tokens: this.#input,
-        cache_creation_input_tokens: this.#cacheCreation,
-        cache_read_input_tokens: this.#cacheRead,
+        claude_code: {
+          input_tokens: this.#input,
+          cache_creation_input_tokens: this.#cacheCreation,
+          cache_read_input_tokens: this.#cacheRead,
+        },
       },
     };
   }

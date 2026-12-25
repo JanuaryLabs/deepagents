@@ -21,6 +21,7 @@ The current readers depend on three of these signals: the reminders dedupe reads
 - **Session-level entries:** `derived-from`, titles and `pr-link` go to `Trajectory.extra.claude_code`.
 - **Skipped but counted:** bookkeeping becomes an `unmapped_entry` diagnostic counted by type, and an `isSidechain` row in a main transcript becomes a `sidechain_entry` diagnostic.
 - **Join keys:** each step keeps `uuid`, `parent_uuid`, `timestamp`, `cwd`, `entrypoint` and `prompt_id` in `extra.claude_code`. The entries of one message merge into one step with the keys of the first, so each tool call keeps its own entry's `timestamp` in its `extra.claude_code` (#7533, 2026-12-25).
+- **Token counts:** a step's `metrics` keep Claude Code's own three input counts in `metrics.extra.claude_code`: `input_tokens` (without cached tokens), `cache_creation_input_tokens` and `cache_read_input_tokens`; ATIF's `prompt_tokens` is their sum. They lay flat on `metrics.extra` before (#10681, 2026-12-25).
 
 ## Ruled on review
 

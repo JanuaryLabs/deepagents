@@ -418,9 +418,11 @@ test('assistant entries of one message become one agent step with its text, reas
     completion_tokens: 50,
     cached_tokens: 4000,
     extra: {
-      input_tokens: 2,
-      cache_creation_input_tokens: 300,
-      cache_read_input_tokens: 4000,
+      claude_code: {
+        input_tokens: 2,
+        cache_creation_input_tokens: 300,
+        cache_read_input_tokens: 4000,
+      },
     },
   });
   const claudeCode = agent.extra?.claude_code;
@@ -428,6 +430,178 @@ test('assistant entries of one message become one agent step with its text, reas
   assert.equal(claudeCode.message_id, 'msg-1');
   assert.equal(claudeCode.request_id, 'req-msg-1');
   assert.equal(claudeCode.stop_reason, 'tool_use');
+});
+
+test('every key ClaudeCodeAdapter keeps on an extra is under extra.claude_code: on the trajectory, each kind of step, a call, a result and the metrics', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const path = join(dir.path, '7f1c2a90-0000-4000-8000-000000000028.jsonl');
+  const decision = { decision: 'reject', source: 'user_reject' };
+  const attachment = { type: 'hook_success', hookName: 'Stop', content: '' };
+  const row = systemRow({ subtype: 'turn_duration', durationMs: 206042 });
+  await writeFile(
+    path,
+    [
+      typed('clean the repo'),
+      typed('Base directory for this skill: /skills/x', {
+        uuid: 'u-skill',
+        isMeta: true,
+        origin: undefined,
+        sourceToolUseID: 'toolu-skill',
+      }),
+      assistant('msg-1', {
+        type: 'tool_use',
+        id: 'toolu-1',
+        name: 'Bash',
+        input: { command: 'git clean -fd' },
+      }),
+      {
+        ...toolResult('toolu-1', 'The user rejected the call.'),
+        toolDenialKind: 'user-rejected',
+        permissionDecision: decision,
+      },
+      queued('only list the files', { kind: 'human' }),
+      attached(attachment),
+      row,
+      { type: 'ai-title', aiTitle: 'Clean the repo' },
+    ]
+      .map((entry) => JSON.stringify(entry))
+      .join('\n') + '\n',
+  );
+
+  const { trajectory } = await new ClaudeCodeAdapter().read(
+    new ClaudeCodeSession(path),
+  );
+
+  const place = { cwd: '/work', entrypoint: 'cli' };
+  assert.deepStrictEqual(
+    {
+      trajectory: trajectory.extra,
+      agent: trajectory.agent.extra,
+      final_metrics: trajectory.final_metrics?.extra,
+      steps: trajectory.steps.map((step) => [step.source, step.extra]),
+      metrics: trajectory.steps.flatMap((step) =>
+        step.source === 'agent' ? [step.metrics?.extra] : [],
+      ),
+      calls: trajectory.steps.flatMap((step) =>
+        step.source === 'agent'
+          ? (step.tool_calls ?? []).map((call) => call.extra)
+          : [],
+      ),
+      results: trajectory.steps.flatMap((step) =>
+        (step.observation?.results ?? []).map((result) => result.extra),
+      ),
+    },
+    {
+      trajectory: { claude_code: { ai_title: 'Clean the repo' } },
+      agent: undefined,
+      final_metrics: undefined,
+      steps: [
+        [
+          'user',
+          {
+            claude_code: {
+              ...place,
+              uuid: 'u-typed-1',
+              parent_uuid: null,
+              timestamp: '2026-11-27T10:00:00.000Z',
+              prompt_id: 'p-1',
+              origin: 'human',
+            },
+          },
+        ],
+        [
+          'system',
+          {
+            claude_code: {
+              ...place,
+              uuid: 'u-skill',
+              parent_uuid: null,
+              timestamp: '2026-11-27T10:00:00.000Z',
+              prompt_id: 'p-1',
+              is_meta: true,
+              source_tool_use_id: 'toolu-skill',
+            },
+          },
+        ],
+        [
+          'agent',
+          {
+            claude_code: {
+              ...place,
+              uuid: 'u-a-1',
+              parent_uuid: 'u-typed-1',
+              timestamp: '2026-11-27T10:00:01.000Z',
+              message_id: 'msg-1',
+              request_id: 'req-msg-1',
+              stop_reason: 'tool_use',
+            },
+          },
+        ],
+        [
+          'user',
+          {
+            claude_code: {
+              ...place,
+              uuid: 'u-queued-1',
+              parent_uuid: 'u-typed-1',
+              timestamp: '2026-11-27T10:00:05.000Z',
+              origin: 'human',
+              queued: true,
+            },
+          },
+        ],
+        [
+          'system',
+          {
+            claude_code: {
+              ...place,
+              uuid: 'u-attachment-1',
+              parent_uuid: 'u-typed-1',
+              timestamp: '2026-11-27T10:00:03.000Z',
+              attachment,
+            },
+          },
+        ],
+        [
+          'system',
+          {
+            claude_code: {
+              ...place,
+              uuid: 'u-system-1',
+              parent_uuid: 'u-typed-1',
+              timestamp: '2026-11-27T10:00:04.000Z',
+              system: row,
+            },
+          },
+        ],
+      ],
+      metrics: [
+        {
+          claude_code: {
+            input_tokens: 2,
+            cache_creation_input_tokens: 300,
+            cache_read_input_tokens: 4000,
+          },
+        },
+      ],
+      calls: [{ claude_code: { timestamp: '2026-11-27T10:00:01.000Z' } }],
+      results: [
+        {
+          claude_code: {
+            ...place,
+            uuid: 'u-result-toolu-1',
+            parent_uuid: 'u-a-1',
+            timestamp: '2026-11-27T10:00:02.000Z',
+            prompt_id: 'p-1',
+            is_error: false,
+            tool_use_result: { stdout: 'The user rejected the call.' },
+            tool_denial_kind: 'user-rejected',
+            permission_decision: decision,
+          },
+        },
+      ],
+    },
+  );
 });
 
 test('a tool result lands on the step that made the call, with toolUseResult in its extra', async () => {
