@@ -19,7 +19,7 @@ describe('Postgres.start readiness contract', () => {
     });
     await client.connect();
     try {
-      const { rows } = await client.query('SELECT 1 AS ok');
+      const { rows } = await client.query<{ ok: number }>('SELECT 1 AS ok');
       assert.strictEqual(rows[0].ok, 1);
     } finally {
       await client.end();

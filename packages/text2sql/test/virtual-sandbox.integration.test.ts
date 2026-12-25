@@ -146,7 +146,7 @@ describe('createSqlCommand + createVirtualSandbox', () => {
     assert.match(result.stdout, /rows: 2\n/);
 
     const stored = await sandbox.readTextFile({ path: outPath });
-    const rows = JSON.parse(stored!);
+    const rows: unknown = JSON.parse(stored ?? 'null');
     assert.deepEqual(rows, [
       { id: 1, name: 'Alice' },
       { id: 2, name: 'Bob' },

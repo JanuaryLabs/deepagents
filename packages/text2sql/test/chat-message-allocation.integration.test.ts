@@ -34,8 +34,8 @@ import {
   tables,
 } from '@deepagents/text2sql/sqlite';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
-import { usage } from './helpers/usage.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
+import { usage } from '../src/testing/usage.fixture.ts';
 
 const sandbox = await buildSandbox();
 
@@ -125,7 +125,7 @@ describe('Text2Sql client message allocation', () => {
           return createUIMessageStream({
             execute: async ({ writer }) => {
               const head = await engine.headMessage();
-              if (!head || head.name !== 'assistant') {
+              if (head?.name !== 'assistant') {
                 throw new Error(
                   'expected head to be an assistant message — call engine.continue() before chat()',
                 );
@@ -163,7 +163,7 @@ describe('Text2Sql client message allocation', () => {
         promise: finished,
         resolve: resolveFinished,
         reject: rejectFinished,
-      } = Promise.withResolvers<void>();
+      }: PromiseWithResolvers<void> = Promise.withResolvers();
 
       const chatClient = new Chat<UIMessage>({
         transport,

@@ -69,7 +69,7 @@ describe('isValidAdapterName: rejects invalid names', () => {
 
 describe('validateAdapterNames: throws on first invalid name', () => {
   it('passes silently for an all-valid iterable', () => {
-    assert.doesNotThrow(() => validateAdapterNames(['a', 'b_2', '_c']));
+    validateAdapterNames(['a', 'b_2', '_c']);
   });
 
   it('throws naming the bad key and the pattern', () => {
@@ -84,12 +84,12 @@ describe('validateAdapterNames: throws on first invalid name', () => {
   });
 
   it('accepts any iterable (Set, generator)', () => {
-    assert.doesNotThrow(() => validateAdapterNames(new Set(['a', 'b', 'c'])));
+    validateAdapterNames(new Set(['a', 'b', 'c']));
     function* gen() {
       yield 'gen_a';
       yield 'gen_b';
     }
-    assert.doesNotThrow(() => validateAdapterNames(gen()));
+    validateAdapterNames(gen());
   });
 
   it('rejects the reserved "database" name (the schema label tag)', () => {

@@ -32,7 +32,12 @@ const sqlite = new TestSqlite();
 
 const PKG_ROOT = path.resolve(import.meta.dirname, '..');
 const BIN = path.join(PKG_ROOT, 'dist', 'bin', 'sql.js');
-const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'cli-adapters.ts');
+const FIXTURE = path.join(
+  PKG_ROOT,
+  'src',
+  'testing',
+  'cli-adapters.fixture.ts',
+);
 
 interface SpawnResult {
   stdout: string;
@@ -90,10 +95,10 @@ async function runBin(args: string[], opts: RunOpts): Promise<SpawnResult> {
     });
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (d) => {
+    child.stdout.on('data', (d: Buffer) => {
       stdout += d.toString();
     });
-    child.stderr.on('data', (d) => {
+    child.stderr.on('data', (d: Buffer) => {
       stderr += d.toString();
     });
     child.on('error', reject);
@@ -109,7 +114,7 @@ function mkfifo(p: string): void {
   const result = spawnSync('mkfifo', [p]);
   if (result.status !== 0) {
     throw new Error(
-      `mkfifo ${p} failed: ${result.stderr?.toString() ?? 'unknown'}`,
+      `mkfifo ${p} failed: ${result.error?.message ?? result.stderr.toString()}`,
     );
   }
 }
@@ -177,7 +182,11 @@ function readJsonFile(file: string): unknown {
 function readFragments(file: string): ContextFragment[] {
   const fragments = readJsonFile(file);
   assert.ok(
-    Array.isArray(fragments) && fragments.every(isFragment),
+    Array.isArray(fragments),
+    `expected an array of context fragments in ${file}`,
+  );
+  assert.ok(
+    fragments.every(isFragment),
     `expected context fragments in ${file}`,
   );
   return fragments;
@@ -232,9 +241,7 @@ describe('sql binary', () => {
 
     const files = readdirSync(sqlDir);
     assert.equal(files.length, 1);
-    const content = JSON.parse(
-      readFileSync(path.join(sqlDir, files[0]), 'utf-8'),
-    );
+    const content = readJsonFile(path.join(sqlDir, files[0]));
     assert.deepStrictEqual(content, [
       { id: 1, name: 'Alice' },
       { id: 2, name: 'Bob' },
@@ -433,17 +440,17 @@ describe('sql binary', () => {
     assert.equal(main.exitCode, 0, main.stderr);
     assert.equal(analytics.exitCode, 0, analytics.stderr);
 
-    const mainPath = main.stdout.match(/results stored in (\S+)/)?.[1];
-    const analyticsPath = analytics.stdout.match(
-      /results stored in (\S+)/,
-    )?.[1];
-    assert.ok(mainPath, `expected main result path, got ${main.stdout}`);
+    const mainMatch = main.stdout.match(/results stored in (\S+)/);
+    const analyticsMatch = analytics.stdout.match(/results stored in (\S+)/);
+    assert.ok(mainMatch, `expected main result path, got ${main.stdout}`);
     assert.ok(
-      analyticsPath,
+      analyticsMatch,
       `expected analytics result path, got ${analytics.stdout}`,
     );
-    assert.deepStrictEqual(readJsonFile(mainPath), [{ source: 'main', c: 2 }]);
-    assert.deepStrictEqual(readJsonFile(analyticsPath), [
+    assert.deepStrictEqual(readJsonFile(mainMatch[1]), [
+      { source: 'main', c: 2 },
+    ]);
+    assert.deepStrictEqual(readJsonFile(analyticsMatch[1]), [
       { source: 'analytics', c: 3 },
     ]);
   });
@@ -472,7 +479,7 @@ describe('sql binary', () => {
     assert.equal(result.exitCode, 0, result.stderr);
     const match = result.stdout.match(/results stored in (\S+)/);
     assert.ok(match, `expected result path, got ${result.stdout}`);
-    const content = JSON.parse(readFileSync(match[1], 'utf-8'));
+    const content = readJsonFile(match[1]);
     assert.deepStrictEqual(content, [{ sql: 'SELECT 1 formatted' }]);
   });
 
@@ -825,11 +832,11 @@ describe('sql binary', () => {
 
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (d) => {
+    child.stdout.on('data', (d: Buffer) => {
       stdout += d.toString();
     });
     const sawWarning = new Promise<'warned'>((resolve) => {
-      child.stderr.on('data', (d) => {
+      child.stderr.on('data', (d: Buffer) => {
         stderr += d.toString();
         if (stderr.includes('waiting for reader on FIFO')) resolve('warned');
       });
@@ -843,20 +850,20 @@ describe('sql binary', () => {
       sawWarning,
       closed.then(() => 'exited' as const),
     ]);
-    if (first === 'exited') {
-      // Microsoft Defender's real-time scan on macOS opens every new file in
-      // the temp directory, a FIFO included, about 50 ms after it is made: the
-      // bin then sees a reader, writes its events to the scanner, and exits.
-      if (fifoHasReader(fifoPath)) {
-        t.skip(
-          `a process outside the test holds ${fifoPath} open for reading, so a FIFO without a reader cannot be had here`,
-        );
-        return;
-      }
-      assert.fail(
-        `sql index exited without the FIFO warning although ${fifoPath} has no reader; stderr: ${stderr}`,
+    // Microsoft Defender's real-time scan on macOS opens every new file in
+    // the temp directory, a FIFO included, about 50 ms after it is made: the
+    // bin then sees a reader, writes its events to the scanner, and exits.
+    if (first === 'exited' && fifoHasReader(fifoPath)) {
+      t.skip(
+        `a process outside the test holds ${fifoPath} open for reading, so a FIFO without a reader cannot be had here`,
       );
+      return;
     }
+    assert.equal(
+      first,
+      'warned',
+      `sql index exited without the FIFO warning although ${fifoPath} has no reader; stderr: ${stderr}`,
+    );
     const readerData = streamText(
       createReadStream(fifoPath, { encoding: 'utf-8' }),
     );

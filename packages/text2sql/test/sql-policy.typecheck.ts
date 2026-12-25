@@ -20,7 +20,7 @@ import {
 } from '@deepagents/text2sql/sqlserver';
 import * as sqlserver from '@deepagents/text2sql/sqlserver';
 
-function verifySqlPolicyContract(
+export function verifySqlPolicyContract(
   relationsOnly: FactSource<Relations>,
   principal: SqlServerPrincipal,
 ) {
@@ -96,9 +96,7 @@ function verifySqlPolicyContract(
     [new NoRemoteOperators()],
   );
   // @ts-expect-error A plan compiles as a principal, so it needs the principal's name.
-  new SqlServerPlan({ session: principal.session });
+  new SqlServerPlan({ session: () => principal.session() });
   // @ts-expect-error A plan policy needs a principal.
   sqlserver.planPolicy();
 }
-
-void verifySqlPolicyContract;

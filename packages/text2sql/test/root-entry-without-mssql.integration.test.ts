@@ -2,9 +2,6 @@ import { notInstalled } from '@zukhruf/testing/preload';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { describe, it } from 'node:test';
-import { promisify } from 'node:util';
-
-const run = promisify(execFile);
 
 // Copy of packages/context/test/root-entry-without-mssql.integration.test.ts
 // (strike 2 of the Rule of Three, #8919): only the entries differ. Mirror
@@ -13,8 +10,13 @@ const run = promisify(execFile);
 // mssql is an optional peer of @zukhruf/sql. Each test imports one specifier
 // in a child process where `mssql` and its subpaths fail to resolve as on a
 // host that never installed it (`notInstalled` of @zukhruf/testing/preload).
-function importWithoutMssql(specifier: string, signal: AbortSignal) {
-  return run(
+function importWithoutMssql(
+  specifier: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const { promise, resolve, reject }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
+  execFile(
     process.execPath,
     [
       '--import',
@@ -24,7 +26,12 @@ function importWithoutMssql(specifier: string, signal: AbortSignal) {
       `await import('${specifier}');`,
     ],
     { cwd: import.meta.dirname, signal },
+    (error, _stdout, stderr) => {
+      if (error) reject(Object.assign(error, { stderr }));
+      else resolve();
+    },
   );
+  return promise;
 }
 
 describe('@deepagents/text2sql on a host without mssql', () => {

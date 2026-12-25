@@ -32,7 +32,7 @@ import {
 } from '@deepagents/text2sql';
 import { Sqlite, info, tables } from '@deepagents/text2sql/sqlite';
 
-import { usage } from './helpers/usage.ts';
+import { usage } from '../src/testing/usage.fixture.ts';
 
 function sqlCommand() {
   const db = open(':memory:');
@@ -121,8 +121,9 @@ async function runToolOutputs(chatId: string, commands: string[]) {
   await drain(await chat(chatAgent));
 
   const branch = await store.getActiveBranch(chatId);
-  assert.ok(branch?.headMessageId);
-  const chain = await store.getMessageChain(branch.headMessageId);
+  const headMessageId = branch?.headMessageId ?? '';
+  assert.notStrictEqual(headMessageId, '');
+  const chain = await store.getMessageChain(headMessageId);
   const assistantMessages = await validateUIMessages({
     messages: chain
       .filter((entry) => entry.name === 'assistant')
@@ -134,7 +135,7 @@ async function runToolOutputs(chatId: string, commands: string[]) {
     .filter((part) => part.state === 'output-available')
     .map((part) => {
       assert.ok(
-        typeof part.output === 'object' && part.output !== null,
+        part.output instanceof Object,
         'stored tool output is an object',
       );
       return part.output;
@@ -161,7 +162,9 @@ describe('sqlValidateReminder over a real agent loop', () => {
     const { model, outputs } = await runToolOutputs('unvalidated', [QUERY]);
     const [runOutput] = outputs;
     assert.ok('exitCode' in runOutput, 'stored output stays raw');
-    const reminders = reminderTextsIn(model.doStreamCalls.at(-1)!.prompt);
+    const lastCall = model.doStreamCalls.at(-1);
+    assert.ok(lastCall);
+    const reminders = reminderTextsIn(lastCall.prompt);
     assert.strictEqual(reminders.length, 1);
     assert.match(reminders[0], /sql validate/);
   });
@@ -180,9 +183,8 @@ describe('sqlValidateReminder over a real agent loop', () => {
       !('systemReminder' in runOutput),
       'run after a matching validate must not be nudged',
     );
-    assert.deepStrictEqual(
-      reminderTextsIn(model.doStreamCalls.at(-1)!.prompt),
-      [],
-    );
+    const lastCall = model.doStreamCalls.at(-1);
+    assert.ok(lastCall);
+    assert.deepStrictEqual(reminderTextsIn(lastCall.prompt), []);
   });
 });

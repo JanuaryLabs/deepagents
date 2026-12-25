@@ -44,8 +44,8 @@ import {
   tables,
 } from '@deepagents/text2sql/sqlite';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
-import { usage } from './helpers/usage.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
+import { usage } from '../src/testing/usage.fixture.ts';
 
 const sandbox = await buildSandbox();
 
@@ -74,11 +74,11 @@ class TestAdapter extends Adapter {
     return Promise.resolve(this.#introspect(ctx));
   }
 
-  executeImpl(): any[] {
+  executeImpl(): unknown[] {
     return [];
   }
 
-  validateImpl(): void {}
+  validateImpl(): undefined {}
 
   protected queryRows(): unknown[] {
     return [];
@@ -187,12 +187,12 @@ function chatStream(args: {
   engine: ContextEngine;
   adapters: Record<string, Adapter>;
   cache?: IndexCache;
-  model: any;
+  model: MockLanguageModelV4;
 }) {
   return createUIMessageStream({
     execute: async ({ writer }) => {
       const head = await args.engine.headMessage();
-      if (!head || head.name !== 'assistant') {
+      if (head?.name !== 'assistant') {
         throw new Error(
           'expected head to be an assistant message — call engine.continue() before chat()',
         );
@@ -290,12 +290,8 @@ describe('Text2Sql index progress events', () => {
         (chunk) => chunk.type === 'start',
       );
       const firstProgressChunk = chunks.findIndex(isProgressChunk);
-      const firstAssistantChunk = chunks.findIndex(
-        (chunk) =>
-          typeof chunk === 'object' &&
-          chunk !== null &&
-          'type' in chunk &&
-          ['text-start', 'text-delta'].includes(String(chunk.type)),
+      const firstAssistantChunk = chunks.findIndex((chunk) =>
+        ['text-start', 'text-delta'].includes(chunk.type),
       );
       const lastProgressChunk = chunks.findLastIndex(isProgressChunk);
 
@@ -328,10 +324,12 @@ describe('Text2Sql index progress events', () => {
       const indexEnd = events.find((e) => e.type === 'index:end');
       assert.ok(indexStart);
       assert.ok(indexEnd);
-      assert.ok(typeof indexStart.timestampMs === 'number');
-      assert.ok(typeof indexEnd.timestampMs === 'number');
+      assert.strictEqual(typeof indexStart.timestampMs, 'number');
+      assert.strictEqual(typeof indexEnd.timestampMs, 'number');
+      const startedAt = indexStart.timestampMs ?? Number.NaN;
+      const endedAt = indexEnd.timestampMs ?? Number.NaN;
       assert.ok(
-        indexEnd.timestampMs >= indexStart.timestampMs,
+        endedAt >= startedAt,
         'clients should be able to derive non-negative duration from event timestamps',
       );
     } finally {
@@ -418,28 +416,37 @@ describe('Text2Sql index progress events', () => {
         ),
         'tables phase should report individual tables',
       );
-      for (const phase of [
+      const phases = [
         'constraints',
         'indexes',
         'row_counts',
         'column_stats',
         'column_values',
-      ] as const) {
-        assert.ok(
-          events.some((e) => e.type === 'phase:progress' && e.phase === phase),
-          `${phase} should report progress`,
-        );
-      }
+      ] as const;
+      assert.deepStrictEqual(
+        phases.filter(
+          (phase) =>
+            !events.some(
+              (e) => e.type === 'phase:progress' && e.phase === phase,
+            ),
+        ),
+        [],
+        'each of these phases should report progress',
+      );
     } finally {
       db.close();
     }
   });
 
   it('emits terminal index errors after in-flight adapter progress settles', async () => {
-    const { promise: slowStarted, resolve: markSlowStarted } =
-      Promise.withResolvers<void>();
-    const { promise: slowReleased, resolve: releaseSlow } =
-      Promise.withResolvers<void>();
+    const {
+      promise: slowStarted,
+      resolve: markSlowStarted,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
+    const {
+      promise: slowReleased,
+      resolve: releaseSlow,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     const failing = new TestAdapter(async () => {
       await slowStarted;
@@ -499,12 +506,8 @@ describe('Text2Sql index progress events', () => {
       'no progress should be emitted after index:error',
     );
     assert.ok(
-      !chunks.some(
-        (chunk) =>
-          typeof chunk === 'object' &&
-          chunk !== null &&
-          'type' in chunk &&
-          ['text-start', 'text-delta'].includes(String(chunk.type)),
+      !chunks.some((chunk) =>
+        ['text-start', 'text-delta'].includes(chunk.type),
       ),
       'assistant stream should not start after indexing fails',
     );

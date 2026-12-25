@@ -29,7 +29,7 @@ import {
 } from '@deepagents/text2sql';
 import { Sqlite } from '@deepagents/text2sql/sqlite';
 
-import { buildSandbox } from './helpers/build-sandbox.ts';
+import { buildSandbox } from '../src/testing/build-sandbox.fixture.ts';
 
 const sqlite = new TestSqlite();
 
@@ -130,9 +130,14 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('test-chat');
-    assert.ok(branch?.headMessageId, 'branch should have a head message');
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(
+      headMessageId,
+      '',
+      'branch should have a head message',
+    );
 
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const chain = await store.getMessageChain(headMessageId);
     const persisted = chain.find((m) => m.name === 'user');
     assert.ok(persisted, 'user message should be persisted');
 
@@ -161,19 +166,17 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('test-chat');
-    assert.ok(branch?.headMessageId);
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId, '');
 
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const chain = await store.getMessageChain(headMessageId);
     const assistantMsg = chain.find((m) => m.name === 'assistant');
     assert.ok(assistantMsg, 'assistant message should be persisted');
 
     const [data] = await validateUIMessages({
       messages: [assistantMsg.data],
     });
-    assert.ok(
-      data.parts && data.parts.length > 0,
-      'assistant message should have parts',
-    );
+    assert.ok(data.parts.length > 0, 'assistant message should have parts');
   });
 
   it('does not create extra branches during streaming (branch: false)', async () => {
@@ -225,7 +228,11 @@ describe('Text2Sql user-constructed chat', () => {
 
     const persistedChat = await store.getChat('test-chat');
     assert.ok(persistedChat, 'chat should exist');
-    assert.ok(persistedChat.metadata?.usage, 'chat metadata should have usage');
+    assert.notStrictEqual(
+      persistedChat.metadata?.usage,
+      undefined,
+      'chat metadata should have usage',
+    );
 
     const usage = z
       .object({
@@ -233,7 +240,7 @@ describe('Text2Sql user-constructed chat', () => {
         outputTokens: z.number(),
         totalTokens: z.number(),
       })
-      .parse(persistedChat.metadata.usage);
+      .parse(persistedChat.metadata?.usage);
     assert.ok(usage.inputTokens > 0, 'inputTokens should be > 0');
     assert.ok(usage.outputTokens > 0, 'outputTokens should be > 0');
     assert.ok(usage.totalTokens > 0, 'totalTokens should be > 0');
@@ -259,8 +266,9 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream1);
 
     const branch1 = await store.getActiveBranch('test-chat');
-    assert.ok(branch1?.headMessageId);
-    const chain1 = await store.getMessageChain(branch1.headMessageId);
+    const headMessageId1 = branch1?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId1, '');
+    const chain1 = await store.getMessageChain(headMessageId1);
     const savedAssistant = chain1.find((m) => m.name === 'assistant');
     assert.ok(
       savedAssistant,
@@ -282,8 +290,9 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream2);
 
     const branch2 = await store.getActiveBranch('test-chat');
-    assert.ok(branch2?.headMessageId);
-    const chain2 = await store.getMessageChain(branch2.headMessageId);
+    const headMessageId2 = branch2?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId2, '');
+    const chain2 = await store.getMessageChain(headMessageId2);
 
     assert.strictEqual(
       chain2.length,
@@ -319,8 +328,9 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream1);
 
     const branch1 = await store.getActiveBranch('test-chat');
-    assert.ok(branch1?.headMessageId);
-    const chain1 = await store.getMessageChain(branch1.headMessageId);
+    const headMessageId1 = branch1?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId1, '');
+    const chain1 = await store.getMessageChain(headMessageId1);
     assert.strictEqual(chain1.length, 2, 'first turn: user + assistant');
 
     const msg2 = userMessage('Show me the first 10');
@@ -331,8 +341,9 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream2);
 
     const branch2 = await store.getActiveBranch('test-chat');
-    assert.ok(branch2?.headMessageId);
-    const chain2 = await store.getMessageChain(branch2.headMessageId);
+    const headMessageId2 = branch2?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId2, '');
+    const chain2 = await store.getMessageChain(headMessageId2);
     assert.strictEqual(
       chain2.length,
       4,
@@ -401,8 +412,9 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream1);
 
     const branch1 = await store.getActiveBranch('test-chat');
-    assert.ok(branch1?.headMessageId);
-    const chain1 = await store.getMessageChain(branch1.headMessageId);
+    const headMessageId1 = branch1?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId1, '');
+    const chain1 = await store.getMessageChain(headMessageId1);
     const assistant1 = chain1.find((m) => m.name === 'assistant');
     assert.ok(assistant1);
 
@@ -418,8 +430,9 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream2);
 
     const branch2 = await store.getActiveBranch('test-chat');
-    assert.ok(branch2?.headMessageId);
-    const chain2 = await store.getMessageChain(branch2.headMessageId);
+    const headMessageId2 = branch2?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId2, '');
+    const chain2 = await store.getMessageChain(headMessageId2);
     assert.strictEqual(
       chain2.length,
       2,
@@ -441,8 +454,9 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream3);
 
     const branch3 = await store.getActiveBranch('test-chat');
-    assert.ok(branch3?.headMessageId);
-    const chain3 = await store.getMessageChain(branch3.headMessageId);
+    const headMessageId3 = branch3?.headMessageId ?? '';
+    assert.notStrictEqual(headMessageId3, '');
+    const chain3 = await store.getMessageChain(headMessageId3);
     assert.strictEqual(
       chain3.length,
       2,
@@ -544,9 +558,14 @@ describe('Text2Sql user-constructed chat', () => {
     await drain(stream);
 
     const branch = await store.getActiveBranch('test-chat');
-    assert.ok(branch?.headMessageId, 'branch should have a head message');
+    const headMessageId = branch?.headMessageId ?? '';
+    assert.notStrictEqual(
+      headMessageId,
+      '',
+      'branch should have a head message',
+    );
 
-    const chain = await store.getMessageChain(branch.headMessageId);
+    const chain = await store.getMessageChain(headMessageId);
     const persisted = chain.find((m) => m.name === 'user');
     assert.ok(persisted, 'user message should be persisted');
 
@@ -562,12 +581,11 @@ describe('Text2Sql user-constructed chat', () => {
       'text should contain the reminder content',
     );
 
-    const metadata = data.metadata;
-    assert.ok(metadata, 'message should have metadata');
+    const metadata: unknown = data.metadata;
+    assert.ok(metadata instanceof Object, 'message should have metadata');
+    assert.ok('reminders' in metadata, 'metadata should have reminders');
     assert.ok(
-      typeof metadata === 'object' &&
-        'reminders' in metadata &&
-        Array.isArray(metadata.reminders),
+      Array.isArray(metadata.reminders),
       'metadata should have reminders array',
     );
     assert.strictEqual(

@@ -9,6 +9,7 @@
   "include": [
     "src/**/*.test.ts",
     "src/**/*.spec.ts",
+    "src/**/*.fixture.ts",
     "src/tests/**/*.ts",
     "test/**/*.ts",
     "../../global.d.ts"

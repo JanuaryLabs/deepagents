@@ -40,8 +40,9 @@ describe('index() database name label', () => {
     assert.doesNotMatch(out, /<database>\s*<database>/);
     const labelIdx = out.indexOf('<database>analytics</database>');
     const tableIdx = out.indexOf('<table>');
+    assert.ok(labelIdx >= 0, 'label should be rendered');
     assert.ok(
-      labelIdx >= 0 && tableIdx > labelIdx,
+      tableIdx > labelIdx,
       'label should precede the schema it describes',
     );
   });

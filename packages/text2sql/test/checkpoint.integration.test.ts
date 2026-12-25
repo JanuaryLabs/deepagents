@@ -26,7 +26,10 @@ describe('Checkpoint — concurrent saves', () => {
 
     // Writes that run at the same time finish out of order only some of the
     // time, so the run repeats, each time on a new file.
-    for (let run = 0; run < 5; run += 1) {
+    const runs = 5;
+    const recomputedByRun: number[][] = [];
+    const outputsByRun: string[][] = [];
+    for (let run = 0; run < runs; run += 1) {
       const file = path.join(directory.path, `checkpoint-${run}.json`);
       const first = await Checkpoint.load({ path: file, clock: globalThis });
       const point = first.point('step', codec);
@@ -53,9 +56,19 @@ describe('Checkpoint — concurrent saves', () => {
         ),
       );
 
-      assert.deepStrictEqual(recomputed, [], `run ${run}`);
-      assert.deepStrictEqual(outputs, inputs.map(outputOf), `run ${run}`);
+      recomputedByRun.push(recomputed);
+      outputsByRun.push(outputs);
     }
+
+    const stored = inputs.map(outputOf);
+    assert.deepStrictEqual(
+      recomputedByRun,
+      Array.from({ length: runs }, () => []),
+    );
+    assert.deepStrictEqual(
+      outputsByRun,
+      Array.from({ length: runs }, () => stored),
+    );
   });
 });
 
