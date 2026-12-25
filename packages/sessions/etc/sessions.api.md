@@ -577,6 +577,15 @@ export class SessionTitles implements AsyncDisposable {
 }
 
 // @public
+export class SessionTitleWarning extends Error {
+    constructor(failure: unknown, chatId: string);
+    // (undocumented)
+    readonly code = "DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED";
+    // (undocumented)
+    readonly detail: string;
+}
+
+// @public
 export interface SessionTurn {
     readonly error?: string;
     // (undocumented)

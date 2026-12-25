@@ -1,10 +1,10 @@
-import type {
+import {
   ConversationArchivedError,
   ConversationNotArchivedError,
 } from './conversation-archived-error.ts';
-import type { ConversationNotFoundError } from './conversation-not-found-error.ts';
-import type { EmptySessionTitleError } from './empty-session-title-error.ts';
-import type { TurnNotFoundError } from './turn-not-found-error.ts';
+import { ConversationNotFoundError } from './conversation-not-found-error.ts';
+import { EmptySessionTitleError } from './empty-session-title-error.ts';
+import { TurnNotFoundError } from './turn-not-found-error.ts';
 
 export interface SessionErrorResponse {
   readonly status: 400 | 404 | 409;
@@ -17,16 +17,13 @@ export interface SessionErrorResponse {
 /**
  * The response a session route answers for one of this package's errors, or
  * `undefined` for any other error. A bundle can carry its own copy of an error
- * class, so `instanceof` fails across bundles; the class's literal `name` is
- * what survives, and it is what this matches.
+ * class; the brand of the class makes `instanceof` recognize an error of any copy.
  */
 export function sessionErrorResponse(
   error: unknown,
   sessionId: string | undefined,
 ): SessionErrorResponse | undefined {
-  if (
-    isNamedError<ConversationNotFoundError>(error, 'ConversationNotFoundError')
-  )
+  if (error instanceof ConversationNotFoundError)
     return {
       status: 404,
       body: {
@@ -37,7 +34,7 @@ export function sessionErrorResponse(
         error: 'Session not found',
       },
     };
-  if (isNamedError<TurnNotFoundError>(error, 'TurnNotFoundError')) {
+  if (error instanceof TurnNotFoundError) {
     const place = sessionId === undefined ? '' : ` in session ${sessionId}`;
     return {
       status: 404,
@@ -50,9 +47,7 @@ export function sessionErrorResponse(
       },
     };
   }
-  if (
-    isNamedError<ConversationArchivedError>(error, 'ConversationArchivedError')
-  )
+  if (error instanceof ConversationArchivedError)
     return {
       status: 409,
       body: {
@@ -63,12 +58,7 @@ export function sessionErrorResponse(
         error: 'Session is archived',
       },
     };
-  if (
-    isNamedError<ConversationNotArchivedError>(
-      error,
-      'ConversationNotArchivedError',
-    )
-  )
+  if (error instanceof ConversationNotArchivedError)
     return {
       status: 409,
       body: {
@@ -79,7 +69,7 @@ export function sessionErrorResponse(
         error: 'Session is not archived',
       },
     };
-  if (isNamedError<EmptySessionTitleError>(error, 'EmptySessionTitleError'))
+  if (error instanceof EmptySessionTitleError)
     return {
       status: 400,
       body: {
@@ -91,12 +81,4 @@ export function sessionErrorResponse(
       },
     };
   return undefined;
-}
-
-/** Copy of @deepagents/agent `src/is-named-error.ts`, which sessions cannot import; mirror a fix in both. */
-function isNamedError<NamedError extends Error>(
-  error: unknown,
-  name: NamedError['name'],
-): error is NamedError {
-  return Error.isError(error) && error.name === name;
 }

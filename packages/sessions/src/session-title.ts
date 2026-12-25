@@ -22,7 +22,7 @@ const TITLE_INSTRUCTIONS =
 const titleSchema = z.object({ title: z.string() });
 
 /** A session's title call failed or answered an empty title, so it stays untitled until its next turn. */
-class SessionTitleWarning extends Error {
+export class SessionTitleWarning extends Error {
   readonly code = 'DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED';
   readonly detail: string;
 

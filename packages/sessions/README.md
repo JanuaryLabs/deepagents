@@ -80,7 +80,7 @@ One import, `@deepagents/sessions`. No subpath: `pg` is a type-only import of th
 | Errors              | `ConversationNotFoundError`, `assertConversationOwner`, `ConversationArchivedError`, `ConversationNotArchivedError`, `EmptySessionTitleError`, `TurnNotFoundError`                                                                                 | all but `assertConversationOwner`                                                   |
 | Tombstones          | `DeletedConversationStore`, `DeletedConversations`, `PostgresDeletedConversationStore`, `PostgresDeletedConversationStoreOptions`, `SqliteDeletedConversationStore`                                                                                | `DeletedConversationStore`, `DeletedConversations`                                  |
 | Session read        | `SessionRead`, `SessionTurn`, `SessionTurnStatus`, `SessionSource`, `projectSession`                                                                                                                                                               | the first three, as types                                                           |
-| Preview and title   | `sessionPreview`, `sessionText`, `SessionTitles`, `SessionTitleRequest`                                                                                                                                                                            | none                                                                                |
+| Preview and title   | `sessionPreview`, `sessionText`, `SessionTitles`, `SessionTitleRequest`, `SessionTitleWarning`                                                                                                                                                     | none                                                                                |
 | Message kinds       | `ModelOnlyContentKind`, `contentKindMetadata`, `isModelOnlyMessage`, `AttachedUpload`, `attachedUploads`                                                                                                                                           | none                                                                                |
 | Status contract     | `ConversationActiveFlag`, `ConversationStatus`, `ConversationStatusChange`, `ConversationDeleted`, `ConversationArchived`, `ConversationUnarchived`, `ConversationTitled`, `ConversationStatusEvent`                                               | all, as types                                                                       |
 | Status decision     | `ConversationStatusFacts`, `decideConversationStatus`                                                                                                                                                                                              | none                                                                                |
@@ -90,7 +90,7 @@ One import, `@deepagents/sessions`. No subpath: `pg` is a type-only import of th
 
 52 exports. Every name is today's name (ADR 0002) but the two of the status decision, which the prepare step took out of `conversationStatusOf` (see Open). 24 were public in `@deepagents/agent` before the move; the other 28 are modules the engine imported by relative path and now imports across a package boundary (ADR 0006).
 
-The wire contract added 10 exports (step 4a of #8799), and `AgentHistoryItem` an 11th (step 4b-a2, out of the engine's `runtime/agent-runtime.ts`; the API report lists 63 declarations),, out of `packages/agent/src/plugins/http`. Four were public in `@deepagents/agent/http`, which keeps no re-export (ADR 0002). Of the other six, `sessionIdSchema` and the three body schemas were private to the plugin, `historyArchivedSchema` is the inline `archived` query of `GET /history` given a name, and `sessionErrorResponse` with its `SessionErrorResponse` is the part of `http()`'s error handler that maps this package's errors.
+The wire contract added 10 exports (step 4a of #8799), and `AgentHistoryItem` an 11th (step 4b-a2, out of the engine's `runtime/agent-runtime.ts`; the API report lists 64 declarations, with `SessionTitleWarning` of #5737),, out of `packages/agent/src/plugins/http`. Four were public in `@deepagents/agent/http`, which keeps no re-export (ADR 0002). Of the other six, `sessionIdSchema` and the three body schemas were private to the plugin, `historyArchivedSchema` is the inline `archived` query of `GET /history` given a name, and `sessionErrorResponse` with its `SessionErrorResponse` is the part of `http()`'s error handler that maps this package's errors.
 
 `SessionSource` was a private interface of `session-read.ts` until the move exported it. It took its shape in the prepare step (cut 7 of ADR 0001): `streams` maps a turn id to `{ status: SessionTurnStatus; error?: string }` instead of context's `StreamData`, and `current` is `{ streamId; question? }` instead of the engine's `TurnRef`. The engine's `turnStatusOf` map is in `runtime/turn-status.ts`. No public name changes.
 
@@ -111,7 +111,7 @@ The prepare step (step 2 of #8732) gathered every module in one folder, `package
 | the tombstone stores (and their DDL, which stays internal)                                       | `deleted-conversations/**`                                                                                                           |
 | `SessionRead`, `SessionTurn`, `SessionTurnStatus`, `projectSession`                              | `session-read.ts`                                                                                                                    |
 | `sessionPreview`, `sessionText`                                                                  | `session-preview.ts`                                                                                                                 |
-| `SessionTitles`, `SessionTitleRequest`                                                           | `session-title.ts`                                                                                                                   |
+| `SessionTitles`, `SessionTitleRequest`, `SessionTitleWarning`                                    | `session-title.ts`                                                                                                                   |
 | `ModelOnlyContentKind`, `contentKindMetadata`, `isModelOnlyMessage`                              | `content-kind.ts`                                                                                                                    |
 | `AttachedUpload`, `attachedUploads`                                                              | `attached-uploads.ts`                                                                                                                |
 | `ChildActivity`, `ChildProgress` and the three schemas                                           | `conversation-status/child-progress.ts`                                                                                              |
@@ -134,7 +134,17 @@ What stays in the engine: `ConversationStatusProjector` and its options, `conver
 | `EmptySessionTitleError`       | a rename to a blank title                                | ask for a title                        |
 | `TurnNotFoundError`            | a turn id of another conversation, or no such turn       | show not found                         |
 
+Each class is branded with the package's `ErrorScope` (`@zukhruf/errors`), so `instanceof` also recognizes an error of another copy of this package from this release on, and refuses a foreign error that only has the same `name`.
+
 The engine throws these today (`agent-runtime.ts`, `agent-control-plane.ts`, `agent-residency.ts`) and keeps throwing them; it imports the classes from here. `sessionErrorResponse` maps them to status codes: 404 for `ConversationNotFoundError` and `TurnNotFoundError`, 409 for the two archive errors, 400 for `EmptySessionTitleError`. `http()` calls it first and maps the engine's own errors (`MessageIdReusedError`, `StaleTurnError`, `AgentThreadLimitError`) after it.
+
+## Warnings
+
+| Warning               | Code                                      | When                                                                                    |
+| --------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------- |
+| `SessionTitleWarning` | `DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED` | a title call failed, answered an empty title, or its title was not written to the store |
+
+`SessionTitles` emits it with `process.emitWarning` and never throws it: the session stays untitled until its next turn. `detail` names the chat and `cause` is the failure. A `process.on('warning', …)` listener tests `warning instanceof SessionTitleWarning`; a host that can hold two copies of this package compares `code`.
 
 ## Dependencies
 
@@ -143,7 +153,7 @@ The engine throws these today (`agent-runtime.ts`, `agent-control-plane.ts`, `ag
           └───────────────────────────────────────────────┘
 ```
 
-- Runtime: `@deepagents/context`, `@deepagents/elements` (the `elements` of `turnBodySchema`), `ai`, `zod`, `uuid`, `@zukhruf/async` (`WaitGroup` in `SessionTitles`), `@zukhruf/schema-drift`, `@ai-sdk/provider-utils` (a type), `pg` as an optional peer (a type).
+- Runtime: `@deepagents/context`, `@deepagents/elements` (the `elements` of `turnBodySchema`), `ai`, `zod`, `uuid`, `@zukhruf/async` (`WaitGroup` in `SessionTitles`), `@zukhruf/errors` (`ErrorScope`, the brand of the session errors), `@zukhruf/schema-drift`, `@ai-sdk/provider-utils` (a type), `pg` as an optional peer (a type).
 - The direction rule: the engine imports this package; this package never imports `@deepagents/agent`, `@deepagents/team`, `@deepagents/providers`, or context's stream symbols (ADRs 0001, 0003).
 
 ## Decisions
