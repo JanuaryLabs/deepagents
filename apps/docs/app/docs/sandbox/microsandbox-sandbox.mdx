@@ -64,7 +64,9 @@ Apple Container, Daytona, or a virtual sandbox.
 
 `createMicrosandboxSandbox` makes a one-off: a microVM under a generated name,
 which nothing else reaches. Its `dispose()` stops and removes the microVM, and
-every operation of the sandbox rejects once `dispose()` is called.
+every operation of the sandbox rejects once `dispose()` is called. A microVM
+that does not shut down within 8 seconds is killed, on `dispose()` and after a
+failed start.
 
 A microVM that outlives the process, so that the next turn of a chat finds its
 files, is a chat's. A `MicrosandboxSandboxEnvironment` names it from a
@@ -89,7 +91,8 @@ await sandbox.run({ command: 'echo kept > /workspace/note.txt' });
 Every `open` of the chat reaches the same microVM. `close()` (or scope exit)
 releases the handle and leaves the microVM running; `environment.stop(chat)`
 stops it and keeps its root filesystem, and `environment.delete(chat)` removes
-it.
+it. Both kill a microVM that does not shut down within 8 seconds; a stop that
+kills it loses what the guest has not synced to its root filesystem.
 
 The chat's microVM is persisted and detached, so it outlives the process that
 opened it. It takes `image` without installers, `volumes` as a function of the
@@ -166,15 +169,19 @@ const sandbox = await createMicrosandboxSandbox({
 ```
 
 If `readiness` throws, the factory disposes the sandbox and rethrows the error.
+When that cleanup fails too, `createMicrosandboxSandbox` rejects with a
+`SuppressedError` that holds both errors.
 
 ## Error handling
 
-All package-owned errors extend `MicrosandboxSandboxError`:
+All package-owned errors extend `MicrosandboxSandboxError`; `SuppressedError`
+is JavaScript's own:
 
-| Error                           | When                                                                            |
-| ------------------------------- | ------------------------------------------------------------------------------- |
-| `MicrosandboxNotAvailableError` | The optional dependency is unavailable, or the runtime is missing or incomplete |
-| `MicrosandboxCreationError`     | Sandbox creation fails outside a known SDK error                                |
+| Error                           | When                                                                                                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MicrosandboxNotAvailableError` | The optional dependency is unavailable, or the runtime is missing or incomplete                                                                       |
+| `MicrosandboxCreationError`     | Sandbox creation fails outside a known SDK error                                                                                                      |
+| `SuppressedError`               | The start failed, and so did its cleanup: `suppressed` is the start's error, `error` is the cleanup's. Act on `suppressed`; the microVM can still run |
 
 The adapter wraps the SDK's `LibkrunfwNotFoundError`, `RuntimeNotInstalledError`,
 and `RuntimeIncompleteError` in `MicrosandboxNotAvailableError`, retaining the
