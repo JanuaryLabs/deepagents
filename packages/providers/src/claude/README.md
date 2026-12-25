@@ -65,8 +65,23 @@ of expiry are refreshed and persisted to the same store,
 preserving other fields. File writes are atomic with mode `0600`. Concurrent
 provider processes coordinate refresh through a lock and recheck the saved login
 before writing. The native CLI does not share that lock, so a simultaneous
-CLI/provider rotation can still race (backlog #1812). Cancellation reaches both
-refresh and model requests.
+CLI/provider rotation can still race (backlog #1812).
+
+Cancellation reaches the model request and the wait for another request's
+refresh. A refresh that has started ignores it and saves its tokens, so an abort
+does not drop a rotated token. What the caller sees when it aborts during its own
+refresh depends on the call:
+
+- `generateText` rejects once the refresh has ended and its tokens are saved.
+- `streamText` ends its stream at once with an `abort` part. The refresh goes on
+  in the background, and nothing awaits it.
+
+A refresh has 30 seconds to get its answer. Do not force an exit, such as with
+`process.exit()`, within the 30 seconds after an abort: the file or keychain can
+still hold the old refresh token. A rotated token is still lost when the
+30-second limit passes after the server rotated it, when the save fails, when the
+server's answer lacks a field the provider needs, when the process ends during
+the refresh, or when the native CLI races the refresh.
 
 API-key environment variables and `ANTHROPIC_BASE_URL` do not redirect this
 provider; requests go to Anthropic's Messages endpoint using the selected OAuth
@@ -125,8 +140,8 @@ refresh holds the owner's Postgres advisory lock from its read to its write, so
 one host at a time uses a rotating refresh token. Each write carries the lock's
 fencing token and the row refuses an older one: a refresh that finishes after a
 disconnect, a holder that lost its lock, or a sign-in whose account changed
-since `connect` saves nothing. Refresh ignores request cancellation so a
-rotated token is never dropped. Tokens are refreshed when expired or within one
+since `connect` saves nothing. Refresh ignores request cancellation, so an abort
+does not drop a rotated token. Tokens are refreshed when expired or within one
 minute of expiry. A 401 forces one refresh and retries the
 request; a rejected refresh token deletes the tokens and reports
 `unauthenticated`. Failures throw `ClaudeAuthError` with a `code`; token

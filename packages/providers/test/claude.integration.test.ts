@@ -1,8 +1,9 @@
 import { NoSuchModelError } from '@ai-sdk/provider';
-import { untilAborted } from '@zukhruf/async';
+import { Latch, untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
+import { Msw } from '@zukhruf/testing/msw';
 import {
   createProviderRegistry,
   generateText,
@@ -10,6 +11,7 @@ import {
   streamText,
   tool,
 } from 'ai';
+import { http } from 'msw';
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { getEventListeners } from 'node:events';
@@ -666,31 +668,164 @@ test('refresh failures preserve credentials and hide server response bodies', as
   assert.equal(await readFile(path, 'utf8'), original);
 });
 
-void test.each([true, false], (refresh) =>
-  test(`cancellation reaches ${refresh ? 'refresh' : 'model'} requests`, async (t) => {
-    await using home = await localHome(t);
-    if (refresh)
-      await writeFile(
-        join(home.path, '.credentials.json'),
-        JSON.stringify(login('old', Date.now() - 1000)),
-      );
-    const controller = new AbortController();
-    fakeFetch(t, async (_url: string, init?: RequestInit) => {
-      controller.abort();
-      init?.signal?.throwIfAborted();
-      throw new Error('abort signal was not forwarded');
-    });
-    await assert.rejects(
-      generateText({
-        model: claude('claude-sonnet-4-6'),
-        prompt: 'hello',
-        maxRetries: 0,
-        abortSignal: controller.signal,
+test('cancellation reaches the model request', async (t) => {
+  await using _home = await localHome(t);
+  const controller = new AbortController();
+  fakeFetch(t, async (_url: string, init?: RequestInit) => {
+    controller.abort();
+    init?.signal?.throwIfAborted();
+    throw new Error('abort signal was not forwarded');
+  });
+  await assert.rejects(
+    generateText({
+      model: claude('claude-sonnet-4-6'),
+      prompt: 'hello',
+      maxRetries: 0,
+      abortSignal: controller.signal,
+    }),
+    { name: 'AbortError' },
+  );
+});
+
+test('a request aborted while it refreshes the login saves the rotated tokens for the next request', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, '.credentials.json');
+  await writeFile(path, JSON.stringify(login('old', Date.now() - 1000)));
+  const refreshing = new Latch();
+  const release = new Latch();
+  await using network = new Msw().intercept(
+    http.post('https://platform.claude.com/v1/oauth/token', async () => {
+      refreshing.open();
+      await release.wait();
+      return Response.json({
+        access_token: 'fresh',
+        refresh_token: 'rotated',
+        expires_in: 3600,
+      });
+    }),
+    http.post('https://api.anthropic.com/v1/messages', () => response('ok')),
+  );
+  const controller = new AbortController();
+  const aborted = generateText({
+    model: claude('claude-sonnet-4-6'),
+    prompt: 'hello',
+    maxRetries: 0,
+    abortSignal: controller.signal,
+  });
+  try {
+    await untilAborted(refreshing.wait(), t.signal);
+    controller.abort();
+  } finally {
+    release.open();
+  }
+  await assert.rejects(aborted, { name: 'AbortError' });
+
+  const { claudeAiOauth: saved } = savedLogin.parse(
+    JSON.parse(await readFile(path, 'utf8')),
+  );
+  assert.deepStrictEqual(
+    { accessToken: saved.accessToken, refreshToken: saved.refreshToken },
+    { accessToken: 'fresh', refreshToken: 'rotated' },
+  );
+  await generateText({
+    model: claude('claude-sonnet-4-6'),
+    prompt: 'hello',
+    maxRetries: 0,
+  });
+  assert.deepStrictEqual(
+    network.requests.map((request) => ({
+      url: request.url,
+      authorization: request.headers.get('authorization'),
+    })),
+    [
+      {
+        url: 'https://platform.claude.com/v1/oauth/token',
+        authorization: null,
+      },
+      {
+        url: 'https://api.anthropic.com/v1/messages',
+        authorization: 'Bearer fresh',
+      },
+    ],
+  );
+});
+
+test('a refresh that answers without the inference scope fails the request and saves the rotated tokens', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, '.credentials.json');
+  await writeFile(path, JSON.stringify(login('old', Date.now() - 1000)));
+  await using network = new Msw().intercept(
+    http.post('https://platform.claude.com/v1/oauth/token', () =>
+      Response.json({
+        access_token: 'fresh',
+        refresh_token: 'rotated',
+        expires_in: 3600,
+        scope: 'user:profile',
       }),
-      { name: 'AbortError' },
-    );
-  }),
-);
+    ),
+  );
+  await assert.rejects(
+    generateText({
+      model: claude('claude-sonnet-4-6'),
+      prompt: 'hello',
+      maxRetries: 0,
+    }),
+    { name: 'ZodError' },
+  );
+
+  const saved = savedLogin.parse(JSON.parse(await readFile(path, 'utf8')));
+  assert.deepStrictEqual(
+    {
+      ...saved,
+      claudeAiOauth: { ...saved.claudeAiOauth, expiresAt: 'of the clock' },
+    },
+    {
+      extra: { preserve: true },
+      claudeAiOauth: {
+        accessToken: 'fresh',
+        refreshToken: 'rotated',
+        expiresAt: 'of the clock',
+        scopes: ['user:profile'],
+        subscriptionType: 'max',
+      },
+    },
+  );
+  assert.deepStrictEqual(
+    network.requests.map((request) => request.url),
+    ['https://platform.claude.com/v1/oauth/token'],
+  );
+});
+
+test('a request aborted while its refresh fails rejects with its abort', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, '.credentials.json');
+  const original = JSON.stringify(login('old', Date.now() - 1000));
+  await writeFile(path, original);
+  const refreshing = new Latch();
+  const release = new Latch();
+  await using _network = new Msw().intercept(
+    http.post('https://platform.claude.com/v1/oauth/token', async () => {
+      refreshing.open();
+      await release.wait();
+      return new Response(null, { status: 503 });
+    }),
+  );
+  const controller = new AbortController();
+  const aborted = generateText({
+    model: claude('claude-sonnet-4-6'),
+    prompt: 'hello',
+    maxRetries: 0,
+    abortSignal: controller.signal,
+  });
+  try {
+    await untilAborted(refreshing.wait(), t.signal);
+    controller.abort();
+  } finally {
+    release.open();
+  }
+  await assert.rejects(aborted, { name: 'AbortError' });
+  assert.equal(await readFile(path, 'utf8'), original);
+});
 
 test('a request aborted while another request refreshes the login stops waiting for that refresh', async (t) => {
   await using home = await new TemporaryFiles().directory('claude-provider-');

@@ -1,8 +1,9 @@
 import { NoSuchModelError } from '@ai-sdk/provider';
-import { untilAborted } from '@zukhruf/async';
+import { Latch, untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
+import { Msw } from '@zukhruf/testing/msw';
 import {
   createProviderRegistry,
   defaultSettingsMiddleware,
@@ -12,6 +13,7 @@ import {
   tool,
   wrapProvider,
 } from 'ai';
+import { http } from 'msw';
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { getEventListeners } from 'node:events';
@@ -254,10 +256,76 @@ test('AI SDK registry and middleware share the callable provider contract', asyn
     registry.languageModel('codex:account-specific-model'),
   ]) {
     assert.equal(model.provider, 'codex.responses');
-    const result = await generateText({ model, prompt: 'Read the marker.' });
+    const result = await generateText({
+      model,
+      messages: [
+        { role: 'user', content: 'Read the marker.' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'reasoning',
+              text: 'Checking the marker.',
+              providerOptions: {
+                openai: {
+                  itemId: 'reasoning-1',
+                  reasoningEncryptedContent: 'encrypted-reasoning',
+                },
+              },
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'read_marker',
+              input: {},
+              providerOptions: { openai: { itemId: 'item-call' } },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-1',
+              toolName: 'read_marker',
+              output: { type: 'text', value: 'blue' },
+            },
+          ],
+        },
+        { role: 'user', content: 'What was the marker?' },
+      ],
+    });
     assert.equal(result.text, 'blue');
   }
-  assert.equal(requests.length, 3);
+  // The transport sets the body's `store` to false for every request; only the
+  // input shows whether `store: false` was in force when the SDK encoded it.
+  const input = [
+    {
+      role: 'user',
+      content: [{ type: 'input_text', text: 'Read the marker.' }],
+    },
+    {
+      type: 'reasoning',
+      encrypted_content: 'encrypted-reasoning',
+      summary: [{ type: 'summary_text', text: 'Checking the marker.' }],
+    },
+    {
+      type: 'function_call',
+      call_id: 'call-1',
+      name: 'read_marker',
+      arguments: '{}',
+    },
+    { type: 'function_call_output', call_id: 'call-1', output: 'blue' },
+    {
+      role: 'user',
+      content: [{ type: 'input_text', text: 'What was the marker?' }],
+    },
+  ];
+  assert.deepStrictEqual(
+    requests.map((request) => request.input),
+    [input, input, input],
+  );
   assert.partialDeepStrictEqual(requests[2].reasoning, { effort: 'low' });
   assert.equal(provider.specificationVersion, 'v4');
   for (const getModel of [
@@ -735,6 +803,100 @@ test('ephemeral mode does not reuse an older auth.json', async (t) => {
     /ephemeral/i,
   );
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('a request aborted while it refreshes the login saves the rotated tokens for the next request', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, 'auth.json');
+  await writeFile(path, JSON.stringify(login('account-a', 0)));
+  const freshAccessToken = accessToken(Date.now() + 7_200_000);
+  const refreshing = new Latch();
+  const release = new Latch();
+  await using network = new Msw().intercept(
+    http.post('https://auth.openai.com/oauth/token', async () => {
+      refreshing.open();
+      await release.wait();
+      return Response.json({
+        access_token: freshAccessToken,
+        refresh_token: 'rotated',
+        expires_in: 7200,
+      });
+    }),
+    http.post('https://chatgpt.com/backend-api/codex/responses', () =>
+      response('ok'),
+    ),
+  );
+  const controller = new AbortController();
+  const aborted = generateText({
+    model: codex('gpt-5.5'),
+    prompt: 'hello',
+    maxRetries: 0,
+    abortSignal: controller.signal,
+  });
+  try {
+    await untilAborted(refreshing.wait(), t.signal);
+    controller.abort();
+  } finally {
+    release.open();
+  }
+  await assert.rejects(aborted, { name: 'AbortError' });
+
+  const { tokens: saved } = savedLogin.parse(
+    JSON.parse(await readFile(path, 'utf8')),
+  );
+  assert.deepStrictEqual(
+    { accessToken: saved.access_token, refreshToken: saved.refresh_token },
+    { accessToken: freshAccessToken, refreshToken: 'rotated' },
+  );
+  await generateText({
+    model: codex('gpt-5.5'),
+    prompt: 'hello',
+    maxRetries: 0,
+  });
+  assert.deepStrictEqual(
+    network.requests.map((request) => ({
+      path: new URL(request.url).pathname,
+      authorization: request.headers.get('authorization'),
+    })),
+    [
+      { path: '/oauth/token', authorization: null },
+      {
+        path: '/backend-api/codex/responses',
+        authorization: `Bearer ${freshAccessToken}`,
+      },
+    ],
+  );
+});
+
+test('a request aborted while its refresh fails rejects with its abort', async (t) => {
+  await using home = await localHome(t);
+  const path = join(home.path, 'auth.json');
+  const original = JSON.stringify(login('account-a', 0));
+  await writeFile(path, original);
+  const refreshing = new Latch();
+  const release = new Latch();
+  await using _network = new Msw().intercept(
+    http.post('https://auth.openai.com/oauth/token', async () => {
+      refreshing.open();
+      await release.wait();
+      return new Response(null, { status: 503 });
+    }),
+  );
+  const controller = new AbortController();
+  const aborted = generateText({
+    model: codex('gpt-5.5'),
+    prompt: 'hello',
+    maxRetries: 0,
+    abortSignal: controller.signal,
+  });
+  try {
+    await untilAborted(refreshing.wait(), t.signal);
+    controller.abort();
+  } finally {
+    release.open();
+  }
+  await assert.rejects(aborted, { name: 'AbortError' });
+  assert.equal(await readFile(path, 'utf8'), original);
 });
 
 test('cancellation reaches the model request', async (t) => {

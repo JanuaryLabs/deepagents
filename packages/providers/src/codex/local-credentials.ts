@@ -69,10 +69,10 @@ export async function getLocalCodexAuth(
           fetch: (input, init) =>
             globalThis.fetch(input, {
               ...init,
-              signal: AbortSignal.any([
-                AbortSignal.timeout(30_000),
-                ...(signal ? [signal] : []),
-              ]),
+              // Not the request's signal: the server rotates the refresh token on
+              // use, so a request aborted before the save would lose the login.
+              // Mirror a fix in ../claude/local-credentials.ts.
+              signal: AbortSignal.timeout(30_000),
             }),
         });
         let fresh;
@@ -86,7 +86,6 @@ export async function getLocalCodexAuth(
             'Could not refresh the local ChatGPT login. Run `codex login` again.',
           );
         }
-        signal?.throwIfAborted();
         // ponytail: the Codex CLI does not share this lock. Detect completed
         // login changes; a single credential owner is needed to eliminate CLI refresh races.
         if ((await current.store.read()) !== current.raw) continue;

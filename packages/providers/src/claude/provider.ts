@@ -1,4 +1,5 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { instructionMiddleware } from '@zukhruf/model-middleware';
 import { defaultSettingsMiddleware } from 'ai';
 
 import { createLanguageModelProvider } from '../language-model-provider.ts';
@@ -20,20 +21,10 @@ export function claudeProvider(fetch: typeof globalThis.fetch) {
   return createLanguageModelProvider(
     (modelId) => provider.languageModel(modelId),
     [
-      {
-        specificationVersion: 'v4',
-        transformParams: async ({ params }) => ({
-          ...params,
-          prompt: [
-            {
-              role: 'system',
-              content:
-                "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
-            },
-            ...params.prompt,
-          ],
-        }),
-      },
+      instructionMiddleware({
+        instructions:
+          "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+      }),
       defaultSettingsMiddleware({
         settings: {
           providerOptions: {

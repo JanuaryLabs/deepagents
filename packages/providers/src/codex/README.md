@@ -55,7 +55,23 @@ preserving additional credential fields. File writes are atomic with mode `0600`
 Provider processes coordinate refresh through a lock in the Codex home and reread
 credentials before saving, so a completed login change is detected. Codex CLI
 does not share this lock: simultaneous CLI/provider refresh can still race
-(backlog #1812). Cancellation reaches both refresh and model requests.
+(backlog #1812).
+
+Cancellation reaches the model request and the wait for another request's
+refresh. A refresh that has started ignores it and saves its tokens, so an abort
+does not drop a rotated token. What the caller sees when it aborts during its own
+refresh depends on the call:
+
+- `generateText` rejects once the refresh has ended and its tokens are saved.
+- `streamText` ends its stream at once with an `abort` part. The refresh goes on
+  in the background, and nothing awaits it.
+
+A refresh has 30 seconds to get its answer. Do not force an exit, such as with
+`process.exit()`, within the 30 seconds after an abort: the file or keyring can
+still hold the old refresh token. A rotated token is still lost when the
+30-second limit passes after the server rotated it, when the save fails, when the
+server's answer lacks a field the provider needs, when the process ends during
+the refresh, or when the native CLI races the refresh.
 
 ## Model behavior
 
@@ -123,8 +139,9 @@ AI SDK's `ProviderV4` / `LanguageModelV4`; there is no separate harness protocol
    and Zukhruf's tool/history flow, alongside that provider's login behavior.
 
 Claude uses `createAnthropic`; its credential store and refresh behavior live in
-its adapter. Codex's forced `store: false` and its stream-to-generate conversion
-(`generateFromStreamMiddleware` of `@zukhruf/model-middleware`) remain
+its adapter. Codex's forced `store: false` (`overrideSettingsMiddleware` of
+`@zukhruf/model-middleware`) and its stream-to-generate conversion
+(`generateFromStreamMiddleware` of the same package) remain
 Codex-specific. AI SDK's
 `defaultSettingsMiddleware` allows caller overrides, so it cannot enforce the
 Codex storage requirement. `simulateStreamingMiddleware` converts generation to

@@ -77,10 +77,10 @@ export async function getLocalClaudeAuth(
               client_id: CLAUDE_CLIENT_ID,
               scope: tokens.scopes.join(' '),
             }),
-            signal: AbortSignal.any([
-              AbortSignal.timeout(30_000),
-              ...(signal ? [signal] : []),
-            ]),
+            // Not the request's signal: the server rotates the refresh token on
+            // use, so a request aborted before the save would lose the login.
+            // Mirror a fix in ../codex/local-credentials.ts.
+            signal: AbortSignal.timeout(30_000),
           });
           if (!response.ok) {
             await response.body?.cancel();
@@ -94,11 +94,10 @@ export async function getLocalClaudeAuth(
             'Could not refresh the local Claude login. Run `claude auth login` again.',
           );
         }
-        signal?.throwIfAborted();
         // ponytail: the Claude CLI does not share this lock. Detect completed
         // login changes; a single credential owner is needed to eliminate CLI refresh races.
         if ((await current.store.read()) !== current.raw) continue;
-        const value = nativeLogin.parse({
+        const value = {
           ...current.value,
           claudeAiOauth: {
             ...tokens,
@@ -107,9 +106,11 @@ export async function getLocalClaudeAuth(
             expiresAt: Date.now() + fresh.expires_in * 1000,
             scopes: fresh.scope?.split(' ') ?? tokens.scopes,
           },
-        });
+        };
         await current.store.write(JSON.stringify(value, null, 2) + '\n');
-        return value.claudeAiOauth.accessToken;
+        // Only after the save: the server has already replaced the old refresh
+        // token, so a login that fails this check must still be saved.
+        return nativeLogin.parse(value).claudeAiOauth.accessToken;
       }
       throw new Error(
         'The local Claude login changed repeatedly during refresh. Retry the request.',
