@@ -14,8 +14,6 @@ import { z } from 'zod';
 import {
   type AgentHost,
   AgentRuntime,
-  type ConsumeContext,
-  type ConsumeOptions,
   PgBossTurnQueue,
   TurnQueue,
   type TurnRef,
@@ -40,7 +38,10 @@ import {
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
-import { ControlledTurnQueue } from '../testing/controlled-turn-queue.fixture.ts';
+import {
+  ControlledTurnQueue,
+  type TurnConsumer,
+} from '../testing/controlled-turn-queue.fixture.ts';
 import {
   textResult,
   toolCallResult,
@@ -118,14 +119,6 @@ class OrphaningTurnQueue extends ControlledTurnQueue {
     this.resumeCalls++;
   }
 
-  async runNextFor(chatId: string): Promise<void> {
-    const index = this.turns.findIndex((turn) => turn.chatId === chatId);
-    assert.notEqual(index, -1, `expected a queued turn for ${chatId}`);
-    const turn = this.turns.splice(index, 1).at(0);
-    assert.ok(turn);
-    await this.deliver(turn, this.consumer);
-  }
-
   async retryOrphan(turn: TurnRef, error: string): Promise<void> {
     await this.consumer.options.onOrphaned(turn, error);
   }
@@ -139,109 +132,68 @@ class SharedTurnQueueState {
   >();
 }
 
-class SharedControlledTurnQueue extends TurnQueue {
-  readonly #state: SharedTurnQueueState;
+class SharedControlledTurnQueue extends ControlledTurnQueue {
+  override readonly turns: TurnRef[];
+  readonly #running: SharedTurnQueueState['running'];
   readonly #owner = Symbol('shared-turn-queue-owner');
-  readonly #consumers = new Set<{
-    handler: (turn: TurnRef, context: ConsumeContext) => Promise<void>;
-    options: ConsumeOptions;
-  }>();
 
   constructor(state: SharedTurnQueueState) {
     super();
-    this.#state = state;
-  }
-
-  override async push(turn: TurnRef) {
-    this.#state.turns.push(turn);
-  }
-
-  override async consume(
-    handler: (turn: TurnRef, context: ConsumeContext) => Promise<void>,
-    options: ConsumeOptions,
-  ): Promise<AsyncDisposable> {
-    const consumer = { handler, options };
-    this.#consumers.add(consumer);
-    return {
-      [Symbol.asyncDispose]: async () => {
-        this.#consumers.delete(consumer);
-      },
-    };
-  }
-
-  override async resumeParked(): Promise<void> {}
-
-  override async isLost(): Promise<boolean> {
-    return false;
-  }
-
-  override async forget(): Promise<void> {
-    throw new Error('this test never deletes a chat');
+    this.turns = state.turns;
+    this.#running = state.running;
   }
 
   override async getTurnActivity(
     conversation: ConversationId,
   ): Promise<'idle' | 'queued' | 'running'> {
-    const key = SharedControlledTurnQueue.#key(conversation);
-    if (this.#state.running.has(key)) return 'running';
-    return this.#state.turns.some(
-      (turn) => SharedControlledTurnQueue.#key(turn) === key,
-    )
-      ? 'queued'
-      : 'idle';
+    if (this.#running.has(SharedControlledTurnQueue.#key(conversation))) {
+      return 'running';
+    }
+    return super.getTurnActivity(conversation);
   }
 
   override async getCurrentTurn(
     conversation: ConversationId,
   ): Promise<TurnRef | undefined> {
-    const key = SharedControlledTurnQueue.#key(conversation);
     return (
-      this.#state.running.get(key)?.turn ??
-      this.#state.turns.find(
-        (turn) => SharedControlledTurnQueue.#key(turn) === key,
-      )
+      this.#running.get(SharedControlledTurnQueue.#key(conversation))?.turn ??
+      super.getCurrentTurn(conversation)
     );
   }
 
   override async cancel(streamId: string): Promise<void> {
-    for (const active of this.#state.running.values()) {
+    for (const active of this.#running.values()) {
       if (active.owner === this.#owner && active.turn.streamId === streamId) {
         active.abort.abort();
       }
     }
-    const remaining = this.#state.turns.filter(
-      (turn) => turn.streamId !== streamId,
-    );
-    this.#state.turns.splice(0, this.#state.turns.length, ...remaining);
+    await super.cancel(streamId);
   }
 
-  async runNextFor(chatId: string): Promise<void> {
-    const index = this.#state.turns.findIndex((turn) => turn.chatId === chatId);
-    assert.notEqual(index, -1, `expected a queued turn for ${chatId}`);
-    const turn = this.#state.turns.splice(index, 1).at(0);
-    assert.ok(turn);
-    const consumer = [...this.#consumers].at(0);
-    assert.ok(consumer, 'expected a running worker');
-
+  /** The turn counts as running until its handler returns or, if that throws, until `onOrphaned` ends. */
+  protected override async deliver(
+    turn: TurnRef,
+    { handler, options }: TurnConsumer,
+  ): Promise<void> {
     const key = SharedControlledTurnQueue.#key(turn);
     const abort = new AbortController();
-    this.#state.running.set(key, { turn, abort, owner: this.#owner });
-    try {
-      await consumer.handler(turn, {
-        signal: abort.signal,
-        park: async () => {
-          throw new Error('turn unexpectedly parked');
+    this.#running.set(key, { turn, abort, owner: this.#owner });
+    await super.deliver(turn, {
+      handler: async (running, context) => {
+        await handler(running, { ...context, signal: abort.signal });
+        this.#running.delete(key);
+      },
+      options: {
+        ...options,
+        onOrphaned: async (orphan, error) => {
+          try {
+            await options.onOrphaned(orphan, error);
+          } finally {
+            this.#running.delete(key);
+          }
         },
-      });
-    } catch (error) {
-      await consumer.options.onOrphaned(
-        turn,
-        Error.isError(error) ? error.message : String(error),
-      );
-    } finally {
-      this.#state.running.delete(key);
-    }
-    await consumer.options.onSettled(turn);
+      },
+    });
   }
 
   static #key(conversation: ConversationId): string {

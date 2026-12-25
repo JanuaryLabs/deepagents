@@ -162,11 +162,6 @@ class SchedulingTurnQueue extends ControlledTurnQueue {
     this.#settleQueues = settleQueues;
   }
 
-  override async runNext(): Promise<void> {
-    await super.runNext();
-    await this.#settleQueues.drain();
-  }
-
   readonly #pausedActivityReads: Gate[] = [];
   readonly #running = new Map<string, TurnRef>();
 
@@ -198,11 +193,11 @@ class SchedulingTurnQueue extends ControlledTurnQueue {
     );
   }
 
-  protected override deliver(
+  protected override async deliver(
     turn: TurnRef,
     consumer: TurnConsumer,
   ): Promise<void> {
-    return super.deliver(turn, {
+    await super.deliver(turn, {
       ...consumer,
       handler: async (running, context) => {
         this.#running.set(running.streamId, running);
@@ -213,6 +208,7 @@ class SchedulingTurnQueue extends ControlledTurnQueue {
         }
       },
     });
+    await this.#settleQueues.drain();
   }
 
   #runningTurn(conversation: Pick<TurnRef, 'chatId' | 'userId'>) {

@@ -54,17 +54,6 @@ async function openEmbeddedStorage(
 
 const ROOT = { chatId: 'root-chat', userId: 'user-1' };
 
-/** Holds every pushed turn until the test runs the next one of a chat. */
-class HeldTurnQueue extends ControlledTurnQueue {
-  async runNextFor(chatId: string): Promise<void> {
-    const index = this.turns.findIndex((turn) => turn.chatId === chatId);
-    assert.notEqual(index, -1, `expected a queued turn for ${chatId}`);
-    const turn = this.turns.splice(index, 1).at(0);
-    assert.ok(turn);
-    await this.deliver(turn, this.consumer);
-  }
-}
-
 type ToolCall = { toolName: string; input: Record<string, unknown> };
 
 /** One model step that calls every tool in `calls` at once. */
@@ -162,7 +151,7 @@ async function controlledHost(
   const mailboxStore = new SqliteMailboxStore(
     resources.use(installed(SqliteMailboxStore.declaration)),
   );
-  const queue = new HeldTurnQueue();
+  const queue = new ControlledTurnQueue();
   const runtime = resources.use(
     await new AgentRuntime(root).initialize(
       defineStack(async () => ({

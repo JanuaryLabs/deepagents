@@ -16,8 +16,9 @@ export type TurnConsumer = {
  * Holds turns until a test runs one, so the test decides when each turn
  * executes. A delivery follows the TurnQueue contract as PgBossTurnQueue
  * does: a handler that throws is reported through `onOrphaned`, and every
- * delivery that does not park then settles through `onSettled`. A rejection
- * of either propagates out of `runNext`. A subclass overrides `park`.
+ * delivery then settles through `onSettled`. A rejection of either propagates
+ * out of the call that ran the turn. A turn that parks is a fault in this
+ * queue: its `park` throws, and the turn is reported through `onOrphaned`.
  */
 export class ControlledTurnQueue extends TurnQueue {
   readonly turns: TurnRef[] = [];
@@ -85,8 +86,19 @@ export class ControlledTurnQueue extends TurnQueue {
   }
 
   async runNext(): Promise<void> {
-    const turn = this.turns.shift();
-    assert.ok(turn, 'expected a queued turn');
+    await this.#run(this.turns.at(0), 'expected a queued turn');
+  }
+
+  async runNextFor(chatId: string): Promise<void> {
+    await this.#run(
+      this.turns.find((turn) => turn.chatId === chatId),
+      `expected a queued turn for ${chatId}`,
+    );
+  }
+
+  async #run(turn: TurnRef | undefined, missing: string): Promise<void> {
+    assert.ok(turn, missing);
+    this.turns.splice(this.turns.indexOf(turn), 1);
     await this.deliver(turn, this.consumer);
   }
 
@@ -100,13 +112,11 @@ export class ControlledTurnQueue extends TurnQueue {
     turn: TurnRef,
     consumer: TurnConsumer,
   ): Promise<void> {
-    const delivery = { parked: false };
     try {
       await consumer.handler(turn, {
         signal: new AbortController().signal,
         park: async () => {
-          delivery.parked = true;
-          await this.park();
+          throw new Error('turn unexpectedly parked');
         },
       });
     } catch (error) {
@@ -115,10 +125,6 @@ export class ControlledTurnQueue extends TurnQueue {
         Error.isError(error) ? error.message : String(error),
       );
     }
-    if (!delivery.parked) await consumer.options.onSettled(turn);
-  }
-
-  protected async park(): Promise<void> {
-    throw new Error('turn unexpectedly parked');
+    await consumer.options.onSettled(turn);
   }
 }
