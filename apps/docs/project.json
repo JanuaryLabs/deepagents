@@ -9,11 +9,14 @@
     "typegen": {
       "executor": "nx:run-commands",
       "cache": true,
-      "outputs": ["{projectRoot}/.react-router/types"],
+      "outputs": ["{projectRoot}/.react-router/types", "{projectRoot}/.source"],
       "options": {
         "cwd": "{projectRoot}",
         "command": "react-router typegen"
       }
+    },
+    "lint": {
+      "dependsOn": ["...", "typegen"]
     },
     "typecheck": {
       "dependsOn": ["typegen", "^typecheck"]

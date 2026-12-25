@@ -1,0 +1,9 @@
+{
+  "name": "@deepagents/source",
+  "$schema": "./node_modules/nx/schemas/project-schema.json",
+  "targets": {
+    "lint": {
+      "dependsOn": ["...", { "projects": ["docs"], "target": "typegen" }]
+    }
+  }
+}
