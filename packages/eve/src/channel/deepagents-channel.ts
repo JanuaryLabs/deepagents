@@ -63,9 +63,10 @@ import {
 
 export interface DeepagentsChannelOptions {
   /**
-   * A host pool on the mirror's database, where `PostgresStore.install` of
-   * `@zukhruf/mutex/postgres` ran: the channel serializes each session's
-   * sends and regenerates there. Never ended here.
+   * A host pool on the mirror's database: the channel serializes each
+   * session's sends and regenerates there. The host does nothing before the
+   * first lock: the lock store makes its sequence in `schema` then, so the
+   * pool's role needs `CREATE` on the schema. Never ended here.
    */
   readonly pool: pg.Pool;
   /** Default: `public`. */

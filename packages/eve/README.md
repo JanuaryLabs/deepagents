@@ -285,7 +285,7 @@ export interface SessionMirrorOptions {
 }
 
 export class SessionMirror implements AsyncDisposable {
-  /** The mirror's tables; the host applies it with `rows: 'keep'`, with `PostgresContextStore.declaration` and `PostgresDeletedConversationStore.declaration` of the same schema and `PostgresStore.install` of `@zukhruf/mutex/postgres`. */
+  /** The mirror's tables; the host applies it with `rows: 'keep'`, with `PostgresContextStore.declaration` and `PostgresDeletedConversationStore.declaration` of the same schema. The leader lock needs no step: its store makes its sequence in the schema at its first operation, so the pool's role needs `CREATE` on the schema. */
   static declaration(schema?: string): PostgresDeclaration;
   /** Checks the schema (no DDL) and opens the mirror, its chat store and its tombstones on the pool, in that order. Disposal stops `run` and every subscription; the pool stays open. */
   static open(options: SessionMirrorOptions): Promise<SessionMirror>;
@@ -528,7 +528,7 @@ import type { RegenerateMarks } from '@deepagents/eve/regenerate';
 import type { Uploads } from '@deepagents/eve/uploads';
 
 export interface DeepagentsChannelOptions {
-  /** On the mirror's database, where `PostgresStore.install` of `@zukhruf/mutex/postgres` ran: the per-session lock. Never ended here. */
+  /** On the mirror's database: the per-session lock. The host does nothing before the first lock: the lock store makes its sequence in `schema` then, so the pool's role needs `CREATE` on the schema. Never ended here. */
   readonly pool: pg.Pool;
   /** Default: `public`. */
   readonly schema?: string;

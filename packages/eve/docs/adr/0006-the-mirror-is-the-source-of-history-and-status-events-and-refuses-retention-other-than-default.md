@@ -109,3 +109,9 @@ The leader runs in every eve process, through eve's instrumentation slot, not in
 ## Update 2026-12-25 (#9171)
 
 After a follow that committed no line, whether it failed or just ended, the leader waits before it follows that session again: 500 ms, doubling to 30 s, with equal jitter; a committed line starts the waits over. The waits are the term's own memory, not stored: a new leader follows each open session once at once and then waits itself. So after a failure that eve's client does not retry itself, a session's copy can be about 30 s late.
+
+## Update 2026-12-25 (#9373)
+
+The lock store of `@zukhruf/mutex/postgres` has no install step any more (zukhruf #9184, mutex ADR 0048), so the `PostgresStore.install` of the step 3 update above is gone. The store makes its sequence, `zukhruf_mutex_tokens`, in its schema at its first operation (`acquire`, `tryAcquire` or `isHeld`). The host still applies the three declarations before it opens the mirror, and does nothing for the lock. `open` does not check the sequence.
+
+The role of the pool needs `CREATE` on the schema at that first operation. For a role that may not create objects, the mutex doc names a deploy step: a role that may create runs one `isHeld` at deploy, and the app builds its database with `migrate: false`. The mirror and the channel build the lock's database themselves, without `migrate: false` and with no option for it, so that step does not serve them today.

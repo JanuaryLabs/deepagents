@@ -18,8 +18,7 @@ import { credentials } from './eve-app.fixture.ts';
 
 /**
  * A pool on the test's database with the mirror's, the chat store's, the
- * tombstones' and the regenerate marks' tables and the lock's sequence,
- * ended on disposal.
+ * tombstones' and the regenerate marks' tables, ended on disposal.
  */
 export async function mirrorPool(connectionString: string) {
   const pool = new pg.Pool({ connectionString, max: 4 });

@@ -243,9 +243,10 @@ export class SessionMirror implements AsyncDisposable {
   /**
    * The mirror's tables in `schema`. The host applies it with `rows: 'keep'`,
    * with `PostgresContextStore.declaration` and
-   * `PostgresDeletedConversationStore.declaration` of the same schema, and runs
-   * `PostgresStore.install` of `@zukhruf/mutex/postgres` on it, before the
-   * mirror opens.
+   * `PostgresDeletedConversationStore.declaration` of the same schema, before
+   * the mirror opens. The leader lock needs no step: its store makes its
+   * sequence in the schema at its first operation, so the pool's role needs
+   * `CREATE` on the schema.
    */
   static declaration(schema = 'public'): PostgresDeclaration {
     return declaration(schema);
@@ -254,8 +255,9 @@ export class SessionMirror implements AsyncDisposable {
   /**
    * Opens the mirror with its chat store and tombstones on the pool and
    * schema. Throws `SchemaDriftError` when the schema does not hold the
-   * mirror's tables, the chat store's, the tombstones' or the lock's sequence;
-   * runs no DDL.
+   * mirror's tables, the chat store's or the tombstones'; runs no DDL. It does
+   * not check the leader lock's sequence, which `run` makes when it first asks
+   * for the lock.
    */
   static async open(options: SessionMirrorOptions): Promise<SessionMirror> {
     const { pool, client } = options;
