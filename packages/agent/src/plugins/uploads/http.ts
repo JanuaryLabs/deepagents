@@ -104,9 +104,10 @@ function uploadRoutes(uploads: Uploads, maxBytes: number) {
     })),
     async (context) => {
       const { sessionId, name } = context.var.input;
-      const mediaType = essenceOf(context.req.header('content-type'));
+      const { type: mediaType } = safeParse(
+        context.req.header('content-type') ?? '',
+      );
       if (
-        mediaType === undefined ||
         !isUploadMediaType(mediaType) ||
         !uploads.mediaTypes.includes(mediaType)
       ) {
@@ -245,11 +246,4 @@ function methodNotAllowed(
       detail: `This endpoint only accepts ${allow} requests`,
     },
   });
-}
-
-function essenceOf(contentType: string | undefined): string | undefined {
-  if (contentType === undefined) {
-    return undefined;
-  }
-  return safeParse(contentType).type || undefined;
 }

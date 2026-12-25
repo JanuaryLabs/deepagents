@@ -56,6 +56,22 @@ export interface AgentControlPlaneOptions {
   interruption: Pick<TurnInterruption, 'interruptHead'>;
 }
 
+/** Runs one spawn step, naming the tool in an invalid or occupied agent path. */
+async function spawnStep<T>(step: () => T | Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    if (Error.isError(error) && error.message.startsWith('agent path ')) {
+      throw new Error(`spawn_agent: ${error.message}`, { cause: error });
+    }
+    throw error;
+  }
+}
+
+function initialTurnId(chatId: string): string {
+  return uuidv5(`urn:deepagents:zukhruf:initial-turn:${chatId}`, uuidv5.URL);
+}
+
 /** Application-level coordination for one declared agent tree. */
 export class AgentControlPlane implements TeamControl {
   readonly #root: AgentDeclaration;
@@ -242,10 +258,10 @@ export class AgentControlPlane implements TeamControl {
     }
 
     return this.#residency.admit(actor.thread, async (admission) => {
-      const conversation = await AgentControlPlane.#spawnStep(() =>
+      const conversation = await spawnStep(() =>
         admission.directory.childConversation(actor.thread, input.taskName),
       );
-      const requestId = AgentControlPlane.#initialTurnId(conversation.chatId);
+      const requestId = initialTurnId(conversation.chatId);
       const streamId = AgentTurnId.fromRequest(
         conversation,
         requestId,
@@ -273,7 +289,7 @@ export class AgentControlPlane implements TeamControl {
         throw new Error('collab spawn failed: agent thread limit reached');
       }
 
-      const child = await AgentControlPlane.#spawnStep(() =>
+      const child = await spawnStep(() =>
         admission.directory.createChild({
           parent: actor.thread,
           taskName: input.taskName,
@@ -312,18 +328,6 @@ export class AgentControlPlane implements TeamControl {
       });
       return { task_name: childPath };
     });
-  }
-
-  /** Runs one spawn step, naming the tool in an invalid or occupied agent path. */
-  static async #spawnStep<T>(step: () => T | Promise<T>): Promise<T> {
-    try {
-      return await step();
-    } catch (error) {
-      if (Error.isError(error) && error.message.startsWith('agent path ')) {
-        throw new Error(`spawn_agent: ${error.message}`, { cause: error });
-      }
-      throw error;
-    }
   }
 
   async sendMessage(
@@ -494,10 +498,6 @@ export class AgentControlPlane implements TeamControl {
    * inter-agent input (`AgentCommunicationKind::Spawn`), not as user input.
    */
   isSpawnTask(conversation: ConversationId, message: UIMessage): boolean {
-    return message.id === AgentControlPlane.#initialTurnId(conversation.chatId);
-  }
-
-  static #initialTurnId(chatId: string): string {
-    return uuidv5(`urn:deepagents:zukhruf:initial-turn:${chatId}`, uuidv5.URL);
+    return message.id === initialTurnId(conversation.chatId);
   }
 }

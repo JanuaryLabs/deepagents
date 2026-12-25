@@ -1296,11 +1296,11 @@ void describe.each(storages, ({ name, open }) =>
         trigger: 'submit-message' as const,
       });
 
-      const historyOf = async (app: Hono<HttpEnv>) =>
+      const listChats = async (app: Hono<HttpEnv>) =>
         historySchema
           .parse(await (await app.request(`${MOUNT}/history`)).json())
           .map(({ chatId }) => chatId);
-      const historyBefore = await historyOf(second.app);
+      const historyBefore = await listChats(second.app);
       const freshId = randomUUID();
 
       const response = await answer(await deleteSession(first.app, sessionId));
@@ -1332,7 +1332,7 @@ void describe.each(storages, ({ name, open }) =>
             child: await storage.store.getChat(child.chatId),
           },
           historyBefore,
-          history: await historyOf(second.app),
+          history: await listChats(second.app),
         },
         {
           response: deleted,

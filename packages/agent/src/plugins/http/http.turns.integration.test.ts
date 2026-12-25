@@ -135,51 +135,55 @@ async function serveAgent(
   return { app, runtime };
 }
 
-function postSession(
-  app: Hono<HttpEnv>,
-  sessionId: string,
-  message: { id: string; role: 'user' | 'assistant' },
-  trigger: 'submit-message' | 'regenerate-message' = 'submit-message',
-) {
-  return app.request(`${MOUNT}/session/${sessionId}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      sessionId,
-      message: { ...message, parts: [{ type: 'text', text: 'Hello' }] },
-      trigger,
-    }),
-  });
-}
+/** One session of `app`, over the HTTP routes. */
+class HttpSession {
+  readonly #app: Hono<HttpEnv>;
+  readonly #id: string;
 
-async function startTurn(app: Hono<HttpEnv>, sessionId: string) {
-  const response = await postSession(app, sessionId, {
-    id: `message-${randomUUID()}`,
-    role: 'user',
-  });
-  assert.equal(response.status, 202);
-  return acceptedBodySchema.parse(await response.json()).turnId;
-}
+  constructor(app: Hono<HttpEnv>, id: string) {
+    this.#app = app;
+    this.#id = id;
+  }
 
-async function statusOf(app: Hono<HttpEnv>, sessionId: string, turnId: string) {
-  const response = await app.request(
-    `${MOUNT}/session/${sessionId}/turn/${turnId}`,
-  );
-  return turnStatusSchema.parse(await response.json()).status;
-}
+  post(
+    message: { id: string; role: 'user' | 'assistant' },
+    trigger: 'submit-message' | 'regenerate-message' = 'submit-message',
+  ) {
+    return this.#app.request(`${MOUNT}/session/${this.#id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: this.#id,
+        message: { ...message, parts: [{ type: 'text', text: 'Hello' }] },
+        trigger,
+      }),
+    });
+  }
 
-async function completedTurn(
-  app: Hono<HttpEnv>,
-  sessionId: string,
-  signal: AbortSignal,
-) {
-  const turnId = await startTurn(app, sessionId);
-  await waitFor(
-    async () =>
-      assert.equal(await statusOf(app, sessionId, turnId), 'completed'),
-    { signal },
-  );
-  return turnId;
+  async startTurn() {
+    const response = await this.post({
+      id: `message-${randomUUID()}`,
+      role: 'user',
+    });
+    assert.equal(response.status, 202);
+    return acceptedBodySchema.parse(await response.json()).turnId;
+  }
+
+  async turnStatus(turnId: string) {
+    const response = await this.#app.request(
+      `${MOUNT}/session/${this.#id}/turn/${turnId}`,
+    );
+    return turnStatusSchema.parse(await response.json()).status;
+  }
+
+  async completedTurn(signal: AbortSignal) {
+    const turnId = await this.startTurn();
+    await waitFor(
+      async () => assert.equal(await this.turnStatus(turnId), 'completed'),
+      { signal },
+    );
+    return turnId;
+  }
 }
 
 test('GET /session/:sessionId/turn/:turnId reports the outcome of the turn POST /session returned', async (t) => {
@@ -188,7 +192,7 @@ test('GET /session/:sessionId/turn/:turnId reports the outcome of the turn POST 
   resources.use(await runtime.work());
   const sessionId = randomUUID();
 
-  const turnId = await startTurn(app, sessionId);
+  const turnId = await new HttpSession(app, sessionId).startTurn();
   const accepted = await app.request(
     `${MOUNT}/session/${sessionId}/turn/${turnId}`,
   );
@@ -220,9 +224,10 @@ test('POST /session/:sessionId/turn/:turnId/cancel cancels only the turn POST /s
   await using resources = new AsyncDisposableStack();
   const { app } = await serve(resources);
   const sessionId = randomUUID();
-  const olderTurn = await startTurn(app, sessionId);
-  const cancelledTurn = await startTurn(app, sessionId);
-  const newerTurn = await startTurn(app, sessionId);
+  const session = new HttpSession(app, sessionId);
+  const olderTurn = await session.startTurn();
+  const cancelledTurn = await session.startTurn();
+  const newerTurn = await session.startTurn();
 
   const cancelled = await app.request(
     `${MOUNT}/session/${sessionId}/turn/${cancelledTurn}/cancel`,
@@ -232,9 +237,9 @@ test('POST /session/:sessionId/turn/:turnId/cancel cancels only the turn POST /s
   assert.deepStrictEqual(
     {
       cancel: cancelled.status,
-      olderTurn: await statusOf(app, sessionId, olderTurn),
-      cancelledTurn: await statusOf(app, sessionId, cancelledTurn),
-      newerTurn: await statusOf(app, sessionId, newerTurn),
+      olderTurn: await session.turnStatus(olderTurn),
+      cancelledTurn: await session.turnStatus(cancelledTurn),
+      newerTurn: await session.turnStatus(newerTurn),
     },
     {
       cancel: 204,
@@ -250,8 +255,8 @@ test('GET /session/:sessionId/turn/:turnId answers 404 for a turn of another ses
   const { app } = await serve(resources);
   const sessionId = randomUUID();
   const otherSessionId = randomUUID();
-  await startTurn(app, sessionId);
-  const otherTurn = await startTurn(app, otherSessionId);
+  await new HttpSession(app, sessionId).startTurn();
+  const otherTurn = await new HttpSession(app, otherSessionId).startTurn();
 
   const response = await app.request(
     `${MOUNT}/session/${sessionId}/turn/${otherTurn}`,
@@ -272,8 +277,9 @@ test('POST /session/:sessionId/turn/:turnId/cancel answers 404 for a turn of ano
   const { app } = await serve(resources);
   const sessionId = randomUUID();
   const otherSessionId = randomUUID();
-  await startTurn(app, sessionId);
-  const otherTurn = await startTurn(app, otherSessionId);
+  const otherSession = new HttpSession(app, otherSessionId);
+  await new HttpSession(app, sessionId).startTurn();
+  const otherTurn = await otherSession.startTurn();
 
   const response = await app.request(
     `${MOUNT}/session/${sessionId}/turn/${otherTurn}/cancel`,
@@ -288,7 +294,7 @@ test('POST /session/:sessionId/turn/:turnId/cancel answers 404 for a turn of ano
       detail: `Turn ${otherTurn} does not exist in session ${sessionId}`,
     },
   });
-  assert.equal(await statusOf(app, otherSessionId, otherTurn), 'queued');
+  assert.equal(await otherSession.turnStatus(otherTurn), 'queued');
 });
 
 test('POST /session answers 409 for an approval continuation of a turn that is no longer the latest, and runs nothing', async (t) => {
@@ -296,10 +302,11 @@ test('POST /session answers 409 for an approval continuation of a turn that is n
   const { app, runtime } = await serve(resources);
   resources.use(await runtime.work());
   const sessionId = randomUUID();
-  const staleTurn = await completedTurn(app, sessionId, t.signal);
-  await completedTurn(app, sessionId, t.signal);
+  const session = new HttpSession(app, sessionId);
+  const staleTurn = await session.completedTurn(t.signal);
+  await session.completedTurn(t.signal);
 
-  const response = await postSession(app, sessionId, {
+  const response = await session.post({
     id: staleTurn,
     role: 'assistant',
   });
@@ -312,18 +319,17 @@ test('POST /session answers 409 for an approval continuation of a turn that is n
       detail: `Turn ${staleTurn} is not the latest turn of session ${sessionId}`,
     },
   });
-  assert.equal(await statusOf(app, sessionId, staleTurn), 'completed');
+  assert.equal(await session.turnStatus(staleTurn), 'completed');
 });
 
 test('POST /session answers 404 when asked to regenerate a message that never ran', async () => {
   await using resources = new AsyncDisposableStack();
   const { app } = await serve(resources);
   const sessionId = randomUUID();
-  await startTurn(app, sessionId);
+  const session = new HttpSession(app, sessionId);
+  await session.startTurn();
 
-  const response = await postSession(
-    app,
-    sessionId,
+  const response = await session.post(
     { id: `message-${randomUUID()}`, role: 'user' },
     'regenerate-message',
   );
@@ -355,7 +361,7 @@ test('the turn routes answer 400 for an id that is not a turn id, one defect at 
   await using resources = new AsyncDisposableStack();
   const { app } = await serve(resources);
   const sessionId = randomUUID();
-  const turnId = await startTurn(app, sessionId);
+  const turnId = await new HttpSession(app, sessionId).startTurn();
   const [, scope, turn] = turnId.split(':');
   const nearMisses = [
     turn,
@@ -392,7 +398,7 @@ test('the session routes answer 404 for a chat another agent runtime created on 
   const owner = await serveAgent(resources, 'owner', parts);
   const other = await serveAgent(resources, 'other', parts);
   const sessionId = randomUUID();
-  const turnId = await startTurn(owner.app, sessionId);
+  const turnId = await new HttpSession(owner.app, sessionId).startTurn();
   const routes = [
     `${MOUNT}/session/${sessionId}`,
     `${MOUNT}/session/${sessionId}/turn/${turnId}`,
@@ -438,7 +444,7 @@ test('POST /session for a chat another agent runtime created on the same storage
   const owner = await serveAgent(resources, 'owner', parts);
   const other = await serveAgent(resources, 'other', parts);
   const sessionId = randomUUID();
-  await startTurn(owner.app, sessionId);
+  await new HttpSession(owner.app, sessionId).startTurn();
   const read = async (app: Hono<HttpEnv>, path: string) => {
     const response = await app.request(`${MOUNT}${path}`);
     return { status: response.status, body: await response.json() };
@@ -520,7 +526,7 @@ test('POST /session for a sub-agent chat of another agent runtime on the same st
   const other = await serveAgent(resources, 'other', parts);
   resources.use(await owner.runtime.work());
   const rootId = randomUUID();
-  await completedTurn(owner.app, rootId, t.signal);
+  await new HttpSession(owner.app, rootId).completedTurn(t.signal);
   const worker = async () => {
     const history = historySchema.parse(
       await (await owner.app.request(`${MOUNT}/history`)).json(),

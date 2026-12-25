@@ -23,7 +23,7 @@ import {
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
 import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
-import type { ConversationId } from '@deepagents/sessions';
+import { AgentDirectory, type ConversationId } from '@deepagents/sessions';
 import {
   AgentThreadLimitError,
   SqliteMailboxStore,
@@ -53,11 +53,6 @@ async function openEmbeddedStorage(
 }
 
 const ROOT = { chatId: 'root-chat', userId: 'user-1' };
-
-/** Conversation metadata as `AgentThread.toMetadata` writes it. */
-const threadPathSchema = z.looseObject({
-  zukhruf: z.looseObject({ path: z.string() }),
-});
 
 /** Holds every pushed turn until the test runs the next one of a chat. */
 class HeldTurnQueue extends ControlledTurnQueue {
@@ -188,25 +183,17 @@ async function controlledHost(
   return { runtime, store, streamStore, mailboxStore, queue };
 }
 
-/** The tree's members by agent path. */
-async function treeOf(
-  store: InMemoryContextStore,
-  root: ConversationId = ROOT,
-): Promise<Map<string, ConversationId>> {
-  const chats = await store.listChats({
-    userId: root.userId,
-    metadata: { key: 'zukhrufTreeId', value: root.chatId },
-  });
-  return new Map(
-    chats.map((chat) => [
-      threadPathSchema.parse(chat.metadata).zukhruf.path,
-      { chatId: chat.id, userId: chat.userId },
-    ]),
-  );
+/** The root's thread, from which the directory reads its tree. */
+async function rootThread(directory: AgentDirectory, root: ConversationId) {
+  const thread = await directory.load(root);
+  assert.ok(thread, `no root thread in ${root.chatId}`);
+  return thread;
 }
 
 async function treePaths(store: InMemoryContextStore): Promise<string[]> {
-  return [...(await treeOf(store)).keys()].toSorted();
+  const directory = new AgentDirectory(store);
+  const members = await directory.listTree(await rootThread(directory, ROOT));
+  return members.map(({ path }) => path.toString()).toSorted();
 }
 
 async function member(
@@ -214,9 +201,12 @@ async function member(
   path: string,
   root: ConversationId = ROOT,
 ): Promise<ConversationId> {
-  const found = (await treeOf(store, root)).get(path);
-  assert.ok(found, `no member at ${path}`);
-  return found;
+  const directory = new AgentDirectory(store);
+  const thread = await directory.resolve(
+    await rootThread(directory, root),
+    path,
+  );
+  return thread.conversation;
 }
 
 test('two spawn_agent calls in one step at a limit of 2 admit one child and refuse the other with the Codex error', async () => {

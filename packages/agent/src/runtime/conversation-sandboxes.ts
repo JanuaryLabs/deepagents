@@ -5,6 +5,13 @@ import type { AgentDeclaration, ZukhrufSandbox } from '../agent.ts';
 
 type Acquisition = () => Promise<ZukhrufSandbox>;
 
+function sandboxKey(
+  declaration: AgentDeclaration,
+  context: SandboxContext,
+): string {
+  return JSON.stringify([declaration.name, context.chatId, context.userId]);
+}
+
 /**
  * The sandbox handle of each conversation, as DESIGN.md places it (sandbox →
  * conversation, stream → turn). The first borrow opens the chat's sandbox in
@@ -39,7 +46,7 @@ export class ConversationSandboxes implements AsyncDisposable {
     declaration: AgentDeclaration,
     context: SandboxContext,
   ): Promise<ZukhrufSandbox> {
-    const key = ConversationSandboxes.#key(declaration, context);
+    const key = sandboxKey(declaration, context);
     const held = this.#held.get(key);
     if (held === undefined)
       return this.#hold(key, declaration.sandbox.open(context));
@@ -63,7 +70,7 @@ export class ConversationSandboxes implements AsyncDisposable {
     declaration: AgentDeclaration,
     context: SandboxContext,
   ): Promise<void> {
-    const key = ConversationSandboxes.#key(declaration, context);
+    const key = sandboxKey(declaration, context);
     const held = this.#held.get(key);
     if (held === undefined) return;
     // Waits for an acquire or check in flight to settle; its caller gets its
@@ -73,10 +80,6 @@ export class ConversationSandboxes implements AsyncDisposable {
     this.#held.delete(key);
     const [acquired] = await Promise.allSettled([current?.()]);
     if (acquired.status === 'fulfilled') await acquired.value?.sandbox.close();
-  }
-
-  static #key(declaration: AgentDeclaration, context: SandboxContext): string {
-    return JSON.stringify([declaration.name, context.chatId, context.userId]);
   }
 
   // A failed acquisition is forgotten, so the next turn tries again.

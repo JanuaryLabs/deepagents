@@ -135,6 +135,20 @@ export interface AgentResidencyOptions {
   publish: (conversation: ConversationId) => Promise<void>;
 }
 
+async function treeIsDeleting(
+  store: ContextStore,
+  tree: AgentTree,
+): Promise<boolean> {
+  const root = await store.getChat(tree.treeId);
+  if (root?.userId !== tree.userId) return false;
+  return (
+    AgentThread.fromMetadata(
+      { chatId: root.id, userId: root.userId },
+      root.metadata,
+    )?.deletingAt !== undefined
+  );
+}
+
 /**
  * Codex V2 residency for an agent tree: every turn pushed to a tree member
  * is admitted in one `AgentStorage.admit` unit, which counts the resident
@@ -180,7 +194,7 @@ export class AgentResidency {
       // while its delete runs, on any worker; a deleted chat's id stays
       // refused, so nothing opens it again as a new root.
       if (
-        (await AgentResidency.#deleting(scope, tree)) ||
+        (await treeIsDeleting(scope.store, tree)) ||
         (await scope.deletedConversations.has(conversation.chatId))
       ) {
         throw new ConversationNotFoundError(conversation.chatId);
@@ -201,19 +215,5 @@ export class AgentResidency {
     });
     for (const target of pushed.values()) await this.#publish(target);
     return result;
-  }
-
-  static async #deleting(
-    scope: AdmissionScope,
-    tree: AgentTree,
-  ): Promise<boolean> {
-    const root = await scope.store.getChat(tree.treeId);
-    if (root?.userId !== tree.userId) return false;
-    return (
-      AgentThread.fromMetadata(
-        { chatId: root.id, userId: root.userId },
-        root.metadata,
-      )?.deletingAt !== undefined
-    );
   }
 }

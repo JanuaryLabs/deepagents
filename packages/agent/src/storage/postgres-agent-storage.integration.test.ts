@@ -115,7 +115,7 @@ test('open refuses a PgBoss on another database than the pool, naming both datab
   const bossDatabase = resources.use(await testPostgres.database());
   const pool = storesDatabase.pool();
   const boss = await startedBoss(resources, bossDatabase);
-  const nameOf = async (db: Pool) =>
+  const currentDatabase = async (db: Pool) =>
     (await db.query<{ name: string }>('SELECT current_database() AS name'))
       .rows[0]?.name;
 
@@ -130,8 +130,8 @@ test('open refuses a PgBoss on another database than the pool, naming both datab
   assert.deepStrictEqual(
     { pool: failure.pool.database, boss: failure.boss.database },
     {
-      pool: await nameOf(pool),
-      boss: await nameOf(bossDatabase.pool()),
+      pool: await currentDatabase(pool),
+      boss: await currentDatabase(bossDatabase.pool()),
     },
   );
 });

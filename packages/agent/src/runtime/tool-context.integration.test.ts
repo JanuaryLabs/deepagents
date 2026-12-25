@@ -228,7 +228,7 @@ test('a plugin tool gets the turn context, from create() and from initialize()',
         : answer(),
   });
   const seen: Record<string, unknown> = {};
-  const conversationOf = (name: string) =>
+  const defineContextTool = (name: string) =>
     defineTool({
       description: `Read the conversation as ${name}`,
       inputSchema: z.object({}),
@@ -244,14 +244,14 @@ test('a plugin tool gets the turn context, from create() and from initialize()',
       model,
       instructions: [],
       sandbox: defineSandbox(new VirtualSandboxEnvironment()),
-      tools: { declared: conversationOf('declared') },
+      tools: { declared: defineContextTool('declared') },
       plugins: [
         {
           name: 'clinic',
           create: () => ({
-            tools: { created: conversationOf('created') },
+            tools: { created: defineContextTool('created') },
             initialize: async () => ({
-              tools: { initialized: conversationOf('initialized') },
+              tools: { initialized: defineContextTool('initialized') },
             }),
           }),
         },

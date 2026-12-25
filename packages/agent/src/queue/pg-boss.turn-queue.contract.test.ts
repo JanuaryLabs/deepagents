@@ -115,7 +115,8 @@ async function waitForAsync(
 
 type MessageRef = Extract<TurnRef, { kind: 'message' }>;
 
-function textOf(turn: TurnRef): string {
+/** What the user asked in `turn`; the contract pushes only message turns. */
+function question(turn: TurnRef): string {
   if (turn.kind !== 'message') {
     throw new Error('contract test only pushes message turns');
   }
@@ -421,9 +422,9 @@ void suite.each(turnQueueContracts, (contract) =>
       const probe = new ClaimProbe(h.queue);
       await using _consumer = await probe.consume(
         async (turn) => {
-          events.push(`start ${textOf(turn)}`);
+          events.push(`start ${question(turn)}`);
           await probe.claimed(t);
-          events.push(`end ${textOf(turn)}`);
+          events.push(`end ${question(turn)}`);
         },
         { ...unobserved, concurrency: 4 },
       );
@@ -558,7 +559,7 @@ void suite.each(turnQueueContracts, (contract) =>
       const orphans: Array<{ streamId: string; error: string }> = [];
       await using _consumer = await h.queue.consume(
         async (turn) => {
-          invocations.push(textOf(turn));
+          invocations.push(question(turn));
           if (turn.streamId === boom.streamId) throw new Error('kaput');
         },
         {
@@ -571,13 +572,13 @@ void suite.each(turnQueueContracts, (contract) =>
 
       await waitFor(
         t,
-        () => invocations.includes(textOf(next)) && orphans.length === 1,
+        () => invocations.includes(question(next)) && orphans.length === 1,
         'orphan reported and chat unblocked',
       );
       await deliveredLater(h.boss, 1, t.signal);
       assert.deepStrictEqual(
         invocations,
-        [textOf(boom), textOf(next)],
+        [question(boom), question(next)],
         'crashed turn ran exactly once (no retry), successor ran after it',
       );
       assert.equal(orphans.length, 1, 'orphan surfaced exactly once');
@@ -596,7 +597,7 @@ void suite.each(turnQueueContracts, (contract) =>
       let orphanAttempts = 0;
       await using _consumer = await h.queue.consume(
         async (turn) => {
-          invocations.push(textOf(turn));
+          invocations.push(question(turn));
           if (turn.streamId === boom.streamId) throw new Error('kaput');
         },
         {
@@ -610,11 +611,11 @@ void suite.each(turnQueueContracts, (contract) =>
 
       await waitFor(
         t,
-        () => invocations.includes(textOf(next)),
+        () => invocations.includes(question(next)),
         'source acknowledgement unblocks the successor despite callback failure',
       );
       assert.ok(orphanAttempts >= 1);
-      assert.deepStrictEqual(invocations, [textOf(boom), textOf(next)]);
+      assert.deepStrictEqual(invocations, [question(boom), question(next)]);
     });
 
     test('a parked turn is not redelivered until resumeParked; revival preserves order', async (t) => {
@@ -628,17 +629,17 @@ void suite.each(turnQueueContracts, (contract) =>
         async (turn, context) => {
           if (turn.kind !== 'message') return;
           if (!gateOpen) {
-            parked.push(textOf(turn));
+            parked.push(question(turn));
             await context.park();
             return;
           }
-          ran.push(textOf(turn));
+          ran.push(question(turn));
         },
         {
           ...unobserved,
           concurrency: 2,
           onSettled: async (turn) => {
-            settled.push(textOf(turn));
+            settled.push(question(turn));
           },
         },
       );
@@ -1225,8 +1226,8 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
       async (turn) => {
         const chat = seen.get(turn.chatId);
         assert.ok(chat, `unexpected chat: ${turn.chatId}`);
-        chat.push(textOf(turn));
-        if (heldChatIds.has(turn.chatId) && textOf(turn) === 'input-1') {
+        chat.push(question(turn));
+        if (heldChatIds.has(turn.chatId) && question(turn) === 'input-1') {
           await deliveredLater(h.boss, 1, t.signal);
         }
         activities.push(await h.queue.getTurnActivity(turn));
@@ -1297,8 +1298,8 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
         try {
           const chat = seen.get(turn.chatId);
           assert.ok(chat, `unexpected chat: ${turn.chatId}`);
-          chat.push(textOf(turn));
-          if (heldChatIds.has(turn.chatId) && textOf(turn) === 'input-1') {
+          chat.push(question(turn));
+          if (heldChatIds.has(turn.chatId) && question(turn) === 'input-1') {
             await deliveredLater(h.boss, 1, t.signal);
           }
           activities.push(await h.queue.getTurnActivity(turn));

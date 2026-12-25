@@ -163,6 +163,28 @@ class WakeCancelWarning extends Error {
   }
 }
 
+function zukhrufRecord(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) {
+    throw new InvalidSchedulingMetadataError('Invalid metadata.zukhruf state');
+  }
+  return value;
+}
+
+function resolveTimezone(timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en', {
+      timeZone: timezone,
+    }).resolvedOptions().timeZone;
+  } catch (cause) {
+    throw new Error(`Invalid scheduling timezone "${timezone}"`, { cause });
+  }
+}
+
+function randomGeneration(): number {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return Number((BigInt(high) << 21n) | BigInt(low >>> 11)) || 1;
+}
+
 /** Conversation scheduling state, recurrence, and turn conversion. */
 export class ConversationScheduler {
   readonly #scheduler: WakeScheduler<SchedulingWake>;
@@ -174,7 +196,7 @@ export class ConversationScheduler {
     this.#scheduler = options.scheduler;
     this.#host = options.host;
     this.#clock = options.clock;
-    this.timezone = ConversationScheduler.#resolveTimezone(options.timezone);
+    this.timezone = resolveTimezone(options.timezone);
   }
 
   async createCron(
@@ -277,7 +299,7 @@ export class ConversationScheduler {
     const clampedDelaySeconds = Math.min(3_600, Math.max(60, rounded));
     const createdAt = this.#clock.Date.now();
     const nextRunAt = createdAt + clampedDelaySeconds * 1_000;
-    const generation = ConversationScheduler.#randomGeneration();
+    const generation = randomGeneration();
     let previous: SchedulingState['dynamic'];
     const dynamic = {
       prompt: input.prompt,
@@ -688,7 +710,7 @@ export class ConversationScheduler {
     await this.#host.updateConversationMetadata(conversation, (stored) => {
       const state = update(this.#parse(stored));
       const metadata = stored ?? {};
-      const zukhruf = ConversationScheduler.#record(metadata.zukhruf);
+      const zukhruf = zukhrufRecord(metadata.zukhruf);
       return {
         ...metadata,
         zukhruf: { ...zukhruf, scheduling: state },
@@ -698,7 +720,7 @@ export class ConversationScheduler {
 
   #parse(metadata: Record<string, unknown> | undefined): SchedulingState {
     if (metadata?.zukhruf === undefined) return { cron: {} };
-    const zukhruf = ConversationScheduler.#record(metadata.zukhruf);
+    const zukhruf = zukhrufRecord(metadata.zukhruf);
     if (zukhruf.scheduling === undefined) return { cron: {} };
     const parsed = schedulingStateSchema.safeParse(zukhruf.scheduling);
     if (!parsed.success) {
@@ -708,29 +730,5 @@ export class ConversationScheduler {
       );
     }
     return parsed.data;
-  }
-
-  static #record(value: unknown): Record<string, unknown> {
-    if (!isRecord(value)) {
-      throw new InvalidSchedulingMetadataError(
-        'Invalid metadata.zukhruf state',
-      );
-    }
-    return value;
-  }
-
-  static #resolveTimezone(timezone: string): string {
-    try {
-      return new Intl.DateTimeFormat('en', {
-        timeZone: timezone,
-      }).resolvedOptions().timeZone;
-    } catch (cause) {
-      throw new Error(`Invalid scheduling timezone "${timezone}"`, { cause });
-    }
-  }
-
-  static #randomGeneration(): number {
-    const [high, low] = crypto.getRandomValues(new Uint32Array(2));
-    return Number((BigInt(high) << 21n) | BigInt(low >>> 11)) || 1;
   }
 }

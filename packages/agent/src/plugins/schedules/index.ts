@@ -109,8 +109,16 @@ export function schedules(
       const boss = bindings.get(schedulesCapabilities.boss);
       const transaction = bindings.get(schedulesCapabilities.transaction);
       return {
-        initialize: (host) =>
-          RunningSchedules.start(host, { ...options, boss, transaction }),
+        initialize: async (host) => {
+          const { sources, ...rest } = options;
+          const running = new RunningSchedules(host, {
+            ...rest,
+            boss,
+            transaction,
+          });
+          await running.initialize(sources ?? []);
+          return running;
+        },
       };
     },
   };
@@ -121,21 +129,7 @@ class RunningSchedules implements Schedules {
   readonly #scheduled: ScheduledTasks<ExecutionConfig>;
   readonly #workerOptions: JobPollingOptions | undefined;
 
-  static async start(
-    host: AgentPluginHost,
-    {
-      sources,
-      ...options
-    }: SchedulesOptions &
-      Pick<ScheduledTasksOptions<ExecutionConfig>, 'boss' | 'transaction'>,
-  ): Promise<RunningSchedules> {
-    const running = new RunningSchedules(host, options);
-    await running.#scheduled.initialize();
-    for (const source of sources ?? []) await source(running);
-    return running;
-  }
-
-  private constructor(
+  constructor(
     host: AgentPluginHost,
     {
       workerOptions,
@@ -154,6 +148,11 @@ class RunningSchedules implements Schedules {
         cancel: (input) => this.#cancel(input),
       },
     });
+  }
+
+  async initialize(sources: readonly ScheduleSource[]): Promise<void> {
+    await this.#scheduled.initialize();
+    for (const source of sources) await source(this);
   }
 
   work(): Promise<AsyncDisposable> {

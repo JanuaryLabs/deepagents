@@ -41,17 +41,6 @@ function stoppable(
   return sandbox.idleTimeoutMs !== undefined;
 }
 
-/**
- * Milliseconds the sandbox keeps running once its chat is idle: none while
- * the chat is archived, else its declaration's, where `false` never stops it.
- */
-function idleTimeOf(
-  thread: AgentThread,
-  sandbox: StoppableSandboxDeclaration,
-): number | false {
-  return thread.archivedAt === undefined ? sandbox.idleTimeoutMs : 0;
-}
-
 /** An idle chat's latest turn has no finish time: its stream contradicts the chat's status, which no retry changes. */
 export class UnfinishedIdleTurnError extends NonRetryableError {
   override readonly name = 'UnfinishedIdleTurnError';
@@ -145,10 +134,8 @@ export class SandboxIdleStop implements SettleFollowUp {
     await this.#residency.admit(member, async (admission) => {
       const thread = await admission.directory.load(conversation);
       if (thread?.lastTurnId === undefined) return;
-      const sandbox = this.#stoppableSandbox(thread);
-      if (!sandbox) return;
-      const idleTime = idleTimeOf(thread, sandbox);
-      if (idleTime === false) return;
+      const idleTime = this.#idleTime(thread);
+      if (idleTime === undefined) return;
       const status = await conversationStatusOf(admission, conversation);
       if (status.type === 'active') return;
       const stream = await admission.streams.getStream(thread.lastTurnId);
@@ -176,10 +163,8 @@ export class SandboxIdleStop implements SettleFollowUp {
   async cancel(thread: AgentThread): Promise<void> {
     const turnId = thread.lastTurnId;
     if (turnId === undefined) return;
-    const sandbox = this.#stoppableSandbox(thread);
-    if (!sandbox) return;
-    const idleTime = idleTimeOf(thread, sandbox);
-    if (idleTime === false) return;
+    const idleTime = this.#idleTime(thread);
+    if (idleTime === undefined) return;
     try {
       const stream = await this.#streams.getStream(turnId);
       if (typeof stream?.finishedAt !== 'number') return;
@@ -275,6 +260,17 @@ export class SandboxIdleStop implements SettleFollowUp {
         await sandbox.environment.stop(wake.conversation);
       },
     );
+  }
+
+  /**
+   * Milliseconds the sandbox of `thread` keeps running once its chat is idle:
+   * none while the chat is archived. Undefined when nothing stops it.
+   */
+  #idleTime(thread: AgentThread): number | undefined {
+    const sandbox = this.#stoppableSandbox(thread);
+    if (!sandbox) return undefined;
+    if (thread.archivedAt !== undefined) return 0;
+    return sandbox.idleTimeoutMs === false ? undefined : sandbox.idleTimeoutMs;
   }
 
   /**

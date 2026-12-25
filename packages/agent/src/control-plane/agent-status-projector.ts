@@ -41,6 +41,39 @@ function recordedError(
     : error;
 }
 
+function messageText(message: UIMessage): string {
+  return message.parts
+    .filter(isTextUIPart)
+    .map((part) => part.text)
+    .join('\n')
+    .trim();
+}
+
+function listedStatus(
+  status: StreamStatus | undefined,
+  error: string | null | undefined,
+  head: UIMessage | undefined,
+): ListedAgentStatus {
+  switch (status) {
+    case 'running':
+      return 'running';
+    case 'completed':
+      return {
+        completed:
+          head?.role === 'assistant' ? messageText(head) || null : null,
+      };
+    case 'failed':
+      return {
+        errored: recordedError(error, 'Agent turn failed.'),
+      };
+    case 'cancelled':
+      return 'interrupted';
+    case 'queued':
+    case undefined:
+      return 'pending_init';
+  }
+}
+
 /** Projects durable execution state into agent-facing status and terminal mail. */
 export class AgentStatusProjector {
   readonly #store: ContextStore;
@@ -75,11 +108,7 @@ export class AgentStatusProjector {
     const scheduledStream = scheduledTurn
       ? await this.#streams.store.getStream(scheduledTurn.streamId)
       : undefined;
-    let status = AgentStatusProjector.#listedStatus(
-      stream?.status,
-      stream?.error,
-      head,
-    );
+    let status = listedStatus(stream?.status, stream?.error, head);
     if (stream?.status === 'completed' && this.#approvals.isPaused(head)) {
       status = 'running';
     }
@@ -132,10 +161,7 @@ export class AgentStatusProjector {
     if (stream.status === 'completed' && this.#approvals.isPaused(message)) {
       return;
     }
-    const text =
-      message?.role === 'assistant'
-        ? AgentStatusProjector.#messageText(message)
-        : '';
+    const text = message?.role === 'assistant' ? messageText(message) : '';
     let content = text || 'Agent completed without a text response.';
     if (stream.status === 'failed') {
       content = `Agent failed: ${recordedError(stream.error, 'unknown error')}`;
@@ -174,40 +200,5 @@ export class AgentStatusProjector {
       userId: thread.conversation.userId,
     });
     return engine.getMessages();
-  }
-
-  static #listedStatus(
-    status: StreamStatus | undefined,
-    error: string | null | undefined,
-    head: UIMessage | undefined,
-  ): ListedAgentStatus {
-    switch (status) {
-      case 'running':
-        return 'running';
-      case 'completed':
-        return {
-          completed:
-            head?.role === 'assistant'
-              ? AgentStatusProjector.#messageText(head) || null
-              : null,
-        };
-      case 'failed':
-        return {
-          errored: recordedError(error, 'Agent turn failed.'),
-        };
-      case 'cancelled':
-        return 'interrupted';
-      case 'queued':
-      case undefined:
-        return 'pending_init';
-    }
-  }
-
-  static #messageText(message: UIMessage): string {
-    return message.parts
-      .filter(isTextUIPart)
-      .map((part) => part.text)
-      .join('\n')
-      .trim();
   }
 }

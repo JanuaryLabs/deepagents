@@ -4774,7 +4774,7 @@ const TURN_ABORTED =
   '<turn_aborted>\nThe user interrupted the previous turn on purpose. Any running unified exec processes may still be running in the background. If any tools/commands were aborted, they may have partially executed.\n</turn_aborted>';
 
 /** A non-system message of a prompt: its role and each part, a text part as its text. */
-function conversationOf(prompt: LanguageModelV4Prompt | undefined) {
+function promptConversation(prompt: LanguageModelV4Prompt | undefined) {
   assert.ok(prompt, 'the model was not called');
   return prompt.flatMap((message) =>
     message.role === 'system'
@@ -4869,7 +4869,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
       await waitForStatus(h.streamStore, cancelled.id, ['cancelled'], t.signal),
       'cancelled',
     );
-    assert.deepStrictEqual(conversationOf(prompts[1]), [
+    assert.deepStrictEqual(promptConversation(prompts[1]), [
       { role: 'user', content: ['go'] },
       { role: 'assistant', content: ['partial'] },
       { role: 'user', content: [TURN_ABORTED] },
@@ -4985,7 +4985,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
         { role: 'assistant', content: ['ok'] },
       ],
     );
-    assert.deepStrictEqual(conversationOf(prompts[1]), [
+    assert.deepStrictEqual(promptConversation(prompts[1]), [
       { role: 'user', content: ['go'] },
       { role: 'assistant', content: ['tool-call'] },
       { role: 'tool', content: ['tool-result'] },
@@ -5011,7 +5011,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     const next = await h.runtime.enqueue(conversation, turn('again'));
     assert.equal(await collectText(next.stream), 'ok');
 
-    assert.deepStrictEqual(conversationOf(prompts[1]), [
+    assert.deepStrictEqual(promptConversation(prompts[1]), [
       { role: 'user', content: ['go'] },
       { role: 'user', content: [TURN_ABORTED] },
       { role: 'user', content: ['again'] },
@@ -5031,7 +5031,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
     const next = await h.runtime.enqueue(conversation, turn('again'));
     assert.equal(await collectText(next.stream), 'ok');
 
-    assert.deepStrictEqual(conversationOf(prompts[1]), [
+    assert.deepStrictEqual(promptConversation(prompts[1]), [
       { role: 'user', content: ['go'] },
       { role: 'assistant', content: ['ok'] },
       { role: 'user', content: ['again'] },
@@ -5095,7 +5095,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
       signal: t.signal,
     });
 
-    const [task, marker, ...followups] = conversationOf(childPrompts[1]);
+    const [task, marker, ...followups] = promptConversation(childPrompts[1]);
     assert.deepStrictEqual(
       {
         task,
@@ -5191,7 +5191,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
       signal: t.signal,
     });
 
-    const [task, marker, ...turns] = conversationOf(childPrompts[0]);
+    const [task, marker, ...turns] = promptConversation(childPrompts[0]);
     assert.deepStrictEqual(
       { task, marker, next: turns.at(0)?.role, rest: turns.slice(1) },
       {
@@ -5228,7 +5228,7 @@ describe('zukhruf runtime — interrupted turn marker', () => {
       await waitForStatus(h.streamStore, suspended.id, ['cancelled'], t.signal),
       'cancelled',
     );
-    assert.deepStrictEqual(conversationOf(prompts[1]), [
+    assert.deepStrictEqual(promptConversation(prompts[1]), [
       { role: 'user', content: ['go'] },
       { role: 'assistant', content: ['partial'] },
       { role: 'user', content: ['again'] },

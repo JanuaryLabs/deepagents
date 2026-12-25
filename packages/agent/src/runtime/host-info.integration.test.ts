@@ -131,15 +131,14 @@ test('host.info lists every tool the model gets: declared, sandbox, collaboratio
   const turn = await host.enqueue(conversation, userTurn('first', 'Dose?'));
   await Array.fromAsync(turn.stream);
 
-  const toolsOf = (agent: string) =>
-    host.info.agents.find(({ name }) => name === agent)?.tools;
   assert.deepStrictEqual(
     {
       model: (model.doStreamCalls[0]?.tools ?? [])
         .map(({ name }) => name)
         .sort(),
-      clinician: toolsOf('clinician'),
-      pharmacist: toolsOf('pharmacist'),
+      ...Object.fromEntries(
+        host.info.agents.map(({ name, tools }) => [name, tools]),
+      ),
     },
     {
       model: [

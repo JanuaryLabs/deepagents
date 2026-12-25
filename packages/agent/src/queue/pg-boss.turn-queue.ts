@@ -50,21 +50,84 @@ class TurnSettleWarning extends Error {
 /** Options after defaults and checks, as the queue opens with them. */
 interface PgBossTurnQueueSettings {
   readonly queue: string;
+  /** Where pg-boss puts a turn whose worker crashed. */
+  readonly deadLetterQueue: string;
   readonly schema: string;
   readonly expireInSeconds: number;
   readonly heartbeatSeconds: number;
   readonly pollingIntervalSeconds: number;
 }
 
+/** A table of the PgBoss schema. */
+class PgBossTable {
+  /** The table's quoted name in SQL. */
+  readonly sql: string;
+
+  constructor(schema: string, name: string) {
+    this.sql = [schema, name]
+      .map((part) => `"${part.replaceAll('"', '""')}"`)
+      .join('.');
+  }
+}
+
 /** The turn queue as pg-boss stores it, which may predate this worker's options. */
 interface OpenedQueue {
-  readonly table: string;
-  readonly deadLetterTable: string;
+  readonly jobs: PgBossTable;
+  readonly deadJobs: PgBossTable;
   readonly expireInSeconds: number;
 }
 
-function deadLetterQueueOf(queue: string): string {
-  return `${queue}-dead`;
+function queueSettings(
+  boss: PgBoss,
+  options: PgBossTurnQueueOptions,
+): PgBossTurnQueueSettings {
+  // pg-boss's own pooled database exposes its config; custom adapters may not.
+  const db = boss.getDb();
+  const configuredSchema =
+    'config' in db && isRecord(db.config) ? db.config.schema : undefined;
+  const bossSchema =
+    typeof configuredSchema === 'string' ? configuredSchema : undefined;
+  if (options.schema === undefined && bossSchema === undefined) {
+    throw new Error(
+      'PgBossTurnQueue cannot read the schema from a custom PgBoss database adapter; pass the PgBoss schema in options.schema',
+    );
+  }
+  if (
+    options.schema !== undefined &&
+    bossSchema !== undefined &&
+    options.schema !== bossSchema
+  ) {
+    throw new Error(
+      `PgBossTurnQueue schema "${options.schema}" does not match the PgBoss schema "${bossSchema}"`,
+    );
+  }
+  const queue = options.queue ?? 'zukhruf-turns';
+  return {
+    queue,
+    deadLetterQueue: `${queue}-dead`,
+    schema: options.schema ?? bossSchema ?? 'pgboss',
+    expireInSeconds: options.expireInSeconds ?? 3600,
+    heartbeatSeconds: options.heartbeatSeconds ?? 30,
+    pollingIntervalSeconds: options.pollingIntervalSeconds ?? 1,
+  };
+}
+
+function orphanError(output: object | null | undefined): string {
+  if (output && 'message' in output && typeof output.message === 'string') {
+    return output.message;
+  }
+  return output ? JSON.stringify(output) : 'turn orphaned';
+}
+
+function byInterruptOrder(
+  left: JobWithMetadata<TurnRef>,
+  right: JobWithMetadata<TurnRef>,
+): number {
+  if (left.state === 'active' && right.state !== 'active') return -1;
+  if (left.state !== 'active' && right.state === 'active') return 1;
+  if (left.priority !== right.priority) return right.priority - left.priority;
+  const created = left.createdOn.getTime() - right.createdOn.getTime();
+  return created || left.id.localeCompare(right.id);
 }
 
 /**
@@ -98,9 +161,9 @@ function deadLetterQueueOf(queue: string): string {
 export class PgBossTurnQueue extends TurnQueue {
   readonly #boss: PgBoss;
   readonly #queue: string;
-  readonly #schema: string;
-  readonly #table: string;
-  readonly #deadLetterTable: string;
+  readonly #deadLetterQueue: string;
+  readonly #jobs: PgBossTable;
+  readonly #deadJobs: PgBossTable;
   readonly #cancelIntentTtlMs: number;
   readonly #pollingIntervalSeconds: number;
   readonly #active = new Map<string, Set<AbortController>>();
@@ -118,9 +181,9 @@ export class PgBossTurnQueue extends TurnQueue {
     super();
     this.#boss = boss;
     this.#queue = settings.queue;
-    this.#schema = settings.schema;
-    this.#table = opened.table;
-    this.#deadLetterTable = opened.deadLetterTable;
+    this.#deadLetterQueue = settings.deadLetterQueue;
+    this.#jobs = opened.jobs;
+    this.#deadJobs = opened.deadJobs;
     this.#cancelIntentTtlMs = opened.expireInSeconds * 1_000;
     this.#pollingIntervalSeconds = settings.pollingIntervalSeconds;
   }
@@ -133,7 +196,7 @@ export class PgBossTurnQueue extends TurnQueue {
     boss: PgBoss,
     options: PgBossTurnQueueOptions = {},
   ): Promise<PgBossTurnQueue> {
-    const settings = PgBossTurnQueue.#settings(boss, options);
+    const settings = queueSettings(boss, options);
     const opened = await PgBossTurnQueue.#openQueue(boss, settings);
     // pg-boss looks up queue metadata on its own database before it honors a
     // transaction's `db`; a cache miss inside `bind(tx)` would wait for a
@@ -142,45 +205,12 @@ export class PgBossTurnQueue extends TurnQueue {
     return new PgBossTurnQueue(boss, settings, opened);
   }
 
-  static #settings(
-    boss: PgBoss,
-    options: PgBossTurnQueueOptions,
-  ): PgBossTurnQueueSettings {
-    // pg-boss's own pooled database exposes its config; custom adapters may not.
-    const db = boss.getDb();
-    const configuredSchema =
-      'config' in db && isRecord(db.config) ? db.config.schema : undefined;
-    const bossSchema =
-      typeof configuredSchema === 'string' ? configuredSchema : undefined;
-    if (options.schema === undefined && bossSchema === undefined) {
-      throw new Error(
-        'PgBossTurnQueue cannot read the schema from a custom PgBoss database adapter; pass the PgBoss schema in options.schema',
-      );
-    }
-    if (
-      options.schema !== undefined &&
-      bossSchema !== undefined &&
-      options.schema !== bossSchema
-    ) {
-      throw new Error(
-        `PgBossTurnQueue schema "${options.schema}" does not match the PgBoss schema "${bossSchema}"`,
-      );
-    }
-    return {
-      queue: options.queue ?? 'zukhruf-turns',
-      schema: options.schema ?? bossSchema ?? 'pgboss',
-      expireInSeconds: options.expireInSeconds ?? 3600,
-      heartbeatSeconds: options.heartbeatSeconds ?? 30,
-      pollingIntervalSeconds: options.pollingIntervalSeconds ?? 1,
-    };
-  }
-
   /** Creates the queues when they are missing; returns the turn queue as stored. */
   static async #openQueue(
     boss: PgBoss,
     settings: PgBossTurnQueueSettings,
   ): Promise<OpenedQueue> {
-    const deadLetterQueue = deadLetterQueueOf(settings.queue);
+    const { deadLetterQueue } = settings;
     let deadLetter = await boss.getQueue(deadLetterQueue);
     if (!deadLetter) {
       await boss.createQueue(deadLetterQueue);
@@ -208,7 +238,7 @@ export class PgBossTurnQueue extends TurnQueue {
     try {
       const catalog = await boss.getDb().executeSql(
         `SELECT table_name AS "table"
-         FROM ${PgBossTurnQueue.#quoteIdentifier(settings.schema)}."queue"
+         FROM ${new PgBossTable(settings.schema, 'queue').sql}
          WHERE name = $1`,
         [settings.queue],
       );
@@ -223,7 +253,7 @@ export class PgBossTurnQueue extends TurnQueue {
       await boss
         .getDb()
         .executeSql(
-          `SELECT 1 FROM ${PgBossTurnQueue.#relationOf(settings.schema, table)} WHERE false`,
+          `SELECT 1 FROM ${new PgBossTable(settings.schema, table).sql} WHERE false`,
         );
     } catch (cause) {
       throw new Error(
@@ -231,7 +261,11 @@ export class PgBossTurnQueue extends TurnQueue {
         { cause },
       );
     }
-    return { table, deadLetterTable: deadLetter.table, expireInSeconds };
+    return {
+      jobs: new PgBossTable(settings.schema, table),
+      deadJobs: new PgBossTable(settings.schema, deadLetter.table),
+      expireInSeconds,
+    };
   }
 
   get queue(): string {
@@ -239,7 +273,7 @@ export class PgBossTurnQueue extends TurnQueue {
   }
 
   get deadLetterQueue(): string {
-    return deadLetterQueueOf(this.#queue);
+    return this.#deadLetterQueue;
   }
 
   /**
@@ -332,7 +366,7 @@ export class PgBossTurnQueue extends TurnQueue {
             job.state === 'created' ||
             job.state === 'retry'),
       )
-      .sort(PgBossTurnQueue.#interruptOrder)[0]?.data;
+      .sort(byInterruptOrder)[0]?.data;
   }
 
   override async cancel(streamId: string): Promise<void> {
@@ -441,7 +475,7 @@ export class PgBossTurnQueue extends TurnQueue {
             job.data,
             // Since pg-boss 12.39 the failed job's error is on sourceOutput;
             // the dead letter's own output no longer carries it.
-            PgBossTurnQueue.#orphanError(job.sourceOutput),
+            orphanError(job.sourceOutput),
           );
         } finally {
           // The failed source job owns the strict-FIFO key. Reconciliation may
@@ -542,7 +576,7 @@ export class PgBossTurnQueue extends TurnQueue {
    */
   async #revive(ids: string[]): Promise<void> {
     await this.#boss.getDb().executeSql(
-      `UPDATE ${this.#relation()}
+      `UPDATE ${this.#jobs.sql}
        SET completed_on = NULL,
            state = 'created',
            keep_until = now() + (keep_until - start_after)
@@ -558,7 +592,7 @@ export class PgBossTurnQueue extends TurnQueue {
   ): Promise<void> {
     const db = this.#boss.getDb();
     await db.executeSql(
-      `DELETE FROM ${this.#relation()}
+      `DELETE FROM ${this.#jobs.sql}
        WHERE name = $1
          AND singleton_key = $2
          AND data->>'userId' = $3
@@ -566,7 +600,7 @@ export class PgBossTurnQueue extends TurnQueue {
       [this.#queue, conversation.chatId, conversation.userId],
     );
     await db.executeSql(
-      `DELETE FROM ${PgBossTurnQueue.#relationOf(this.#schema, this.#deadLetterTable)}
+      `DELETE FROM ${this.#deadJobs.sql}
        WHERE name = $1
          AND data->>'chatId' = $2
          AND data->>'userId' = $3
@@ -625,7 +659,7 @@ export class PgBossTurnQueue extends TurnQueue {
   async #withdrawQueued(ids: string[]): Promise<void> {
     const withdrawn = await this.#boss.getDb().executeSql(
       `WITH withdrawn AS (
-         DELETE FROM ${this.#relation()}
+         DELETE FROM ${this.#jobs.sql}
          WHERE name = $1
            AND id = ANY($2::uuid[])
            AND state IN ('created', 'retry')
@@ -641,25 +675,6 @@ export class PgBossTurnQueue extends TurnQueue {
     }
   }
 
-  #relation(): string {
-    return PgBossTurnQueue.#relationOf(this.#schema, this.#table);
-  }
-
-  static #relationOf(schema: string, table: string): string {
-    return `${PgBossTurnQueue.#quoteIdentifier(schema)}.${PgBossTurnQueue.#quoteIdentifier(table)}`;
-  }
-
-  static #quoteIdentifier(identifier: string): string {
-    return `"${identifier.replaceAll('"', '""')}"`;
-  }
-
-  static #orphanError(output: object | null | undefined): string {
-    if (output && 'message' in output && typeof output.message === 'string') {
-      return output.message;
-    }
-    return output ? JSON.stringify(output) : 'turn orphaned';
-  }
-
   /**
    * Runs once the delivery's job is complete. pg-boss reports nothing for a
    * handler that rejects after its job is gone or complete, so the queue
@@ -671,16 +686,5 @@ export class PgBossTurnQueue extends TurnQueue {
     } catch (error) {
       process.emitWarning(new TurnSettleWarning(error, turn));
     }
-  }
-
-  static #interruptOrder(
-    left: JobWithMetadata<TurnRef>,
-    right: JobWithMetadata<TurnRef>,
-  ): number {
-    if (left.state === 'active' && right.state !== 'active') return -1;
-    if (left.state !== 'active' && right.state === 'active') return 1;
-    if (left.priority !== right.priority) return right.priority - left.priority;
-    const created = left.createdOn.getTime() - right.createdOn.getTime();
-    return created || left.id.localeCompare(right.id);
   }
 }
