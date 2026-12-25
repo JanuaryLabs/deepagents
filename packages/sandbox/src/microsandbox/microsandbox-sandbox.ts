@@ -64,6 +64,8 @@ class TimeoutKillWarning extends Error {
 // in "sandbox fs error: stat: No such file or directory (os error 2)": ENOENT
 // is 2, and ENOTDIR (20) is a path under a file.
 const NOT_FOUND_MESSAGE = /\(os error (?:2|20)\)$/;
+// The host's errno ends an `IoError` message the same way: EACCES is 13.
+const PERMISSION_DENIED_MESSAGE = /\(os error 13\)$/;
 
 type MicrosandboxSdk = typeof import('microsandbox');
 // The SDK types the argument of `patch` and `volume` callbacks as `any`.
@@ -414,9 +416,25 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
   /** The SDK's `stop`, which waits for the VM to shut down. */
   async stop(chat: SandboxContext): Promise<void> {
     const sdk = await importMicrosandbox();
-    await unlessGone(sdk, async () =>
-      (await sdk.Sandbox.get(this.#name(chat))).stop(),
-    );
+    await unlessGone(sdk, async () => {
+      const vm = await sdk.Sandbox.get(this.#name(chat));
+      try {
+        await vm.stop();
+      } catch (error) {
+        // To stop a VM that has already ended, microsandbox 0.7.16 reads
+        // `/proc/<pid>/fd/99` of its last process. Linux refuses that read
+        // until the parent has reaped the process, so the refusal is no failure
+        // when the VM has ended. Remove this once the SDK's stop resolves then.
+        if (
+          !(error instanceof sdk.IoError) ||
+          !PERMISSION_DENIED_MESSAGE.test(error.message)
+        ) {
+          throw error;
+        }
+        const { status } = await vm.refresh();
+        if (status !== 'stopped' && status !== 'crashed') throw error;
+      }
+    });
   }
 
   /** The SDK's `destroy`: stops a running VM and removes it; volumes stay. */

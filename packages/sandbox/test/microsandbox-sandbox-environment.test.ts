@@ -2,9 +2,13 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
 import spawn from 'nano-spawn';
 import assert from 'node:assert';
-import { randomUUID } from 'node:crypto';
+import { spawn as spawnChild } from 'node:child_process';
+import { hash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { type ChatSandbox, type SandboxContext } from '@deepagents/sandbox';
@@ -297,6 +301,100 @@ describe('MicrosandboxSandboxEnvironment', () => {
           'kept',
         );
         assert.strictEqual(await status(namespace, 'c'), 'running');
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    it('resolves a stop of a stopped VM while the worker that opened it has not reaped its process', async (t) => {
+      const namespace = uniqueNamespace();
+      const environment = new MicrosandboxSandboxEnvironment({ namespace });
+      const program = `
+        const { MicrosandboxSandboxEnvironment } = await import('@deepagents/sandbox/microsandbox');
+        const environment = new MicrosandboxSandboxEnvironment({ namespace: process.env.NAMESPACE });
+        await environment.open({ chatId: 'c', userId: 'user-1' });
+        process.send('opened');
+        process.on('message', () => {});
+      `;
+      const worker = spawnChild(
+        process.execPath,
+        ['--no-warnings', '--input-type=module', '--eval', program],
+        {
+          cwd: import.meta.dirname,
+          env: { ...process.env, NAMESPACE: namespace },
+          stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+        },
+      );
+      const exited = once(worker, 'exit');
+      try {
+        await Promise.race([
+          once(worker, 'message', { signal: t.signal }),
+          exited.then(([code]: Array<number | null>) =>
+            assert.fail(
+              `the worker ended before it opened the VM, with exit code ${String(code)}`,
+            ),
+          ),
+        ]);
+        // A suspended parent reaps no child, so the VM's process stays a zombie
+        // after the first stop, as it does for a moment under load.
+        worker.kill('SIGSTOP');
+        await environment.stop(chat('c'));
+        assert.strictEqual(await status(namespace, 'c'), 'stopped');
+
+        await environment.stop(chat('c'));
+
+        assert.strictEqual(await status(namespace, 'c'), 'stopped');
+      } finally {
+        worker.kill('SIGKILL');
+        await exited;
+        await removeNamespace(namespace);
+      }
+    });
+
+    it('resolves a stop of a crashed VM whose process is not reaped', async () => {
+      const namespace = uniqueNamespace();
+      const environment = new MicrosandboxSandboxEnvironment({ namespace });
+      try {
+        await (await environment.open(chat('c'))).close();
+        const vm = await chatVm(namespace, 'c');
+        const { stdout: pid } = await spawn('pgrep', [
+          '-f',
+          `machine --name ${vm.name}`,
+        ]);
+        process.kill(Number(pid), 'SIGKILL');
+        await vm.waitForStatus('crashed');
+
+        await environment.stop(chat('c'));
+
+        assert.strictEqual(await status(namespace, 'c'), 'crashed');
+      } finally {
+        await removeNamespace(namespace);
+      }
+    });
+
+    it('rejects a stop that is refused permission while the VM runs on', async () => {
+      const namespace = uniqueNamespace();
+      const environment = new MicrosandboxSandboxEnvironment({ namespace });
+      try {
+        await (await environment.open(chat('c'))).close();
+        const { name } = await chatVm(namespace, 'c');
+        // The SDK's stop opens this lock of the VM first, so an unreadable one
+        // refuses it with the error that an unreaped process gives.
+        const lock = join(
+          process.env.MSB_HOME ?? join(homedir(), '.microsandbox'),
+          'run/creation-locks',
+          `${hash('sha256', name).slice(0, 32)}.lock`,
+        );
+        await chmod(lock, 0o000);
+        try {
+          await assert.rejects(environment.stop(chat('c')), {
+            name: 'IoError',
+            message: 'io error: Permission denied (os error 13)',
+          });
+          assert.strictEqual(await status(namespace, 'c'), 'running');
+        } finally {
+          await chmod(lock, 0o600);
+        }
       } finally {
         await removeNamespace(namespace);
       }
