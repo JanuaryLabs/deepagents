@@ -476,7 +476,7 @@ function hostSession(
       stdin: options.stdin === true,
     });
     const outputs = [child.stdout, child.stderr];
-    const [stdout, stderr] = outputs.map(readableOf);
+    const [stdout, stderr] = outputs.map(drained);
     if (!options.stdin) child.stdin?.end();
     // Releasing a process can close an output that has not ended yet, which
     // drops its rest and leaves its reader waiting: wait() can resolve before
@@ -545,7 +545,7 @@ function hostSession(
         const entries = await readdir(target, { withFileTypes: true });
         return entries.map((entry): Experimental_SandboxDirectoryEntry => ({
           name: entry.name,
-          type: entry.isSymbolicLink() ? 'symlink' : kindOf(entry),
+          type: entry.isSymbolicLink() ? 'symlink' : entryType(entry),
         }));
       } catch (error) {
         // readdir says ENOTDIR both for a file, which is an error, and for a path under a file, which is missing.
@@ -632,7 +632,7 @@ function hostFiles(
     abortSignal?.throwIfAborted();
     try {
       const found = await stat(await confined(path, 'read'));
-      return { type: kindOf(found), size: found.size };
+      return { type: entryType(found), size: found.size };
     } catch (error) {
       if (isMissing(error)) return null;
       throw error;
@@ -642,7 +642,7 @@ function hostFiles(
   return { confined, readBinaryFile, writeBinaryFile, stat: statFile };
 }
 
-function kindOf(
+function entryType(
   entry: Pick<Stats, 'isFile' | 'isDirectory'>,
 ): 'file' | 'directory' | 'other' {
   if (entry.isFile()) return 'file';
@@ -653,17 +653,18 @@ function kindOf(
 /**
  * The web stream of a process output. A reader that cancels it drops the
  * rest, and the output keeps draining, so the process runs on instead of
- * dying of SIGPIPE, as the AI SDK's sandbox adapters behave.
+ * dying of SIGPIPE, as the AI SDK's sandbox adapters behave. A second copy
+ * is `drained` in apple-container-sandbox.ts: mirror a fix in both.
  */
-function readableOf(stream: Readable | null): ReadableStream<Uint8Array> {
+function drained(pipe: Readable | null): ReadableStream<Uint8Array> {
   const readable = createByteReadable();
-  if (stream === null) {
+  if (pipe === null) {
     readable.close();
     return readable.stream;
   }
-  stream.on('data', (chunk: Buffer) => readable.enqueue(chunk));
-  stream.once('end', () => readable.close());
-  stream.once('error', (error) => readable.error(error));
+  pipe.on('data', (chunk: Buffer) => readable.enqueue(chunk));
+  pipe.once('end', () => readable.close());
+  pipe.once('error', (error) => readable.error(error));
   return readable.stream;
 }
 

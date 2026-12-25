@@ -52,41 +52,18 @@ This skill helps with grant applications.`,
 
 describe('bash sandbox skills mounting', () => {
   /**
-   * Reproduces the client's bug: fsMounts created but not used.
-   *
-   * The client's code created skillMounts -> fsMounts but then never
-   * included fsMounts in the MountableFs configuration.
+   * Reproduces the client's bug: the client's code created skillMounts ->
+   * fsMounts but then never included fsMounts in the MountableFs configuration.
+   * Here only the configuration without them is built.
    */
-  it('FAILS: demonstrates bug when fsMounts is created but not used', async () => {
+  it("cannot read a skill whose mount was left out of the filesystem, as in the client's bug", async () => {
     await using testDir = await temporaryFiles.directory(
       '.test-bash-sandbox-',
       {
         parent: process.cwd(),
       },
     );
-    const { skillsDir, artifactsDir } = await seedSkills(testDir.path);
-    // This is the BUGGY pattern from client's code
-    const listOfSkills = [
-      {
-        name: 'research-grants',
-        path: path.join(skillsDir, 'research-grants'),
-      },
-    ];
-
-    const skillMounts = listOfSkills.map((skill) => ({
-      host: skill.path,
-      sandbox: `/${skill.name}`,
-    }));
-
-    // fsMounts is created but NEVER USED - this is the bug!
-    const _fsMounts = skillMounts.map(({ host, sandbox }) => ({
-      mountPoint: sandbox,
-      filesystem: new OverlayFs({
-        root: host,
-        mountPoint: '/skills', // Also wrong - should be '/'
-        readOnly: true,
-      }),
-    }));
+    const { artifactsDir } = await seedSkills(testDir.path);
 
     // The filesystem is created WITHOUT the skill mounts
     const filesystem = new MountableFs({
@@ -96,7 +73,7 @@ describe('bash sandbox skills mounting', () => {
           mountPoint: '/artifacts',
           filesystem: new ReadWriteFs({ root: artifactsDir }),
         },
-        // BUG: fsMounts is NOT included here!
+        // BUG: no mount for the research-grants skill
       ],
     });
 
@@ -114,7 +91,7 @@ describe('bash sandbox skills mounting', () => {
     assert.notStrictEqual(
       result.exitCode,
       0,
-      'Bug demonstration: should fail because fsMounts was not used',
+      'Bug demonstration: should fail because the skill was never mounted',
     );
     assert.ok(
       result.stderr.includes('No such file or directory') ||

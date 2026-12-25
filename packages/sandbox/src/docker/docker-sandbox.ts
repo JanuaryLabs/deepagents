@@ -354,7 +354,7 @@ function fileLayout(
   };
 }
 
-function messageOf(error: unknown): string {
+function failureReason(error: unknown): string {
   return Error.isError(error) ? error.message : String(error);
 }
 
@@ -614,9 +614,10 @@ class DockerContainer implements EngineContainer {
       });
     } catch (error) {
       if (error instanceof ContainerNotFoundError) throw this.#notFound(error);
-      throw new Error(`Failed to write file "${path}": ${messageOf(error)}`, {
-        cause: error,
-      });
+      throw new Error(
+        `Failed to write file "${path}": ${failureReason(error)}`,
+        { cause: error },
+      );
     }
   }
 
@@ -966,7 +967,7 @@ export class DockerEngine
       }
     }
     return new ContainerCreationError(
-      Error.isError(error) ? error.message : String(error),
+      failureReason(error),
       image,
       Error.isError(error) ? error : undefined,
     );
@@ -979,10 +980,7 @@ export class DockerEngine
       if (error instanceof ConnectionFailedError) {
         throw new DockerNotAvailableError();
       }
-      throw new VolumeInspectError(
-        name,
-        Error.isError(error) ? error.message : String(error),
-      );
+      throw new VolumeInspectError(name, failureReason(error));
     }
   }
 
@@ -1007,9 +1005,7 @@ export class DockerEngine
         volume.name,
         error instanceof NameConflictError
           ? 'managed volume already exists'
-          : Error.isError(error)
-            ? error.message
-            : String(error),
+          : failureReason(error),
       );
     }
   }
@@ -1021,7 +1017,7 @@ export class DockerEngine
       if (error instanceof ConnectionFailedError) {
         throw new DockerNotAvailableError();
       }
-      throw new VolumeRemoveError(name, messageOf(error));
+      throw new VolumeRemoveError(name, failureReason(error));
     }
   }
 
@@ -1059,8 +1055,8 @@ export class DockerEngine
       // nano-spawn names a CLI that could not start only in the cause.
       throw new DockerfileBuildError(
         error instanceof SubprocessError
-          ? error.stderr || messageOf(error.cause ?? error)
-          : messageOf(error),
+          ? error.stderr || failureReason(error.cause ?? error)
+          : failureReason(error),
       );
     }
   }
@@ -1114,7 +1110,7 @@ export class ComposeStrategy extends ContainerSandboxStrategy<DockerCommonOption
       throw new ComposeStartError(
         this.composeFile,
         (error instanceof SubprocessError && error.stderr) ||
-          (Error.isError(error) ? error.message : String(error)),
+          failureReason(error),
       );
     }
 

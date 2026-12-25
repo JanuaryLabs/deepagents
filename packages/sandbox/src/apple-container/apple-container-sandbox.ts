@@ -272,6 +272,7 @@ function isNameConflict(message: string): boolean {
  * A pipe of the child as a web stream that drains it to the end, also after a
  * reader cancels: the child then never writes into a closed pipe, so its exit
  * stays the command's.
+ * A second copy is `drained` in host-sandbox.ts: mirror a fix in both.
  */
 function drained(pipe: Readable): ReadableStream<Uint8Array> {
   const readable = createByteReadable();

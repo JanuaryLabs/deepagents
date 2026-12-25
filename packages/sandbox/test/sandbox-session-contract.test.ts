@@ -58,7 +58,7 @@ interface Backend {
   /** How a test finds a sandbox in its engine. Absent when a backend holds nothing. */
   engine?: {
     /** The name the engine holds the sandbox under, read from the live sandbox. */
-    nameOf: (sandbox: DisposableSandbox) => Promise<string>;
+    readName: (sandbox: DisposableSandbox) => Promise<string>;
     /** Whether the engine holds the named sandbox. */
     holds: (sandboxName: string) => Promise<boolean>;
   };
@@ -134,7 +134,7 @@ const backends: Backend[] = [
     open: () => createDockerSandbox(dockerDefaults),
     engine: {
       // A container's hostname is the start of its id, which the engine finds it by.
-      nameOf: hostname,
+      readName: hostname,
       holds: async (name) => {
         const client = await testbed.client();
         return (await client.containers.find(name)) !== undefined;
@@ -151,7 +151,7 @@ const backends: Backend[] = [
     open: () => createAppleContainerSandbox(),
     engine: {
       // The CLI makes a container's hostname its name.
-      nameOf: hostname,
+      readName: hostname,
       holds: async (name) => {
         try {
           const { stdout } = await spawn('container', ['inspect', name]);
@@ -179,7 +179,7 @@ const backends: Backend[] = [
     open: () => createMicrosandboxSandbox(),
     engine: {
       // A VM's hostname is its name.
-      nameOf: hostname,
+      readName: hostname,
       holds: async (name) => {
         const { Sandbox, SandboxNotFoundError: Gone } =
           await import('microsandbox');
@@ -204,7 +204,7 @@ const backends: Backend[] = [
     engine: {
       // Daytona gives each sandbox its id; `get` reads it at once, where
       // search lags.
-      nameOf: async (sandbox) => {
+      readName: async (sandbox) => {
         const { stdout } = await sandbox.run({
           command: 'printf %s "$DAYTONA_SANDBOX_ID"',
         });
@@ -227,7 +227,7 @@ const backends: Backend[] = [
     open: () => createHostSandbox({ sandbox: mxc() }),
     engine: {
       // A one-off's sandbox is the host folder it works in.
-      nameOf: async (sandbox) =>
+      readName: async (sandbox) =>
         (await sandbox.run({ command: 'pwd' })).stdout.trimEnd(),
       holds: async (folder) => existsSync(folder),
     },
@@ -242,7 +242,7 @@ const backends: Backend[] = [
     open: () => createHostSandbox({ sandbox: srt() }),
     engine: {
       // A one-off's sandbox is the host folder it works in.
-      nameOf: async (sandbox) =>
+      readName: async (sandbox) =>
         (await sandbox.run({ command: 'pwd' })).stdout.trimEnd(),
       holds: async (folder) => existsSync(folder),
     },
@@ -1121,7 +1121,7 @@ void describe.each(
         if (engine) {
           it('releases what the engine holds by the time dispose resolves', async () => {
             await using sandbox = await open();
-            const sandboxName = await engine.nameOf(sandbox);
+            const sandboxName = await engine.readName(sandbox);
             const heldWhileOpen = await engine.holds(sandboxName);
 
             await sandbox.dispose();

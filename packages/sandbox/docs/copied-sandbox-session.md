@@ -31,4 +31,20 @@ identical copies, and the MXC session (#6568, now the host sandbox session of
 streams both natively through `fs.readStream` and `fs.writeStream`, so it
 never held a copy.
 
-No sandbox session code is copied now. The code moved from `@deepagents/context` (`src/lib/sandbox`) to this package on 2026-12-10 (#7361).
+The code moved from `@deepagents/context` (`src/lib/sandbox`) to this package on 2026-12-10 (#7361).
+
+## Copied with changes
+
+This code is in two places. Until a third place needs it, mirror every fix in
+both copies and name both files in the commit.
+
+**`drained` in `apple-container/apple-container-sandbox.ts` → `drained` in `host/host-sandbox.ts`.**
+Both turn an output pipe of a process into a web stream through
+`createByteReadable`, and keep reading the pipe to its end after a reader
+cancels, so the process never writes into a closed pipe.
+
+- The host copy also takes `null` and gives a stream that is already closed.
+
+Why: the host session's process can have no pipe for an output
+(`Readable | null`). The Apple `container` CLI is spawned with both pipes
+(`ChildProcessWithoutNullStreams`).

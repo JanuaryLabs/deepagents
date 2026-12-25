@@ -62,7 +62,7 @@ function live(): DaytonaClient {
 }
 
 /** The Daytona sandbox behind a session, found by the id it carries inside. */
-async function sandboxOf(session: SandboxSession): Promise<Sandbox> {
+async function findSandbox(session: SandboxSession): Promise<Sandbox> {
   const { stdout } = await session.run({
     command: 'printf %s "$DAYTONA_SANDBOX_ID"',
   });
@@ -387,7 +387,7 @@ describe('Daytona Sandbox', { skip }, () => {
   describe('lifecycle', () => {
     it('deletes its sandbox by the time dispose resolves', async () => {
       await using sandbox = await createDaytonaSandbox(live());
-      const { id } = await sandboxOf(sandbox);
+      const { id } = await findSandbox(sandbox);
       const whileOpen = await state(id);
 
       await sandbox.dispose();
@@ -400,7 +400,7 @@ describe('Daytona Sandbox', { skip }, () => {
 
     it('rejects every operation with an error that names its sandbox once it is disposed, never with SandboxNotFoundError', async () => {
       await using sandbox = await createDaytonaSandbox(live());
-      const { id } = await sandboxOf(sandbox);
+      const { id } = await findSandbox(sandbox);
 
       await sandbox.dispose();
 
@@ -412,7 +412,7 @@ describe('Daytona Sandbox', { skip }, () => {
 
     it('rejects every operation with SandboxNotFoundError once its sandbox was deleted outside', async () => {
       await using sandbox = await createDaytonaSandbox(live());
-      await live().delete((await sandboxOf(sandbox)).id);
+      await live().delete((await findSandbox(sandbox)).id);
 
       assert.deepStrictEqual(
         await sessionOutcomes(sandbox),
@@ -480,13 +480,13 @@ class Chats implements AsyncDisposable {
     chatId: string,
   ): Promise<ChatSandbox> {
     const handle = await environment.open(chat(chatId));
-    await this.idOf(handle);
+    await this.track(handle);
     return handle;
   }
 
-  /** The id of the sandbox `handle` holds, deleted when the test ends. */
-  async idOf(handle: ChatSandbox): Promise<string> {
-    const { id } = await sandboxOf(handle);
+  /** Records the sandbox `handle` holds, to delete when the test ends, and gives its id. */
+  async track(handle: ChatSandbox): Promise<string> {
+    const { id } = await findSandbox(handle);
     this.#reached.add(id);
     return id;
   }
@@ -515,14 +515,14 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
   it('opens one sandbox per chat that its handles and another environment share, found by its labels', async (t) => {
     await using chats = new Chats();
     await using first = await chats.open(chats.environment(), 'chat-1');
-    const id = await chats.idOf(first);
+    const id = await chats.track(first);
     await first.writeTextFile({ path: '/tmp/marker', content: 'first' });
 
     await using second = await chats.open(chats.environment(), 'chat-1');
     await using other = await chats.open(chats.environment(), 'chat-1');
 
     assert.deepStrictEqual(
-      [await chats.idOf(second), await chats.idOf(other)],
+      [await chats.track(second), await chats.track(other)],
       [id, id],
     );
     assert.strictEqual(
@@ -546,9 +546,9 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
     );
 
     const ids = [
-      await chats.idOf(one),
-      await chats.idOf(two),
-      await elsewhere.idOf(sameChat),
+      await chats.track(one),
+      await chats.track(two),
+      await elsewhere.track(sameChat),
     ];
 
     assert.strictEqual(new Set(ids).size, 3);
@@ -557,7 +557,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
   it('closes a handle once and rejects its operations with an error that names the chat, leaving the sandbox running', async () => {
     await using chats = new Chats();
     const handle = await chats.open(chats.environment(), 'chat-1');
-    const id = await chats.idOf(handle);
+    const id = await chats.track(handle);
 
     await handle.close();
     await handle.close();
@@ -574,7 +574,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
     await using chats = new Chats();
     const environment = chats.environment();
     await using handle = await chats.open(environment, 'chat-1');
-    const id = await chats.idOf(handle);
+    const id = await chats.track(handle);
     await handle.writeTextFile({ path: '/tmp/marker', content: 'first' });
     await waitFor(
       async () => assert.deepStrictEqual(await chats.listed('chat-1'), [id]),
@@ -587,7 +587,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
 
     assert.strictEqual(await state(id), 'destroyed');
     await using fresh = await chats.open(environment, 'chat-1');
-    assert.notStrictEqual(await chats.idOf(fresh), id);
+    assert.notStrictEqual(await chats.track(fresh), id);
     assert.strictEqual(await fresh.readTextFile({ path: '/tmp/marker' }), null);
   });
 
@@ -595,7 +595,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
     await using chats = new Chats();
     const environment = chats.environment();
     await using handle = await chats.open(environment, 'chat-1');
-    await live().delete(await chats.idOf(handle));
+    await live().delete(await chats.track(handle));
 
     const afterDelete = await outcomes(handle);
     await using reopened = await chats.open(environment, 'chat-1');
@@ -616,7 +616,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
       chats.environment({ env: { DEPLOY: 'first' }, labels: { app: 'first' } }),
       'chat-1',
     );
-    const id = await chats.idOf(before);
+    const id = await chats.track(before);
     await waitFor(
       async () => assert.deepStrictEqual(await chats.listed('chat-1'), [id]),
       { signal: t.signal },
@@ -630,7 +630,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
       'chat-1',
     );
 
-    assert.strictEqual(await chats.idOf(after), id);
+    assert.strictEqual(await chats.track(after), id);
     assert.strictEqual(
       (await after.run({ command: 'printf %s "$DEPLOY"' })).stdout,
       'first',
@@ -655,7 +655,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
       },
     });
     await using handle = await chats.open(environment, 'chat-1');
-    const id = await chats.idOf(handle);
+    const id = await chats.track(handle);
     await using again = await chats.open(environment, 'chat-1');
     const failure = new Error('not ready');
 
@@ -671,7 +671,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
     );
 
     assert.deepStrictEqual(ready, ['ready\n', 'ready\n']);
-    assert.strictEqual(await chats.idOf(again), id);
+    assert.strictEqual(await chats.track(again), id);
     assert.strictEqual(await state(id), 'started');
   });
 
@@ -684,7 +684,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
     assert.deepStrictEqual(await chats.listed('never-opened'), []);
 
     await using handle = await chats.open(environment, 'chat-1');
-    const id = await chats.idOf(handle);
+    const id = await chats.track(handle);
     await waitFor(
       async () => assert.deepStrictEqual(await chats.listed('chat-1'), [id]),
       { signal: t.signal },
@@ -699,7 +699,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
   it("resumes from another environment the chat's sandbox once search lists it, with its files", async (t) => {
     await using chats = new Chats();
     await using opened = await chats.open(chats.environment(), 'chat-1');
-    const id = await chats.idOf(opened);
+    const id = await chats.track(opened);
     await opened.writeTextFile({ path: '/tmp/marker', content: 'first' });
 
     const otherWorker = chats.environment();
@@ -710,7 +710,7 @@ describe('DaytonaSandboxEnvironment', { skip }, () => {
 
     assert.deepStrictEqual(
       {
-        id: await chats.idOf(held),
+        id: await chats.track(held),
         marker: await held.readTextFile({ path: '/tmp/marker' }),
       },
       { id, marker: 'first' },

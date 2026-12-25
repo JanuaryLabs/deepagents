@@ -82,20 +82,20 @@ async function runProbe(backend: DockerBackend): Promise<CommandResult> {
 // `withStraceFileChanges` attaches the observed changes to a command result as
 // `meta.fileChanges`; `meta` is an open record, so read them back through the
 // shape the producer writes.
-const fileChangesSchema = z
-  .array(
-    z.object({
-      op: z.enum(['write', 'delete', 'rename']),
-      path: z.string(),
-      from: z.string().optional(),
-      timestamp: z.number(),
-    }),
-  )
-  .optional();
-
-const fileChangesOf = (
-  meta: Record<string, unknown> | undefined,
-): FileChange[] => fileChangesSchema.parse(meta?.fileChanges) ?? [];
+const bashMetaSchema = z
+  .object({
+    fileChanges: z
+      .array(
+        z.object({
+          op: z.enum(['write', 'delete', 'rename']),
+          path: z.string(),
+          from: z.string().optional(),
+          timestamp: z.number(),
+        }),
+      )
+      .default([]),
+  })
+  .prefault({});
 
 const ops = (changes: FileChange[]) =>
   changes.map((c) => ({
@@ -569,7 +569,7 @@ describe('strace file-change tracking (docker backend)', () => {
       const aggregated = res.toolResults.flatMap((tr) => {
         assert.ok(!tr.dynamic);
         assert.strictEqual(tr.toolName, 'bash');
-        return fileChangesOf(tr.output.meta);
+        return bashMetaSchema.parse(tr.output.meta).fileChanges;
       });
       assert.deepStrictEqual(aggregated.map((c) => c.path).sort(), [
         `${ROOT}/agg1.txt`,
@@ -801,10 +801,12 @@ describe('strace file-change tracking (docker backend)', () => {
     assert.ok(!toolResult.dynamic);
     assert.strictEqual(toolResult.toolName, 'bash');
     assert.deepStrictEqual(
-      fileChangesOf(toolResult.output.meta).map(({ op, path }) => ({
-        op,
-        path,
-      })),
+      bashMetaSchema
+        .parse(toolResult.output.meta)
+        .fileChanges.map(({ op, path }) => ({
+          op,
+          path,
+        })),
       [{ op: 'write', path: `${ROOT}/merged.txt` }],
     );
     assert.strictEqual(toolResult.output.meta?.source, 'hook');
@@ -853,7 +855,7 @@ describe('onFileChanges failure handling (docker backend)', () => {
       assert.strictEqual(r.stdout, '');
       assert.strictEqual(r.stderr, 'rejected: no writes allowed\n');
       assert.strictEqual(r.exitCode, 42);
-      const changes = fileChangesOf(r.meta);
+      const { fileChanges: changes } = bashMetaSchema.parse(r.meta);
       assert.deepStrictEqual(
         changes.map(({ op, path }) => ({ op, path })),
         [{ op: 'write', path: `${ROOT}/a.txt` }],
@@ -1068,7 +1070,9 @@ describe('onFileChanges failure handling (docker backend)', () => {
       assert.strictEqual(output.exitCode, 42);
       assert.match(output.stderr, /rejected: no writes allowed/);
       assert.deepStrictEqual(
-        fileChangesOf(output.meta).map(({ op, path }) => ({ op, path })),
+        bashMetaSchema
+          .parse(output.meta)
+          .fileChanges.map(({ op, path }) => ({ op, path })),
         [{ op: 'write', path: `${ROOT}/r.txt` }],
       );
       assert.deepStrictEqual(

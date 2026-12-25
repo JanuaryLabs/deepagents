@@ -339,29 +339,44 @@ async function whenGatewayReady<T>(
   }
 }
 
-function exitCodeOf(result: WaitResult): number {
-  switch (result.reason) {
-    case 'exited':
-      if (result.exitCode !== undefined) return result.exitCode;
-      break;
-    case 'signaled': {
-      const number =
-        result.signal === undefined
-          ? undefined
-          : SIGNAL_NUMBERS.get(`SIG${result.signal}`);
-      if (number !== undefined) return 128 + number;
-      break;
-    }
-    case 'timed_out':
-      return COMMAND_TIMEOUT_EXIT_CODE;
-    case 'lost':
-    case 'failed':
-    case 'unknown':
-      break;
+/** How a Daytona command ended, in the sandbox contract's words. */
+class CommandEnd {
+  readonly #result: WaitResult;
+
+  constructor(result: WaitResult) {
+    this.#result = result;
   }
-  throw new DaytonaSandboxError(
-    `The command ended without an exit code: ${result.rawReason ?? result.reason}`,
-  );
+
+  /** The note stderr ends with when the command ran into its timeout, else nothing. */
+  get timeoutMessage(): string {
+    return this.#result.reason === 'timed_out' ? TIMED_OUT_MESSAGE : '';
+  }
+
+  exitCode(): number {
+    const result = this.#result;
+    switch (result.reason) {
+      case 'exited':
+        if (result.exitCode !== undefined) return result.exitCode;
+        break;
+      case 'signaled': {
+        const number =
+          result.signal === undefined
+            ? undefined
+            : SIGNAL_NUMBERS.get(`SIG${result.signal}`);
+        if (number !== undefined) return 128 + number;
+        break;
+      }
+      case 'timed_out':
+        return COMMAND_TIMEOUT_EXIT_CODE;
+      case 'lost':
+      case 'failed':
+      case 'unknown':
+        break;
+    }
+    throw new DaytonaSandboxError(
+      `The command ended without an exit code: ${result.rawReason ?? result.reason}`,
+    );
+  }
 }
 
 function entryType(mode: string): Experimental_SandboxDirectoryEntry['type'] {
@@ -441,7 +456,7 @@ function daytonaSession(args: {
       return {
         stdout: result.stdout,
         stderr: result.stderr,
-        exitCode: exitCodeOf(result),
+        exitCode: new CommandEnd(result).exitCode(),
       };
     },
   };
@@ -493,10 +508,11 @@ function daytonaSession(args: {
     };
     const exitCode = Promise.all([reach(() => handle.wait()), reach(pump)])
       .then(([result]) => {
-        if (result.reason === 'timed_out') {
-          stderr.enqueue(new TextEncoder().encode(TIMED_OUT_MESSAGE));
+        const end = new CommandEnd(result);
+        if (end.timeoutMessage !== '') {
+          stderr.enqueue(new TextEncoder().encode(end.timeoutMessage));
         }
-        return exitCodeOf(result);
+        return end.exitCode();
       })
       .then(
         (code) => {
@@ -597,13 +613,11 @@ function daytonaSession(args: {
       const result = await reach(() =>
         sandbox.process.run(command, processOptions(options)),
       );
+      const end = new CommandEnd(result);
       return {
         stdout: result.stdout,
-        stderr:
-          result.reason === 'timed_out'
-            ? `${result.stderr}${TIMED_OUT_MESSAGE}`
-            : result.stderr,
-        exitCode: exitCodeOf(result),
+        stderr: `${result.stderr}${end.timeoutMessage}`,
+        exitCode: end.exitCode(),
       };
     },
     spawn,

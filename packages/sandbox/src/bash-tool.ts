@@ -57,7 +57,10 @@ function makeTeeScriptPortable(script: string): string {
  * tool timeout and the total timeout give the same reason, but after a total
  * timeout the turn has ended, so the result reaches nobody.
  */
-function isTimeoutOf(signal: AbortSignal | undefined, error: unknown): boolean {
+function isTimeoutAbort(
+  error: unknown,
+  signal: AbortSignal | undefined,
+): boolean {
   return (
     error === signal?.reason &&
     error instanceof DOMException &&
@@ -213,7 +216,7 @@ export async function createBashTool<SANDBOX extends SandboxSession>(
       } catch (error) {
         if (error instanceof BashException) {
           result = error.format();
-        } else if (isTimeoutOf(abortSignal, error)) {
+        } else if (isTimeoutAbort(error, abortSignal)) {
           result = {
             stdout: '',
             stderr: `Command timed out after ${Math.round(performance.now() - startedAt)} ms`,
