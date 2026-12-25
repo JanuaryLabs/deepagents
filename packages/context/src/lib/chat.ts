@@ -21,6 +21,11 @@ import type { AgentSandbox } from '@deepagents/sandbox';
 import type { StreamOptions, ToolCallArguments } from './agent.ts';
 import type { ContextEngine, ReminderSession } from './engine.ts';
 import { isRecord } from './fragments/reminders/index.ts';
+import {
+  closeCallsNotRun,
+  closeUnfinishedCalls,
+  withoutProviderItems,
+} from './unfinished-step.ts';
 
 type ChatConfig<TOOLS extends ToolSet> = StreamOptions<TOOLS> & {
   /** Native writer for data parts, available before the first model request. */
@@ -122,40 +127,55 @@ export async function chat<const TOOLS extends ToolSet>(
   let result: Awaited<ReturnType<typeof agent.stream>> | undefined;
   const writeAssistantSegment = (message: UIMessage) =>
     (result?.reminders ?? context).writeAssistantSegment(message);
+  const lastMessage = uiMessages.at(-1);
+  // A queue: the model stream can be steps ahead of a slow consumer.
+  const stepsFinished: boolean[] = [];
+  let stepHoldsError = false;
+  // By part index, whether the step of the part finished. A continuation
+  // streams into the last message, whose steps are settled.
+  const finished =
+    lastMessage?.role === 'assistant' ? lastMessage.parts.map(() => true) : [];
 
   return createUIMessageStream({
     originalMessages: uiMessages,
     generateId: () => initialAssistantMsgId,
     onError: options?.onError ?? formatChatError,
     onStepEnd: async ({ responseMessage }) => {
+      // An agent that ignores `messageMetadata` reports no step's end.
+      const stepFinished = stepsFinished.shift() ?? true;
+      finished.push(
+        ...responseMessage.parts.slice(finished.length).map(() => stepFinished),
+      );
       await writeAssistantSegment(responseMessage);
     },
     onEnd: async ({ responseMessage, isAborted, isCancelled }) => {
       // A consumer that cancels the stream ends the turn as an abort does.
-      const settled =
-        isAborted || isCancelled
-          ? {
-              ...responseMessage,
-              parts: sanitizeAbortedParts(responseMessage.parts),
-            }
-          : {
-              ...responseMessage,
-              // A provider can end at its token limit midway through arguments.
-              // That call failed; it is not waiting for client input or approval.
-              parts: responseMessage.parts.map((part) => {
-                if (!isToolUIPart(part) || part.state !== 'input-streaming')
-                  return part;
-                const failed = {
-                  ...part,
-                  state: 'output-error' as const,
-                  input: part.input,
-                  errorText: 'Tool input ended before the call was complete.',
-                };
-                delete failed.rawInput;
-                delete failed.inputEncoding;
-                return failed;
-              }),
-            };
+      const isStopped = isAborted || isCancelled === true;
+      const parts = responseMessage.parts.flatMap((part, index) => {
+        if (finished.at(index) === true) return [part];
+        const kept = withoutProviderItems([part]);
+        return isStopped ? kept : closeCallsNotRun(kept, agent.tools ?? {});
+      });
+      const settled = isStopped
+        ? { ...responseMessage, parts: closeUnfinishedCalls(parts) }
+        : {
+            ...responseMessage,
+            // A provider can end at its token limit midway through arguments.
+            // That call failed; it is not waiting for client input or approval.
+            parts: parts.map((part) => {
+              if (!isToolUIPart(part) || part.state !== 'input-streaming')
+                return part;
+              const failed = {
+                ...part,
+                state: 'output-error' as const,
+                input: part.input,
+                errorText: 'Tool input ended before the call was complete.',
+              };
+              delete failed.rawInput;
+              delete failed.inputEncoding;
+              return failed;
+            }),
+          };
 
       const finalMetadata = await options?.finalAssistantMetadata?.(settled);
       const mergedMetadata = {
@@ -199,44 +219,27 @@ export async function chat<const TOOLS extends ToolSet>(
           sendSources: true,
           originalMessages: uiMessages,
           generateMessageId: () => initialAssistantMsgId,
-          messageMetadata:
-            options?.messageMetadata ?? defaultChatMessageMetadata,
+          messageMetadata: ({ part }) => {
+            if (part.type === 'error') stepHoldsError = true;
+            if (part.type === 'finish-step') {
+              // The SDK also ends a step that a dropped connection or a
+              // provider error cut, and can start another step after a failed
+              // one. OpenAI's error can end as `length`: the part tells it.
+              stepsFinished.push(
+                !stepHoldsError &&
+                  part.finishReason !== 'interrupted' &&
+                  part.finishReason !== 'error',
+              );
+              stepHoldsError = false;
+            }
+            return (options?.messageMetadata ?? defaultChatMessageMetadata)({
+              part,
+            });
+          },
         }),
       );
     },
   });
-}
-
-function sanitizeAbortedParts(parts: UIMessage['parts']): UIMessage['parts'] {
-  const sanitized: UIMessage['parts'] = [];
-  for (const part of parts) {
-    if (!isToolUIPart(part)) {
-      sanitized.push(part);
-      continue;
-    }
-    switch (part.state) {
-      case 'output-available':
-      case 'output-error':
-      case 'output-denied':
-        sanitized.push(part);
-        break;
-      case 'input-streaming':
-        break;
-      default: {
-        // An output-error part may only carry an approval that was granted.
-        const { approval, ...pending } = part;
-        sanitized.push({
-          ...pending,
-          state: 'output-error',
-          errorText: 'aborted',
-          ...(approval?.approved === true
-            ? { approval: { ...approval, approved: true } }
-            : {}),
-        });
-      }
-    }
-  }
-  return sanitized;
 }
 
 function formatChatError(error: unknown): string {
