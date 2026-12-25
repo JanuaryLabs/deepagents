@@ -1399,9 +1399,10 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
   });
 
   test('heartbeats every concurrently active handler', async (t) => {
-    // On the host's clock, a process that gets no CPU for one heartbeat window
-    // is a dead worker to pg-boss, and rightly so. Here time moves only while
-    // pg-boss has no statement in flight, so each heartbeat that is due lands.
+    // On the host's clock, a process that stalls until its last heartbeat is
+    // older than the window is a dead worker to pg-boss, and rightly so. Here
+    // time moves only while pg-boss has no statement in flight, so each
+    // heartbeat that is due lands.
     const clock = new TestClock();
     await using h = await postgresQueueHarness({
       boss: { clock, monitorIntervalSeconds: 2, superviseIntervalSeconds: 2 },
@@ -1441,6 +1442,13 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
         'both heartbeat turns active',
         t.signal,
       );
+      const lastHeartbeats = async () => {
+        const jobs = await h.boss.findJobs<TurnRef>(h.queue.queue);
+        return new Map(
+          jobs.map((job) => [job.data.streamId, Number(job.heartbeatOn)]),
+        );
+      };
+      const before = await lastHeartbeats();
       // A handler with no heartbeat fails within 12 s, and the dead-letter
       // worker claims its orphan within one poll more.
       await clock.tick(25_000);
@@ -1456,6 +1464,18 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
           `${turn.chatId} remains active past the heartbeat deadline`,
         );
       }
+      // pg-boss refreshes a heartbeat every half window, and the tick is five
+      // of those: each job's last heartbeat moves by exactly the tick.
+      assert.deepStrictEqual(
+        await lastHeartbeats(),
+        new Map(
+          turns.map(({ streamId }) => [
+            streamId,
+            Number(before.get(streamId)) + 25_000,
+          ]),
+        ),
+        'each live handler keeps its own job heartbeating',
+      );
 
       release.resolve();
       await waitFor(
