@@ -23,7 +23,7 @@ export class BigQuery extends Adapter {
     // (undocumented)
     escape(value: string): string;
     // (undocumented)
-    executeImpl(sql: string): Promise<any>;
+    executeImpl(sql: string): Promise<unknown>;
     // (undocumented)
     readonly formatterLanguage = "bigquery";
     // (undocumented)
@@ -49,7 +49,7 @@ export class BigQuery extends Adapter {
     // (undocumented)
     readonly systemSchemas: string[];
     // (undocumented)
-    validateImpl(sql: string): Promise<void | string>;
+    validateImpl(sql: string): Promise<string | undefined>;
 }
 
 // Warning: (ae-forgotten-export) The symbol "SqlPolicyOption" needs to be exported by the entry point index.d.ts
@@ -105,8 +105,8 @@ export function views(config?: ViewGroundingConfig): GroundingFn;
 
 // Warnings were encountered during analysis:
 //
-// src/lib/adapters/bigquery/bigquery.ts:11:3 - (ae-forgotten-export) The symbol "ExecuteFunction" needs to be exported by the entry point index.d.ts
-// src/lib/adapters/bigquery/bigquery.ts:16:3 - (ae-forgotten-export) The symbol "ValidateFunction" needs to be exported by the entry point index.d.ts
+// src/lib/adapters/bigquery/bigquery.ts:12:3 - (ae-forgotten-export) The symbol "ExecuteFunction" needs to be exported by the entry point index.d.ts
+// src/lib/adapters/bigquery/bigquery.ts:17:3 - (ae-forgotten-export) The symbol "ValidateFunction" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

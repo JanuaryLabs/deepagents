@@ -184,7 +184,7 @@ export type NLStyle = (typeof ALL_STYLES)[number];
 // @public
 export abstract class PairProducer<T extends ExtractedPair = ExtractedPair> {
     // (undocumented)
-    protected from(producer: PairProducer<ExtractedPair> | ExtractedPair[]): AsyncGenerator<ExtractedPair[], void, unknown>;
+    protected from(producer: PairProducer | ExtractedPair[]): AsyncGenerator<ExtractedPair[], void, unknown>;
     abstract produce(): AsyncGenerator<T[], void, unknown>;
     // (undocumented)
     toPairs(): Promise<T[]>;

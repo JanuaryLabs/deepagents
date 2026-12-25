@@ -79,7 +79,7 @@ export class Sqlite extends Adapter {
     // (undocumented)
     escape(value: string): string;
     // (undocumented)
-    executeImpl(sql: string): Promise<any>;
+    executeImpl(sql: string): Promise<unknown>;
     // (undocumented)
     readonly formatterLanguage = "sqlite";
     // (undocumented)
@@ -100,7 +100,7 @@ export class Sqlite extends Adapter {
     // (undocumented)
     readonly systemSchemas: string[];
     // (undocumented)
-    validateImpl(sql: string): Promise<void | string>;
+    validateImpl(sql: string): Promise<string | undefined>;
 }
 
 // Warning: (ae-forgotten-export) The symbol "SqlPolicyOption" needs to be exported by the entry point index.d.ts
@@ -126,8 +126,8 @@ export function views(config?: ViewGroundingConfig): (adapter: Adapter) => Sqlit
 
 // Warnings were encountered during analysis:
 //
-// src/lib/adapters/sqlite/sqlite.ts:48:3 - (ae-forgotten-export) The symbol "ExecuteFunction" needs to be exported by the entry point index.d.ts
-// src/lib/adapters/sqlite/sqlite.ts:49:3 - (ae-forgotten-export) The symbol "ValidateFunction" needs to be exported by the entry point index.d.ts
+// src/lib/adapters/sqlite/sqlite.ts:49:3 - (ae-forgotten-export) The symbol "ExecuteFunction" needs to be exported by the entry point index.d.ts
+// src/lib/adapters/sqlite/sqlite.ts:50:3 - (ae-forgotten-export) The symbol "ValidateFunction" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

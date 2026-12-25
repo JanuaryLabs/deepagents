@@ -36,9 +36,9 @@ export abstract class Adapter {
     abstract escape(value: string): string;
     escapeString(value: string): string;
     // (undocumented)
-    execute(sql: string): Promise<any[]>;
+    execute(sql: string): Promise<unknown>;
     // (undocumented)
-    abstract executeImpl(sql: string): Promise<any[]> | any[];
+    abstract executeImpl(sql: string): unknown;
     // (undocumented)
     format(sql: string): string;
     // (undocumented)
@@ -66,7 +66,7 @@ export abstract class Adapter {
     toNumber(value: unknown): number | undefined;
     // (undocumented)
     validate(sql: string): Promise<SqlRejection | undefined>;
-    abstract validateImpl(sql: string): Promise<string | void> | string | void;
+    abstract validateImpl(sql: string): Promise<string | undefined> | string | undefined;
 }
 
 // @public (undocumented)
@@ -262,7 +262,7 @@ export function dialectInfo(input: {
 }): ContextFragment;
 
 // @public (undocumented)
-export type ExecuteFunction = (sql: string) => Promise<any> | any;
+export type ExecuteFunction = (sql: string) => unknown;
 
 // @public (undocumented)
 export class FileCache {
@@ -839,7 +839,7 @@ export class Text2Sql {
     // Warning: (ae-forgotten-export) The symbol "ExtractedPair" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
-    toPairs<T extends PairProducer>(adapterName: string, factory: (adapter: Adapter) => T): Promise<ExtractedPair[]>;
+    toPairs(adapterName: string, factory: (adapter: Adapter) => PairProducer): Promise<ExtractedPair[]>;
     // (undocumented)
     validate(name: string, sql: string): Promise<string>;
 }
@@ -971,7 +971,7 @@ export class UnanswerableSQLError extends Error {
 export function validateAdapterNames(names: Iterable<string>): void;
 
 // @public (undocumented)
-export type ValidateFunction = (sql: string) => Promise<string | void> | string | void;
+export type ValidateFunction = (sql: string) => Promise<string | undefined> | string | undefined;
 
 // @public
 export function view(input: {
@@ -983,8 +983,8 @@ export function view(input: {
 
 // Warnings were encountered during analysis:
 //
-// src/lib/sql-hooks.ts:30:5 - (ae-forgotten-export) The symbol "SqlMetaAfterHookInput" needs to be exported by the entry point index.d.ts
-// src/lib/sql-meta-hook.ts:30:5 - (ae-forgotten-export) The symbol "SqlMetaTrackInput" needs to be exported by the entry point index.d.ts
+// src/lib/sql-hooks.ts:31:5 - (ae-forgotten-export) The symbol "SqlMetaAfterHookInput" needs to be exported by the entry point index.d.ts
+// src/lib/sql-meta-hook.ts:32:5 - (ae-forgotten-export) The symbol "SqlMetaTrackInput" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

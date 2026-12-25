@@ -91,7 +91,7 @@ export class DuckDB extends Adapter {
     // (undocumented)
     readonly systemSchemas: string[];
     // (undocumented)
-    validateImpl(sql: string): Promise<string | void>;
+    validateImpl(sql: string): Promise<string | undefined>;
 }
 
 // Warning: (ae-forgotten-export) The symbol "SqlPolicyOption" needs to be exported by the entry point index.d.ts
