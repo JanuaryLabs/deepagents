@@ -266,6 +266,16 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   /**
+   * Throws `ConversationNotFoundError` for a deleted chat id, so the channel
+   * starts no eve session that `register` would refuse.
+   */
+  async refuseDeleted(conversation: ConversationId): Promise<void> {
+    if (await this.#tombstones.has(conversation.chatId)) {
+      throw new ConversationNotFoundError(conversation.chatId);
+    }
+  }
+
+  /**
    * Before the first send, or right after it when the channel's `receive`
    * starts the chat (ADR 0010): the conversation's chat gets the root's
    * `AgentThread` of `agentName`, so it can be archived and renamed at once,
@@ -279,9 +289,7 @@ export class SessionMirror implements AsyncDisposable {
     readonly agentName: string;
   }): Promise<void> {
     const { chatId, userId } = root.conversation;
-    if (await this.#tombstones.has(chatId)) {
-      throw new ConversationNotFoundError(chatId);
-    }
+    await this.refuseDeleted(root.conversation);
     await refuseRetention(this.#database, root.sessionId);
     await this.#database.transaction(async (tx) => {
       const store = this.#store.bind(tx);

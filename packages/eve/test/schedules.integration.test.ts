@@ -14,8 +14,10 @@ import { scheduleDeclaration } from '@deepagents/eve/schedules';
 
 import {
   credentials,
+  endedFacts,
   facts,
   fixture,
+  newSessions,
   settled,
   worldEnv,
 } from '../src/testing/eve-app.fixture.ts';
@@ -24,6 +26,11 @@ import {
   mirrorPool,
   openMirror,
 } from '../src/testing/mirror-host.fixture.ts';
+import {
+  heldWrites,
+  killedWithConnections,
+  lockWaiters,
+} from '../src/testing/postgres-locks.fixture.ts';
 
 const tools = {
   create: 'schedule__reminders__create',
@@ -315,15 +322,13 @@ function text(message: UIMessage | undefined): string {
     .join('');
 }
 
-/** Sends `message` as grace's next message in the chat, and resolves with the answer, once the chat holds `messages` of them. */
-async function composerTurn(
+/** Posts `message` as grace's next message in the chat. */
+function sent(
   origin: string,
   chatId: string,
   message: string,
-  messages: number,
-  signal: AbortSignal,
-): Promise<string> {
-  const response = await fetch(`${origin}/session/${chatId}`, {
+): Promise<Response> {
+  return fetch(`${origin}/session/${chatId}`, {
     method: 'POST',
     headers: {
       authorization: basic('grace'),
@@ -339,6 +344,17 @@ async function composerTurn(
       trigger: 'submit-message',
     }),
   });
+}
+
+/** Sends `message` as grace's next message in the chat, and resolves with the answer, once the chat holds `messages` of them. */
+async function composerTurn(
+  origin: string,
+  chatId: string,
+  message: string,
+  messages: number,
+  signal: AbortSignal,
+): Promise<string> {
+  const response = await sent(origin, chatId, message);
   assert.equal(response.status, 202, await response.clone().text());
   const read = await waitFor(
     async () => {
@@ -436,4 +452,329 @@ test("a schedule run that targets the deepagents channel starts a chat in its cr
     [composer, scheduled].sort(),
   );
   assert.deepEqual(await history(eve.origin, 'mallory'), []);
+});
+
+/**
+ * An eve app whose schedules start chats on the deepagents channel, with the
+ * mirror's leader in the eve process and `overlays` copied over it.
+ */
+async function chatsApp(signal: AbortSignal, ...overlays: string[]) {
+  const resources = new AsyncDisposableStack();
+  try {
+    const db = resources.use(await schedulesDatabase(signal));
+    const pool = resources.use(await mirrorPool(db.database.connectionString));
+    const env = worldEnv(db.database.connectionString, {
+      EVE_SCHEDULES_DISABLED: '1',
+    });
+    const app = resources.use(
+      await buildEveApp(
+        fixture(
+          'channel-fixture',
+          'schedules-fixture',
+          'mirror-leader-fixture',
+          ...overlays,
+        ),
+        // eve opens only a sandbox its build prepared: channel-fixture's just-bash one.
+        { env, skipSandboxPrewarm: false, signal },
+      ),
+    );
+    const eve = resources.use(await app.serve(env, signal));
+    const moved = resources.move();
+    return {
+      origin: eve.origin,
+      eve,
+      db,
+      pool,
+      /** Starts the built app again on the same port, for a test that killed `eve`. */
+      restart: () =>
+        app
+          .command(eve.port, env)
+          .start({ ready: { line: /Listening on/ }, signal }),
+      async [Symbol.asyncDispose]() {
+        await moved.disposeAsync();
+      },
+    };
+  } catch (error) {
+    await resources.disposeAsync();
+    throw error;
+  }
+}
+
+/** Creates grace's `water` schedule from the chat `composer` and resolves with its name. */
+async function waterSchedule(
+  origin: string,
+  composer: string,
+  signal: AbortSignal,
+): Promise<string> {
+  return scheduleName(
+    result(
+      await composerTurn(
+        origin,
+        composer,
+        cmd('schedule__chats__create', {
+          name: 'water',
+          expression: { type: 'cron', cron: '0 0 1 1 *' },
+          payload: { task: 'water' },
+        }),
+        2,
+        signal,
+      ),
+    ),
+  );
+}
+
+/**
+ * The attempts of each occurrence still kept once every one has had its
+ * second attempt: none when the provider dropped it.
+ */
+async function keptAfterSecondAttempt(
+  pool: pg.Pool,
+  signal: AbortSignal,
+): Promise<number[]> {
+  return waitFor(
+    async () => {
+      const { rows } = await pool.query<{ attempts: number; waits: boolean }>(
+        `SELECT attempts, holder IS NULL AS waits
+           FROM public.eve_schedule_occurrences`,
+      );
+      assert.ok(
+        rows.every(({ attempts, waits }) => attempts >= 2 && waits),
+        JSON.stringify(rows),
+      );
+      return rows.map(({ attempts }) => attempts);
+    },
+    { signal, interval: 100 },
+  );
+}
+
+/** grace's one chat besides `composer`, once it is in her history. */
+async function startedChat(
+  origin: string,
+  composer: string,
+  signal: AbortSignal,
+): Promise<string> {
+  return waitFor(
+    async () => {
+      const chats = (await history(origin, 'grace')).filter(
+        (chatId) => chatId !== composer,
+      );
+      assert.equal(chats.length, 1, JSON.stringify(chats));
+      return chats[0] ?? '';
+    },
+    { signal },
+  );
+}
+
+test('a redelivered occurrence whose chat its owner deleted meanwhile starts no eve session, and the provider drops it at that attempt', async (t) => {
+  await using app = await chatsApp(t.signal);
+  const composer = randomUUID();
+  const name = await waterSchedule(app.origin, composer, t.signal);
+
+  let before: string[];
+  {
+    // The first attempt sends and registers the chat, then waits to record
+    // its run; it fails once it has.
+    await using _held = await heldWrites(app.db.pool, 'schedule_runs');
+    await composerTurn(
+      app.origin,
+      composer,
+      cmd('schedule__chats__invoke', { name }),
+      4,
+      t.signal,
+    );
+    const chatId = await startedChat(app.origin, composer, t.signal);
+    const deleted = await fetch(`${app.origin}/session/${chatId}`, {
+      method: 'DELETE',
+      headers: { authorization: basic('grace') },
+    });
+    assert.equal(deleted.status, 204, await deleted.clone().text());
+    before = await newSessions(app.pool);
+  }
+
+  const kept = await keptAfterSecondAttempt(app.pool, t.signal);
+  assert.deepStrictEqual(
+    {
+      kept,
+      started: await newSessions(app.pool, before),
+      attempts: (await app.db.runs('chat')).length,
+      history: await history(app.origin, 'grace'),
+    },
+    { kept: [], started: [], attempts: 1, history: [composer] },
+  );
+  assert.match(
+    app.eve.stderrTail(),
+    /Delivering schedule occurrence manual_\S+ failed on attempt 2: /,
+  );
+});
+
+test('a redelivered occurrence whose eve session has ended while its chat stays ends the session it starts, and the provider drops it at that attempt', async (t) => {
+  await using app = await chatsApp(t.signal);
+  const composer = randomUUID();
+  const name = await waterSchedule(app.origin, composer, t.signal);
+
+  let before: string[];
+  let chatId: string;
+  {
+    await using _held = await heldWrites(app.db.pool, 'schedule_runs');
+    await composerTurn(
+      app.origin,
+      composer,
+      cmd('schedule__chats__invoke', { name }),
+      4,
+      t.signal,
+    );
+    chatId = await startedChat(app.origin, composer, t.signal);
+    await using mirror = await openMirror(app.pool, eveClient(app.origin));
+    const { sessionId } = await mirror.session({ chatId, userId: 'grace' });
+    await eveClient(app.origin).sessions.attach(sessionId).end();
+    await endedFacts(app.origin, sessionId, t.signal);
+    before = await newSessions(app.pool);
+  }
+
+  const kept = await keptAfterSecondAttempt(app.pool, t.signal);
+  const started = await newSessions(app.pool, before);
+  assert.deepStrictEqual(
+    {
+      kept,
+      started: started.length,
+      history: (await history(app.origin, 'grace')).toSorted(),
+    },
+    { kept: [], started: 1, history: [composer, chatId].toSorted() },
+  );
+  await endedFacts(app.origin, started[0] ?? '', t.signal);
+});
+
+test('an occurrence whose process died after its send and before the chat was registered is delivered again into the same session, as one chat', async (t) => {
+  await using app = await chatsApp(t.signal);
+  const composer = randomUUID();
+  const name = await waterSchedule(app.origin, composer, t.signal);
+  const before = await newSessions(app.pool);
+
+  let started: string[];
+  {
+    await using _held = await heldWrites(app.pool, 'eve_mirror_sessions');
+    // The leader waits for the lock too, so the read never shows this turn.
+    const invoked = await sent(
+      app.origin,
+      composer,
+      cmd('schedule__chats__invoke', { name }),
+    );
+    assert.equal(invoked.status, 202, await invoked.clone().text());
+    started = await waitFor(
+      async () => {
+        const runs = await newSessions(app.pool, before);
+        assert.equal(runs.length, 1);
+        assert.equal(await lockWaiters(app.pool, 'eve-channel'), 1);
+        return runs;
+      },
+      { signal: t.signal },
+    );
+    await killedWithConnections(app.eve, app.pool, t.signal);
+  }
+
+  await using restarted = await app.restart();
+  assert.match(restarted.readyLine, /Listening on/);
+  // A replica claims occurrences once it has served a schedule operation.
+  await composerTurn(
+    app.origin,
+    composer,
+    cmd('schedule__chats__list', {}),
+    6,
+    t.signal,
+  );
+  await waitFor(
+    async () => {
+      const { rows } = await app.pool.query(
+        'SELECT execution_id FROM public.eve_schedule_occurrences',
+      );
+      assert.deepEqual(rows, []);
+    },
+    { signal: t.signal, interval: 500 },
+  );
+  const chatId = await startedChat(app.origin, composer, t.signal);
+  await using mirror = await openMirror(app.pool, eveClient(app.origin));
+  const { sessionId } = await mirror.session({ chatId, userId: 'grace' });
+  assert.deepStrictEqual(
+    {
+      started: await newSessions(app.pool, before),
+      delivered: (await app.db.runs('chat')).map((run) => run.session_id),
+      registered: sessionId,
+    },
+    {
+      started,
+      delivered: [started[0], started[0]],
+      registered: started[0],
+    },
+  );
+});
+
+/** Sends "hello" to the deepagents channel from the fixture's `sender` channel, as `auth`. */
+async function sentAs(
+  origin: string,
+  auth: {
+    readonly attributes: Record<string, string>;
+    readonly authenticator: string;
+    readonly principalId: string;
+    readonly principalType: string;
+  } | null,
+) {
+  const response = await fetch(`${origin}/sender`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ auth, message: 'hello' }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+test("the channel refuses a chat for no sender and for eve's own app identity, and starts no session for either", async (t) => {
+  await using app = await chatsApp(t.signal);
+  const before = await newSessions(app.pool);
+
+  const nobody = await sentAs(app.origin, null);
+  const theApp = await sentAs(app.origin, {
+    attributes: {},
+    authenticator: 'app',
+    principalId: 'eve:app',
+    principalType: 'runtime',
+  });
+
+  const { rows: chats } = await app.pool.query(
+    'SELECT user_id FROM eve_mirror_sessions',
+  );
+  const refusal = {
+    status: 409,
+    body: { refusal: 'ReceiveRefusedError', cause: null },
+  };
+  assert.deepStrictEqual(
+    { nobody, theApp, started: await newSessions(app.pool, before), chats },
+    { nobody: refusal, theApp: refusal, started: [], chats: [] },
+  );
+});
+
+test('the channel refuses a chat on an agent that keeps its run data for no time, and ends the session it started', async (t) => {
+  await using app = await chatsApp(t.signal, 'retention-fixture');
+  const before = await newSessions(app.pool);
+
+  const grace = await sentAs(app.origin, {
+    attributes: {},
+    authenticator: 'http-basic',
+    principalId: 'grace',
+    principalType: 'user',
+  });
+
+  assert.deepStrictEqual(grace, {
+    status: 409,
+    body: { refusal: 'ReceiveRefusedError', cause: 'RetentionNotDefaultError' },
+  });
+  const [started = ''] = await newSessions(app.pool, before);
+  await waitFor(
+    async () => {
+      const { rows } = await app.pool.query(
+        'SELECT status FROM workflow.workflow_runs WHERE id = $1',
+        [started],
+      );
+      assert.deepStrictEqual(rows, [{ status: 'completed' }]);
+    },
+    { signal: t.signal },
+  );
 });

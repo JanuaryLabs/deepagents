@@ -20,7 +20,10 @@ import { HTTPException } from 'hono/http-exception';
 import pMemoize from 'p-memoize';
 import type pg from 'pg';
 
-import { sessionErrorResponse } from '@deepagents/sessions';
+import {
+  type ConversationId,
+  sessionErrorResponse,
+} from '@deepagents/sessions';
 
 import type { SessionMirror } from '../mirror/index.ts';
 import {
@@ -33,11 +36,14 @@ import {
   type ChannelHost,
   NO_STORE,
   address,
+  ended,
   methodNotAllowed,
   receivedConversation,
+  refusedForGood,
 } from './channel-host.ts';
 import { DeliveryStartedNoTurnError } from './delivery-started-no-turn-error.ts';
 import { MessageIdReusedError } from './message-id-reused-error.ts';
+import { ReceiveRefusedError } from './receive-refused-error.ts';
 import {
   EVENTS_ROUTE_PATH,
   HISTORY_ROUTE_PATH,
@@ -287,36 +293,63 @@ export function deepagentsChannel(
      * send comes before the registration (ADR 0010): eve's schedule path gives
      * `create()` a random continuation token, so a redelivery that created
      * first would start a second session, while a send with the occurrence's
-     * idempotency key reaches the first one.
+     * idempotency key reaches the first one. What no retry can start is a
+     * `ReceiveRefusedError`: a deleted chat before the send, since eve would
+     * run the key again in a new session, and a registration the mirror
+     * refuses once the session it left is ended. The receive context reaches
+     * no session by its id, and eve's schedule path only sends, so the
+     * operator's client ends it.
      */
     async receive(input, { from }) {
-      if (input.auth === null) {
-        throw new Error(
-          'deepagentsChannel starts a chat only for an authenticated sender, its owner',
+      if (input.auth === null || input.auth.principalType === 'runtime') {
+        throw new ReceiveRefusedError(
+          'deepagentsChannel starts a chat only for a person, its owner',
         );
       }
       const conversation = receivedConversation(
         input.auth.principalId,
         input.idempotencyKey,
       );
+      const mirror = await routesHost.mirror();
+      try {
+        await mirror.refuseDeleted(conversation);
+      } catch (error) {
+        throw refusedForGood(error) ? chatRefused(conversation, error) : error;
+      }
       // eve reads its send options from the input and passes over the message and the empty target.
       const delivery = await from(address(conversation)).send(
         input.message,
         input,
       );
       // The receive context has no `describe()`; eve's agent info names the agent as it does.
-      const [mirror, info] = await Promise.all([
-        routesHost.mirror(),
-        options.client.info(),
-      ]);
-      await mirror.register({
-        sessionId: delivery.sessionId,
-        conversation,
-        agentName: info.agent.name,
-      });
+      const info = await options.client.info();
+      try {
+        await mirror.register({
+          sessionId: delivery.sessionId,
+          conversation,
+          agentName: info.agent.name,
+        });
+      } catch (error) {
+        if (!refusedForGood(error)) throw error;
+        await ended(() =>
+          options.client.sessions.attach(delivery.sessionId).end(),
+        );
+        throw chatRefused(conversation, error);
+      }
       return delivery;
     },
   });
+}
+
+/** The refusal of a received chat that the mirror refused for good with `cause`. */
+function chatRefused(
+  { chatId }: ConversationId,
+  cause: unknown,
+): ReceiveRefusedError {
+  return new ReceiveRefusedError(
+    `The mirror refuses chat ${chatId}: ${Error.isError(cause) ? cause.message : String(cause)}`,
+    { cause },
+  );
 }
 
 /**

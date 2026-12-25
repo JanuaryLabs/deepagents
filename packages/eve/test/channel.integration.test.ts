@@ -30,6 +30,7 @@ import {
 import {
   auth,
   credentials,
+  endedFacts,
   facts,
   fixture,
   parsePrompts,
@@ -41,6 +42,11 @@ import {
   mirrorPool,
   openMirror,
 } from '../src/testing/mirror-host.fixture.ts';
+import {
+  heldWrites,
+  killedWithConnections,
+  lockWaiters,
+} from '../src/testing/postgres-locks.fixture.ts';
 
 /** The answer the fixture's model streams for "markdown", in five deltas. */
 const markdown = 'Here is **bold** and a [link](https://example.com/docs).';
@@ -1465,14 +1471,7 @@ test('archiving a session interrupts its running turn, and deleting one ends its
     user: 'grace',
   });
   assert.equal(deleted.status, 204, await deleted.clone().text());
-  const all = await waitFor(
-    async () => {
-      const read = await facts(app.origin, eveSessionId);
-      assert.ok(read.some((fact) => fact.type === 'session.ended'));
-      return read;
-    },
-    { signal: t.signal },
-  );
+  const all = await endedFacts(app.origin, eveSessionId, t.signal);
   t.diagnostic(
     `eve ended the session ${Math.round(performance.now() - startedAt)} ms after DELETE; turn outcomes: ${JSON.stringify(settled(all).map((fact) => fact.data.outcome))}`,
   );
@@ -1749,39 +1748,6 @@ const receipt = {
   url: '/uploads/a.png',
 };
 
-/**
- * Holds off every write to `table` with a SHARE lock, which lets reads and
- * row locks through. Disposal lets the writes go on.
- */
-async function heldWrites(
-  pool: pg.Pool,
-  table: 'eve_mirror_messages' | 'eve_mirror_sessions',
-) {
-  const holder = await pool.connect();
-  await holder.query('BEGIN');
-  await holder.query(`LOCK TABLE ${table} IN SHARE MODE`);
-  return {
-    async [Symbol.asyncDispose]() {
-      await holder.query('ROLLBACK');
-      holder.release();
-    },
-  };
-}
-
-/** How many of the app's connections named `applications` wait for a lock another transaction holds. */
-async function lockWaiters(
-  pool: pg.Pool,
-  applications: string,
-): Promise<number> {
-  const { rows } = await pool.query<{ waiting: number }>(
-    `SELECT count(*)::int AS waiting FROM pg_stat_activity
-      WHERE datname = current_database() AND application_name LIKE $1
-        AND wait_event_type = 'Lock'`,
-    [applications],
-  );
-  return rows.at(0)?.waiting ?? 0;
-}
-
 /** Leaves `message` as a process does that admitted it and died before it sent it. */
 async function leftOpen(
   { pool, mirror }: Pick<Served, 'pool' | 'mirror'>,
@@ -1948,22 +1914,8 @@ test("the same POST answers 202 with the first one's turn, and runs nothing agai
       },
       { signal: t.signal },
     );
-    app.eve.signal('SIGKILL', { to: 'group' });
-    await app.eve.ended;
+    await killedWithConnections(app.eve, app.pool, t.signal);
     await cut;
-    // Postgres still runs a dead client's waiting statement, which would
-    // commit the record once the lock goes.
-    await waitFor(
-      async () => {
-        const { rows } = await app.pool.query(
-          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-            WHERE datname = current_database()
-              AND (application_name = 'eve-channel' OR application_name LIKE 'eve-mirror-%')`,
-        );
-        assert.equal(rows.length, 0);
-      },
-      { signal: t.signal },
-    );
   }
 
   await using restarted = await app.restart();

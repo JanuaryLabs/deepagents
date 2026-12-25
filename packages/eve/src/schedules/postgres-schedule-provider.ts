@@ -15,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import pMemoize from 'p-memoize';
 import type pg from 'pg';
 
+import { ReceiveRefusedError } from '../channel/receive-refused-error.ts';
 import { scheduleDeclaration } from './declaration.ts';
 import { ScheduleClockWarning } from './schedule-clock-warning.ts';
 import { ScheduleDeliveryWarning } from './schedule-delivery-warning.ts';
@@ -329,7 +330,9 @@ async function claim(
  * process's clock starts with its first operation, and claims only the
  * collections it has seen. An occurrence's `executionId` stays the same
  * across every retry and replica, so eve's occurrence-keyed sends collapse a
- * repeat into the session the first attempt started.
+ * repeat into the session the first attempt started. A failed delivery is
+ * tried again, ten times in all, unless the channel refused the chat for good
+ * (`ReceiveRefusedError`): that occurrence is dropped at once.
  *
  * The host applies `scheduleDeclaration()` before the first operation; the
  * provider checks it and runs no DDL.
@@ -383,7 +386,7 @@ export function postgresScheduleProvider(
       process.emitWarning(
         new ScheduleDeliveryWarning(row.execution_id, row.attempts, error),
       );
-      await (row.attempts >= ATTEMPTS
+      await (row.attempts >= ATTEMPTS || error instanceof ReceiveRefusedError
         ? pool.query(
             'DELETE FROM public.eve_schedule_occurrences WHERE execution_id = $1 AND holder = $2',
             [row.execution_id, holder],

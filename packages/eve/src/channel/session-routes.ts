@@ -1,5 +1,4 @@
 import { validate } from '@sdk-it/hono/runtime';
-import { SessionNotActiveError } from 'eve/sessions';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 
@@ -17,6 +16,7 @@ import {
   type ChannelHost,
   NO_STORE,
   callerConversation,
+  ended,
   methodNotAllowed,
   ownSession,
 } from './channel-host.ts';
@@ -77,13 +77,11 @@ export function sessionRoutes(host: ChannelHost) {
     // finishes on its retry: eve's session ends first, which stops its
     // running turn, then our copy goes and the chat id is refused.
     await host.serialized(sessionId, async () => {
-      try {
-        await context.env.args
+      await ended(() =>
+        context.env.args
           .attachSession(sessionId)
-          .end({ auth: context.var.auth, reason: 'deleted' });
-      } catch (error) {
-        if (!(error instanceof SessionNotActiveError)) throw error;
-      }
+          .end({ auth: context.var.auth, reason: 'deleted' }),
+      );
       await mirror.delete(conversation);
     });
     return context.body(null, 204, NO_STORE);

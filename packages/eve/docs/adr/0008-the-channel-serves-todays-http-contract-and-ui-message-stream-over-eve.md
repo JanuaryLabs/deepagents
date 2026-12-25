@@ -58,6 +58,8 @@ Update 2026-12-25 (#8946): a message is in our outbox before eve gets it (ADR 00
 - A regenerate that found an open send is refused after it, and sends nothing: `RegenerateRefusedError` (`in-progress`), a 409. It reads the latest turn from the mirror, whose leader may not have recorded the open message's turn yet.
 - A message id eve takes for no idempotency key (empty, or over 256 characters) is a `400 api/validation-failed`, where it was a 500: an admitted message eve always refuses would hold up its session for good.
 
+Update 2026-12-25 (#8989): a first message or a first upload to a deleted chat id answers its 404 before eve makes a session (`mirror.refuseDeleted`); before, eve made one and the refused registration ended it. When the mirror refuses the registration, the session at the caller's address is ended whether or not this request created it: a request whose process died before it registered left one there, and the next request finds it, unless the chat id was deleted meanwhile. ADR 0010's update of the same day names the window in which a deleted chat's session still stays open. A registration that fails for another reason, such as a lost connection, no longer ends the session: the next request registers it.
+
 ## Context
 
 Every client of ours speaks `@deepagents/agent/http`: the paths of `plugins/http/session-routes.ts` and `turn-routes.ts` (`/session/:sessionId`, `…/stream`, `…/cancel`, `…/turn/:turnId`, `…/turn/:turnId/cancel`, `…/archive`, `…/unarchive`, `…/title`, `/history`, `/events`), JSON bodies, and AI SDK `UIMessageChunk` SSE. react-genai's transport, devtool and Meddit depend on it.

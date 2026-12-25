@@ -2,6 +2,7 @@ import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { waitFor } from '@zukhruf/testing/async';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import type pg from 'pg';
 import { z } from 'zod';
 
 import { isRecord } from '@deepagents/context';
@@ -81,6 +82,36 @@ export async function facts(
 
 export const settled = (all: Fact[]) =>
   all.filter((fact) => fact.type === 'turn.settled');
+
+/** The session's facts, once eve has ended it. */
+export async function endedFacts(
+  origin: string,
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<Fact[]> {
+  return waitFor(
+    async () => {
+      const read = await facts(origin, sessionId);
+      assert.ok(read.some((fact) => fact.type === 'session.ended'));
+      return read;
+    },
+    { signal },
+  );
+}
+
+/** The eve sessions that are not in `known`, oldest first: the runs of eve's `workflowEntry`, whose id is the session's. */
+export async function newSessions(
+  pool: pg.Pool,
+  known: readonly string[] = [],
+): Promise<string[]> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM workflow.workflow_runs
+      WHERE name LIKE '%//workflowEntry' AND id <> ALL ($1::text[])
+      ORDER BY created_at`,
+    [known],
+  );
+  return rows.map((row) => row.id);
+}
 
 /** The replies of the session's settled turns, once it has `turns` of them. */
 export async function replies(

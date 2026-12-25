@@ -19,6 +19,18 @@ Update 2026-12-17 (#8978): `deepagentsChannel` has its `receive` hook, so a sche
 
 Update 2026-12-17 (owner ruling): the old engine is not deleted. Two queues stay side by side for good: pg-boss under the old engine, eve's schedules here.
 
+Update 2026-12-25 (#8989): a chat the channel refuses leaves no session open, except in the window below, and its occurrence is not retried. Where it differs from the updates above:
+
+- Before, the hook sent and only then registered, and every failure was retried. Once the owner had deleted the chat of an occurrence, eve ran the occurrence's key again in a new session, since the first one had ended; the registration refused it, and nothing ended that session. The provider went on to retry the refusal, up to its ten attempts.
+- The hook asks the mirror first (`refuseDeleted`): for a deleted chat it sends nothing.
+- When the registration after the send is refused for good (the chat was deleted meanwhile, the registry holds the chat for another eve session, or the agent's retention is not `"default"`), the hook ends the session it reached, through the operator's client: eve's schedule path allows only a send, and the receive context reaches no session by its id. Any other failure passes through, and the retry reaches the same session by its key and registers it.
+- One window stays open: the send starts a session, the process dies or a call fails before that session is registered or ended, and the owner deletes the chat after the hook's check and before the next attempt; the end itself is tried once. The next attempt is refused before its send, so nothing here ends that session. For the other two refusals the next attempt reaches the session by its key and ends it, unless the chat is deleted first or that was the last attempt. A first message or upload has the same window (ADR 0008).
+- A sender that owns no chat is refused before anything is sent: no `auth`, or eve's app identity (`principalType: 'runtime'`), which eve gives an authored schedule to send as and which got a chat under `eve:app` before.
+- Each of these is a `ReceiveRefusedError`, and `postgresScheduleProvider` drops the occurrence at once, with the same `ScheduleDeliveryWarning`. So the provider no longer retries every failure alike, but eve's own `PermanentScheduleMessageError` is still internal and is still retried. The provider knows the error with `instanceof`, which the package's `ErrorScope` (`@zukhruf/errors`) makes hold although each entry of the package bundles its own copy of the class.
+- An occurrence is dropped as a whole: when its `run` sends to several channels and lets the refusal through, no other send of that run is tried again.
+
+`test/schedules.integration.test.ts` pins the refusals of a deleted chat, of a chat registered for an ended session, of a sender that owns no chat and of the retention, and that an occurrence whose process died between the send and the registration is delivered again into the same session, as one chat.
+
 ## Context
 
 eve has two kinds of schedules:

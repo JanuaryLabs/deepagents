@@ -1,4 +1,4 @@
-/** An occurrence's delivery failed; the clock retries it, or gives it up after its last attempt. */
+/** An occurrence's delivery failed; the clock retries it, or gives it up after its last attempt or once the channel refused its chat. */
 export class ScheduleDeliveryWarning extends Error {
   readonly code = 'DEEPAGENTS_EVE_SCHEDULE_DELIVERY_FAILED';
 

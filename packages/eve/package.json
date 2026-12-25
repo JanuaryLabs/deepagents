@@ -77,6 +77,7 @@
     "@zukhruf/async": "^0.8.767",
     "@zukhruf/database": "^0.8.767",
     "@zukhruf/election": "^0.8.767",
+    "@zukhruf/errors": "^0.8.767",
     "@zukhruf/mutex": "^0.8.767",
     "@zukhruf/schema-drift": "^0.8.767",
     "@zukhruf/sql": "^0.8.767",

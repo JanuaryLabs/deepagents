@@ -20,6 +20,7 @@ import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
 import {
   credentials,
   fixture,
+  newSessions,
   parsePrompts,
   worldEnv,
 } from '../src/testing/eve-app.fixture.ts';
@@ -28,6 +29,11 @@ import {
   mirrorPool,
   openMirror,
 } from '../src/testing/mirror-host.fixture.ts';
+import {
+  heldWrites,
+  killedWithConnections,
+  lockWaiters,
+} from '../src/testing/postgres-locks.fixture.ts';
 
 const UPLOAD_DIRECTORY = '/workspace/uploads';
 const MAX_UPLOAD_BYTES = 4096;
@@ -127,7 +133,14 @@ async function served(
     const moved = resources.move();
     return {
       origin: eve.origin,
+      eve,
+      pool,
       mirror,
+      /** Starts the built app again on the same port, for a test that killed `eve`. */
+      restart: () =>
+        app
+          .command(eve.port, env)
+          .start({ ready: { line: /Listening on/ }, signal }),
       /** The files below the conversation's uploads directory, read through a fresh open of its session's sandbox. */
       async stored(
         user: User,
@@ -1060,5 +1073,129 @@ test("uploads to a brand-new session leave its sandbox to eve: the session's pre
   assert.deepEqual(
     [...(await app.stored('grace', sessionId)).keys()].toSorted(),
     [first, second].map(({ path }) => posix.basename(path)).toSorted(),
+  );
+});
+
+test('an upload and a message to a chat id its owner deleted answer 404 and start no eve session', async (t) => {
+  await using app = await served(t.signal);
+  const sessionId = randomUUID();
+  await received(
+    await upload(app.origin, sessionId, { filename: 'pixel.png' }),
+  );
+  const deleted = await request(app.origin, `/session/${sessionId}`, {
+    method: 'DELETE',
+  });
+  assert.equal(deleted.status, 204, await deleted.clone().text());
+  const before = await newSessions(app.pool);
+
+  const uploaded = await refused(
+    await upload(app.origin, sessionId, { filename: 'pixel.png' }),
+  );
+  const asked = await refused(
+    await turn(app.origin, sessionId, {
+      parts: [{ type: 'text', text: 'hello' }],
+    }),
+  );
+
+  const absent = { status: 404, code: 'zukhruf/session-not-found' };
+  assert.deepStrictEqual(
+    { uploaded, asked, started: await newSessions(app.pool, before) },
+    { uploaded: absent, asked: absent, started: [] },
+  );
+});
+
+test("the upload after one whose process died before its chat was registered finishes in the same eve session, or, when another user took the chat id meanwhile, answers 404 and ends the dead upload's session", async (t) => {
+  await using app = await served(t.signal);
+  const own = randomUUID();
+  const taken = randomUUID();
+  const send = (chatId: string, user: User) =>
+    upload(app.origin, chatId, { filename: 'pixel.png', user });
+
+  let left: string[];
+  {
+    await using _held = await heldWrites(app.pool, 'eve_mirror_sessions');
+    const cut = [send(own, 'grace'), send(taken, 'mallory')].map((answer) =>
+      assert.rejects(answer, TypeError),
+    );
+    left = await waitFor(
+      async () => {
+        assert.equal(await lockWaiters(app.pool, 'eve-channel'), 2);
+        return newSessions(app.pool);
+      },
+      { signal: t.signal },
+    );
+    await killedWithConnections(app.eve, app.pool, t.signal);
+    await Promise.all(cut);
+  }
+  assert.equal(left.length, 2);
+  await using restarted = await app.restart();
+  assert.match(restarted.readyLine, /Listening on/);
+
+  await received(await send(own, 'grace'));
+  await received(await send(taken, 'grace'));
+  const foreign = await refused(await send(taken, 'mallory'));
+
+  const { sessionId: finished } = await app.mirror.session({
+    chatId: own,
+    userId: 'grace',
+  });
+  const { sessionId: takenOver } = await app.mirror.session({
+    chatId: taken,
+    userId: 'grace',
+  });
+  assert.deepStrictEqual(
+    {
+      foreign,
+      finishedInTheSameSession: left.includes(finished),
+      started: await newSessions(app.pool, left),
+    },
+    {
+      foreign: { status: 404, code: 'zukhruf/session-not-found' },
+      finishedInTheSameSession: true,
+      started: [takenOver],
+    },
+  );
+  // The 404 comes after eve's end of the session, so nothing is left to wait
+  // for. Its stream may hold no `session.ended`: a session whose startup steps
+  // died with their process ends when eve cancels its run, which writes no fact.
+  const orphan = left.find((sessionId) => sessionId !== finished) ?? '';
+  assert.deepStrictEqual(
+    await eveClient(app.origin).sessions.attach(orphan).prewarm(),
+    { status: 'no_active_session' },
+    `the dead upload's session ${orphan} is still active`,
+  );
+});
+
+test('an upload whose registration loses its database connection answers 500 and leaves its eve session open, and the next upload finishes in that session', async (t) => {
+  await using app = await served(t.signal);
+  const chatId = randomUUID();
+
+  let left: string[];
+  let cut: Response;
+  {
+    await using _held = await heldWrites(app.pool, 'eve_mirror_sessions');
+    const answer = upload(app.origin, chatId, { filename: 'pixel.png' });
+    left = await waitFor(
+      async () => {
+        assert.equal(await lockWaiters(app.pool, 'eve-channel'), 1);
+        return newSessions(app.pool);
+      },
+      { signal: t.signal },
+    );
+    const { rows } = await app.pool.query(
+      `SELECT pg_terminate_backend(pid) AS terminated FROM pg_stat_activity
+        WHERE datname = current_database() AND application_name = 'eve-channel'
+          AND wait_event_type = 'Lock'`,
+    );
+    assert.deepStrictEqual(rows, [{ terminated: true }]);
+    cut = await answer;
+  }
+
+  await received(await upload(app.origin, chatId, { filename: 'pixel.png' }));
+
+  const { sessionId } = await app.mirror.session({ chatId, userId: 'grace' });
+  assert.deepStrictEqual(
+    { cut: cut.status, left, started: await newSessions(app.pool, left) },
+    { cut: 500, left: [sessionId], started: [] },
   );
 });

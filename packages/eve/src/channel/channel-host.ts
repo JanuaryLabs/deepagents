@@ -1,5 +1,6 @@
 import type { RouteHandlerArgs } from 'eve/channels';
 import type { AuthResult } from 'eve/channels/auth';
+import { SessionNotActiveError } from 'eve/sessions';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +12,7 @@ import {
 } from '@deepagents/sessions';
 
 import type { MirroredSession, SessionMirror } from '../mirror/index.ts';
+import { RetentionNotDefaultError } from '../mirror/retention-not-default-error.ts';
 import type { RegenerateMarks } from '../regenerate/index.ts';
 import type { Uploads } from '../uploads/index.ts';
 
@@ -121,8 +123,11 @@ export async function registered(
 /**
  * A new conversation's eve session, registered in the mirror before its
  * first send (ADR 0006) under the agent's own name. A chat id the mirror
- * holds for another user, or deleted, is refused as absent; when the mirror
- * refuses the registration, the session eve made for it is ended.
+ * holds for another user, or deleted, is refused as absent: a deleted one
+ * before eve makes a session. When the mirror refuses the registration, the
+ * session at the conversation's address is ended, also one that an earlier
+ * call left there when its process died before it registered. Any other
+ * failure leaves the session to the next call, which registers it.
  */
 export async function started(
   args: RouteHandlerArgs,
@@ -130,21 +135,41 @@ export async function started(
   conversation: ConversationId,
   auth: AuthResult,
 ): Promise<MirroredSession> {
-  const { session, created } = await args
-    .from(address(conversation))
-    .create({ auth });
+  await mirror.refuseDeleted(conversation);
+  const { session } = await args.from(address(conversation)).create({ auth });
   const agentName = (await args.describe()).name;
   try {
     await mirror.register({ sessionId: session.id, conversation, agentName });
   } catch (error) {
-    // A deleted chat id is refused too, so its new session is not left open.
-    if (created) await session.end({ auth });
+    if (refusedForGood(error)) await ended(() => session.end({ auth }));
     if (isUniqueViolation(error)) {
       throw new ConversationNotFoundError(conversation.chatId);
     }
     throw error;
   }
   return { sessionId: session.id, agentName };
+}
+
+/**
+ * Whether `register` refuses the conversation's session on every repeat: the
+ * chat id was deleted, the registry holds it for another session, or eve
+ * keeps the session's run data for less than the mirror needs.
+ */
+export function refusedForGood(error: unknown): boolean {
+  return (
+    error instanceof ConversationNotFoundError ||
+    error instanceof RetentionNotDefaultError ||
+    isUniqueViolation(error)
+  );
+}
+
+/** Runs `end`, eve's end of a session; one that has already ended stays so. */
+export async function ended(end: () => Promise<unknown>): Promise<void> {
+  try {
+    await end();
+  } catch (error) {
+    if (!SessionNotActiveError.is(error)) throw error;
+  }
 }
 
 /** Postgres' `unique_violation`: the mirror's registry already holds the chat id for another conversation. */
