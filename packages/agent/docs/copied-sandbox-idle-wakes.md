@@ -29,7 +29,10 @@ fix in both copies and name their files in the commit.
 - Differs: the embedded storage owns its pg-boss; the Postgres storage borrows
   the host's. Neither disposes the scheduler, which holds nothing of its own.
   The embedded storage keeps the queue's name in `sandboxIdleQueue`, since its
-  outbox sends archive stops to it too.
+  outbox sends to it too: the stops scheduled in an admission through
+  `AdmissionScope.sandboxIdleWakes`, which are an archive's stop, the stop that
+  covers a plugin's borrow while the sandbox opens, and the stop that a wake
+  delivered too early arms again.
 
 ## A wake's id and its check on delivery
 

@@ -1397,10 +1397,11 @@ lifecycle}` per member.
   `deletingAt`. From then on the tree reads as absent: `AgentResidency.admit` refuses every turn
   push into it, `createSession`, `sessionExists` and `listHistory` skip it, and a plugin's borrow
   refuses it. The second admission, once everything outside the rows is gone, removes each
-  member's mail, streams and chat row, deepest first and the root last, and writes each member's
-  tombstone. A delete cut short leaves the marked root, so calling it again (a second `DELETE`)
-  finishes it; `DELETE /session/:sessionId` therefore skips the `sessionExists` check the other
-  routes make.
+  member's mail, streams, chat row, admitted messages (its `zukhruf_admitted_messages` rows) and
+  last use of its sandbox (its `zukhruf_sandbox_uses` row), deepest first and the root last, and
+  writes each member's tombstone. A delete cut short leaves the marked root, so calling it again (a
+  second `DELETE`) finishes it; `DELETE /session/:sessionId` therefore skips the `sessionExists`
+  check the other routes make.
 - **Live work stops first.** After the marker, the delete forgets each member's jobs, cancels
   its queued and running streams (which aborts a running turn on any worker), waits at most
   10 s in all (Codex's shutdown bound, no option) for the running turns to exit and carries on
