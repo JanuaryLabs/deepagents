@@ -71,7 +71,6 @@ describe('dialect SQL policies', () => {
         });
 
         assert.strictEqual(violation?.kind, 'scope');
-        if (violation?.kind !== 'scope') return;
         assert.strictEqual(violation.payload.error_type, 'OUT_OF_SCOPE');
         assert.deepStrictEqual(violation.payload.referenced_entities, [
           referencedEntity,
@@ -89,7 +88,6 @@ describe('dialect SQL policies', () => {
         );
 
         assert.strictEqual(violation?.kind, 'scope');
-        if (violation?.kind !== 'scope') return;
         assert.strictEqual(violation.payload.error_type, 'OUT_OF_SCOPE');
         assert.deepStrictEqual(violation.payload.referenced_entities, [
           'secrets',
@@ -322,7 +320,6 @@ describe('dialect SQL policies', () => {
       });
 
       assert.strictEqual(violation?.kind, 'scope');
-      if (violation?.kind !== 'scope') continue;
       assert.strictEqual(violation.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
       assert.strictEqual(violation.payload.sql_attempted, 'SELECT * FROM');
     }
@@ -337,7 +334,6 @@ describe('dialect SQL policies', () => {
     });
 
     assert.strictEqual(violation?.kind, 'scope');
-    if (violation?.kind !== 'scope') return;
     assert.strictEqual(violation.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
     assert.strictEqual(violation.payload.sql_attempted, sql);
   });
@@ -364,7 +360,6 @@ describe('dialect SQL policies', () => {
     // BigQuery's grammar has no SELECT INTO, so the SQL is unreadable.
     const violation = await bigquery.policy().analyze(sql, context);
     assert.strictEqual(violation?.kind, 'scope');
-    if (violation?.kind !== 'scope') return;
     assert.strictEqual(violation.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
   });
 
@@ -412,14 +407,12 @@ describe('SQL policy building blocks', () => {
 
     const unreadable = await policy.analyze('SELECT * FROM', context);
     assert.strictEqual(unreadable?.kind, 'scope');
-    if (unreadable?.kind !== 'scope') return;
     assert.strictEqual(unreadable.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
     assert.strictEqual(unreadable.payload.parser_dialect, 'sqlite');
 
     // A cascade reports its last grammar, whose error the payload carries.
     const cascade = await sqlite.policy().analyze('SELECT * FROM', context);
     assert.strictEqual(cascade?.kind, 'scope');
-    if (cascade?.kind !== 'scope') return;
     assert.strictEqual(cascade.payload.parser_dialect, 'mysql');
   });
 
@@ -559,7 +552,6 @@ describe('PostgreSQL typed literals', () => {
     const violation = await analyze(sql, ['allowed_table']);
 
     assert.strictEqual(violation?.kind, 'scope');
-    if (violation?.kind !== 'scope') return;
     assert.strictEqual(violation.payload.error_type, 'OUT_OF_SCOPE');
     assert.deepStrictEqual(violation.payload.referenced_entities, [
       'forbidden_table',
@@ -573,7 +565,6 @@ describe('PostgreSQL typed literals', () => {
       it(`keeps the invalid or unsupported-type SQL ${JSON.stringify(sql)} fail closed`, async () => {
         const violation = await analyze(sql, ['allowed_table']);
         assert.strictEqual(violation?.kind, 'scope', sql);
-        if (violation?.kind !== 'scope') return;
         assert.strictEqual(
           violation.payload.error_type,
           'SQL_SCOPE_PARSE_ERROR',

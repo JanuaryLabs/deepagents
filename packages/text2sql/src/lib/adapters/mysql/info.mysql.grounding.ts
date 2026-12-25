@@ -22,7 +22,7 @@ export class MysqlInfoGrounding extends InfoGrounding {
       this.#adapter.runQuery('SELECT DATABASE() AS db', currentDatabaseRow),
     ]);
 
-    const version = versionRows[0]?.version;
+    const version = versionRows.at(0)?.version;
     const database = dbRows[0]?.db ?? undefined;
 
     // Detect dialect: MariaDB version strings contain 'MariaDB'

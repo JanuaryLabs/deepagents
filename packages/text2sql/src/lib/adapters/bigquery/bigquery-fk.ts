@@ -84,7 +84,13 @@ async function resolveFK(
     referencedTableRow,
   );
 
-  const referenced = refRows.find((r) => r.table_schema && r.table_name);
+  const referenced = refRows.find(
+    (r) =>
+      r.table_schema !== null &&
+      r.table_schema !== '' &&
+      r.table_name !== null &&
+      r.table_name !== '',
+  );
   if (
     referenced?.table_schema === undefined ||
     referenced.table_schema === null ||
@@ -113,8 +119,14 @@ async function resolveFK(
     constraintNameRow,
   );
 
-  const pkConstraintName = pkConstraintRows[0]?.constraint_name;
-  if (!pkConstraintName) return undefined;
+  const pkConstraintName = pkConstraintRows.at(0)?.constraint_name;
+  if (
+    pkConstraintName === undefined ||
+    pkConstraintName === null ||
+    pkConstraintName === ''
+  ) {
+    return undefined;
+  }
 
   const pkColumnRows = await adapter.runQuery(
     `

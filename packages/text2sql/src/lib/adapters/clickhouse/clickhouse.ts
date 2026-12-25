@@ -5,6 +5,7 @@ import {
   type SqlPolicyOption,
   type ValidateFunction,
 } from '../adapter.ts';
+import { hasExecute } from '../has-execute.ts';
 import { ClickHouseSqlPolicyAnalyzer } from './clickhouse.sql-policy.ts';
 
 export interface ClickHouseAdapterOptions extends SqlPolicyOption {
@@ -27,7 +28,7 @@ export class ClickHouse extends Adapter {
   override readonly formatterLanguage = 'clickhouse';
 
   constructor(options: ClickHouseAdapterOptions) {
-    if (!options || typeof options.execute !== 'function') {
+    if (!hasExecute(options)) {
       throw new Error('ClickHouse adapter requires an execute(sql) function.');
     }
     if (typeof options.validate !== 'function') {
@@ -44,7 +45,7 @@ export class ClickHouse extends Adapter {
     return this.rowsFrom(await this.#options.execute(sql), ['data', 'rows']);
   }
 
-  override async validateImpl(sql: string): Promise<string | void> {
+  override async validateImpl(sql: string): Promise<string | undefined> {
     return this.#options.validate(sql);
   }
 

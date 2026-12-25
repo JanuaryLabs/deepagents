@@ -88,7 +88,7 @@ export class ClickHouseSqlPolicyAnalyzer implements SqlPolicyAnalyzer {
         "SELECT getSetting('readonly') AS readonly, currentDatabase() AS database",
       ),
     );
-    const row = rows[0];
+    const row = rows.at(0);
     if (
       rows.length !== 1 ||
       !row ||
@@ -191,15 +191,15 @@ function analyzeAst(lines: string[]): {
     return { isSelect: false, functions: [] };
   }
   const roots = parseIndentedTree(lines, validateAstLine);
-  const root = roots[0];
+  const root = roots.at(0);
   const isSelect =
     roots.length === 1 &&
-    !!root &&
+    root !== undefined &&
     !root.children.some((child) => child.text.startsWith('Literal ')) &&
     !containsTableFunction(root);
   return {
     isSelect,
-    functions: isSelect && root ? collectAstFunctions(root) : [],
+    functions: isSelect ? collectAstFunctions(root) : [],
   };
 }
 
@@ -368,8 +368,12 @@ function parseIndentedTree(
       throw new Error('ClickHouse EXPLAIN returned an empty line.');
     const indent = line.length - line.trimStart().length;
     const text = line.trimStart();
-    while (stack.length && stack.at(-1)!.indent >= indent) stack.pop();
-    const parent = stack.at(-1)?.node;
+    let top = stack.at(-1);
+    while (top !== undefined && top.indent >= indent) {
+      stack.pop();
+      top = stack.at(-1);
+    }
+    const parent = top?.node;
     validate(text, parent);
     const node = { text, children: [] };
     if (parent) parent.children.push(node);

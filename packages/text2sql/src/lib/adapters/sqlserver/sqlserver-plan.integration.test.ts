@@ -1,7 +1,7 @@
 /** The plan policy of SQL Server on a real server, as a restricted principal. */
 import { describe, it } from '@zukhruf/parameterized-test';
+import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { SqlServer as TestSqlServer } from '@zukhruf/testing/sqlserver';
-import sql from 'mssql';
 import assert from 'node:assert';
 
 import type {
@@ -58,26 +58,21 @@ const setup = [
 async function warehouse() {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testSqlServer.database());
-  // The principals need sessions of their own, which EXECUTE AS changes for
-  // the rest of each session, so the test reaches mssql itself.
-  const owner = await new sql.ConnectionPool(database.config).connect();
-  resources.defer(() => owner.close());
-  for (const statement of setup) await owner.request().batch(statement);
+  const server = resources.use(new MssqlDataSource(database.config));
+  const owner = resources.use(await server.reserve());
+  for (const statement of setup) await owner.batch(statement);
 
   /** A user of the database, each session on a connection of its own. */
   const principal = (name: string): SqlServerPrincipal => ({
     name,
     session: async () => {
-      const pool = await new sql.ConnectionPool({
-        ...database.config,
-        pool: { max: 1, min: 1 },
-      }).connect();
+      const connection = await server.reserve();
       return {
-        batch: async (sql) =>
-          (
-            await pool.request().batch<Record<string, unknown>>(sql)
-          ).recordsets.flat(),
-        [Symbol.asyncDispose]: () => pool.close(),
+        batch: async (sql) => (await connection.batch(sql)).flat(),
+        // EXECUTE AS changes the rest of the session, so no other one gets it.
+        [Symbol.asyncDispose]: async () => {
+          connection.destroy();
+        },
       };
     },
   });
@@ -111,10 +106,9 @@ async function warehouse() {
 function scopePayload(
   outcome: { error: SqlRejection } | { result: unknown },
 ): SQLScopeErrorPayload {
-  assert.ok(
-    'error' in outcome && outcome.error.kind === 'scope',
-    `expected a scope rejection, got ${JSON.stringify(outcome)}`,
-  );
+  const message = `expected a scope rejection, got ${JSON.stringify(outcome)}`;
+  assert.ok('error' in outcome, message);
+  assert.strictEqual(outcome.error.kind, 'scope', message);
   return outcome.error.payload;
 }
 
@@ -172,12 +166,11 @@ describe('SQL Server plan policy', () => {
         const adapter = w.adapter(dbo, planPolicy(dbo));
 
         assert.deepStrictEqual(await adapter.run(sql), readOnly, sql);
-        const tables = await w.owner
-          .request()
-          .query(
-            "SELECT (SELECT COUNT(*) FROM dbo.orders) AS orders, OBJECT_ID(N'dbo.copy') AS copy",
-          );
-        assert.deepStrictEqual(tables.recordset, [{ orders: 2, copy: null }]);
+        const tables = await w.owner.query(
+          "SELECT (SELECT COUNT(*) FROM dbo.orders) AS orders, OBJECT_ID(N'dbo.copy') AS copy",
+          {},
+        );
+        assert.deepStrictEqual(tables, [{ orders: 2, copy: null }]);
       }),
   );
 
@@ -303,11 +296,9 @@ describe('SQL Server plan policy', () => {
 
   it('reports a principal without SHOWPLAN as a parse error and checks again once it is granted', async () => {
     await using w = await warehouse();
-    await w.owner
-      .request()
-      .batch(
-        'CREATE USER noplan WITHOUT LOGIN WITH DEFAULT_SCHEMA = marts; GRANT SELECT ON marts.users TO noplan;',
-      );
+    await w.owner.batch(
+      'CREATE USER noplan WITHOUT LOGIN WITH DEFAULT_SCHEMA = marts; GRANT SELECT ON marts.users TO noplan;',
+    );
     const noplan = w.principal('noplan');
     const adapter = w.adapter(noplan, planPolicy(noplan));
     const sql = 'SELECT id FROM marts.users WHERE id = 2';
@@ -319,7 +310,7 @@ describe('SQL Server plan policy', () => {
       `SHOWPLAN permission denied in database '${w.database}'.`,
     );
 
-    await w.owner.request().batch('GRANT SHOWPLAN TO noplan');
+    await w.owner.batch('GRANT SHOWPLAN TO noplan');
     assert.deepStrictEqual(await adapter.run(sql), { result: [{ id: 2 }] });
   });
 
@@ -412,11 +403,9 @@ describe('SQL Server plan policy', () => {
         // A loopback linked server is an object of the shared server, so the
         // test removes it. TRUSTWORTHY lets an impersonated user leave the
         // database, which it needs to reach a linked server.
-        await w.owner
-          .request()
-          .batch(
-            `ALTER DATABASE [${w.database}] SET TRUSTWORTHY ON; EXEC sp_addlinkedserver @server = N'${server}', @srvproduct = N'', @provider = N'MSOLEDBSQL', @datasrc = N'localhost', @provstr = N'Encrypt=no;TrustServerCertificate=yes'; EXEC sp_addlinkedsrvlogin @rmtsrvname = N'${server}', @useself = N'FALSE', @locallogin = NULL, @rmtuser = N'sa', @rmtpassword = N'${w.password}';`,
-          );
+        await w.owner.batch(
+          `ALTER DATABASE [${w.database}] SET TRUSTWORTHY ON; EXEC sp_addlinkedserver @server = N'${server}', @srvproduct = N'', @provider = N'MSOLEDBSQL', @datasrc = N'localhost', @provstr = N'Encrypt=no;TrustServerCertificate=yes'; EXEC sp_addlinkedsrvlogin @rmtsrvname = N'${server}', @useself = N'FALSE', @locallogin = NULL, @rmtuser = N'sa', @rmtpassword = N'${w.password}';`,
+        );
         try {
           // A user without a login has no mapping to the remote login (7416), so
           // the database owner compiles the remote reads.
@@ -425,11 +414,9 @@ describe('SQL Server plan policy', () => {
           const sql = sqlOf(server, w.database);
           assert.deepStrictEqual(await adapter.run(sql), readOnly, sql);
         } finally {
-          await w.owner
-            .request()
-            .batch(
-              `EXEC sp_dropserver @server = N'${server}', @droplogins = 'droplogins'`,
-            );
+          await w.owner.batch(
+            `EXEC sp_dropserver @server = N'${server}', @droplogins = 'droplogins'`,
+          );
         }
       }),
   );
@@ -440,11 +427,9 @@ describe('SQL Server plan policy', () => {
     // A loopback linked server is an object of the shared server, so the
     // test removes it. TRUSTWORTHY lets an impersonated user leave the
     // database, which it needs to reach a linked server.
-    await w.owner
-      .request()
-      .batch(
-        `ALTER DATABASE [${w.database}] SET TRUSTWORTHY ON; EXEC sp_addlinkedserver @server = N'${server}', @srvproduct = N'', @provider = N'MSOLEDBSQL', @datasrc = N'localhost', @provstr = N'Encrypt=no;TrustServerCertificate=yes'; EXEC sp_addlinkedsrvlogin @rmtsrvname = N'${server}', @useself = N'FALSE', @locallogin = NULL, @rmtuser = N'sa', @rmtpassword = N'${w.password}';`,
-      );
+    await w.owner.batch(
+      `ALTER DATABASE [${w.database}] SET TRUSTWORTHY ON; EXEC sp_addlinkedserver @server = N'${server}', @srvproduct = N'', @provider = N'MSOLEDBSQL', @datasrc = N'localhost', @provstr = N'Encrypt=no;TrustServerCertificate=yes'; EXEC sp_addlinkedsrvlogin @rmtsrvname = N'${server}', @useself = N'FALSE', @locallogin = NULL, @rmtuser = N'sa', @rmtpassword = N'${w.password}';`,
+    );
     try {
       const analyst = w.adapter(w.analyst, planPolicy(w.analyst));
       const payload = scopePayload(
@@ -458,11 +443,9 @@ describe('SQL Server plan policy', () => {
         'Access to the remote server is denied because no login-mapping exists.',
       );
     } finally {
-      await w.owner
-        .request()
-        .batch(
-          `EXEC sp_dropserver @server = N'${server}', @droplogins = 'droplogins'`,
-        );
+      await w.owner.batch(
+        `EXEC sp_dropserver @server = N'${server}', @droplogins = 'droplogins'`,
+      );
     }
   });
 

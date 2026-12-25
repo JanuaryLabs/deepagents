@@ -35,7 +35,8 @@ export function applyColumnFilter<
   T extends { name: string; columns: { name: string }[] },
 >(entity: T, columnsConfig?: ColumnsFilter): T {
   if (!columnsConfig) return entity;
-  const filter = columnsConfig[entity.name];
+  const filters: Partial<ColumnsFilter> = columnsConfig;
+  const filter = filters[entity.name];
   if (!filter) return entity;
   return { ...entity, columns: filterColumns(entity.columns, filter) };
 }

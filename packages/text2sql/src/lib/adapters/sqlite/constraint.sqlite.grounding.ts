@@ -95,10 +95,11 @@ export class SqliteConstraintGrounding extends ConstraintGrounding {
       sqliteMasterSqlRow,
     );
 
-    if (ddlRows[0]?.sql) {
+    const ddl = ddlRows.at(0)?.sql;
+    if (ddl !== undefined && ddl !== null && ddl !== '') {
       const columnNames = columns.map((c) => c.name);
       const checkConstraints = this.#parseCheckConstraints(
-        ddlRows[0].sql,
+        ddl,
         tableName,
         columnNames,
       );
@@ -165,7 +166,7 @@ export class SqliteConstraintGrounding extends ConstraintGrounding {
 
     while ((uniqueMatch = uniqueRegex.exec(ddl)) !== null) {
       const name = uniqueMatch[1] || `${tableName}_unique_${uniqueIndex}`;
-      const columnsStr = uniqueMatch[2]?.trim();
+      const columnsStr = uniqueMatch[2].trim();
 
       if (columnsStr) {
         const columns = columnsStr

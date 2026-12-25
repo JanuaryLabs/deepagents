@@ -34,7 +34,9 @@ export function createPostHogTransport(
   options: CreatePostHogTransportOptions,
 ): PostHogTransport {
   const origin = parseOrigin(options.host);
-  const projectId = String(options.projectId ?? '').trim();
+  // A JavaScript caller can leave the project id out.
+  const unchecked: Partial<CreatePostHogTransportOptions> = options;
+  const projectId = String(unchecked.projectId ?? '').trim();
   if (!projectId) throw new Error('PostHog transport requires a projectId.');
   if (typeof options.getAccessToken !== 'function') {
     throw new Error('PostHog transport requires getAccessToken().');
@@ -56,7 +58,9 @@ export function createPostHogTransport(
     path: string,
     init: Omit<RequestInit, 'headers' | 'redirect' | 'signal'> = {},
   ): Promise<unknown> => {
-    const token = String(await options.getAccessToken()).trim();
+    // The host's callback can give a value that is not a string.
+    const accessToken: unknown = await options.getAccessToken();
+    const token = String(accessToken).trim();
     if (!token) throw new Error('PostHog getAccessToken() returned no token.');
 
     const signal = AbortSignal.timeout(timeoutMs);
@@ -126,14 +130,15 @@ export function createPostHogTransport(
         );
       }
 
-      definitions.push(...page.results);
+      const results: unknown[] = page.results;
+      definitions.push(...results);
       if (page.next === null) return definitions;
-      if (page.results.length === 0) {
+      if (results.length === 0) {
         throw new Error(
           `PostHog ${resource} returned an empty non-final page.`,
         );
       }
-      offset += page.results.length;
+      offset += results.length;
     }
   };
 
@@ -211,7 +216,7 @@ function parseOrigin(host: string): URL {
   return url;
 }
 
-function parseJson(body: string): unknown | undefined {
+function parseJson(body: string): unknown {
   if (!body.trim()) return undefined;
   try {
     return JSON.parse(body);

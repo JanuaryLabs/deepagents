@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import XLSX from 'xlsx';
+import { z } from 'zod';
 
 import {
   Spreadsheet,
@@ -16,8 +17,11 @@ import {
 const temporaryFiles = new TemporaryFiles();
 
 // Helper to normalize SQLite results (which have null prototype) to plain objects
-const normalize = <T extends Record<string, unknown>>(rows: T[]): T[] =>
-  rows.map((r) => ({ ...r }));
+const normalize = (rows: unknown): Record<string, unknown>[] =>
+  z
+    .array(z.record(z.string(), z.unknown()))
+    .parse(rows)
+    .map((r) => ({ ...r }));
 
 /**
  * Helper to create a CSV file from data.
@@ -514,11 +518,12 @@ describe('Spreadsheet Adapter', () => {
       // Find dialectInfo fragment and check dialect
       const dialectFragment = fragments.find((f) => f.name === 'dialectInfo');
       assert.ok(dialectFragment);
+      const [{ version }] = z
+        .tuple([z.object({ version: z.string() })])
+        .parse(await adapter.execute('SELECT sqlite_version() AS version'));
       assert.deepStrictEqual(dialectFragment.data, {
         dialect: 'sqlite',
-        version: await adapter
-          .execute('SELECT sqlite_version() AS version')
-          .then((rows) => rows[0].version),
+        version,
         details: {
           parameterPlaceholder: '?',
         },
@@ -572,10 +577,8 @@ describe('Spreadsheet Adapter', () => {
         grounding: [tables()],
       });
 
-      // Should not throw
-      assert.doesNotThrow(() => {
-        adapter.close();
-      });
+      // An error of close() fails the test.
+      adapter.close();
     });
 
     it('should support file-based database', async () => {
@@ -848,7 +851,9 @@ describe('Spreadsheet Adapter', () => {
         grounding: [tables()],
       });
 
-      const rows = await adapter.execute('SELECT * FROM events');
+      const rows = z
+        .array(z.object({ date: z.string() }))
+        .parse(await adapter.execute('SELECT * FROM events'));
       // Dates should be formatted as YYYY-MM-DD (exact format depends on timezone)
       assert.strictEqual(rows.length, 2);
       assert.ok(rows[0].date.includes('2024-03-15'));

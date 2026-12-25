@@ -177,13 +177,15 @@ export class BigQueryConstraintGrounding extends ConstraintGrounding {
       const type = (row.constraint_type ?? '').toUpperCase();
 
       if (type === 'PRIMARY KEY') {
-        const tableMap = pkByTable.get(row.table_name) ?? new Map();
+        const tableMap =
+          pkByTable.get(row.table_name) ?? new Map<string, string[]>();
         const cols = tableMap.get(row.constraint_name) ?? [];
         cols.push(row.column_name);
         tableMap.set(row.constraint_name, cols);
         pkByTable.set(row.table_name, tableMap);
       } else if (type === 'FOREIGN KEY') {
-        const tableMap = fkByTable.get(row.table_name) ?? new Map();
+        const tableMap =
+          fkByTable.get(row.table_name) ?? new Map<string, FKChildColumn[]>();
         const cols = tableMap.get(row.constraint_name) ?? [];
         cols.push({
           column: row.column_name,

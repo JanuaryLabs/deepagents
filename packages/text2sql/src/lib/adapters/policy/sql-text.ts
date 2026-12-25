@@ -109,7 +109,7 @@ export class SqlText implements FactSource<TextFacts> {
     let parserSql = sql;
     const attempted = new Set([sql]);
 
-    while (true) {
+    for (;;) {
       try {
         return parser.astify(parserSql, { database: dialect });
       } catch (error) {

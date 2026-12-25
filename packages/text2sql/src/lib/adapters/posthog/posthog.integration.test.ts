@@ -3,13 +3,13 @@ import { TcpEndpoint } from '@zukhruf/net';
 import { HttpServer } from '@zukhruf/net/http';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import type {
   IncomingMessage,
   RequestListener,
   ServerResponse,
 } from 'node:http';
 import { it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 import { Text2Sql, toSql } from '@deepagents/text2sql';
@@ -24,7 +24,7 @@ import {
   schema,
 } from '@deepagents/text2sql/posthog';
 
-import { usage } from '../../../../test/helpers/usage.ts';
+import { usage } from '../../../testing/usage.fixture.ts';
 
 const namedDefinitions = z.array(z.object({ name: z.string() }));
 const queryRequestBody = z.object({ query: z.object({ kind: z.string() }) });
@@ -261,7 +261,7 @@ it('does not retain bearer tokens in injected fetch failures', async () => {
     getAccessToken: () => 'secret-token',
     fetch: async (_input, init) => {
       const authorization = new Headers(init?.headers).get('authorization');
-      throw new Error(`Injected fetch failed with ${authorization}`);
+      throw new Error(`Injected fetch failed with ${authorization ?? 'null'}`);
     },
   });
 
@@ -304,17 +304,17 @@ it('parses HTTP-date Retry-After headers', async () => {
 });
 
 it('accepts IPv6 loopback development hosts', () => {
-  assert.doesNotThrow(() =>
-    createPostHogTransport({
-      host: 'http://[::1]:8000',
-      projectId: 1,
-      getAccessToken: () => 'token',
-      fetch: async () => new Response('{}'),
-    }),
-  );
+  const transport = createPostHogTransport({
+    host: 'http://[::1]:8000',
+    projectId: 1,
+    getAccessToken: () => 'token',
+    fetch: async () => new Response('{}'),
+  });
+
+  assert.equal(typeof transport.query, 'function');
 });
 
-it('rejects unsafe hosts, redirects, and timed-out requests', async () => {
+it('rejects unsafe hosts, redirects, and timed-out requests', async (t) => {
   assert.throws(
     () =>
       createPostHogTransport({
@@ -347,8 +347,8 @@ it('rejects unsafe hosts, redirects, and timed-out requests', async () => {
   {
     await using slowServer = await new HttpServer(
       jsonErrors(async (_request, response) => {
-        await sleep(100);
-        json(response, { results: [] });
+        // No answer comes before the client gives up and closes.
+        await once(response, 'close', { signal: t.signal });
       }),
     ).serve(new TcpEndpoint());
     const transport = createPostHogTransport({
@@ -368,8 +368,7 @@ it('rejects unsafe hosts, redirects, and timed-out requests', async () => {
       jsonErrors(async (_request, response) => {
         response.writeHead(200, { 'content-type': 'application/json' });
         response.write('{"results":');
-        await sleep(100);
-        response.end('[]}');
+        await once(response, 'close', { signal: t.signal });
       }),
     ).serve(new TcpEndpoint());
     const transport = createPostHogTransport({
@@ -551,10 +550,12 @@ it('rejects ambiguous or malformed HogQL result rows', async () => {
   await assert.rejects(
     adapter.execute('SELECT 1 FROM events'),
     /duplicate column names/,
+    'duplicate columns without rows',
   );
   await assert.rejects(
     adapter.execute('SELECT 1 FROM events'),
     /duplicate column names/,
+    'duplicate columns with a row',
   );
   await assert.rejects(
     adapter.execute('SELECT 1 FROM events'),
@@ -586,7 +587,10 @@ it('maps PostHog schema, joins, and filtered taxonomy into context fragments', a
     async listPropertyDefinitions({ type, groupTypeIndex }) {
       return [
         {
-          name: type === 'group' ? `company_${groupTypeIndex}` : `${type}_plan`,
+          name:
+            type === 'group'
+              ? `company_${groupTypeIndex ?? 'undefined'}`
+              : `${type}_plan`,
           property_type: 'String',
           verified: true,
         },

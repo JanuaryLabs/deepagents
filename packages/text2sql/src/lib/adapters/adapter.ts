@@ -170,7 +170,7 @@ export function groundingFor<A extends Adapter>(
   };
 }
 
-export type ExecuteFunction = (sql: string) => Promise<any> | any;
+export type ExecuteFunction = (sql: string) => unknown;
 
 /** The option of every adapter that replaces its default SQL policy. */
 export interface SqlPolicyOption {
@@ -182,7 +182,7 @@ export interface SqlPolicyOption {
 }
 export type ValidateFunction = (
   sql: string,
-) => Promise<string | void> | string | void;
+) => Promise<string | undefined> | string | undefined;
 
 export abstract class Adapter {
   readonly #policyAnalyzer: SqlPolicyAnalyzer;
@@ -359,8 +359,8 @@ export abstract class Adapter {
       const cols = c.columns ?? [];
       const refCols = c.referencedColumns ?? [];
       for (let i = 0; i < cols.length; i++) {
-        const refCol = refCols[i] ?? refCols[0] ?? cols[i];
-        fkByColumn.set(cols[i], `${c.referencedTable}.${refCol}`);
+        const refCol = refCols.at(i) ?? refCols.at(0) ?? cols[i];
+        fkByColumn.set(cols[i], `${String(c.referencedTable)}.${refCol}`);
       }
     }
 
@@ -374,7 +374,7 @@ export abstract class Adapter {
         unique: uniqueColumns.has(col.name) || undefined,
         notNull: notNullColumns.has(col.name) || undefined,
         default: defaultByColumn.get(col.name),
-        indexed: col.isIndexed || undefined,
+        indexed: col.isIndexed === true || undefined,
         values: col.values,
         stats: col.stats,
       }),
@@ -525,7 +525,8 @@ export abstract class Adapter {
   ): Promise<SqlDatabaseRejection | SqlCustomRejection | undefined> {
     try {
       const refusal = await this.validateImpl(sql);
-      if (!refusal) return undefined;
+      // An untyped host may answer any falsy value for valid SQL.
+      if (refusal === undefined || !refusal) return undefined;
       return { kind: 'custom', message: refusal };
     } catch (error) {
       return {
@@ -542,7 +543,7 @@ export abstract class Adapter {
     return this.#check(admitted.sql);
   }
 
-  async execute(sql: string): Promise<any[]> {
+  async execute(sql: string): Promise<unknown> {
     return this.executeImpl(await this.enforceExecutionPolicy(sql));
   }
 
@@ -572,13 +573,15 @@ export abstract class Adapter {
     return decoded;
   }
 
-  abstract executeImpl(sql: string): Promise<any[]> | any[];
+  abstract executeImpl(sql: string): unknown;
   /**
    * Asks the database whether it accepts SQL. A thrown error is the
    * database's refusal, which {@link formatValidationError} classifies; a
    * returned message is the host's own refusal, given as it is.
    */
-  abstract validateImpl(sql: string): Promise<string | void> | string | void;
+  abstract validateImpl(
+    sql: string,
+  ): Promise<string | undefined> | string | undefined;
 
   /** Classifies what {@link validateImpl} threw. */
   formatValidationError(sql: string, error: unknown): SQLDatabaseErrorPayload {
@@ -789,23 +792,22 @@ export function getTablesWithRelated(
   }
 
   const adjacency = new Map<string, Set<string>>();
+  const link = (from: string, to: string) => {
+    const neighbors = adjacency.get(from);
+    if (neighbors) neighbors.add(to);
+    else adjacency.set(from, new Set([to]));
+  };
 
   for (const rel of relationships) {
-    if (!adjacency.has(rel.table)) {
-      adjacency.set(rel.table, new Set());
-    }
-    if (!adjacency.has(rel.referenced_table)) {
-      adjacency.set(rel.referenced_table, new Set());
-    }
-    adjacency.get(rel.table)!.add(rel.referenced_table);
-    adjacency.get(rel.referenced_table)!.add(rel.table);
+    link(rel.table, rel.referenced_table);
+    link(rel.referenced_table, rel.table);
   }
 
   const result = new Set<string>(matchedTables);
   const queue = [...matchedTables];
 
-  while (queue.length > 0) {
-    const current = queue.shift()!;
+  // The loop also visits the names it appends to the queue.
+  for (const current of queue) {
     const neighbors = adjacency.get(current);
 
     if (!neighbors) {

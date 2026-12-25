@@ -19,6 +19,13 @@ const hogQLQueryResponse = z.object({
   columns: z.array(z.string().min(1)).optional(),
 });
 
+/** Whether the options hold a transport that can query. A JavaScript host can pass none. */
+function hasTransportQuery(
+  options: { transport?: { query?: unknown } } | null | undefined,
+): boolean {
+  return typeof options?.transport?.query === 'function';
+}
+
 export class PostHog extends Adapter {
   readonly transport: PostHogTransport;
   override readonly grounding: GroundingFn[];
@@ -27,7 +34,7 @@ export class PostHog extends Adapter {
   override readonly formatterLanguage = 'clickhouse';
 
   constructor(options: PostHogAdapterOptions) {
-    if (!options?.transport || typeof options.transport.query !== 'function') {
+    if (!hasTransportQuery(options)) {
       throw new Error('PostHog adapter requires a transport.');
     }
     if (

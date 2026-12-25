@@ -5,6 +5,7 @@ import {
   type SqlPolicyOption,
   type ValidateFunction,
 } from '../adapter.ts';
+import { hasExecute } from '../has-execute.ts';
 import { policy } from './mysql.sql-policy.ts';
 
 export type MysqlAdapterOptions = SqlPolicyOption & {
@@ -15,7 +16,10 @@ export type MysqlAdapterOptions = SqlPolicyOption & {
   databases?: string[];
 };
 
-const MYSQL_ERROR_MAP: Record<string, { type: string; hint: string }> = {
+const MYSQL_ERROR_MAP: Record<
+  string,
+  { type: string; hint: string } | undefined
+> = {
   '1146': {
     type: 'MISSING_TABLE',
     hint: 'Check the database for the correct table name. Include the database prefix if necessary.',
@@ -97,7 +101,7 @@ export class Mysql extends Adapter {
   ];
 
   constructor(options: MysqlAdapterOptions) {
-    if (!options || typeof options.execute !== 'function') {
+    if (!hasExecute(options)) {
       throw new Error('Mysql adapter requires an execute function.');
     }
     super(options.policy ?? policy());
@@ -112,15 +116,16 @@ export class Mysql extends Adapter {
     this.grounding = options.grounding;
   }
 
-  override async executeImpl(sql: string) {
+  override async executeImpl(sql: string): Promise<unknown> {
     return this.#options.execute(sql);
   }
 
-  override async validateImpl(sql: string) {
+  override async validateImpl(sql: string): Promise<string | undefined> {
     const validator: ValidateFunction =
       this.#options.validate ??
       (async (text: string) => {
         await this.#options.execute(`EXPLAIN ${text}`);
+        return undefined;
       });
 
     return validator(sql);
@@ -165,18 +170,26 @@ export class Mysql extends Adapter {
     const result: unknown = await this.#options.execute(sql);
 
     // mysql2 returns [rows, fields]; the rows are its first element.
-    if (
-      Array.isArray(result) &&
-      result.length >= 1 &&
-      Array.isArray(result[0]) &&
-      (result.length === 1 ||
-        (result.length === 2 && !Array.isArray(result[1]?.[0])))
-    ) {
-      return result[0];
+    if (Array.isArray(result)) {
+      const parts: unknown[] = result;
+      const [rows, fields] = parts;
+      if (
+        Array.isArray(rows) &&
+        (parts.length === 1 ||
+          (parts.length === 2 && !Array.isArray(firstElement(fields))))
+      ) {
+        return this.rowsFrom(rows, []);
+      }
     }
 
     return this.rowsFrom(result, ['rows']);
   }
+}
+
+function firstElement(value: unknown): unknown {
+  return typeof value === 'object' && value !== null
+    ? Reflect.get(value, 0)
+    : undefined;
 }
 
 // Re-export as Mariadb for convenience

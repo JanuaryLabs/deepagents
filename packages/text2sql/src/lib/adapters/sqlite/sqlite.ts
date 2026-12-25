@@ -5,6 +5,7 @@ import {
   type SqlPolicyOption,
   type ValidateFunction,
 } from '../adapter.ts';
+import { hasExecute } from '../has-execute.ts';
 import { policy } from './sqlite.sql-policy.ts';
 
 const SQL_ERROR_MAP: Array<{
@@ -83,7 +84,7 @@ export class Sqlite extends Adapter {
   override readonly formatterLanguage = 'sqlite';
 
   constructor(options: SqliteAdapterOptions) {
-    if (!options || typeof options.execute !== 'function') {
+    if (!hasExecute(options)) {
       throw new Error('Sqlite adapter requires an execute function.');
     }
     super(options.policy ?? policy());
@@ -91,15 +92,16 @@ export class Sqlite extends Adapter {
     this.grounding = options.grounding;
   }
 
-  override async executeImpl(sql: string) {
+  override async executeImpl(sql: string): Promise<unknown> {
     return this.#options.execute(sql);
   }
 
-  override async validateImpl(sql: string) {
+  override async validateImpl(sql: string): Promise<string | undefined> {
     const validator: ValidateFunction =
       this.#options.validate ??
       (async (text: string) => {
         await this.#options.execute(`EXPLAIN ${text}`);
+        return undefined;
       });
 
     return validator(sql);

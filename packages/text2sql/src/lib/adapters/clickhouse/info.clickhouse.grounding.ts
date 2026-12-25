@@ -18,11 +18,12 @@ export class ClickHouseInfoGrounding extends InfoGrounding {
       'SELECT version() AS version, currentDatabase() AS database',
       infoRow,
     );
-    const row = rows[0];
+    const row = rows.at(0);
+    const database = row?.database;
     return {
       dialect: 'clickhouse',
       version: row?.version,
-      database: row?.database || undefined,
+      database: database === '' ? undefined : database,
       details: {
         identifierQuote: '`',
         qualifiedTable: 'database.table',

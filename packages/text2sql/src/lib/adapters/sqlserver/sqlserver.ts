@@ -5,6 +5,7 @@ import {
   type SqlPolicyOption,
   type ValidateFunction,
 } from '../adapter.ts';
+import { hasExecute } from '../has-execute.ts';
 import { textPolicy } from './sqlserver.sql-policy.ts';
 
 export type SqlServerAdapterOptions = SqlPolicyOption & {
@@ -95,7 +96,7 @@ export class SqlServer extends Adapter {
   override readonly formatterLanguage = 'transactsql';
 
   constructor(options: SqlServerAdapterOptions) {
-    if (!options || typeof options.execute !== 'function') {
+    if (!hasExecute(options)) {
       throw new Error('SqlServer adapter requires an execute function.');
     }
     super(options.policy ?? textPolicy());
@@ -109,17 +110,18 @@ export class SqlServer extends Adapter {
     this.grounding = options.grounding;
   }
 
-  override async executeImpl(sql: string) {
+  override async executeImpl(sql: string): Promise<unknown> {
     return this.#options.execute(sql);
   }
 
-  override async validateImpl(sql: string) {
+  override async validateImpl(sql: string): Promise<string | undefined> {
     const validator: ValidateFunction =
       this.#options.validate ??
       (async (text: string) => {
         await this.#options.execute(
           `SET PARSEONLY ON; ${text}; SET PARSEONLY OFF;`,
         );
+        return undefined;
       });
 
     return validator(sql);

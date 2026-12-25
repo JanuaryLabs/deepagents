@@ -9,7 +9,7 @@ const idRow = z.object({ id: z.number() });
 describe('BigQuery adapter class', () => {
   const validOpts = {
     execute: async () => [],
-    validate: async () => {},
+    validate: async () => undefined,
     datasets: ['analytics'],
     grounding: [],
   };
@@ -121,9 +121,13 @@ describe('BigQuery adapter class', () => {
     });
 
     it('formats string errors', async () => {
+      const { promise, reject } = Promise.withResolvers<never>();
       const adapter = new BigQuery({
         ...validOpts,
-        validate: () => Promise.reject('raw string error'),
+        validate: () => {
+          reject('raw string error');
+          return promise;
+        },
       });
       const result = await adapter.validate('SELECT x');
       assert.strictEqual(result?.kind, 'database');
@@ -132,9 +136,13 @@ describe('BigQuery adapter class', () => {
     });
 
     it('formats object errors with message property', async () => {
+      const { promise, reject } = Promise.withResolvers<never>();
       const adapter = new BigQuery({
         ...validOpts,
-        validate: () => Promise.reject({ message: 'obj error' }),
+        validate: () => {
+          reject({ message: 'obj error' });
+          return promise;
+        },
       });
       const result = await adapter.validate('SELECT x');
       assert.strictEqual(result?.kind, 'database');

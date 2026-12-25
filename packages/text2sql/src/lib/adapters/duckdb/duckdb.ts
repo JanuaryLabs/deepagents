@@ -8,6 +8,7 @@ import {
   type SqlPolicyOption,
   type ValidateFunction,
 } from '../adapter.ts';
+import { hasExecute } from '../has-execute.ts';
 import {
   formatDuckDBIdentifierPath,
   parseDuckDBRelationName,
@@ -35,7 +36,7 @@ export class DuckDB extends Adapter {
   override readonly formatterLanguage = 'duckdb';
 
   constructor(options: DuckDBAdapterOptions) {
-    if (!options || typeof options.execute !== 'function') {
+    if (!hasExecute(options)) {
       throw new Error('DuckDB adapter requires an execute(sql) function.');
     }
     validateScopeOption('catalogs', options.catalogs);
@@ -58,9 +59,10 @@ export class DuckDB extends Adapter {
     return this.rowsFrom(await this.#options.execute(sql), ['data', 'rows']);
   }
 
-  override async validateImpl(sql: string): Promise<string | void> {
+  override async validateImpl(sql: string): Promise<string | undefined> {
     if (this.#options.validate) return this.#options.validate(sql);
     await this.#options.execute(`EXPLAIN ${sql}`);
+    return undefined;
   }
 
   override formatValidationError(sql: string, error: unknown) {

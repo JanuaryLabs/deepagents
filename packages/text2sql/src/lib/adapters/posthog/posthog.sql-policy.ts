@@ -105,10 +105,7 @@ function validateNotices(value: unknown, name: string): PostHogNotice[] {
 }
 
 function validateTableNames(value: unknown): string[] {
-  if (
-    !Array.isArray(value) ||
-    value.some((name) => typeof name !== 'string' || name.length === 0)
-  ) {
+  if (!Array.isArray(value) || !value.every(isNonEmptyString)) {
     throw new Error('PostHog HogQLMetadata response has invalid table_names.');
   }
   return [...new Set(value)];
@@ -132,6 +129,10 @@ function buildOutOfScopePayload(
 
 function caseFold(value: string): string {
   return value.toLowerCase();
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

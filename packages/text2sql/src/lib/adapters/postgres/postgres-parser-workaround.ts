@@ -97,5 +97,5 @@ function findLiteralEnd(sql: string, start: number): number | null {
 function parserType(type: string): string {
   const unqualified = type.replace(/^pg_catalog\./i, '');
   const timetz = /^timetz(\s*\([^)]*\))?$/i.exec(unqualified);
-  return timetz ? `TIME${timetz[1] ?? ''} WITH TIME ZONE` : unqualified;
+  return timetz ? `TIME${timetz.at(1) ?? ''} WITH TIME ZONE` : unqualified;
 }

@@ -359,7 +359,7 @@ function createPostgresScope(
         } else {
           executeProbe(sql);
         }
-        return (await pool.query(sql)).rows;
+        return (await pool.query<Record<string, unknown>>(sql)).rows;
       },
       validate: async (sql) => {
         validateProbe(sql);
@@ -476,8 +476,8 @@ async function startBigQueryRuntime(): Promise<BigQueryRuntime | undefined> {
     const { dataset } = resources.use(
       await new TestBigQuery({ projectId, location }).dataset(),
     );
-    assert.ok(dataset.id);
-    const datasetId = dataset.id;
+    const datasetId = dataset.id ?? '';
+    assert.notStrictEqual(datasetId, '');
     await dataset.query({
       query: `
         CREATE TABLE \`${projectId}.${datasetId}.users\` (
@@ -539,7 +539,8 @@ function createBigQueryScope(
         } else {
           executeProbe(sql);
         }
-        const [rows] = await runtime.dataset.query(sql);
+        const [rows]: [unknown[], ...unknown[]] =
+          await runtime.dataset.query(sql);
         return rows;
       },
       validate: async (sql) => {
@@ -967,7 +968,10 @@ describe('spreadsheet SQL policy', () => {
 
     const rows = await adapter.execute('SELECT * FROM users');
     assert.deepStrictEqual(
-      rows.map((row: Record<string, unknown>) => ({ ...row })),
+      z
+        .array(z.record(z.string(), z.unknown()))
+        .parse(rows)
+        .map((row) => ({ ...row })),
       [{ id: 1, name: 'Ada' }],
     );
   });

@@ -250,7 +250,7 @@ export class BigQueryTableGrounding extends TableGrounding {
     if (childTable === null || childTable === '') return undefined;
 
     const childColumns: FKChildColumn[] = keyRows
-      .filter((r) => r.column_name)
+      .filter((r) => r.column_name !== null && r.column_name !== '')
       .map((r) => ({
         column: r.column_name ?? 'unknown',
         ordinal: r.ordinal_position ?? 0,
@@ -266,8 +266,7 @@ export class BigQueryTableGrounding extends TableGrounding {
     );
 
     if (
-      !resolution ||
-      resolution.referencedDataset !== expectedReferencedDataset ||
+      resolution?.referencedDataset !== expectedReferencedDataset ||
       resolution.referencedTable !== expectedReferencedTable
     ) {
       return undefined;

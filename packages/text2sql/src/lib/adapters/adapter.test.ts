@@ -47,11 +47,11 @@ class PolicyWiringAdapter extends Adapter {
   resolveScopeCalls = 0;
   validateCalls = 0;
 
-  constructor(policyAnalyzer: SqlPolicyAnalyzer) {
+  public constructor(policyAnalyzer: SqlPolicyAnalyzer) {
     super(policyAnalyzer);
   }
 
-  override executeImpl(sql: string): any[] {
+  override executeImpl(sql: string): unknown[] {
     this.executeCalls++;
     return [{ sql }];
   }
@@ -61,7 +61,7 @@ class PolicyWiringAdapter extends Adapter {
     return [];
   }
 
-  override validateImpl(): void {
+  override validateImpl(): undefined {
     this.validateCalls++;
   }
 
@@ -211,13 +211,20 @@ describe('Adapter policy option', () => {
     ];
 
     try {
+      const outcomes: { adapter: string; rejection: unknown }[] = [];
       for (const adapter of adapters) {
-        assert.deepStrictEqual(
-          await adapter.validate('SELECT 1'),
-          denial,
-          adapter.constructor.name,
-        );
+        outcomes.push({
+          adapter: adapter.constructor.name,
+          rejection: await adapter.validate('SELECT 1'),
+        });
       }
+      assert.deepStrictEqual(
+        outcomes,
+        adapters.map((adapter) => ({
+          adapter: adapter.constructor.name,
+          rejection: denial,
+        })),
+      );
     } finally {
       spreadsheet.close();
     }
@@ -724,6 +731,7 @@ describe('Adapter shell-escape decoding', () => {
     const rows = await adapter.execute(
       "SELECT path FROM Files WHERE path LIKE 'C:\\Program%' LIMIT 1",
     );
+    assert.ok(Array.isArray(rows));
     assert.strictEqual(rows.length, 1);
   });
 

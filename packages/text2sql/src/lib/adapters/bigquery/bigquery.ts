@@ -5,6 +5,7 @@ import {
   type SqlPolicyOption,
   type ValidateFunction,
 } from '../adapter.ts';
+import { hasExecute } from '../has-execute.ts';
 import { policy } from './bigquery.sql-policy.ts';
 
 export type BigQueryAdapterOptions = SqlPolicyOption & {
@@ -56,7 +57,7 @@ export class BigQuery extends Adapter {
   override readonly formatterLanguage = 'bigquery';
 
   constructor(options: BigQueryAdapterOptions) {
-    if (!options || typeof options.execute !== 'function') {
+    if (!hasExecute(options)) {
       throw new Error('BigQuery adapter requires an execute(sql) function.');
     }
     super(options.policy ?? policy());
@@ -66,7 +67,8 @@ export class BigQuery extends Adapter {
       );
     }
 
-    const datasets = (options.datasets ?? [])
+    const unchecked: Partial<BigQueryAdapterOptions> = options;
+    const datasets = (unchecked.datasets ?? [])
       .map((d) => d.trim())
       .filter(Boolean);
     if (datasets.length === 0) {
@@ -105,11 +107,11 @@ export class BigQuery extends Adapter {
     return `\`${projectPrefix}${dataset}.INFORMATION_SCHEMA.${viewName}\``;
   }
 
-  override async executeImpl(sql: string) {
+  override async executeImpl(sql: string): Promise<unknown> {
     return this.#options.execute(sql);
   }
 
-  override async validateImpl(sql: string) {
+  override async validateImpl(sql: string): Promise<string | undefined> {
     return this.#options.validate(sql);
   }
 

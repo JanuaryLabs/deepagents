@@ -87,7 +87,7 @@ export class MysqlColumnStatsGrounding extends ColumnStatsGrounding {
     }
     const normalized = type.toLowerCase();
     // Include numeric, date/time, and boolean types
-    return /int|numeric|decimal|double|float|real|date|time|timestamp|datetime|bool|bit|year/.test(
+    return /int|numeric|decimal|double|float|real|date|time|bool|bit|year/.test(
       normalized,
     );
   }

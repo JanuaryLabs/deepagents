@@ -145,12 +145,13 @@ export class PostgresConstraintGrounding extends ConstraintGrounding {
         });
       } else if (data.type === 'c') {
         // CHECK constraint
+        const definition = data.definition
+          ?.replace(/^CHECK\s*\(/i, '')
+          .replace(/\)$/, '');
         constraints.push({
           name,
           type: 'CHECK',
-          definition:
-            data.definition?.replace(/^CHECK\s*\(/i, '').replace(/\)$/, '') ||
-            undefined,
+          definition: definition === '' ? undefined : definition,
           columns: data.columns.length > 0 ? data.columns : undefined,
         });
       } else if (data.type === 'u') {

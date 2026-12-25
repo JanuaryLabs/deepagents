@@ -47,8 +47,10 @@ export class MysqlColumnValuesGrounding extends ColumnValuesGrounding {
       columnTypeRow,
     );
 
-    const columnType = rows[0]?.COLUMN_TYPE;
-    if (!columnType) return undefined;
+    const columnType = rows.at(0)?.COLUMN_TYPE;
+    if (columnType === undefined || columnType === null || columnType === '') {
+      return undefined;
+    }
 
     // Check if it's an ENUM type: enum('val1','val2','val3')
     const enumMatch = columnType.match(/^enum\((.+)\)$/i);

@@ -69,7 +69,7 @@ export class PostgresIndexesGrounding extends IndexesGrounding {
           name: row.index_name,
           columns: [row.column_name],
           unique: row.is_unique,
-          type: row.index_type?.toUpperCase(),
+          type: row.index_type.toUpperCase(),
         });
       }
     }

@@ -118,7 +118,7 @@ export class PostHogSchemaGrounding extends AbstractGrounding {
     );
     const entities = Object.entries(response.tables).filter(
       ([name, table]) =>
-        (this.#config.includeSystem || table.type !== 'system') &&
+        ((this.#config.includeSystem ?? false) || table.type !== 'system') &&
         matchesFilter(name, this.#config.filter),
     );
 

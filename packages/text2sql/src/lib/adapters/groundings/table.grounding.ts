@@ -35,6 +35,12 @@ export interface TableGroundingConfig {
   backward?: boolean | number;
 }
 
+/** How deep a traversal goes: 0 is no traversal. */
+function depthLimit(traverse: boolean | number | undefined): number {
+  if (traverse === true) return Infinity;
+  return typeof traverse === 'number' && !Number.isNaN(traverse) ? traverse : 0;
+}
+
 /**
  * Abstract base class for table grounding.
  *
@@ -87,11 +93,11 @@ export abstract class TableGrounding extends AbstractGrounding {
    */
   async execute(ctx: GroundingContext): Promise<void> {
     const seedTables = await this.applyFilter();
-    const forward = this.#forward;
-    const backward = this.#backward;
+    const forwardLimit = depthLimit(this.#forward);
+    const backwardLimit = depthLimit(this.#backward);
 
     // No traversal at all - just add the seed tables
-    if (!forward && !backward) {
+    if (forwardLimit === 0 && backwardLimit === 0) {
       const tables = await Promise.all(
         seedTables.map(async (name, index) => {
           ctx.onProgress({
@@ -122,12 +128,11 @@ export abstract class TableGrounding extends AbstractGrounding {
 
     // Initialize queues with seed tables at depth 0
     for (const name of seedTables) {
-      if (forward) forwardQueue.push({ name, depth: 0 });
-      if (backward) backwardQueue.push({ name, depth: 0 });
+      if (forwardLimit !== 0) forwardQueue.push({ name, depth: 0 });
+      if (backwardLimit !== 0) backwardQueue.push({ name, depth: 0 });
     }
 
     // Process forward (child→parent)
-    const forwardLimit = forward === true ? Infinity : forward || 0;
     while (forwardQueue.length > 0) {
       const item = forwardQueue.shift();
       if (!item) break;
@@ -136,7 +141,7 @@ export abstract class TableGrounding extends AbstractGrounding {
       if (forwardVisited.has(name)) continue;
       forwardVisited.add(name);
 
-      if (!tables[name]) {
+      if (!(name in tables)) {
         loadedCount++;
         ctx.onProgress({
           type: 'phase:progress',
@@ -164,7 +169,6 @@ export abstract class TableGrounding extends AbstractGrounding {
     }
 
     // Process backward (parent→child)
-    const backwardLimit = backward === true ? Infinity : backward || 0;
     while (backwardQueue.length > 0) {
       const item = backwardQueue.shift();
       if (!item) break;
@@ -173,7 +177,7 @@ export abstract class TableGrounding extends AbstractGrounding {
       if (backwardVisited.has(name)) continue;
       backwardVisited.add(name);
 
-      if (!tables[name]) {
+      if (!(name in tables)) {
         loadedCount++;
         ctx.onProgress({
           type: 'phase:progress',

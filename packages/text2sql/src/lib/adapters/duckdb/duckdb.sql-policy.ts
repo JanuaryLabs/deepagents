@@ -81,7 +81,7 @@ export class DuckDBSqlPolicyAnalyzer implements SqlPolicyAnalyzer {
         SELECT current_database() AS catalog, current_schema() AS schema
       `),
     );
-    const row = rows[0];
+    const row = rows.at(0);
     if (
       rows.length !== 1 ||
       typeof row?.catalog !== 'string' ||
@@ -244,14 +244,14 @@ function qualifyAllowedRelation(name: string, namespace: Namespace): string {
 }
 
 function readRows(result: unknown): Record<string, unknown>[] {
-  const rows = Array.isArray(result)
+  const rows: unknown[] | undefined = Array.isArray(result)
     ? result
     : isRecord(result) && Array.isArray(result.data)
       ? result.data
       : isRecord(result) && Array.isArray(result.rows)
         ? result.rows
         : undefined;
-  if (!rows || rows.some((row) => !isRecord(row))) {
+  if (!rows?.every(isRecord)) {
     throw new Error(
       'DuckDB execute() must return row objects as an array, { data }, or { rows }.',
     );

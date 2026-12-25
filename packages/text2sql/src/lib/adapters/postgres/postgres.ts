@@ -5,6 +5,7 @@ import {
   type SqlPolicyOption,
   type ValidateFunction,
 } from '../adapter.ts';
+import { hasExecute } from '../has-execute.ts';
 import { policy } from './postgres.sql-policy.ts';
 
 export type PostgresAdapterOptions = SqlPolicyOption & {
@@ -14,7 +15,10 @@ export type PostgresAdapterOptions = SqlPolicyOption & {
   schemas?: string[];
 };
 
-const POSTGRES_ERROR_MAP: Record<string, { type: string; hint: string }> = {
+const POSTGRES_ERROR_MAP: Record<
+  string,
+  { type: string; hint: string } | undefined
+> = {
   '42P01': {
     type: 'MISSING_TABLE',
     hint: 'Check the database schema for the correct table name. Include the schema prefix if necessary.',
@@ -83,7 +87,7 @@ export class Postgres extends Adapter {
   override readonly formatterLanguage = 'postgresql';
 
   constructor(options: PostgresAdapterOptions) {
-    if (!options || typeof options.execute !== 'function') {
+    if (!hasExecute(options)) {
       throw new Error('Postgres adapter requires an execute function.');
     }
     super(options.policy ?? policy());
@@ -97,15 +101,16 @@ export class Postgres extends Adapter {
     this.grounding = options.grounding;
   }
 
-  override async executeImpl(sql: string) {
+  override async executeImpl(sql: string): Promise<unknown> {
     return this.#options.execute(sql);
   }
 
-  override async validateImpl(sql: string) {
+  override async validateImpl(sql: string): Promise<string | undefined> {
     const validator: ValidateFunction =
       this.#options.validate ??
       (async (text: string) => {
         await this.#options.execute(`EXPLAIN ${text}`);
+        return undefined;
       });
 
     return validator(sql);

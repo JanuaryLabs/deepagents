@@ -21,7 +21,9 @@ const host = process.env.POSTHOG_HOST;
 const projectId = process.env.POSTHOG_PROJECT_ID;
 const accessToken =
   process.env.POSTHOG_ACCESS_TOKEN ?? process.env.POSTHOG_PERSONAL_API_KEY;
-const configured = Boolean(host && projectId && accessToken);
+const configured = [host, projectId, accessToken].every(
+  (setting) => setting !== undefined && setting !== '',
+);
 
 it(
   'matches the live PostHog query, schema, and definition contracts',
