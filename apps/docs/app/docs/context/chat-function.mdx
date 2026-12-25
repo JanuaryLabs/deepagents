@@ -162,7 +162,7 @@ steps remain saved if a later step is interrupted.
 
 When the stream finishes:
 
-1. Unfinished tool parts are sanitized if the stream was aborted
+1. Steps that were cut or failed lose their provider item ids, hosted tool parts and empty text. Their unfinished tool calls are saved as failed, but a call that waits for an approval or for the client keeps waiting unless the stream was aborted or cancelled
 2. The `finalAssistantMetadata` callback attaches custom metadata, if provided
 3. The same `writeAssistantSegment()` saves the final assistant message
 4. `context.trackUsage()` records usage when the model returned it
