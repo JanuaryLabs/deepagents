@@ -194,11 +194,23 @@ async function wrapTask<T>(
   }
 }
 
-/** A dataset case's `expected` field, when the case is an object that has one. */
-function expectedOf(input: unknown): unknown {
-  return typeof input === 'object' && input !== null && 'expected' in input
-    ? input.expected
-    : undefined;
+/** One case of the dataset. */
+class EvalCase<T> {
+  readonly index: number;
+  readonly input: T;
+
+  constructor(index: number, input: T) {
+    this.index = index;
+    this.input = input;
+  }
+
+  /** The case's `expected` field, when the case is an object that has one. */
+  get expected(): unknown {
+    const input: unknown = this.input;
+    return typeof input === 'object' && input !== null && 'expected' in input
+      ? input.expected
+      : undefined;
+  }
 }
 
 function clampScore(score: number, scorerName: string): number {
@@ -240,12 +252,12 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
       });
     })();
 
-  const items = await Array.fromAsync(ds, (input, index) => ({
-    index,
-    input,
-  }));
+  const cases = await Array.fromAsync(
+    ds,
+    (input, index) => new EvalCase(index, input),
+  );
 
-  emitter.emit('run:start', { runId, totalCases: items.length, name, model });
+  emitter.emit('run:start', { runId, totalCases: cases.length, name, model });
 
   const semaphore = createSemaphore(maxConcurrency);
   const scorerNames = Object.keys(scorers);
@@ -258,11 +270,12 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
     tokensOut: number;
   }> = [];
 
-  const processItem = async ({ index, input }: { index: number; input: T }) => {
+  const processItem = async (testCase: EvalCase<T>) => {
+    const { index, input } = testCase;
     await semaphore.acquire();
     try {
       emitter.emit('case:start', { runId, index, input });
-      const expected = expectedOf(input);
+      const { expected } = testCase;
 
       let finalResult: WrappedResult;
       let failed: boolean;
@@ -421,10 +434,10 @@ export async function runEval<T>(config: EvalConfig<T>): Promise<RunSummary> {
 
   const batches =
     batchSize != null && batchSize !== 0 && !Number.isNaN(batchSize)
-      ? Array.from({ length: Math.ceil(items.length / batchSize) }, (_, i) =>
-          items.slice(i * batchSize, (i + 1) * batchSize),
+      ? Array.from({ length: Math.ceil(cases.length / batchSize) }, (_, i) =>
+          cases.slice(i * batchSize, (i + 1) * batchSize),
         )
-      : [items];
+      : [cases];
 
   try {
     for (const batch of batches) {

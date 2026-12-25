@@ -190,11 +190,30 @@ export const jsonMatch: Scorer = async ({ output, expected }) => {
 };
 
 export function factuality(config: JudgeConfig): Scorer {
-  return LlmJudge.factuality(config).scorer;
+  return new LlmJudge(
+    config,
+    { A: 0.4, B: 0.6, C: 1, D: 0, E: 1 },
+    [
+      'Compare factual content only; ignore style, grammar, and punctuation.',
+      'Choose A when the submission is a fully consistent subset of the expert answer.',
+      'Choose B when it is a fully consistent superset.',
+      'Choose C when both contain the same factual details.',
+      'Choose D when they disagree factually.',
+      'Choose E when the differences are irrelevant to factuality.',
+    ].join(' '),
+  ).scorer;
 }
 
 export function sql(config: JudgeConfig): Scorer {
-  return LlmJudge.sql(config).scorer;
+  return new LlmJudge(
+    config,
+    { Correct: 1, Incorrect: 0 },
+    [
+      'Compare the submitted SQL with the expert SQL for semantic equivalence.',
+      'Ignore whitespace, style, output column names, and result ordering.',
+      'Choose Correct only when both queries yield the same result; choose Incorrect when they differ or the submission would fail.',
+    ].join(' '),
+  ).scorer;
 }
 
 class LlmJudge {
@@ -204,7 +223,7 @@ class LlmJudge {
   /** The configured client, or one OpenAI client made on first use. */
   readonly #client: () => Promise<JudgeClient>;
 
-  private constructor(
+  constructor(
     config: JudgeConfig,
     choices: Readonly<Record<string, number>>,
     criterion: string,
@@ -218,33 +237,6 @@ class LlmJudge {
         );
     this.#choices = choices;
     this.#criterion = criterion;
-  }
-
-  static factuality(config: JudgeConfig): LlmJudge {
-    return new LlmJudge(
-      config,
-      { A: 0.4, B: 0.6, C: 1, D: 0, E: 1 },
-      [
-        'Compare factual content only; ignore style, grammar, and punctuation.',
-        'Choose A when the submission is a fully consistent subset of the expert answer.',
-        'Choose B when it is a fully consistent superset.',
-        'Choose C when both contain the same factual details.',
-        'Choose D when they disagree factually.',
-        'Choose E when the differences are irrelevant to factuality.',
-      ].join(' '),
-    );
-  }
-
-  static sql(config: JudgeConfig): LlmJudge {
-    return new LlmJudge(
-      config,
-      { Correct: 1, Incorrect: 0 },
-      [
-        'Compare the submitted SQL with the expert SQL for semantic equivalence.',
-        'Ignore whitespace, style, output column names, and result ordering.',
-        'Choose Correct only when both queries yield the same result; choose Incorrect when they differ or the submission would fail.',
-      ].join(' '),
-    );
   }
 
   get scorer(): Scorer {
