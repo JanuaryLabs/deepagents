@@ -1,5 +1,5 @@
 import { PostgresDatabase } from '@zukhruf/database/postgres';
-import { Mutex } from '@zukhruf/mutex';
+import { Modes, Mutex } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
@@ -23,37 +23,33 @@ export interface StoredSignIn {
   state: string;
   /** What the provider needs to finish or show the sign-in. */
   pending: unknown;
-  /** The account's fence when the sign-in started; it saves only while unchanged. */
-  fence: bigint;
+  /** The account's version when the sign-in started; the sign-in ends when it changes. */
+  version: bigint;
   /** Epoch milliseconds. */
   expiresAt: number;
 }
 
 /** The owner's account while this process holds its lock. */
 export interface AccountLease {
-  /** Aborts when the lock is lost; a write after that is refused. */
+  /** Aborts when the lock is lost: another host can then refresh too. */
   signal: AbortSignal;
-  /** Replaces the tokens, `null` to disconnect, unless a newer writer wrote. */
-  write(tokens: unknown): Promise<boolean>;
-  /** Replaces the tokens only while the account's fence is still `observed`. */
-  writeIfUnchanged(tokens: unknown, observed: bigint): Promise<boolean>;
   /**
-   * Ends the sign-in `state` and saves its tokens in one step, unless the
-   * sign-in was cancelled, expired, or the account changed since it started.
+   * Replaces the tokens, `null` to disconnect, while the account still has the
+   * `version` that the caller read with them.
    */
-  finishSignIn(state: string, tokens: unknown, now: number): Promise<boolean>;
+  write(tokens: unknown, version: bigint): Promise<boolean>;
 }
 
-const fenceColumn = z
+const versionColumn = z
   .string()
   .regex(/^\d+$/)
   .transform((text) => BigInt(text));
 
-const accountRow = z.object({ tokens: z.unknown(), fence: fenceColumn });
+const accountRow = z.object({ tokens: z.unknown(), version: versionColumn });
 const signInRow = z.object({
   state: z.string(),
   pending: z.unknown(),
-  fence: fenceColumn,
+  version: versionColumn,
   expires_at: z
     .string()
     .regex(/^\d+$/)
@@ -70,7 +66,7 @@ function declaration(schema: string): PostgresDeclaration {
   provider TEXT NOT NULL,
   owner TEXT NOT NULL,
   tokens JSONB,
-  fence BIGINT NOT NULL,
+  version BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (provider, owner)
 )`,
       `CREATE TABLE "${schema}".provider_account_sign_ins (
@@ -78,7 +74,7 @@ function declaration(schema: string): PostgresDeclaration {
   owner TEXT NOT NULL,
   state TEXT NOT NULL,
   pending JSONB NOT NULL,
-  fence BIGINT NOT NULL,
+  version BIGINT NOT NULL DEFAULT 0,
   expires_at BIGINT NOT NULL,
   PRIMARY KEY (provider, owner)
 )`,
@@ -90,10 +86,14 @@ function declaration(schema: string): PostgresDeclaration {
 /**
  * The accounts of `createClaudeAccounts` and `createCodexAccounts` in
  * Postgres, shared by every process on every host that reaches the database.
- * A refresh holds the owner's advisory lock from the read to the write, and
- * every write carries a fencing token that the row checks, so a holder that
- * lost its lock or a refresh that outlived a disconnect cannot overwrite a
- * newer write.
+ * Every write is a compare-and-set on the account's row version: it saves only
+ * while the row has the version that the writer read, and adds one. So a
+ * refresh or a sign-in that outlived a disconnect cannot overwrite it. A
+ * sign-in is the owner's only while the account has the version that it started
+ * from. The owner's advisory lock serves two writers: the token refresh, one at
+ * a time because a refresh token rotates on use, and Claude's profile write,
+ * which would otherwise raise the version under a refresh, so that the refresh
+ * loses its new tokens.
  */
 export class PostgresAccountStore {
   readonly #database: PostgresStoreDatabase;
@@ -110,10 +110,9 @@ export class PostgresAccountStore {
   }
 
   /**
-   * Makes `schema` store the account tables, keeping their rows, and installs
-   * the lock store whose fencing tokens are the accounts' fences. The host
-   * runs it before `open`, at deploy or at start, with a role that may create
-   * in the schema.
+   * Makes `schema` store the account tables, keeping their rows. The host runs
+   * it before `open`, at deploy or at start, with a role that may create in the
+   * schema.
    */
   static async install(options: PostgresAccountStoreOptions): Promise<void> {
     const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
@@ -123,7 +122,8 @@ export class PostgresAccountStore {
 
   /**
    * Opens the store. Throws `SchemaDriftError` when `install` has not made
-   * the account tables or the lock store's sequence; runs no DDL.
+   * the account tables; runs no DDL. The lock store of @zukhruf/mutex makes its
+   * own objects in the schema at the first lock.
    */
   static async open(
     options: PostgresAccountStoreOptions,
@@ -137,7 +137,7 @@ export class PostgresAccountStore {
       }),
       {
         // The mutex documentation's interval: a holder whose session ended
-        // learns it within 5 s; the fence refuses its writes until then.
+        // learns it within 5 s.
         heartbeatInterval: 5_000,
         clock: globalThis,
       },
@@ -153,15 +153,15 @@ export class PostgresAccountStore {
     return this.#database.table('provider_account_sign_ins');
   }
 
-  /** The stored tokens (`null` when disconnected) and the fence of their last write. */
+  /** The stored tokens (`null` when disconnected) and the version of their last write. */
   async account(provider: AccountProvider, owner: string) {
     const rows = await this.#database.rows(
       accountRow,
-      `SELECT tokens, fence::text AS fence FROM ${this.#accounts}
+      `SELECT tokens, version::text AS version FROM ${this.#accounts}
        WHERE provider = $1 AND owner = $2`,
       [provider, owner],
     );
-    return rows.at(0) ?? { tokens: null, fence: 0n };
+    return rows.at(0) ?? { tokens: null, version: 0n };
   }
 
   /** Runs `task` while this process holds the owner's lock on every host. */
@@ -171,63 +171,85 @@ export class PostgresAccountStore {
     task: (lease: AccountLease) => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> {
-    const key = JSON.stringify([this.#database.schema, provider, owner]);
     return this.#locks.acquire(
-      key,
-      ({ signal: leaseSignal, token }) => {
-        const fence = token.toString();
-        const upsert = (
-          tokens: unknown,
-          condition: string,
-          values: unknown[],
-        ) =>
-          this.#database.query(
-            `INSERT INTO ${this.#accounts} AS account (provider, owner, tokens, fence)
-             VALUES ($1, $2, $3::jsonb, $4::bigint)
-             ON CONFLICT (provider, owner) DO UPDATE
-               SET tokens = EXCLUDED.tokens, fence = EXCLUDED.fence
-               WHERE account.fence <= EXCLUDED.fence ${condition}`,
-            [provider, owner, json(tokens), fence, ...values],
-          );
-        return task({
-          signal: leaseSignal,
-          write: async (tokens) =>
-            (await upsert(tokens, '', [])).rowCount === 1,
-          writeIfUnchanged: async (tokens, observed) =>
-            (
-              await upsert(tokens, 'AND account.fence = $5::bigint', [
-                observed.toString(),
-              ])
-            ).rowCount === 1,
-          finishSignIn: async (state, tokens, now) => {
-            const result = await this.#database.query(
-              `WITH taken AS (
-                 DELETE FROM ${this.#signIns}
-                 WHERE provider = $1 AND owner = $2 AND state = $5 AND expires_at > $6::bigint
-                 RETURNING fence
-               )
-               INSERT INTO ${this.#accounts} AS account (provider, owner, tokens, fence)
-               SELECT $1, $2, $3::jsonb, $4::bigint FROM taken
-               ON CONFLICT (provider, owner) DO UPDATE
-                 SET tokens = EXCLUDED.tokens, fence = EXCLUDED.fence
-                 WHERE account.fence <= EXCLUDED.fence
-                   AND account.fence = (SELECT fence FROM taken)`,
-              [provider, owner, json(tokens), fence, state, now],
-            );
-            return result.rowCount === 1;
-          },
-        });
-      },
+      this.#lockKey(provider, owner),
+      (held) => task(this.#lease(provider, owner, held.signal)),
       { signal },
     );
   }
 
+  /** As `exclusive`, but never waits: `undefined` while another caller holds the lock. */
+  async tryExclusive<T>(
+    provider: AccountProvider,
+    owner: string,
+    task: (lease: AccountLease) => Promise<T>,
+  ): Promise<T | undefined> {
+    const run = await this.#locks.acquire(
+      this.#lockKey(provider, owner),
+      (held) => task(this.#lease(provider, owner, held.signal)),
+      { mode: Modes.skipIfBusy() },
+    );
+    return run.acquired ? run.value : undefined;
+  }
+
+  #lockKey(provider: AccountProvider, owner: string) {
+    return JSON.stringify([this.#database.schema, provider, owner]);
+  }
+
+  #lease(
+    provider: AccountProvider,
+    owner: string,
+    signal: AbortSignal,
+  ): AccountLease {
+    return {
+      signal,
+      write: async (tokens, version) => {
+        const result = await this.#database.query(
+          `UPDATE ${this.#accounts}
+           SET tokens = $3::jsonb, version = version + 1
+           WHERE provider = $1 AND owner = $2 AND version = $4::bigint`,
+          [provider, owner, json(tokens), version.toString()],
+        );
+        return result.rowCount === 1;
+      },
+    };
+  }
+
   /**
-   * Clears the tokens and ends any sign-in without waiting for the owner's
-   * lock. Its fence comes from the lock store's own sequence,
-   * `<schema>.zukhruf_mutex_tokens`, whose name @zukhruf/mutex fixes, so it is
-   * newer than every lock already granted: a refresh in flight cannot save
-   * over it.
+   * Ends the sign-in `state` and saves its tokens in one step, unless the
+   * sign-in was cancelled, expired, or the account changed since it started.
+   * Without the owner's lock: a sign-in starts only on cleared tokens, so a
+   * refresh in flight read an older version and cannot save over this.
+   */
+  async finishSignIn(
+    provider: AccountProvider,
+    owner: string,
+    state: string,
+    tokens: unknown,
+    now: number,
+  ): Promise<boolean> {
+    const result = await this.#database.query(
+      `WITH taken AS (
+         DELETE FROM ${this.#signIns}
+         WHERE provider = $1 AND owner = $2 AND state = $4 AND expires_at > $5::bigint
+         RETURNING version
+       )
+       INSERT INTO ${this.#accounts} AS account (provider, owner, tokens, version)
+       SELECT $1, $2, $3::jsonb, version + 1 FROM taken
+       ON CONFLICT (provider, owner) DO UPDATE
+         SET tokens = EXCLUDED.tokens, version = EXCLUDED.version
+         WHERE account.version = (SELECT version FROM taken)`,
+      [provider, owner, json(tokens), state, now],
+    );
+    return result.rowCount === 1;
+  }
+
+  /**
+   * Clears the tokens and ends any sign-in, without the owner's lock: a refresh
+   * or a sign-in in flight read an older version, so it cannot save over this.
+   * It writes the row also for an owner without one, because only a write waits
+   * for a first save that has not committed, and it ends the sign-in first, as
+   * a save does, so that the two cannot deadlock.
    * Resolves with the state of the sign-in it ended.
    */
   async disconnect(
@@ -236,27 +258,33 @@ export class PostgresAccountStore {
   ): Promise<string | undefined> {
     const rows = await this.#database.rows(
       stateRow,
-      `WITH cleared AS (
-         UPDATE ${this.#accounts}
-         SET tokens = NULL, fence = nextval('${this.#database.table('zukhruf_mutex_tokens')}'::regclass)
+      `WITH ended AS (
+         DELETE FROM ${this.#signIns}
          WHERE provider = $1 AND owner = $2
+         RETURNING state
+       ), cleared AS (
+         INSERT INTO ${this.#accounts} AS account (provider, owner, tokens, version)
+         SELECT $1, $2, NULL, 1 FROM (SELECT count(*) FROM ended) AS ended_first
+         ON CONFLICT (provider, owner) DO UPDATE
+           SET tokens = NULL, version = account.version + 1
        )
-       DELETE FROM ${this.#signIns}
-       WHERE provider = $1 AND owner = $2
-       RETURNING state`,
+       SELECT state FROM ended`,
       [provider, owner],
     );
     return rows.at(0)?.state;
   }
 
+  /** The owner's sign-in, unless the account changed since it started. */
   async signIn(
     provider: AccountProvider,
     owner: string,
   ): Promise<StoredSignIn | undefined> {
     const rows = await this.#database.rows(
       signInRow,
-      `SELECT state, pending, fence::text AS fence, expires_at::text AS expires_at
-       FROM ${this.#signIns} WHERE provider = $1 AND owner = $2`,
+      `SELECT state, pending, version::text AS version, expires_at::text AS expires_at
+       FROM ${this.#signIns} WHERE provider = $1 AND owner = $2
+         AND version = COALESCE(
+           (SELECT version FROM ${this.#accounts} WHERE provider = $1 AND owner = $2), 0)`,
       [provider, owner],
     );
     const row = rows.at(0);
@@ -264,30 +292,36 @@ export class PostgresAccountStore {
       row && {
         state: row.state,
         pending: row.pending,
-        fence: row.fence,
+        version: row.version,
         expiresAt: row.expires_at,
       }
     );
   }
 
-  /** Starts a sign-in, replacing the owner's previous one. */
+  /**
+   * Starts a sign-in, unless the owner has one: that one may be newer than what
+   * the caller read. One that an older version of the account left behind makes
+   * room. `signIn` tells which one is the owner's, if any: the account can
+   * change before this insert commits.
+   */
   async beginSignIn(
     provider: AccountProvider,
     owner: string,
     signIn: StoredSignIn,
   ): Promise<void> {
     await this.#database.query(
-      `INSERT INTO ${this.#signIns} (provider, owner, state, pending, fence, expires_at)
+      `INSERT INTO ${this.#signIns} AS sign_in (provider, owner, state, pending, version, expires_at)
        VALUES ($1, $2, $3, $4::jsonb, $5::bigint, $6::bigint)
        ON CONFLICT (provider, owner) DO UPDATE
          SET state = EXCLUDED.state, pending = EXCLUDED.pending,
-             fence = EXCLUDED.fence, expires_at = EXCLUDED.expires_at`,
+             version = EXCLUDED.version, expires_at = EXCLUDED.expires_at
+         WHERE sign_in.version < EXCLUDED.version`,
       [
         provider,
         owner,
         signIn.state,
         json(signIn.pending),
-        signIn.fence.toString(),
+        signIn.version.toString(),
         signIn.expiresAt,
       ],
     );
@@ -309,8 +343,9 @@ export class PostgresAccountStore {
   }
 
   /**
-   * Ends the owner's sign-in, or only sign-in `state` when given, once:
-   * resolves with the state of the sign-in it ended.
+   * Ends sign-in `state` while it is still the owner's, or, for an owner who
+   * cancels, the one that is stored now. Resolves with the state of the sign-in
+   * it ended.
    */
   async takeSignIn(
     provider: AccountProvider,

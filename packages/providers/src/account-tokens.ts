@@ -27,8 +27,10 @@ export function createTokenResolver<
   onRevoked(owner: string): Promise<unknown>;
 }) {
   const { store, provider } = options;
-  const read = async (owner: string) =>
-    options.parse((await store.account(provider, owner)).tokens);
+  const read = async (owner: string) => {
+    const { tokens, version } = await store.account(provider, owner);
+    return { tokens: options.parse(tokens), version };
+  };
 
   async function resolve(
     owner: string,
@@ -38,7 +40,7 @@ export function createTokenResolver<
     const usable = (tokens: T) =>
       tokens.accessToken !== rejected && options.isFresh(tokens);
     signal?.throwIfAborted();
-    const current = await read(owner);
+    const { tokens: current } = await read(owner);
     if (!current) throw options.notConnected();
     if (usable(current)) return current;
     const outcome = await store.exclusive(
@@ -47,15 +49,15 @@ export function createTokenResolver<
       async (lease): Promise<RefreshResult<T>> => {
         for (let attempt = 0; attempt < 3; attempt++) {
           signal?.throwIfAborted();
-          const tokens = await read(owner);
+          const { tokens, version } = await read(owner);
           if (!tokens) throw options.notConnected();
           if (usable(tokens)) return { status: 'refreshed', tokens };
           const result = await options.refresh(tokens, lease.signal);
           if (result.status === 'revoked') {
-            if (await lease.write(null)) return result;
+            if (await lease.write(null, version)) return result;
             continue;
           }
-          if (await lease.write(result.tokens)) return result;
+          if (await lease.write(result.tokens, version)) return result;
         }
         throw options.conflicted();
       },

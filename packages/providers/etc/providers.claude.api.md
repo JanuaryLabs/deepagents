@@ -84,20 +84,20 @@ export class PostgresAccountStore {
     // Warning: (ae-forgotten-export) The symbol "AccountProvider" needs to be exported by the entry point index.d.ts
     account(provider: AccountProvider, owner: string): Promise<{
         tokens: unknown;
-        fence: bigint;
+        version: bigint;
     }>;
     beginSignIn(provider: AccountProvider, owner: string, signIn: StoredSignIn): Promise<void>;
     static declaration(schema?: string): PostgresDeclaration;
     disconnect(provider: AccountProvider, owner: string): Promise<string | undefined>;
     // Warning: (ae-forgotten-export) The symbol "AccountLease" needs to be exported by the entry point index.d.ts
     exclusive<T>(provider: AccountProvider, owner: string, task: (lease: AccountLease) => Promise<T>, signal?: AbortSignal): Promise<T>;
+    finishSignIn(provider: AccountProvider, owner: string, state: string, tokens: unknown, now: number): Promise<boolean>;
     static install(options: PostgresAccountStoreOptions): Promise<void>;
     static open(options: PostgresAccountStoreOptions): Promise<PostgresAccountStore>;
     // Warning: (ae-forgotten-export) The symbol "StoredSignIn" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
     signIn(provider: AccountProvider, owner: string): Promise<StoredSignIn | undefined>;
     takeSignIn(provider: AccountProvider, owner: string, state?: string): Promise<string | undefined>;
+    tryExclusive<T>(provider: AccountProvider, owner: string, task: (lease: AccountLease) => Promise<T>): Promise<T | undefined>;
     updateSignIn(provider: AccountProvider, owner: string, state: string, pending: unknown): Promise<boolean>;
 }
 

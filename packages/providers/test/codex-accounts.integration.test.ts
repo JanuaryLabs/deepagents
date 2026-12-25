@@ -1,11 +1,11 @@
 import { untilAborted } from '@zukhruf/async';
+import { test } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
 import { Msw } from '@zukhruf/testing/msw';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { generateText } from 'ai';
 import { http } from 'msw';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { aborted } from 'node:util';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -105,6 +105,40 @@ async function lockWaited(pool: Pool, signal: AbortSignal) {
     },
     { signal },
   );
+}
+
+/**
+ * Resolves when `count` sessions of the database wait for a lock.
+ * Mirror a fix in claude-accounts.integration.test.ts.
+ */
+async function sessionsWaiting(pool: Pool, count: number, signal: AbortSignal) {
+  await waitFor(
+    async () => {
+      const waiting = await pool.query(
+        `SELECT 1 FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      );
+      assert.equal(waiting.rowCount, count);
+    },
+    { signal },
+  );
+}
+
+/**
+ * Makes the first save of an account wait with its row written and not
+ * committed, until the returned connection is closed.
+ * Mirror a fix in claude-accounts.integration.test.ts.
+ */
+async function holdFirstSave(pool: Pool) {
+  const holder = await pool.connect();
+  await holder.query(`
+    CREATE FUNCTION hold_save() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN PERFORM pg_advisory_xact_lock(9373); RETURN NULL; END $$;
+    CREATE TRIGGER hold_save AFTER INSERT ON provider_accounts
+    FOR EACH ROW EXECUTE FUNCTION hold_save();
+    SELECT pg_advisory_lock(9373);
+  `);
+  return holder;
 }
 
 /** Fails the request at the network level, as an unreachable host would. */
@@ -289,11 +323,12 @@ test('an authorization arriving after the owner cancelled the sign-in saves noth
   const polling: PromiseWithResolvers<void> = Promise.withResolvers();
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const reported = Promise.withResolvers<CodexConnectionState>();
-  let released = false;
+  const changes: string[] = [];
   const accounts = createCodexAccounts({
     store: await openAccountStore({ pool: db.pool() }),
     onChange: (_owner, state) => {
-      if (released) reported.resolve(state);
+      changes.push(state.status);
+      if (state.status === 'unauthenticated') reported.resolve(state);
     },
   });
   // Cancelling aborts the poll in flight, so the authorization the server sends
@@ -311,13 +346,14 @@ test('an authorization arriving after the owner cancelled the sign-in saves noth
     await accounts.connect('owner-a');
     await polling.promise;
     await accounts.cancel('owner-a');
-    released = true;
+    const changesAtCancel = [...changes];
     release.resolve();
     const report = await reported.promise;
     const failure = await ask(accounts, 'owner-a').catch(
       (error: unknown) => error,
     );
 
+    assert.deepStrictEqual(changesAtCancel, ['pending', 'unauthenticated']);
     assert.deepStrictEqual(report, { status: 'unauthenticated' });
     assert.deepStrictEqual(await accounts.state('owner-a'), {
       status: 'unauthenticated',
@@ -419,6 +455,460 @@ test('cancelling a sign-in aborts its code exchange in flight and saves nothing'
     });
   } finally {
     await accounts.cancel('owner-a');
+  }
+});
+
+test('a cancel resolves after the last store read of the sign-in it ends', async (t) => {
+  await using db = await testPostgres.database();
+  const pool = db.pool();
+  const polling: PromiseWithResolvers<void> = Promise.withResolvers();
+  const reported: PromiseWithResolvers<void> = Promise.withResolvers();
+  const accounts = createCodexAccounts({
+    store: await openAccountStore({ pool }),
+    onChange: (_owner, state) => {
+      if (state.status === 'unauthenticated') reported.resolve();
+    },
+  });
+  await using _wire = interceptWire((request) => {
+    if (request.url === POLL_URL) {
+      polling.resolve();
+      return new Promise<never>(() => {});
+    }
+    return deviceSignIn(request) ?? unexpected();
+  });
+  let borrowed = 0;
+  pool.on('acquire', () => {
+    borrowed++;
+  });
+
+  await accounts.connect('owner-a');
+  await untilAborted(polling.promise, t.signal);
+  await accounts.cancel('owner-a');
+  const borrowedAtCancel = borrowed;
+  // The sign-in reports after its last read of the store.
+  await untilAborted(reported.promise, t.signal);
+
+  assert.equal(borrowed, borrowedAtCancel);
+});
+
+test('a disconnect resolves after the last store read of the sign-in it ends', async (t) => {
+  await using db = await testPostgres.database();
+  const pool = db.pool();
+  const polling: PromiseWithResolvers<void> = Promise.withResolvers();
+  const reported: PromiseWithResolvers<void> = Promise.withResolvers();
+  let reports = 0;
+  const accounts = createCodexAccounts({
+    store: await openAccountStore({ pool }),
+    onChange: (_owner, state) => {
+      // One report is the disconnect's own, the other the sign-in's.
+      if (state.status === 'unauthenticated') {
+        reports++;
+        if (reports === 2) reported.resolve();
+      }
+    },
+  });
+  await using _wire = interceptWire((request) => {
+    if (request.url === POLL_URL) {
+      polling.resolve();
+      return new Promise<never>(() => {});
+    }
+    return deviceSignIn(request) ?? unexpected();
+  });
+  let borrowed = 0;
+  pool.on('acquire', () => {
+    borrowed++;
+  });
+
+  await accounts.connect('owner-a');
+  await untilAborted(polling.promise, t.signal);
+  await accounts.disconnect('owner-a');
+  const borrowedAtDisconnect = borrowed;
+  await untilAborted(reported.promise, t.signal);
+
+  assert.equal(borrowed, borrowedAtDisconnect);
+});
+
+test('a cancel also ends the poll of a sign-in that another host cancelled first', async (t) => {
+  await using db = await testPostgres.database();
+  const polling: PromiseWithResolvers<void> = Promise.withResolvers();
+  const changes: string[] = [];
+  const hostA = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+    onChange: (_owner, state) => void changes.push(state.status),
+  });
+  const hostB = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+  });
+  await using _wire = interceptWire((request) => {
+    if (request.url === POLL_URL) {
+      polling.resolve();
+      return new Promise<never>(() => {});
+    }
+    return deviceSignIn(request) ?? unexpected();
+  });
+
+  await hostA.connect('owner-a');
+  await untilAborted(polling.promise, t.signal);
+  await hostB.cancel('owner-a');
+  await hostA.cancel('owner-a');
+
+  assert.deepStrictEqual(changes, ['pending', 'unauthenticated']);
+});
+
+test('a cancel ends a sign-in whose device code request is still in flight', async (t) => {
+  await using db = await testPostgres.database();
+  const pool = db.pool();
+  const requesting: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
+  const changes: string[] = [];
+  const accounts = createCodexAccounts({
+    store: await openAccountStore({ pool }),
+    onChange: (_owner, state) => void changes.push(state.status),
+  });
+  await using requests = interceptWire(async (request) => {
+    if (request.url === USERCODE_URL) {
+      requesting.resolve();
+      await release.promise;
+    }
+    if (request.url === POLL_URL) return new Response(null, { status: 403 });
+    return deviceSignIn(request) ?? unexpected();
+  });
+  let borrowed = 0;
+  pool.on('acquire', () => {
+    borrowed++;
+  });
+
+  try {
+    const connecting = accounts.connect('owner-a');
+    await untilAborted(requesting.promise, t.signal);
+    await accounts.cancel('owner-a');
+    const borrowedAtCancel = borrowed;
+    release.resolve();
+    const connected = await connecting;
+
+    assert.deepStrictEqual(connected, { status: 'unauthenticated' });
+    assert.deepStrictEqual(changes, ['unauthenticated']);
+    assert.equal(borrowed, borrowedAtCancel);
+    assert.equal(requests.filter(({ url }) => url === POLL_URL).length, 0);
+  } finally {
+    await accounts.cancel('owner-a');
+  }
+});
+
+test('a cancel ends a sign-in that is being stored', async (t) => {
+  await using db = await testPostgres.database();
+  const pool = db.pool();
+  const accounts = createCodexAccounts({
+    store: await openAccountStore({ pool }),
+  });
+  await using requests = interceptWire((request) => {
+    if (request.url === POLL_URL) return new Response(null, { status: 403 });
+    return deviceSignIn(request) ?? unexpected();
+  });
+  const writer = await pool.connect();
+
+  try {
+    // Holds back the sign-in's row, but not the reads before it.
+    await writer.query(`
+      BEGIN;
+      INSERT INTO provider_account_sign_ins (provider, owner, state, pending, version, expires_at)
+      VALUES ('codex', 'owner-a', 'other', '{}', 0, 0)`);
+    const connecting = accounts.connect('owner-a');
+    await sessionsWaiting(pool, 1, t.signal);
+    // The cancel's own delete finds no row and gives its connection back.
+    const deleted = connectionsReturned(pool, 1);
+    const cancelling = accounts.cancel('owner-a');
+    await untilAborted(deleted, t.signal);
+    await writer.query('ROLLBACK');
+    const connected = await connecting;
+    await cancelling;
+
+    assert.deepStrictEqual(connected, { status: 'unauthenticated' });
+    assert.deepStrictEqual(await accounts.state('owner-a'), {
+      status: 'unauthenticated',
+    });
+    assert.equal(requests.filter(({ url }) => url === POLL_URL).length, 0);
+  } finally {
+    // Closes its transaction too, when the test failed before the ROLLBACK.
+    writer.release(true);
+    await accounts.cancel('owner-a');
+  }
+});
+
+test('two sign-ins of one owner that start at once leave the later one', async (t) => {
+  await using db = await testPostgres.database();
+  const accounts = createCodexAccounts({
+    // One connection, so the calls request their codes in the order they start.
+    store: await openAccountStore({ pool: db.pool({ max: 1 }) }),
+  });
+  const bothRequested: PromiseWithResolvers<void> = Promise.withResolvers();
+  let codeRequests = 0;
+  await using _wire = interceptWire(async (request) => {
+    if (request.url === USERCODE_URL) {
+      codeRequests++;
+      const code = `CODE-${codeRequests}`;
+      if (codeRequests === 2) bothRequested.resolve();
+      await bothRequested.promise;
+      return Response.json({
+        device_auth_id: 'device-1',
+        user_code: code,
+        interval: 0.01,
+      });
+    }
+    if (request.url === POLL_URL) return new Response(null, { status: 403 });
+    return unexpected();
+  });
+
+  try {
+    const [, later] = await untilAborted(
+      Promise.all([accounts.connect('owner-a'), accounts.connect('owner-a')]),
+      t.signal,
+    );
+
+    assert.strictEqual(later.status, 'pending');
+    assert.equal(later.userCode, 'CODE-2');
+    assert.deepStrictEqual(await accounts.state('owner-a'), later);
+  } finally {
+    await accounts.cancel('owner-a');
+  }
+});
+
+test('a sign-in that starts leaves the one that another host stored since', async (t) => {
+  await using db = await testPostgres.database();
+  const hostA = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+  });
+  const changes: CodexConnectionState[] = [];
+  const hostB = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+    onChange: (_owner, state) => void changes.push(state),
+  });
+  const requesting: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
+  let codeRequests = 0;
+  await using _wire = interceptWire(async (request) => {
+    if (request.url === USERCODE_URL) {
+      codeRequests++;
+      const code = `CODE-${codeRequests}`;
+      if (codeRequests === 1) {
+        requesting.resolve();
+        await release.promise;
+      }
+      return Response.json({
+        device_auth_id: 'device-1',
+        user_code: code,
+        interval: 0.01,
+      });
+    }
+    if (request.url === POLL_URL) return new Response(null, { status: 403 });
+    return unexpected();
+  });
+
+  try {
+    const connecting = hostA.connect('owner-a');
+    await untilAborted(requesting.promise, t.signal);
+    const stored = await hostB.connect('owner-a');
+    release.resolve();
+    const connected = await connecting;
+
+    assert.strictEqual(stored.status, 'pending');
+    assert.equal(stored.userCode, 'CODE-2');
+    assert.deepStrictEqual(changes, [stored]);
+    assert.deepStrictEqual(connected, stored);
+    assert.deepStrictEqual(await hostB.state('owner-a'), stored);
+  } finally {
+    release.resolve();
+    await hostA.cancel('owner-a');
+    await hostB.cancel('owner-a');
+  }
+});
+
+test('a sign-in that starts does not show after another host disconnected', async (t) => {
+  await using db = await testPostgres.database();
+  const hostA = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+  });
+  const hostB = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+  });
+  const requesting: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
+  await using requests = interceptWire(async (request) => {
+    if (request.url === USERCODE_URL) {
+      requesting.resolve();
+      await release.promise;
+    }
+    if (request.url === POLL_URL) return new Response(null, { status: 403 });
+    return deviceSignIn(request) ?? unexpected();
+  });
+
+  try {
+    const connecting = hostA.connect('owner-a');
+    await untilAborted(requesting.promise, t.signal);
+    await hostB.disconnect('owner-a');
+    release.resolve();
+    const connected = await connecting;
+    const seenOnB = await hostB.state('owner-a');
+    const polls = requests.filter(({ url }) => url === POLL_URL).length;
+    const retried = await hostA.connect('owner-a');
+
+    assert.deepStrictEqual(connected, { status: 'unauthenticated' });
+    assert.deepStrictEqual(seenOnB, { status: 'unauthenticated' });
+    assert.equal(polls, 0);
+    assert.equal(retried.status, 'pending');
+  } finally {
+    release.resolve();
+    await hostA.cancel('owner-a');
+  }
+});
+
+test('a sign-in that starts does not show over the account another host connected', async (t) => {
+  await using db = await testPostgres.database();
+  const hostA = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+  });
+  const hostB = connectedAccounts(await openAccountStore({ pool: db.pool() }));
+  const requesting: PromiseWithResolvers<void> = Promise.withResolvers();
+  const release: PromiseWithResolvers<void> = Promise.withResolvers();
+  let codeRequests = 0;
+  await using _wire = interceptWire(async (request) => {
+    if (request.url === USERCODE_URL && ++codeRequests === 1) {
+      requesting.resolve();
+      await release.promise;
+    }
+    if (request.url === TOKEN_URL) return tokens('access-1', 'refresh-1');
+    return deviceSignIn(request) ?? unexpected();
+  });
+
+  try {
+    const connecting = hostA.connect('owner-a');
+    await untilAborted(requesting.promise, t.signal);
+    await hostB.signIn('owner-a');
+    release.resolve();
+    const connected = await connecting;
+
+    assert.equal(connected.status, 'connected');
+    assert.deepStrictEqual(await hostB.accounts.state('owner-a'), connected);
+  } finally {
+    release.resolve();
+    await hostA.cancel('owner-a');
+    await hostB.accounts.cancel('owner-a');
+  }
+});
+
+type CodexAccounts = ReturnType<typeof createCodexAccounts>;
+
+void test.each(
+  [
+    {
+      name: 'cancel',
+      end: (accounts: CodexAccounts): Promise<unknown> =>
+        accounts.cancel('owner-a'),
+    },
+    {
+      name: 'disconnect',
+      end: (accounts: CodexAccounts): Promise<unknown> =>
+        accounts.disconnect('owner-a'),
+    },
+  ],
+  ({ name, end }) =>
+    test(`a ${name} does not wait for a refresh on another host when a sign-in saves`, async (t) => {
+      await using db = await testPostgres.database();
+      const pool = db.pool();
+      const store = await openAccountStore({ pool });
+      const changes: CodexConnectionState[] = [];
+      const hostA = createCodexAccounts({
+        store,
+        onChange: (_owner, state) => void changes.push(state),
+      });
+      const hostB = connectedAccounts(
+        await openAccountStore({ pool: db.pool() }),
+      );
+      const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
+      const release: PromiseWithResolvers<void> = Promise.withResolvers();
+      const saving: PromiseWithResolvers<void> = Promise.withResolvers();
+      const order: string[] = [];
+      let exchanges = 0;
+      await using _wire = interceptWire(async (request) => {
+        if (request.url === RESPONSES_URL) return reply('hi');
+        if (request.url !== TOKEN_URL) {
+          return deviceSignIn(request) ?? unexpected();
+        }
+        if (request.body?.grant_type === 'refresh_token') {
+          refreshing.resolve();
+          await release.promise;
+          order.push('refresh answered');
+          return tokens('access-late', 'refresh-late');
+        }
+        exchanges++;
+        if (exchanges === 1) return tokens('access-1', 'refresh-1', 30);
+        // The save is the host's next store call.
+        pool.once('acquire', () => saving.resolve());
+        return tokens('access-2', 'refresh-2');
+      });
+
+      await hostB.signIn('owner-a');
+      const asking = Promise.allSettled([ask(hostB.accounts, 'owner-a')]);
+      try {
+        await untilAborted(refreshing.promise, t.signal);
+        await hostA.disconnect('owner-a');
+        await hostA.connect('owner-a');
+        await untilAborted(saving.promise, t.signal);
+        await untilAborted(end(hostA), t.signal);
+        order.push('ended');
+        const reported = changes.at(-1);
+        const ended = await store.account('codex', 'owner-a');
+        release.resolve();
+        await asking;
+
+        assert.deepStrictEqual(order, ['ended', 'refresh answered']);
+        // A cancel that comes after the save leaves the account connected.
+        assert.deepStrictEqual(
+          await hostA.state('owner-a'),
+          name === 'cancel' ? reported : { status: 'unauthenticated' },
+        );
+        assert.deepStrictEqual(await store.account('codex', 'owner-a'), ended);
+      } finally {
+        release.resolve();
+        await asking;
+        await hostA.cancel('owner-a');
+        await hostB.accounts.cancel('owner-a');
+      }
+    }),
+);
+
+test("a disconnect on one host wins over the first save of another host's sign-in", async (t) => {
+  await using db = await testPostgres.database();
+  const pool = db.pool();
+  const store = await openAccountStore({ pool });
+  const hostA = createCodexAccounts({ store });
+  const hostB = createCodexAccounts({
+    store: await openAccountStore({ pool: db.pool() }),
+  });
+  await using _wire = interceptWire((request) =>
+    request.url === TOKEN_URL
+      ? tokens('access-1', 'refresh-1')
+      : (deviceSignIn(request) ?? unexpected()),
+  );
+  const holder = await holdFirstSave(pool);
+
+  try {
+    await hostA.connect('owner-a');
+    await sessionsWaiting(pool, 1, t.signal);
+    const disconnecting = hostB.disconnect('owner-a');
+    await sessionsWaiting(pool, 2, t.signal);
+    await holder.query('SELECT pg_advisory_unlock(9373)');
+    const disconnected = await disconnecting;
+
+    assert.deepStrictEqual(disconnected, { status: 'unauthenticated' });
+    assert.equal((await store.account('codex', 'owner-a')).tokens, null);
+    assert.deepStrictEqual(await hostA.state('owner-a'), {
+      status: 'unauthenticated',
+    });
+  } finally {
+    // Closes the lock too, when the test failed before it.
+    holder.release(true);
+    await hostA.cancel('owner-a');
   }
 });
 
@@ -861,9 +1351,8 @@ test('two hosts refreshing one owner at once spend its refresh token once', asyn
 test('a disconnect on one host wins over a refresh in flight on another', async () => {
   await using db = await testPostgres.database();
   const hostA = connectedAccounts(await openAccountStore({ pool: db.pool() }));
-  const hostB = createCodexAccounts({
-    store: await openAccountStore({ pool: db.pool() }),
-  });
+  const storeB = await openAccountStore({ pool: db.pool() });
+  const hostB = createCodexAccounts({ store: storeB });
   const refreshing: PromiseWithResolvers<void> = Promise.withResolvers();
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
   await using _wire = interceptWire(async (request) => {
@@ -888,6 +1377,7 @@ test('a disconnect on one host wins over a refresh in flight on another', async 
     );
     await refreshing.promise;
     await hostB.disconnect('owner-a');
+    const disconnected = await storeB.account('codex', 'owner-a');
     release.resolve();
     const failure = await asking;
 
@@ -903,6 +1393,10 @@ test('a disconnect on one host wins over a refresh in flight on another', async 
         hostA: { status: 'unauthenticated' },
         hostB: { status: 'unauthenticated' },
       },
+    );
+    assert.deepStrictEqual(
+      await storeB.account('codex', 'owner-a'),
+      disconnected,
     );
   } finally {
     await hostA.accounts.cancel('owner-a');

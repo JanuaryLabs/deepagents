@@ -133,11 +133,17 @@ Each owner (for example, your application's user ID) connects a Claude Pro or Ma
 through PKCE sign-in; neither Claude Code nor a local login is involved.
 The host runs `PostgresAccountStore.install({ pool, schema? })` first, at deploy
 or at start, with a role that may create in `schema` (default `public`): it
-makes the account tables and the sequence of the lock store of
-`@zukhruf/mutex`, keeping their rows. `PostgresAccountStore.open({ pool, schema? })`
+makes the account tables, keeping their rows. `PostgresAccountStore.open({ pool, schema? })`
 only checks them, rejecting with `SchemaDriftError` of `@zukhruf/schema-drift`
-when one is missing or stale, and runs no DDL. The store borrows the host's
-`pg` Pool and never ends it. One store serves both the Claude and the ChatGPT accounts. Values
+when one is missing or stale, and runs no DDL. The lock store of
+`@zukhruf/mutex` makes its own objects in `schema` at the first lock, so the
+pool's role needs `CREATE` there too. A database whose account tables still have
+a `fence` column needs one `install` after every instance of the older version
+has stopped, because that version reads `fence`. Delete the rows of
+`provider_account_sign_ins` before that `install`: it keeps the pending sign-ins
+and starts every version at 0, so a sign-in that a disconnect had already ended
+could still save. A user in the middle of a sign-in starts again. The store
+borrows the host's `pg` Pool and never ends it. One store serves both the Claude and the ChatGPT accounts. Values
 that do not parse as tokens read as `unauthenticated`.
 
 `state(owner)` and `onChange` report `unauthenticated`, `pending`
@@ -149,15 +155,20 @@ Other token endpoint rejections end sign-in with `error`. `cancel(owner)`
 abandons a sign-in, and `disconnect(owner)` also clears the tokens.
 
 Every instance on every host that reaches the database shares the accounts and
-the pending sign-ins, so a sign-in started on one host can finish on another. A
-refresh holds the owner's Postgres advisory lock from its read to its write, so
-one host at a time uses a rotating refresh token. Each write carries the lock's
-fencing token and the row refuses an older one: a refresh that finishes after a
-disconnect, a holder that lost its lock, or a sign-in whose account changed
-since `connect` saves nothing. Refresh ignores request cancellation, so an abort
-does not drop a rotated token. Tokens are refreshed when expired or within one
-minute of expiry. A 401 forces one refresh and retries the
-request; a rejected refresh token deletes the tokens and reports
+the pending sign-ins, so a sign-in started on one host can finish on another, and
+`connect` on two hosts at once gives both the same sign-in. A refresh holds the
+owner's Postgres advisory lock from its read to its write, so one host at a time
+uses a rotating refresh token. The write of the user from Anthropic's profile
+takes the same lock, or leaves the write to a later read while a refresh holds it. Each write is a compare-and-set on the account's row
+version: it saves only while the row has the version that the writer read. A
+refresh that finishes after a disconnect saves nothing, and a sign-in ends on
+every host when its account changes after `connect` read it. `cancel` and
+`disconnect` abort the owner's `connect` and `complete` calls that run in this
+process and resolve after the last of them has reported; neither waits for a
+refresh or for the lock.
+Refresh ignores request cancellation, so an abort does not drop a rotated token.
+Tokens are refreshed when expired or within one minute of expiry. A 401 forces
+one refresh and retries the request; a rejected refresh token deletes the tokens and reports
 `unauthenticated`. Failures throw `ClaudeAuthError` with a `code`; token
 endpoint response bodies never appear in messages. `listModels` returns the
 account's models from Anthropic's model list.

@@ -82,8 +82,19 @@ export interface ClaudeAccountsOptions {
 
 interface PendingSignIn extends z.infer<typeof pendingSignIn> {
   state: string;
-  fence: bigint;
+  version: bigint;
   expiresAt: number;
+}
+
+/** One call of `connect` or `complete` in this process; a sign-in can have several. */
+interface SignInCall {
+  kind: 'connect' | 'complete';
+  owner: string;
+  abort: AbortController;
+  /** The state of the sign-in it works on, once it knows; `undefined` for none. */
+  signIn: Promise<string | undefined>;
+  /** Settles after the call's report, so after its last store call. */
+  settled: Promise<unknown>;
 }
 
 /**
@@ -95,13 +106,10 @@ interface PendingSignIn extends z.infer<typeof pendingSignIn> {
 export function createClaudeAccounts(options: ClaudeAccountsOptions) {
   const { clock, store } = options;
   const parse = (value: unknown) => claudeTokens.safeParse(value).data;
-  // The code exchanges this process runs, by sign-in state, so a cancel here
-  // stops the request in flight and waits for its report; a cancel elsewhere
-  // makes its save fail.
-  const exchanges = new Map<
-    string,
-    { abort: AbortController; settled: Promise<unknown> }
-  >();
+  // The sign-in calls this process runs, from the call to its report, so a
+  // cancel here stops each request in flight and waits for each report; a
+  // cancel elsewhere makes the save fail.
+  const calls = new Set<SignInCall>();
   const tokens = createTokenResolver<ClaudeTokens>({
     store,
     provider: PROVIDER,
@@ -124,7 +132,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
         'refresh-failed',
         'The Claude connection changed repeatedly during refresh. Retry the request.',
       ),
-    onRevoked: publish,
+    onRevoked: (owner) => publish(owner),
   });
 
   function authorizedFetch(owner: string): typeof globalThis.fetch {
@@ -151,19 +159,28 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
       stored && {
         ...pendingSignIn.parse(stored.pending),
         state: stored.state,
-        fence: stored.fence,
+        version: stored.version,
         expiresAt: stored.expiresAt,
       }
     );
   }
 
-  async function state(owner: string): Promise<ClaudeConnectionState> {
+  /** `signal` is that of the call that reports; its abort ends the profile read. */
+  async function state(
+    owner: string,
+    signal?: AbortSignal,
+  ): Promise<ClaudeConnectionState> {
     try {
       const signIn = await readSignIn(owner);
       if (signIn) {
         if (signIn.expiresAt > clock.Date.now()) return pending(signIn);
-        // Not awaited: this read can run inside that sign-in's own exchange.
-        void abandon(await store.takeSignIn(PROVIDER, owner));
+        const ended = await store.takeSignIn(PROVIDER, owner, signIn.state);
+        // Another call ended it, and can have stored the next one.
+        if (ended === undefined) return await state(owner, signal);
+        // Their reports are not awaited: this read can run inside one of them.
+        for (const call of await workingOn(runningFor(owner), ended)) {
+          call.abort.abort();
+        }
       }
       const account = await store.account(PROVIDER, owner);
       const current = parse(account.tokens);
@@ -171,16 +188,19 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
       if (current.user) return { status: 'connected', user: current.user };
       // Identity is display-only and fetched lazily, so a profile outage never
       // breaks a working connection; the next read retries.
-      const user = await fetchProfile(current.accessToken);
+      const user = await fetchProfile(current.accessToken, signal);
       if (!user) return { status: 'connected', user: null };
-      if (
-        await store.exclusive(PROVIDER, owner, (lease) =>
-          lease.writeIfUnchanged({ ...current, user }, account.fence),
-        )
-      ) {
+      const saved = await store.tryExclusive(PROVIDER, owner, (lease) =>
+        lease.write({ ...current, user }, account.version),
+      );
+      if (saved === true) return { status: 'connected', user };
+      const reread = await store.account(PROVIDER, owner);
+      // Another writer holds or held the lock and nothing is saved yet; a later
+      // read saves the user.
+      if (reread.version === account.version) {
         return { status: 'connected', user };
       }
-      const latest = parse((await store.account(PROVIDER, owner)).tokens);
+      const latest = parse(reread.tokens);
       return latest
         ? { status: 'connected', user: latest.user ?? null }
         : { status: 'unauthenticated' };
@@ -194,28 +214,101 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
     return current;
   }
 
-  async function publish(owner: string) {
-    return emit(owner, await state(owner));
+  async function publish(owner: string, signal?: AbortSignal) {
+    return emit(owner, await state(owner, signal));
   }
 
-  /** Aborts this process's exchange of an ended sign-in; settles once it reported. */
-  function abandon(ended: string | undefined) {
-    const running = ended === undefined ? undefined : exchanges.get(ended);
-    running?.abort.abort();
-    return running?.settled;
+  /** Runs `work` as a call that cancel, disconnect and connect can end, from its start. */
+  async function run(
+    kind: SignInCall['kind'],
+    owner: string,
+    work: (
+      signal: AbortSignal,
+      worksOn: (signIn: string | undefined) => void,
+    ) => Promise<ClaudeConnectionState>,
+  ) {
+    const abort = new AbortController();
+    const signIn = Promise.withResolvers<string | undefined>();
+    const working = work(abort.signal, signIn.resolve);
+    const call: SignInCall = {
+      kind,
+      owner,
+      abort,
+      signIn: signIn.promise,
+      settled: Promise.allSettled([working]),
+    };
+    calls.add(call);
+    try {
+      return await working;
+    } finally {
+      signIn.resolve(undefined);
+      calls.delete(call);
+    }
+  }
+
+  function runningFor(owner: string, kind?: SignInCall['kind']) {
+    return [
+      ...calls
+        .values()
+        .filter(
+          (call) =>
+            call.owner === owner && (kind === undefined || call.kind === kind),
+        ),
+    ];
+  }
+
+  /** Those of `running` that work on sign-in `state`. */
+  async function workingOn(running: SignInCall[], state: string) {
+    const signIns = await Promise.all(running.map((call) => call.signIn));
+    return running.filter((_call, index) => signIns[index] === state);
+  }
+
+  /** Aborts `running` and settles once each of them reported. */
+  async function stop(running: SignInCall[]) {
+    for (const call of running) call.abort.abort();
+    await Promise.all(running.map((call) => call.settled));
+  }
+
+  /**
+   * Ends the owner's stored sign-in with `end` and each call that runs now, and
+   * settles once each of them reported.
+   */
+  async function abandon(
+    owner: string,
+    end: () => Promise<string | undefined>,
+  ) {
+    const running = runningFor(owner);
+    const stopped = stop(running);
+    const ended = await end();
+    if (ended !== undefined) {
+      // A call that started before `end` reached the store works on it too.
+      const newer = runningFor(owner).filter((call) => !running.includes(call));
+      await stop(await workingOn(newer, ended));
+    }
+    await stopped;
   }
 
   async function cancel(owner: string) {
-    await abandon(await store.takeSignIn(PROVIDER, owner));
+    await abandon(owner, () => store.takeSignIn(PROVIDER, owner));
   }
 
-  // Cancel and disconnect abort the code exchange, so an abandoned sign-in
-  // ends in one of these two; it reports the current state instead of its
+  /** Ends sign-in `state` when it is still stored, and reports the current state. */
+  async function reportAbandoned(
+    owner: string,
+    state: string,
+    signal: AbortSignal,
+  ) {
+    await store.takeSignIn(PROVIDER, owner, state);
+    return publish(owner, signal);
+  }
+
+  // A sign-in that ended meanwhile reports the current state instead of its
   // own, so it can never speak over or cancel a newer sign-in.
   async function keepPending(
     owner: string,
     signIn: PendingSignIn,
     message: string,
+    signal: AbortSignal,
   ) {
     const shown = { ...signIn, message };
     if (
@@ -226,25 +319,46 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
         pendingValue(shown),
       ))
     ) {
-      return publish(owner);
+      return publish(owner, signal);
     }
     return emit(owner, pending(shown));
   }
 
-  async function fail(owner: string, signIn: PendingSignIn, message: string) {
+  async function fail(
+    owner: string,
+    signIn: PendingSignIn,
+    message: string,
+    signal: AbortSignal,
+  ) {
     if ((await store.takeSignIn(PROVIDER, owner, signIn.state)) === undefined) {
-      return publish(owner);
+      return publish(owner, signal);
     }
     return emit(owner, { status: 'error', message });
   }
 
   async function connect(owner: string): Promise<ClaudeConnectionState> {
-    const existing = await state(owner);
+    // It waits only for connects older than itself, so two that overlap never
+    // wait for each other.
+    const older = runningFor(owner, 'connect');
+    const oauthState = randomUUID().replaceAll('-', '');
+    return run('connect', owner, (signal, worksOn) => {
+      worksOn(oauthState);
+      return begin(owner, oauthState, older, signal);
+    });
+  }
+
+  async function begin(
+    owner: string,
+    oauthState: string,
+    older: SignInCall[],
+    signal: AbortSignal,
+  ): Promise<ClaudeConnectionState> {
+    // Before the state, so that an account connected after it has a newer one.
+    const { version } = await store.account(PROVIDER, owner);
+    const existing = await state(owner, signal);
     if (existing.status !== 'unauthenticated') return existing;
-    const { fence } = await store.account(PROVIDER, owner);
 
     const verifier = randomBytes(64).toString('base64url');
-    const oauthState = randomUUID().replaceAll('-', '');
     const url = new URL(AUTHORIZE_URL);
     url.searchParams.set('code', 'true');
     url.searchParams.set('client_id', CLAUDE_CLIENT_ID);
@@ -258,23 +372,48 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
     url.searchParams.set('code_challenge_method', 'S256');
     url.searchParams.set('state', oauthState);
 
-    await cancel(owner);
+    await stop(older);
     await store.beginSignIn(PROVIDER, owner, {
       state: oauthState,
       pending: pendingValue({ authorizationUrl: url.href, verifier }),
-      fence,
+      version,
       expiresAt: clock.Date.now() + SIGN_IN_TIMEOUT_MS,
     });
-    return publish(owner);
+    // Another host can have stored its sign-in first or changed the account:
+    // then this reports that.
+    const current = await state(owner, signal);
+    // The cancel can have looked for the sign-in before it was stored.
+    if (signal.aborted) return reportAbandoned(owner, oauthState, signal);
+    return emit(owner, current);
   }
 
   async function complete(
     owner: string,
     input: string,
   ): Promise<ClaudeConnectionState> {
-    const signIn = await readSignIn(owner);
+    // It waits only for calls older than itself, so two that find the sign-in
+    // expired never wait for each other.
+    const older = runningFor(owner, 'complete');
+    return run('complete', owner, async (signal, worksOn) => {
+      const signIn = await readSignIn(owner);
+      worksOn(signIn?.state);
+      return finish(owner, input, signIn, older, signal);
+    });
+  }
+
+  async function finish(
+    owner: string,
+    input: string,
+    signIn: PendingSignIn | undefined,
+    older: SignInCall[],
+    signal: AbortSignal,
+  ): Promise<ClaudeConnectionState> {
     if (!signIn || signIn.expiresAt <= clock.Date.now()) {
-      await cancel(owner);
+      if (signIn) {
+        const ended = await store.takeSignIn(PROVIDER, owner, signIn.state);
+        if (ended === undefined) return publish(owner, signal);
+        await stop(await workingOn(older, ended));
+      }
       return emit(owner, {
         status: 'error',
         message: 'Claude sign-in expired. Start the connection again.',
@@ -286,6 +425,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
         owner,
         signIn,
         'That authorization code is invalid or belongs to another sign-in attempt.',
+        signal,
       );
     }
 
@@ -298,28 +438,17 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
         pendingValue(signIn),
       );
     }
-    const abort = new AbortController();
-    const exchanging = exchange(owner, signIn, callback, abort.signal);
-    const running = { abort, settled: Promise.allSettled([exchanging]) };
-    exchanges.set(signIn.state, running);
-    try {
-      return await exchanging;
-    } finally {
-      if (exchanges.get(signIn.state) === running) {
-        exchanges.delete(signIn.state);
-      }
-    }
+    return exchange(owner, signIn, callback, signal);
   }
 
-  async function exchange(
-    owner: string,
+  /** Anthropic's reply to the code; `undefined` when it cannot be reached or read. */
+  async function sendCode(
     signIn: PendingSignIn,
     callback: { code: string; state: string },
     signal: AbortSignal,
-  ): Promise<ClaudeConnectionState> {
-    let response: Response;
+  ) {
     try {
-      response = await globalThis.fetch(CLAUDE_TOKEN_URL, {
+      const response = await globalThis.fetch(CLAUDE_TOKEN_URL, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -338,28 +467,39 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
           AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         ]),
       });
+      const { ok, status } = response;
+      if (ok) return { ok, status, body: await responseJson(response) };
+      // Token endpoint bodies stay out of messages: they can echo credentials.
+      await response.body?.cancel();
+      return { ok, status, body: undefined };
     } catch {
+      return undefined;
+    }
+  }
+
+  async function exchange(
+    owner: string,
+    signIn: PendingSignIn,
+    callback: { code: string; state: string },
+    signal: AbortSignal,
+  ): Promise<ClaudeConnectionState> {
+    const reply = await sendCode(signIn, callback, signal);
+    if (signal.aborted) return reportAbandoned(owner, signIn.state, signal);
+    if (!reply) {
       return keepPending(
         owner,
         signIn,
         'Could not reach Anthropic to finish sign-in. Try again.',
+        signal,
       );
     }
-    if (!response.ok) {
-      await response.body?.cancel();
-      // Token endpoint bodies stay out of messages: they can echo credentials.
-      const message = `Anthropic rejected the authorization code (${response.status}).`;
-      return response.status === 429 || response.status >= 500
-        ? keepPending(owner, signIn, `${message} Try again.`)
-        : fail(owner, signIn, message);
+    if (!reply.ok) {
+      const message = `Anthropic rejected the authorization code (${reply.status}).`;
+      return reply.status === 429 || reply.status >= 500
+        ? keepPending(owner, signIn, `${message} Try again.`, signal)
+        : fail(owner, signIn, message, signal);
     }
-    const parsed = tokenResponse.safeParse(
-      await response.json().catch((error: unknown) => {
-        // A body that is not JSON fails the schema below.
-        if (error instanceof SyntaxError) return undefined;
-        throw error;
-      }),
-    );
+    const parsed = tokenResponse.safeParse(reply.body);
     if (
       parsed.data?.refresh_token === undefined ||
       parsed.data.refresh_token === ''
@@ -368,6 +508,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
         owner,
         signIn,
         'Anthropic returned an invalid sign-in response.',
+        signal,
       );
     }
 
@@ -379,22 +520,26 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
       ...(email !== undefined && email !== '' && { user: { email } }),
     };
     try {
-      await store.exclusive(PROVIDER, owner, (lease) =>
-        lease.finishSignIn(signIn.state, connected, clock.Date.now()),
+      await store.finishSignIn(
+        PROVIDER,
+        owner,
+        signIn.state,
+        connected,
+        clock.Date.now(),
       );
     } catch (error) {
       return fail(
         owner,
         signIn,
         failed(error, 'Saving the Claude connection failed.').message,
+        signal,
       );
     }
-    return publish(owner);
+    return publish(owner, signal);
   }
 
   async function disconnect(owner: string): Promise<ClaudeConnectionState> {
-    const ended = await store.disconnect(PROVIDER, owner);
-    await abandon(ended);
+    await abandon(owner, () => store.disconnect(PROVIDER, owner));
     return publish(owner);
   }
 
@@ -442,7 +587,7 @@ export function createClaudeAccounts(options: ClaudeAccountsOptions) {
     provider: (owner: string) => claudeProvider(authorizedFetch(owner)),
     /** Model ids this owner's account can run, from Anthropic's model list. */
     listModels,
-    state,
+    state: (owner: string) => state(owner),
     /** Starts PKCE sign-in; open the returned `authorizationUrl` for the user. */
     connect,
     /** Finishes sign-in with the code, `code#state`, or callback URL Claude shows. */
@@ -475,6 +620,16 @@ function pending(signIn: PendingSignIn): ClaudeConnectionState {
     ...(signIn.message !== undefined &&
       signIn.message !== '' && { message: signIn.message }),
   };
+}
+
+/** The JSON body of `response`; `undefined` for a body that is not JSON. */
+async function responseJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
 }
 
 async function refreshTokens(
@@ -518,13 +673,7 @@ async function refreshTokens(
       `Anthropic could not refresh the Claude connection (${response.status}). Retry the request.`,
     );
   }
-  const parsed = tokenResponse.safeParse(
-    await response.json().catch((error: unknown) => {
-      // A body that is not JSON fails the schema below.
-      if (error instanceof SyntaxError) return undefined;
-      throw error;
-    }),
-  );
+  const parsed = tokenResponse.safeParse(await responseJson(response));
   if (!parsed.success) {
     throw new ClaudeAuthError(
       'invalid-token-response',
@@ -544,14 +693,16 @@ async function refreshTokens(
 
 async function fetchProfile(
   accessToken: string,
+  signal: AbortSignal | undefined,
 ): Promise<ClaudeUser | undefined> {
+  const limit = AbortSignal.timeout(PROFILE_TIMEOUT_MS);
   try {
     const response = await globalThis.fetch(PROFILE_URL, {
       headers: {
         authorization: `Bearer ${accessToken}`,
         'cache-control': 'no-cache',
       },
-      signal: AbortSignal.timeout(PROFILE_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, limit]) : limit,
     });
     if (!response.ok) {
       await response.body?.cancel();

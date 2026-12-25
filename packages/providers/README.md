@@ -35,10 +35,9 @@ import {
   createClaudeAccounts,
 } from '@deepagents/providers/claude';
 
-const accounts = createClaudeAccounts({
-  store: new PostgresAccountStore({ pool }),
-  clock: globalThis,
-});
+await PostgresAccountStore.install({ pool }); // once for a database, at deploy or at start
+const store = await PostgresAccountStore.open({ pool }); // the host's pg Pool
+const accounts = createClaudeAccounts({ store, clock: globalThis });
 ```
 
 Recipes: [`src/claude/docs/recipes`](./src/claude/docs/recipes). Each subpath has its README: [`claude`](./src/claude/README.md), [`codex`](./src/codex/README.md).
@@ -50,7 +49,7 @@ Recipes: [`src/claude/docs/recipes`](./src/claude/docs/recipes). Each subpath ha
 | `@deepagents/providers/claude` | `claude`, `createClaude`, `ClaudeOptions`, `createClaudeAccounts`, `ClaudeAccounts`, `ClaudeAccountsOptions`, `ClaudeConnectionState`, `ClaudeTokens`, `ClaudeUser`, `ClaudeAuthError`, `ClaudeAuthErrorCode`, `PostgresAccountStore`, `PostgresAccountStoreOptions` |
 | `@deepagents/providers/codex`  | `codex`, `createCodex`, `createCodexAccounts`, `CodexAccounts`, `CodexAccountsOptions`, `CodexConnectionState`, `CodexAuthError`, `CodexAuthErrorCode`, `PostgresAccountStore`, `PostgresAccountStoreOptions`                                                        |
 
-No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `PostgresAccountStore` and its options are on both, as today. Every name and signature is the one `@deepagents/agent` published (sessions ADR 0002), in `src/{claude,codex}/index.ts`. Internal modules stay internal: `account-tokens.ts`, `language-model-provider.ts`, `request-signal.ts`, each provider's `provider.ts`, `oauth.ts`, `local-credentials.ts`.
+No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `PostgresAccountStore` and its options are on both, as today. Every name is the one `@deepagents/agent` published (sessions ADR 0002), in `src/{claude,codex}/index.ts`, and so is every signature outside `PostgresAccountStore`. There (#9373), `account()` resolves with `version` instead of `fence`, and `finishSignIn` is a method of the store instead of the lease that `exclusive()` gives, whose one `write(tokens, version)` replaces `write(tokens)` and `writeIfUnchanged(tokens, observed)`; `tryExclusive()` is new. Internal modules stay internal: `account-tokens.ts`, `language-model-provider.ts`, `request-signal.ts`, each provider's `provider.ts`, `oauth.ts`, `local-credentials.ts`.
 
 ## Errors
 
@@ -61,7 +60,7 @@ No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `Postg
 
 ## Dependencies
 
-- Runtime: `@deepagents/context` (`PostgresStoreDatabase` in `postgres-account-store.ts:7`), `ai`, `@ai-sdk/anthropic`, `@ai-sdk/openai`, `@ai-sdk/provider`, `@opencoredev/loginwithchatgpt-core`, `@zukhruf/keyring` (dynamic import), `@iarna/toml`, `atomically`, `zod`, `@zukhruf/async` (`WallClock`, the type of the accounts' clock; ADR 0002), `@zukhruf/database` and `@zukhruf/sql` (`postgres-account-store.ts`), `@zukhruf/model-middleware`, `@zukhruf/mutex`, `@zukhruf/schema-drift`, `pg` as an optional peer.
+- Runtime: `@deepagents/context` (`PostgresStoreDatabase` in `postgres-account-store.ts`), `ai`, `@ai-sdk/anthropic`, `@ai-sdk/openai`, `@ai-sdk/provider`, `@opencoredev/loginwithchatgpt-core`, `@zukhruf/keyring` (dynamic import), `@iarna/toml`, `atomically`, `zod`, `@zukhruf/async` (`WallClock`, the type of the accounts' clock; ADR 0002), `@zukhruf/database` and `@zukhruf/sql` (`postgres-account-store.ts`), `@zukhruf/model-middleware`, `@zukhruf/mutex`, `@zukhruf/schema-drift`, `pg` as an optional peer.
 - The direction rule: this package never imports `@deepagents/agent`. No engine source imports it either (grep of `packages/agent/src`, 2026-12-16): it is a leaf. The engine takes it as a devDependency for one test (ADR 0001).
 - Build: `splitting: true`, so the two subpaths share one `PostgresAccountStore` class (ADR 0003).
 

@@ -65,6 +65,14 @@ export interface CodexAccountsOptions {
 
 type PendingSignIn = z.infer<typeof pendingSignIn>;
 
+/** A device sign-in that this process starts or polls. */
+interface SignInAttempt {
+  owner: string;
+  abort: AbortController;
+  /** Settles after the sign-in's report, so after its last store call. */
+  settled: Promise<void>;
+}
+
 /**
  * ChatGPT subscriptions owned by the application rather than the local Codex
  * login: device sign-in, refresh, and models per owner. Every instance on one
@@ -75,9 +83,10 @@ type PendingSignIn = z.infer<typeof pendingSignIn>;
 export function createCodexAccounts(options: CodexAccountsOptions) {
   const { store } = options;
   const parse = (value: unknown) => chatgptTokens.safeParse(value).data;
-  // The device sign-ins this process polls, by sign-in state, so a cancel
-  // here stops the poll in flight; a cancel elsewhere makes its save fail.
-  const polls = new Map<string, AbortController>();
+  // The device sign-ins this process runs, by sign-in state, from the call of
+  // connect to the last report, so a cancel here stops the request in flight
+  // and waits for the report; a cancel elsewhere makes its save fail.
+  const attempts = new Map<string, SignInAttempt>();
   const tokens = createTokenResolver<ChatGPTTokens>({
     store,
     provider: PROVIDER,
@@ -144,15 +153,40 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
     return emit(owner, await state(owner));
   }
 
+  function runningFor(owner: string) {
+    return [...attempts.values().filter((attempt) => attempt.owner === owner)];
+  }
+
+  /** Aborts `running` and settles once each of them reported. */
+  async function stop(running: SignInAttempt[]) {
+    for (const attempt of running) attempt.abort.abort();
+    await Promise.all(running.map((attempt) => attempt.settled));
+  }
+
+  /**
+   * Ends the owner's stored sign-in with `end` and each one that runs now, and
+   * settles once each of them reported.
+   */
+  async function abandon(
+    owner: string,
+    end: () => Promise<string | undefined>,
+  ) {
+    const stopped = stop(runningFor(owner));
+    const ended = await end();
+    // A sign-in that started before `end` reached the store can be the ended one.
+    const newer = ended === undefined ? undefined : attempts.get(ended);
+    if (newer) await stop([newer]);
+    await stopped;
+  }
+
   async function cancel(owner: string) {
-    const ended = await store.takeSignIn(PROVIDER, owner);
-    if (ended !== undefined && ended !== '') polls.get(ended)?.abort();
+    await abandon(owner, () => store.takeSignIn(PROVIDER, owner));
   }
 
   async function waitForSignIn(
     owner: string,
     state: string,
-    abort: AbortController,
+    signal: AbortSignal,
     config: ResolvedConfig,
     device: DeviceCode,
   ) {
@@ -161,33 +195,29 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
     // stored sign-in in the same statement, so a sign-in already ended saves
     // nothing.
     try {
-      const fresh = await waitForDeviceTokens(config, device, {
-        signal: abort.signal,
-      });
-      await store.exclusive(PROVIDER, owner, (lease) =>
-        lease.finishSignIn(state, fresh, Date.now()),
-      );
+      const fresh = await waitForDeviceTokens(config, device, { signal });
+      signal.throwIfAborted();
+      await store.finishSignIn(PROVIDER, owner, state, fresh, Date.now());
     } catch (error) {
-      const failure = await endSignIn(owner, state, error);
+      const failure = await endSignIn(owner, state, signal, error);
       if (failure) {
         emit(owner, failure);
         return;
       }
-    } finally {
-      if (polls.get(state) === abort) polls.delete(state);
     }
     await publish(owner);
   }
 
-  /** The error to report when sign-in `state` is still the owner's, once. */
+  /** The error to report when sign-in `state` is still the owner's and not abandoned, once. */
   async function endSignIn(
     owner: string,
     state: string,
+    signal: AbortSignal,
     error: unknown,
   ): Promise<CodexConnectionState | undefined> {
     try {
-      if ((await store.takeSignIn(PROVIDER, owner, state)) === undefined)
-        return undefined;
+      const ended = await store.takeSignIn(PROVIDER, owner, state);
+      if (ended === undefined || signal.aborted) return undefined;
     } catch (storeError) {
       // Nothing can end the sign-in, so its report is the store's failure.
       return failed(storeError, 'Ending the ChatGPT sign-in failed.');
@@ -200,54 +230,82 @@ export function createCodexAccounts(options: CodexAccountsOptions) {
    * `verificationUrl` for the user. Completion arrives through `onChange`.
    */
   async function connect(owner: string): Promise<CodexConnectionState> {
-    const existing = await state(owner);
-    if (existing.status !== 'unauthenticated') return existing;
-    const { fence } = await store.account(PROVIDER, owner);
-
-    // The library sends the device code request, the polls and the code
-    // exchange without a signal. This fetch gives each the sign-in's, so a
-    // cancel also stops the request in flight.
-    const abort = new AbortController();
-    const config = resolveConfig({
-      fetch: (input, init) => {
-        const signal = requestSignal(input, init);
-        return globalThis.fetch(input, {
-          ...init,
-          signal: signal
-            ? AbortSignal.any([signal, abort.signal])
-            : abort.signal,
-        });
-      },
-    });
-    let device: DeviceCode;
-    try {
-      device = await requestDeviceCode(config);
-    } catch (error) {
-      return emit(owner, failed(error, 'ChatGPT sign-in failed.'));
-    }
-
-    await cancel(owner);
-    const signIn: PendingSignIn = {
-      userCode: device.userCode,
-      verificationUrl: device.verificationUrl,
-      expiresAt: new Date(device.expiresAt).toISOString(),
-    };
+    // It waits only for sign-ins older than itself, so two that overlap never
+    // wait for each other.
+    const older = runningFor(owner);
     const attempt = randomUUID();
-    await store.beginSignIn(PROVIDER, owner, {
-      state: attempt,
-      pending: signIn,
-      fence,
-      expiresAt: new Date(device.expiresAt).getTime(),
-    });
-    polls.set(attempt, abort);
-    const current = emit(owner, pending(signIn));
-    void waitForSignIn(owner, attempt, abort, config, device);
-    return current;
+    const abort = new AbortController();
+    const reported: PromiseWithResolvers<void> = Promise.withResolvers();
+    attempts.set(attempt, { owner, abort, settled: reported.promise });
+    const settle = () => {
+      attempts.delete(attempt);
+      reported.resolve();
+    };
+    let polling: Promise<void> | undefined;
+    try {
+      // Before the state, so that an account connected after it has a newer one.
+      const { version } = await store.account(PROVIDER, owner);
+      const existing = await state(owner);
+      if (existing.status !== 'unauthenticated') return existing;
+
+      // The library sends the device code request, the polls and the code
+      // exchange without a signal. This fetch gives each the sign-in's, so a
+      // cancel also stops the request in flight.
+      const config = resolveConfig({
+        fetch: (input, init) => {
+          const signal = requestSignal(input, init);
+          return globalThis.fetch(input, {
+            ...init,
+            signal: signal
+              ? AbortSignal.any([signal, abort.signal])
+              : abort.signal,
+          });
+        },
+      });
+      let device: DeviceCode;
+      try {
+        device = await requestDeviceCode(config);
+      } catch (error) {
+        if (abort.signal.aborted) return await publish(owner);
+        return emit(owner, failed(error, 'ChatGPT sign-in failed.'));
+      }
+
+      await stop(older);
+      const stored = await store.signIn(PROVIDER, owner);
+      if (stored && stored.expiresAt <= Date.now()) {
+        await store.takeSignIn(PROVIDER, owner, stored.state);
+      }
+      const signIn: PendingSignIn = {
+        userCode: device.userCode,
+        verificationUrl: device.verificationUrl,
+        expiresAt: new Date(device.expiresAt).toISOString(),
+      };
+      await store.beginSignIn(PROVIDER, owner, {
+        state: attempt,
+        pending: signIn,
+        version,
+        expiresAt: new Date(device.expiresAt).getTime(),
+      });
+      const kept = await store.signIn(PROVIDER, owner);
+      if (abort.signal.aborted) {
+        // The cancel can have looked for the sign-in before it was stored.
+        await store.takeSignIn(PROVIDER, owner, attempt);
+        return await publish(owner);
+      }
+      // Another host stored its sign-in first or changed the account, so this
+      // one's code is not used.
+      if (kept?.state !== attempt) return await publish(owner);
+      const current = emit(owner, pending(signIn));
+      polling = waitForSignIn(owner, attempt, abort.signal, config, device);
+      return current;
+    } finally {
+      if (polling) void polling.finally(settle);
+      else settle();
+    }
   }
 
   async function disconnect(owner: string): Promise<CodexConnectionState> {
-    const ended = await store.disconnect(PROVIDER, owner);
-    if (ended !== undefined && ended !== '') polls.get(ended)?.abort();
+    await abandon(owner, () => store.disconnect(PROVIDER, owner));
     return publish(owner);
   }
 
