@@ -25,9 +25,9 @@ export function decideConversationStatus(
   // A continuation in progress carries the host's answer; once it ends,
   // however it ended, the head's open tool calls wait again.
   const activeFlags =
-    facts.lastTurn !== 'inProgress' && facts.head?.role === 'assistant'
-      ? activeFlagsOf(facts.head)
-      : [];
+    facts.lastTurn === 'inProgress'
+      ? []
+      : new ChainHead(facts.head).activeFlags;
   if (facts.activity === 'queued' || activeFlags.length > 0) {
     return { type: 'active', activeFlags };
   }
@@ -35,9 +35,20 @@ export function decideConversationStatus(
   return { type: 'idle' };
 }
 
-function activeFlagsOf(message: UIMessage): ConversationActiveFlag[] {
-  const flags: ConversationActiveFlag[] = [];
-  if (hasUnansweredApprovals(message)) flags.push('waitingOnApproval');
-  if (hasPendingClientInput(message)) flags.push('waitingOnUserInput');
-  return flags;
+/** The last message of a conversation's chain, and what it waits for. */
+class ChainHead {
+  readonly #message: UIMessage | undefined;
+
+  constructor(message: UIMessage | undefined) {
+    this.#message = message;
+  }
+
+  get activeFlags(): ConversationActiveFlag[] {
+    const message = this.#message;
+    if (message?.role !== 'assistant') return [];
+    const flags: ConversationActiveFlag[] = [];
+    if (hasUnansweredApprovals(message)) flags.push('waitingOnApproval');
+    if (hasPendingClientInput(message)) flags.push('waitingOnUserInput');
+    return flags;
+  }
 }

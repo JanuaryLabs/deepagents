@@ -45,7 +45,7 @@ export class AgentThread {
   readonly titledAt?: number;
 
   constructor(options: AgentThreadOptions) {
-    AgentThread.#assertTopology(options);
+    assertTopology(options);
     this.conversation = {
       chatId: options.conversation.chatId,
       userId: options.conversation.userId,
@@ -220,31 +220,31 @@ export class AgentThread {
       },
     };
   }
+}
 
-  static #assertTopology(options: AgentThreadOptions): void {
-    if (options.path.isRoot) {
-      if (options.treeId !== options.conversation.chatId) {
-        throw new Error('root agent thread treeId must match its chatId');
-      }
-      if (options.parentChatId !== null) {
-        throw new Error('root agent thread cannot have a parent');
-      }
-      return;
+function assertTopology(options: AgentThreadOptions): void {
+  if (options.path.isRoot) {
+    if (options.treeId !== options.conversation.chatId) {
+      throw new Error('root agent thread treeId must match its chatId');
     }
-    if (options.deletingAt !== undefined) {
-      throw new Error('only a root agent thread is deleted');
+    if (options.parentChatId !== null) {
+      throw new Error('root agent thread cannot have a parent');
     }
-    if (options.preview !== undefined) {
-      throw new Error('only a root agent thread has a preview');
-    }
-    if (options.titledAt !== undefined) {
-      throw new Error('only a root agent thread is renamed');
-    }
-    if (options.parentChatId === null) {
-      throw new Error('child agent thread requires a parent');
-    }
-    if (options.parentChatId === options.conversation.chatId) {
-      throw new Error('child agent thread cannot parent itself');
-    }
+    return;
+  }
+  if (options.deletingAt !== undefined) {
+    throw new Error('only a root agent thread is deleted');
+  }
+  if (options.preview !== undefined) {
+    throw new Error('only a root agent thread has a preview');
+  }
+  if (options.titledAt !== undefined) {
+    throw new Error('only a root agent thread is renamed');
+  }
+  if (options.parentChatId === null) {
+    throw new Error('child agent thread requires a parent');
+  }
+  if (options.parentChatId === options.conversation.chatId) {
+    throw new Error('child agent thread cannot parent itself');
   }
 }

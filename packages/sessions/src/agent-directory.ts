@@ -6,6 +6,13 @@ import { AgentThread } from './agent-thread.ts';
 import type { ConversationId } from './conversation-id.ts';
 import { assertConversationOwner } from './conversation-not-found-error.ts';
 
+function childChatId(userId: string, treeId: string, path: string): string {
+  return uuidv5(
+    `urn:deepagents:zukhruf:agent:${JSON.stringify([userId, treeId, path])}`,
+    uuidv5.URL,
+  );
+}
+
 /** ContextStore-backed directory of durable agent instances. */
 export class AgentDirectory {
   readonly #store: ContextStore;
@@ -174,7 +181,7 @@ export class AgentDirectory {
   /** The conversation a child of `parent` at `taskName` has, whether or not it exists yet. */
   childConversation(parent: AgentThread, taskName: string): ConversationId {
     return {
-      chatId: AgentDirectory.#childChatId(
+      chatId: childChatId(
         parent.conversation.userId,
         parent.treeId,
         parent.path.resolve(taskName).toString(),
@@ -227,13 +234,6 @@ export class AgentDirectory {
       throw new Error(`agent path "${pathString}" already exists`);
     }
     return stored;
-  }
-
-  static #childChatId(userId: string, treeId: string, path: string): string {
-    return uuidv5(
-      `urn:deepagents:zukhruf:agent:${JSON.stringify([userId, treeId, path])}`,
-      uuidv5.URL,
-    );
   }
 
   #threadFromMetadata(
