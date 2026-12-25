@@ -6,7 +6,9 @@
 
 ## Conclusion
 
-- **Now (2026-12-25, `npx eslint .` at 952f22f4, still 0.8.755):** 658 errors in 1,456 files, all of them in `packages/text2sql`, which is not edited (decision 2). Every other folder has 0, `packages/mcp-server` included. The 213 warnings: `zukhruf/no-static-method` 82, `zukhruf/no-of-suffix` 73, `no-unused-vars` 58.
+- **Now (2026-12-25 05:32, `NODE_OPTIONS=--max-old-space-size=12288 npx eslint .` at b9db23b2, `@zukhruf/eslint` 0.8.767):** 658 errors in 1,456 files, all of them in `packages/text2sql`, which is not edited (decision 2). Every other folder has 0, `packages/mcp-server` included. The 110 warnings: 80 outside `packages/text2sql` (`zukhruf/no-static-method` 50, `zukhruf/no-of-suffix` 25, `no-unused-vars` 5) and 30 inside it (13, 4 and 13).
+- Stage one of the warning redesigns (backlog #8841 and #10432; commits a8500de3, 26630f20, e0319142, 90197b97, fa9f45f8, b3ba89f9, 30d18978, 7d867853, 9efc8d89, 57ad3281, 9ea96d94) cleared 103 of the 183 warnings outside `packages/text2sql`, with no export change. The 80 that are left are exported names (stage two, with a codemod), the store statics of #9065, and rows that a design paper replaces.
+- Before stage one (2026-12-25, `npx eslint .` at 952f22f4, 0.8.755), the errors were the same 658, all in `packages/text2sql`, and there were 213 warnings: `zukhruf/no-static-method` 82, `zukhruf/no-of-suffix` 73, `no-unused-vars` 58.
 - The repo had 3,959 lint errors when it was measured on 2026-12-24, without `packages/mcp-server`. Pass 1 (commit 7110f5d8) left about 2,655, of which 625 were in `packages/text2sql`; that folder's 658 now include the two rules that pass 2 raised from warn to error.
 - Autofix alone leaves 3,577, the same count as the pre-push gate, file by file.
 - A codemod before autofix leaves 2,488 errors on the strict scale, plus 68 type errors in 22 files. The strict scale counts `no-explicit-any` and `no-non-null-assertion` as errors. They were warnings until pass 2 (commit 89bec4dd, 2026-12-25); since then the plain lint is the strict scale.
