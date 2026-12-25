@@ -38,7 +38,7 @@ describe('MssqlFs', () => {
       );
       assert.deepStrictEqual(
         results.map((result) =>
-          result.status === 'fulfilled' ? 'opened' : result.reason.message,
+          result.status === 'fulfilled' ? 'opened' : String(result.reason),
         ),
         ['opened', 'opened', 'opened'],
       );
@@ -67,7 +67,7 @@ describe('MssqlFs', () => {
       );
       assert.deepStrictEqual(
         results.map((result) =>
-          result.status === 'fulfilled' ? 'opened' : result.reason.message,
+          result.status === 'fulfilled' ? 'opened' : String(result.reason),
         ),
         ['opened', 'opened', 'opened'],
       );

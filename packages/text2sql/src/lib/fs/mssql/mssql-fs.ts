@@ -240,13 +240,13 @@ export class MssqlFs implements IFileSystem {
     const rootPath = this.#root || '/';
     if (parent === rootPath || parent === '/') return;
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await transaction.query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         { p0: parent },
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       await this.#ensureParentExists(parent, transaction);
@@ -318,13 +318,13 @@ export class MssqlFs implements IFileSystem {
       throw new Error(`readFile: circular symlink: ${p}`);
     }
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       linkRow,
       await this.#query(
         `SELECT type, symlinkTarget FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [p],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${p}`);
@@ -360,13 +360,13 @@ export class MssqlFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
@@ -386,13 +386,13 @@ export class MssqlFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
@@ -448,13 +448,13 @@ export class MssqlFs implements IFileSystem {
     await this.#useTransaction(async (transaction) => {
       await this.#ensureParentExists(prefixed, transaction);
 
-      const [entry] = rowsOf(
+      const entry = rowsOf(
         typeRow,
         await transaction.query(
           `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
           { p0: prefixed },
         ),
-      );
+      ).at(0);
 
       if (entry && entry.type !== 'file') {
         throw new Error(`appendFile: not a file: ${filePath}`);
@@ -503,13 +503,13 @@ export class MssqlFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
@@ -529,13 +529,13 @@ export class MssqlFs implements IFileSystem {
     const normalized = this.#normalizePath(filePath);
     const prefixed = this.#prefixPath(normalized);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [prefixed],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
@@ -555,13 +555,13 @@ export class MssqlFs implements IFileSystem {
     const normalized = this.#normalizePath(dirPath);
     const prefixed = this.#prefixPath(normalized);
 
-    const [existing] = rowsOf(
+    const existing = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [prefixed],
       ),
-    );
+    ).at(0);
 
     if (existing) {
       if (options?.recursive) {
@@ -579,13 +579,13 @@ export class MssqlFs implements IFileSystem {
 
         for (const segment of segments) {
           currentPath = path.posix.join(currentPath, segment);
-          const [exists] = rowsOf(
+          const exists = rowsOf(
             typeRow,
             await transaction.query(
               `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
               { p0: currentPath },
             ),
-          );
+          ).at(0);
 
           if (!exists) {
             await transaction.query(
@@ -598,13 +598,13 @@ export class MssqlFs implements IFileSystem {
         }
       } else {
         const parent = this.#dirname(prefixed);
-        const [parentEntry] = rowsOf(
+        const parentEntry = rowsOf(
           typeRow,
           await transaction.query(
             `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
             { p0: parent },
           ),
-        );
+        ).at(0);
 
         if (!parentEntry) {
           throw new Error(`mkdir: parent does not exist: ${parent}`);
@@ -626,13 +626,13 @@ export class MssqlFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${dirPath}`);
@@ -661,13 +661,13 @@ export class MssqlFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${dirPath}`);
@@ -700,13 +700,13 @@ export class MssqlFs implements IFileSystem {
     const normalized = this.#normalizePath(filePath);
     const prefixed = this.#prefixPath(normalized);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [prefixed],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       if (options?.force) {
@@ -748,13 +748,13 @@ export class MssqlFs implements IFileSystem {
     const srcPrefixed = this.#prefixPath(srcNormalized);
     const destPrefixed = this.#prefixPath(destNormalized);
 
-    const [srcEntry] = rowsOf(
+    const srcEntry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [srcPrefixed],
       ),
-    );
+    ).at(0);
 
     if (!srcEntry) {
       throw new Error(`ENOENT: no such file or directory: ${src}`);
@@ -876,13 +876,13 @@ export class MssqlFs implements IFileSystem {
     const srcPrefixed = this.#prefixPath(srcNormalized);
     const destPrefixed = this.#prefixPath(destNormalized);
 
-    const [srcEntry] = rowsOf(
+    const srcEntry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [srcPrefixed],
       ),
-    );
+    ).at(0);
 
     if (!srcEntry) {
       throw new Error(`ENOENT: no such file or directory: ${src}`);
@@ -1113,13 +1113,13 @@ export class MssqlFs implements IFileSystem {
     const srcPrefixed = this.#prefixPath(srcNormalized);
     const destPrefixed = this.#prefixPath(destNormalized);
 
-    const [srcEntry] = rowsOf(
+    const srcEntry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [srcPrefixed],
       ),
-    );
+    ).at(0);
 
     if (!srcEntry) {
       throw new Error(`ENOENT: no such file or directory: ${existingPath}`);
@@ -1175,13 +1175,13 @@ export class MssqlFs implements IFileSystem {
     const normalized = this.#normalizePath(linkPath);
     const prefixed = this.#prefixPath(normalized);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       linkRow,
       await this.#query(
         `SELECT type, symlinkTarget FROM ${this.#t('fs_entries')} WHERE path = @p0`,
         [prefixed],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${linkPath}`);

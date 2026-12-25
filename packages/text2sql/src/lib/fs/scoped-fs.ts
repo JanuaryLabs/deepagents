@@ -130,7 +130,10 @@ export class ScopedFs implements IFileSystem {
   }
 
   readdirWithFileTypes(path: string): Promise<DirentEntry[]> {
-    return this.#base.readdirWithFileTypes!(this.#scope(path));
+    if (this.#base.readdirWithFileTypes === undefined) {
+      throw new TypeError('this[#base].readdirWithFileTypes is not a function');
+    }
+    return this.#base.readdirWithFileTypes(this.#scope(path));
   }
 
   exists(path: string): Promise<boolean> {
@@ -154,8 +157,8 @@ export class ScopedFs implements IFileSystem {
   }
 
   getAllPaths(): string[] {
-    const allPaths = this.#base.getAllPaths?.() ?? [];
-    return allPaths
+    return this.#base
+      .getAllPaths()
       .filter((p) => p.startsWith(this.#prefix))
       .map((p) => p.slice(this.#prefix.length) || '/');
   }

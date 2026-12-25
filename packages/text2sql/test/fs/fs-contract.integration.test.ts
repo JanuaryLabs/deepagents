@@ -165,9 +165,9 @@ void describe.each(fsCases, (fsCase) =>
           const dirEntry = entries.find((e) => e.name === 'subdir');
 
           assert.strictEqual(fileEntry?.isFile, true);
-          assert.strictEqual(fileEntry?.isDirectory, false);
+          assert.strictEqual(fileEntry.isDirectory, false);
           assert.strictEqual(dirEntry?.isFile, false);
-          assert.strictEqual(dirEntry?.isDirectory, true);
+          assert.strictEqual(dirEntry.isDirectory, true);
         });
 
         it('should throw EEXIST on non-recursive mkdir of existing path', async () => {
@@ -540,7 +540,8 @@ void describe.each(fsCases, (fsCase) =>
           await fs.writeFile('/timed.txt', 'content');
 
           const targetDate = new Date('2024-06-15T12:00:00Z');
-          await fs.utimes('/timed.txt', new Date(), targetDate);
+          const accessDate = new Date('2020-01-01T00:00:00Z');
+          await fs.utimes('/timed.txt', accessDate, targetDate);
 
           const stat = await fs.stat('/timed.txt');
           assert.strictEqual(stat.mtime.getTime(), targetDate.getTime());
@@ -549,8 +550,9 @@ void describe.each(fsCases, (fsCase) =>
         it('should throw ENOENT on utimes of non-existent path', async () => {
           await using opened = await fsCase.open();
           const { fs } = opened;
+          const instant = new Date('2024-06-15T12:00:00Z');
           await assert.rejects(
-            () => fs.utimes('/nope.txt', new Date(), new Date()),
+            () => fs.utimes('/nope.txt', instant, instant),
             /ENOENT/,
           );
         });

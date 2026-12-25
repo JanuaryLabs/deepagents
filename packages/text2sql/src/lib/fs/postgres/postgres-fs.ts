@@ -223,13 +223,13 @@ export class PostgresFs implements IFileSystem {
     const rootPath = this.#root || '/';
     if (parent === rootPath || parent === '/') return;
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await client.query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [parent],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       await this.#ensureParentExists(parent, client);
@@ -296,13 +296,13 @@ export class PostgresFs implements IFileSystem {
       throw new Error(`readFile: circular symlink: ${p}`);
     }
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       linkRow,
       await this.#query(
         `SELECT type, symlink_target FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [p],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${p}`);
@@ -338,13 +338,13 @@ export class PostgresFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
@@ -364,13 +364,13 @@ export class PostgresFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
@@ -419,13 +419,13 @@ export class PostgresFs implements IFileSystem {
     await this.#useTransaction(async (client) => {
       await this.#ensureParentExists(prefixed, client);
 
-      const [entry] = rowsOf(
+      const entry = rowsOf(
         typeRow,
         await client.query(
           `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
           [prefixed],
         ),
-      );
+      ).at(0);
 
       if (entry && entry.type !== 'file') {
         throw new Error(`appendFile: not a file: ${filePath}`);
@@ -467,13 +467,13 @@ export class PostgresFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
@@ -493,13 +493,13 @@ export class PostgresFs implements IFileSystem {
     const normalized = this.#normalizePath(filePath);
     const prefixed = this.#prefixPath(normalized);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [prefixed],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${filePath}`);
@@ -519,13 +519,13 @@ export class PostgresFs implements IFileSystem {
     const normalized = this.#normalizePath(dirPath);
     const prefixed = this.#prefixPath(normalized);
 
-    const [existing] = rowsOf(
+    const existing = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [prefixed],
       ),
-    );
+    ).at(0);
 
     if (existing) {
       if (options?.recursive) {
@@ -543,13 +543,13 @@ export class PostgresFs implements IFileSystem {
 
         for (const segment of segments) {
           currentPath = path.posix.join(currentPath, segment);
-          const [exists] = rowsOf(
+          const exists = rowsOf(
             typeRow,
             await client.query(
               `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
               [currentPath],
             ),
-          );
+          ).at(0);
 
           if (!exists) {
             await client.query(
@@ -562,13 +562,13 @@ export class PostgresFs implements IFileSystem {
         }
       } else {
         const parent = this.#dirname(prefixed);
-        const [parentEntry] = rowsOf(
+        const parentEntry = rowsOf(
           typeRow,
           await client.query(
             `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
             [parent],
           ),
-        );
+        ).at(0);
 
         if (!parentEntry) {
           throw new Error(`mkdir: parent does not exist: ${parent}`);
@@ -590,13 +590,13 @@ export class PostgresFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${dirPath}`);
@@ -625,13 +625,13 @@ export class PostgresFs implements IFileSystem {
     const prefixed = this.#prefixPath(normalized);
     const resolved = await this.#resolveSymlink(prefixed);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [resolved],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${dirPath}`);
@@ -664,13 +664,13 @@ export class PostgresFs implements IFileSystem {
     const normalized = this.#normalizePath(filePath);
     const prefixed = this.#prefixPath(normalized);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       typeRow,
       await this.#query(
         `SELECT type FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [prefixed],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       if (options?.force) {
@@ -712,13 +712,13 @@ export class PostgresFs implements IFileSystem {
     const srcPrefixed = this.#prefixPath(srcNormalized);
     const destPrefixed = this.#prefixPath(destNormalized);
 
-    const [srcEntry] = rowsOf(
+    const srcEntry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [srcPrefixed],
       ),
-    );
+    ).at(0);
 
     if (!srcEntry) {
       throw new Error(`ENOENT: no such file or directory: ${src}`);
@@ -826,13 +826,13 @@ export class PostgresFs implements IFileSystem {
     const srcPrefixed = this.#prefixPath(srcNormalized);
     const destPrefixed = this.#prefixPath(destNormalized);
 
-    const [srcEntry] = rowsOf(
+    const srcEntry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [srcPrefixed],
       ),
-    );
+    ).at(0);
 
     if (!srcEntry) {
       throw new Error(`ENOENT: no such file or directory: ${src}`);
@@ -1049,13 +1049,13 @@ export class PostgresFs implements IFileSystem {
     const srcPrefixed = this.#prefixPath(srcNormalized);
     const destPrefixed = this.#prefixPath(destNormalized);
 
-    const [srcEntry] = rowsOf(
+    const srcEntry = rowsOf(
       entryRow,
       await this.#query(
         `SELECT * FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [srcPrefixed],
       ),
-    );
+    ).at(0);
 
     if (!srcEntry) {
       throw new Error(`ENOENT: no such file or directory: ${existingPath}`);
@@ -1106,13 +1106,13 @@ export class PostgresFs implements IFileSystem {
     const normalized = this.#normalizePath(linkPath);
     const prefixed = this.#prefixPath(normalized);
 
-    const [entry] = rowsOf(
+    const entry = rowsOf(
       linkRow,
       await this.#query(
         `SELECT type, symlink_target FROM ${this.#t('fs_entries')} WHERE path = $1`,
         [prefixed],
       ),
-    );
+    ).at(0);
 
     if (!entry) {
       throw new Error(`ENOENT: no such file or directory: ${linkPath}`);

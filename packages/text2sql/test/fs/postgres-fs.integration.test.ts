@@ -35,7 +35,7 @@ describe('PostgresFs', () => {
       );
       assert.deepStrictEqual(
         results.map((result) =>
-          result.status === 'fulfilled' ? 'opened' : result.reason.code,
+          result.status === 'fulfilled' ? 'opened' : String(result.reason),
         ),
         ['opened', 'opened', 'opened'],
       );
@@ -67,7 +67,7 @@ describe('PostgresFs', () => {
       );
       assert.deepStrictEqual(
         results.map((result) =>
-          result.status === 'fulfilled' ? 'opened' : result.reason.code,
+          result.status === 'fulfilled' ? 'opened' : String(result.reason),
         ),
         ['opened', 'opened', 'opened'],
       );
@@ -173,7 +173,7 @@ describe('PostgresFs', () => {
       const content = await fs.readFile('/pool-test.txt');
       assert.strictEqual(content, 'injected pool');
 
-      const result = await pool.query('SELECT 1 AS val');
+      const result = await pool.query<{ val: number }>('SELECT 1 AS val');
       assert.strictEqual(result.rows[0].val, 1);
     });
 
@@ -186,7 +186,7 @@ describe('PostgresFs', () => {
       const fs = await PostgresFs.open({ pool, root: '/' });
       await fs.writeFile('/no-close.txt', 'data');
 
-      const result = await pool.query('SELECT 1 AS val');
+      const result = await pool.query<{ val: number }>('SELECT 1 AS val');
       assert.strictEqual(result.rows[0].val, 1);
     });
   });
@@ -250,7 +250,7 @@ describe('PostgresFs', () => {
         root: '/',
         schema: 'ddl_created_fs_schema',
       });
-      const result = await container.pool().query(`
+      const result = await container.pool().query<{ schema_name: string }>(`
           SELECT schema_name FROM information_schema.schemata
           WHERE schema_name = 'ddl_created_fs_schema'
         `);
