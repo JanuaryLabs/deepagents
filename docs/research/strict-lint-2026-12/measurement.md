@@ -103,7 +103,7 @@ no-base-to-string (73) comes next: class c, mostly `String(input)` in fetch stub
 
 tsconfig.base.json does not set noUncheckedIndexedAccess, so `const [entry] = rows` has a type without undefined. In packages/text2sql/src/lib/fs/postgres/postgres-fs.ts:234, `if (!entry)` creates the missing parent folder, and lint says that it is always false. An agent that obeys lint deletes it.
 
-With the flag on (in memory), 445 of 838 findings of this kind go away: 253 in shipped code; text2sql 103, agent 81, react 71, trajectory 64, eve 39. Type errors rise from 132 to 1,237 in 203 files (first codemod version), so the flag costs more than it saves for this push. Without the flag, an honest type at the source, such as `rows.at(0)`, satisfies both (unproven, not tried on the repo). zukhruf's init sets the flag in a new repo.
+With the flag on (in memory), 445 of 838 findings of this kind go away: 253 in shipped code; text2sql 103, agent 81, react 71, trajectory 64, eve 39. Type errors rise from 132 to 1,237 in 203 files (first codemod version), so the flag costs more than it saves for this push. Without the flag, an honest type at the source, such as `rows.at(0)`, satisfies both. This was unproven at the time of the measurement. Commit f3856d9f then proved it on the two file systems of text2sql: it replaced `const [x] = rowsOf(...)` by `const x = rowsOf(...).at(0)` 17 times in postgres-fs.ts and 17 times in mssql-fs.ts. The guards such as `if (!entry)` stay, ESLint reports 0 errors in packages/text2sql/src/lib/fs, and the four type checks of the package pass. zukhruf's init sets the flag in a new repo.
 
 ## Findings
 
@@ -319,7 +319,7 @@ Not surveyed: the question is a measurement.
 
 ## Open
 
-- Does `rows.at(0)` clear the index guards with no new type error? - next probe: add it to codemod2.mjs for `const [x] = ` and relint text2sql
+- Does `rows.at(0)` clear the index guards with no new type error? - answered: yes for the two file systems of text2sql, by hand and not by the codemod (commit f3856d9f). Still open: should codemod2.mjs do it for `const [x] = ` in other packages?
 - Do the tests pass on the codemod output? - next probe: apply it to one package and run its tests
 
 Scripts and data: the measurement's scratch folder, which is not in the repo; the scripts are copied in [codemod.md](./codemod.md) (codemod2.mjs is the version to use; diffs are in out-cm, out-cm2 and out-sample).
