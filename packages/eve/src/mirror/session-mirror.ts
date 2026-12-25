@@ -1,4 +1,4 @@
-import { Backoff } from '@zukhruf/async';
+import { Backoff, delay as clockDelay } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { LeaderSelector, type Term } from '@zukhruf/election';
 import { Mutex, MutexElection } from '@zukhruf/mutex';
@@ -61,6 +61,14 @@ import { notifyTeamMail } from './team-mail.ts';
 
 /** How often a leader looks for newly registered sessions, and a subscriber re-reads the feed without a wake. */
 const POLL_MS = 500;
+
+/** The leader's waits between follows of one session that commit no line. */
+const FOLLOW_BACKOFF = new Backoff({
+  initial: POLL_MS,
+  multiplier: 2,
+  max: 30_000,
+  jitter: { kind: 'equal' },
+});
 
 const turnStatus = {
   completed: 'completed',
@@ -179,7 +187,7 @@ class StaleTermError extends Error {
   }
 }
 
-/** Following one session failed; the leader follows it again from its stored line. */
+/** Following one session failed; the leader follows it again from its stored line, after a wait when it committed none. */
 class MirrorFollowWarning extends Error {
   readonly code = 'DEEPAGENTS_EVE_MIRROR_FOLLOW_FAILED';
 
@@ -190,6 +198,14 @@ class MirrorFollowWarning extends Error {
     );
     this.name = 'MirrorFollowWarning';
   }
+}
+
+/** A session whose last follow committed no line. */
+interface FollowPause {
+  /** Its follows in a row that committed no line. */
+  readonly follows: number;
+  /** When the leader may follow it again, on `performance.now()`. */
+  readonly until: number;
 }
 
 /**
@@ -1058,28 +1074,58 @@ export class SessionMirror implements AsyncDisposable {
 
   async #lead(term: Term, signal: AbortSignal): Promise<void> {
     const following = new Map<string, Promise<void>>();
+    // Of this term only: a new leader follows each session at once and pauses it itself.
+    const pauses = new Map<string, FollowPause>();
     let refusal: RetentionNotDefaultError | undefined;
     while (!signal.aborted && refusal === undefined) {
       const open = await this.#database.rows(
         openRow,
         `SELECT session_id, next_line FROM ${this.#table('sessions')} WHERE NOT ended`,
       );
+      const listed = new Set(open.map((session) => session.session_id));
+      for (const sessionId of pauses.keys()) {
+        if (!listed.has(sessionId)) pauses.delete(sessionId);
+      }
       for (const { session_id: sessionId, next_line: from } of open) {
         if (following.has(sessionId)) continue;
-        const followed = this.#follow(sessionId, from, term.epoch, signal)
+        const pause = pauses.get(sessionId);
+        if (pause !== undefined && performance.now() < pause.until) continue;
+        let committed = false;
+        const followed = this.#follow(
+          sessionId,
+          from,
+          term.epoch,
+          signal,
+          () => {
+            committed = true;
+          },
+        )
           .catch((error: unknown) => {
             if (error instanceof RetentionNotDefaultError) refusal = error;
             else if (!signal.aborted) {
               process.emitWarning(new MirrorFollowWarning(sessionId, error));
             }
           })
-          .finally(() => void following.delete(sessionId));
+          .finally(() => {
+            following.delete(sessionId);
+            if (committed) {
+              pauses.delete(sessionId);
+              return;
+            }
+            const follows = pause?.follows ?? 0;
+            pauses.set(sessionId, {
+              follows: follows + 1,
+              until: performance.now() + FOLLOW_BACKOFF.duration(follows),
+            });
+          });
         following.set(sessionId, followed);
       }
       await Promise.race([
-        delay(POLL_MS, undefined, { signal }).catch((error: unknown) => {
-          if (!signal.aborted) throw error;
-        }),
+        clockDelay(POLL_MS, { clock: globalThis, signal }).catch(
+          (error: unknown) => {
+            if (!signal.aborted) throw error;
+          },
+        ),
         ...following.values(),
       ]);
     }
@@ -1092,6 +1138,7 @@ export class SessionMirror implements AsyncDisposable {
     from: number,
     epoch: bigint,
     signal: AbortSignal,
+    onCommitted: () => void,
   ): Promise<void> {
     const session = this.#client.sessions.attach(sessionId, {
       streamIndex: from,
@@ -1101,6 +1148,7 @@ export class SessionMirror implements AsyncDisposable {
       line.push(event);
       if (event.meta.endOfLine === false) continue;
       await this.#commit(sessionId, line, epoch);
+      onCommitted();
       line = [];
     }
   }

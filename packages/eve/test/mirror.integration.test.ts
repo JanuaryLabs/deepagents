@@ -1,8 +1,10 @@
 import { waitFor } from '@zukhruf/testing/async';
+import { TestClock } from '@zukhruf/testing/clock';
 import { type UIMessage, isTextUIPart } from 'ai';
 import { Client, type ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { getTestContext, test } from 'node:test';
 import pg from 'pg';
 
 import { PostgresContextStore, isRecord } from '@deepagents/context';
@@ -24,12 +26,60 @@ import {
   TurnNotFoundError,
 } from '@deepagents/sessions';
 
-import { fixture, worldEnv } from '../src/testing/eve-app.fixture.ts';
+import {
+  credentials,
+  fixture,
+  worldEnv,
+} from '../src/testing/eve-app.fixture.ts';
 import {
   eveClient,
   mirrorPool,
   openMirror,
 } from '../src/testing/mirror-host.fixture.ts';
+
+// The mirror's clock is `globalThis`, and the tests of this file run at the
+// same time (ADR 0026 of @zukhruf/nx), so t.mock.timers would stop the timers
+// of every test. The globals are replaced once here: every 500 ms timer started
+// in a leader that `leaders.run` started (its polls, and the second retry wait
+// of eve's client, which is also 500 ms) and that leader's time are its test's
+// clock; everything else is real, the timers of the leader's sockets too: undici calls methods
+// of a Node.js timer that a TestClock's timer lacks, and its timer serves the
+// requests of every test. A clear in the leader goes to both clocks, and each
+// ignores a timer of the other. The same idea as in
+// packages/agent/src/plugins/http/http.integration.test.ts, which scopes by
+// test; here the test itself waits on real time.
+const POLL_MS = 500;
+const leaders = new AsyncLocalStorage<{
+  readonly clock: TestClock;
+  /** How many polls the leader has started. */
+  polls: number;
+}>();
+const real = {
+  setTimeout,
+  clearTimeout,
+  now: performance.now.bind(performance),
+};
+Object.assign(globalThis, {
+  setTimeout(
+    callback: (...args: unknown[]) => void,
+    ms = 0,
+    ...args: unknown[]
+  ) {
+    const leader = leaders.getStore();
+    if (leader === undefined || ms !== POLL_MS) {
+      return real.setTimeout(callback, ms, ...args);
+    }
+    leader.polls += 1;
+    return leader.clock.setTimeout(() => callback(...args), ms);
+  },
+  clearTimeout(timer?: NodeJS.Timeout) {
+    leaders.getStore()?.clock.clearTimeout(timer);
+    real.clearTimeout(timer);
+  },
+});
+Object.assign(performance, {
+  now: () => leaders.getStore()?.clock.performance.now() ?? real.now(),
+});
 
 const conversation = { chatId: 'parity-chat', userId: 'parity-user' };
 /** The root agent's name, which the channel gives `register` from eve's `describe()`. */
@@ -1038,6 +1088,117 @@ test('session() is one snapshot: a delete that commits while it runs shows in no
   assert.deepEqual(await reading, before);
 
   await assert.rejects(mirror.session(chat), ConversationNotFoundError);
+});
+
+test('a follow that commits no line waits before the next, twice as long each time, and a committed line starts the waits over', async (t) => {
+  await using clock = new TestClock(t, Date.UTC(2026, 0, 1));
+  await using database = await worldDatabase(t.signal);
+  const env = worldEnv(database.connectionString, {});
+  await using pool = await mirrorPool(database.connectionString);
+  await using app = await buildEveApp(fixture('mirror-fixture'), {
+    env,
+    skipSandboxPrewarm: true,
+    signal: t.signal,
+  });
+  await using first = await app.serve(env, t.signal);
+  const chat = { chatId: 'paced-chat', userId: 'kate' };
+  const { session } = await eveClient(first.origin).sessions.create();
+  await using mirror = await openMirror(pool, eveClient(first.origin));
+  // What the leader's requests meet: a server that takes the password, one that
+  // refuses it, or none, while eve's client tries again.
+  let server: 'admits' | 'refuses' | 'down' = 'refuses';
+  /** A request that the server will refuse is on its way. */
+  let refusing = false;
+  await using leading = await openMirror(
+    pool,
+    new Client({
+      baseUrl: first.origin,
+      auth: {
+        basic: {
+          username: credentials.username,
+          password: () => {
+            refusing = server === 'refuses';
+            return server === 'admits' ? credentials.password : 'wrong';
+          },
+        },
+      },
+    }),
+  );
+  await mirror.register({
+    sessionId: session.id,
+    conversation: chat,
+    agentName,
+  });
+  await session.send('hello');
+
+  const failures: { at: number; message: string }[] = [];
+  const recordFailure = (warning: Error) => {
+    if (getTestContext() !== t) return;
+    refusing = false;
+    failures.push({ at: clock.performance.now(), message: warning.message });
+  };
+  const leader = { clock, polls: 0 };
+  type Fact = () => boolean | Promise<boolean>;
+  /**
+   * The leader has started a poll after its `polls`-th and has no refusal to
+   * come, so its clock never runs ahead of a slow request; or `reached` holds.
+   */
+  const waitsAgain = (polls: number, reached: Fact) =>
+    waitFor(
+      async () =>
+        assert.ok((leader.polls > polls && !refusing) || (await reached())),
+      { signal: t.signal },
+    );
+  /** Moves the leader's clock, one of its polls at a time, until `reached`. */
+  const step = async (reached: Fact) => {
+    while (!(await reached())) {
+      const { polls } = leader;
+      await clock.tick(POLL_MS);
+      await waitsAgain(polls, reached);
+    }
+  };
+  const stop = new AbortController();
+  process.on('warning', recordFailure);
+  const running = leaders.run(leader, () => leading.run(stop.signal));
+  try {
+    await step(() => failures.length >= 5);
+
+    const waits = failures
+      .slice(1, 5)
+      .map(({ at }, index) => at - failures[index].at);
+    assert.ok(
+      waits.every((wait, index) => wait >= 250 * 2 ** index),
+      `the leader waited ${waits.join(', ')} ms between its first five follows`,
+    );
+    assert.match(failures[0].message, new RegExp(session.id));
+
+    server = 'admits';
+    await step(
+      async () => (await mirror.session(chat)).latest?.status === 'completed',
+    );
+    const failed = failures.length;
+    assert.equal(failed, 5);
+
+    server = 'down';
+    first.signal('SIGKILL', { to: 'group' });
+    await first.ended;
+    await using _restarted = await app
+      .command(first.port, env)
+      .start({ ready: { line: /Listening on/ }, signal: t.signal });
+    server = 'refuses';
+    await step(() => failures.length >= failed + 3);
+
+    // The first ends the follow that committed the turn, so the next follow
+    // starts at once; the sixth wait in a row would last 8 s or more.
+    const again = failures.slice(failed).map(({ at }) => at);
+    const failedAt = `the follows after the committed line failed at ${again.join(', ')} ms`;
+    assert.ok(again[2] - again[0] < 4_000, failedAt);
+    assert.ok(again[2] - again[1] >= 250, failedAt);
+  } finally {
+    process.off('warning', recordFailure);
+    stop.abort();
+    await running;
+  }
 });
 
 /** A connection of its own to `connectionString`, ended on disposal. */
