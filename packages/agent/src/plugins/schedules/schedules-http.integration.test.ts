@@ -60,10 +60,6 @@ const FAST_POLLING = {
   notifyPollingIntervalSeconds: 0.5,
 } as const;
 
-class ParkingTurnQueue extends ControlledTurnQueue {
-  protected override async park(): Promise<void> {}
-}
-
 function completingModel() {
   return new MockLanguageModelV4({
     provider: 'test',
@@ -86,7 +82,7 @@ function completingModel() {
 
 interface Harness extends AsyncDisposable {
   app: Hono<HttpEnv>;
-  queue: ParkingTurnQueue;
+  queue: ControlledTurnQueue;
   runtime: AgentHost;
 }
 
@@ -119,7 +115,7 @@ async function harness(options: { withSchedules?: boolean } = {}) {
     reconciliationIntervalMs: 50,
     workerOptions: FAST_POLLING,
   });
-  const queue = new ParkingTurnQueue();
+  const queue = new ControlledTurnQueue();
   const runtimeSetup = new AgentRuntime(
     defineAgent({
       name: 'scheduled-agent',

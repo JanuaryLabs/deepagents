@@ -154,10 +154,6 @@ const storages = [
   open(resources: AsyncDisposableStack): Promise<AgentStorage>;
 }[];
 
-class ParkingTurnQueue extends ControlledTurnQueue {
-  protected override async park(): Promise<void> {}
-}
-
 function textChunks(text: string): LanguageModelV4StreamPart[] {
   return [
     { type: 'text-start', id: 'text-1' },
@@ -233,7 +229,7 @@ async function harness(
     mediaTypes: options.mediaTypes,
   });
   const model = scriptedModel(options.script);
-  const queue = new ParkingTurnQueue();
+  const queue = new ControlledTurnQueue();
   const acquisitions: Array<{ chatId: string; userId: string }> = [];
   const runtimeSetup = new AgentRuntime(
     defineAgent({

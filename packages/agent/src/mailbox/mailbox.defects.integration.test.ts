@@ -103,10 +103,6 @@ function declaration(model: AgentDeclaration['model']): AgentDeclaration {
   };
 }
 
-class ManualTurnQueue extends ControlledTurnQueue {
-  protected override async park(): Promise<void> {}
-}
-
 class FailFirstHistoryWriteStore extends InMemoryContextStore {
   readonly #faults = [new Error('simulated durable history write failure')];
 
@@ -121,7 +117,7 @@ async function runtimeHarness(options?: {
   model?: AgentDeclaration['model'];
   contextStore?: InMemoryContextStore;
   mailboxStore?: SqliteMailboxStore;
-  queue?: ManualTurnQueue;
+  queue?: ControlledTurnQueue;
   tools?: AgentDeclaration['tools'];
   toolApproval?: AgentDeclaration['toolApproval'];
 }) {
@@ -131,7 +127,7 @@ async function runtimeHarness(options?: {
     options?.mailboxStore ?? new SqliteMailboxStore(mailboxStoreDatabase);
   const streamStoreDatabase = installed(SqliteStreamStore.declaration);
   const streamStore = new SqliteStreamStore(streamStoreDatabase);
-  const queue = options?.queue ?? new ManualTurnQueue();
+  const queue = options?.queue ?? new ControlledTurnQueue();
   const runtimeSetup = new AgentRuntime({
     ...declaration(options?.model ?? textModel()),
     tools: options?.tools,
@@ -328,7 +324,7 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
     const streamStoreDatabase = installed(SqliteStreamStore.declaration);
     const streamStore = new SqliteStreamStore(streamStoreDatabase);
-    const queue = new ManualTurnQueue();
+    const queue = new ControlledTurnQueue();
     const runtimeOptions = {
       store: contextStore,
       streams: streamsFor(streamStore),
@@ -398,7 +394,7 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
     const streamStoreDatabase = installed(SqliteStreamStore.declaration);
     const streamStore = new SqliteStreamStore(streamStoreDatabase);
-    const queue = new ManualTurnQueue();
+    const queue = new ControlledTurnQueue();
     const runtimeOptions = {
       store: contextStore,
       streams: streamsFor(streamStore),
@@ -451,7 +447,7 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
     const streamStoreDatabase = installed(SqliteStreamStore.declaration);
     const streamStore = new SqliteStreamStore(streamStoreDatabase);
-    const queue = new ManualTurnQueue();
+    const queue = new ControlledTurnQueue();
     const runtimeOptions = {
       store: contextStore,
       streams: streamsFor(streamStore),
