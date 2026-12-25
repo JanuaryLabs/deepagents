@@ -13,6 +13,7 @@ import {
   type FindJobsOptions,
   PgBoss,
   type Queue,
+  TestClock,
   type WorkHandler,
   type WorkOptions,
   fromPglite,
@@ -81,7 +82,7 @@ interface PostgresQueueHarness extends TurnQueueHarness {
 interface PostgresQueueHarnessOptions {
   boss?: Pick<
     ConstructorOptions,
-    'monitorIntervalSeconds' | 'superviseIntervalSeconds'
+    'clock' | 'monitorIntervalSeconds' | 'superviseIntervalSeconds'
   >;
   queue?: PgBossTurnQueueOptions;
 }
@@ -832,8 +833,11 @@ void suite.each(turnQueueContracts, (contract) =>
 
     test('a completed turn whose settle rejects is reported as a warning naming it, never as an orphan', async (t) => {
       await using h = await contract.makeQueue();
-      const done = ref('settle-rejects', 1);
-      const next = ref('settle-rejects', 2);
+      // Both suites run in this process, and each one hears the warnings of the
+      // other: a chat of its own tells them apart.
+      const chatId = `settle-rejects-${crypto.randomUUID()}`;
+      const done = ref(chatId, 1);
+      const next = ref(chatId, 2);
       const orphans: string[] = [];
       const settled: string[] = [];
       const warnings: object[] = [];
@@ -842,7 +846,7 @@ void suite.each(turnQueueContracts, (contract) =>
           warning.name === 'TurnSettleWarning' &&
           'detail' in warning &&
           typeof warning.detail === 'string' &&
-          warning.detail.endsWith('chat: settle-rejects')
+          warning.detail.endsWith(`chat: ${chatId}`)
         ) {
           warnings.push(
             Object.assign({}, warning, { message: warning.message }),
@@ -876,7 +880,7 @@ void suite.each(turnQueueContracts, (contract) =>
               {
                 name: 'TurnSettleWarning',
                 code: 'DEEPAGENTS_ZUKHRUF_TURN_SETTLE_FAILED',
-                detail: `turn: ${done.streamId}, chat: settle-rejects`,
+                detail: `turn: ${done.streamId}, chat: ${chatId}`,
                 message:
                   'Settling a turn failed, and its job is released all the same: follow-up failed',
               },
@@ -890,7 +894,10 @@ void suite.each(turnQueueContracts, (contract) =>
 
     test('an orphan settles once, after its dead-letter job completes, and a settle rejection never reconciles it again', async (t) => {
       await using h = await contract.makeQueue();
-      const boom = ref('orphan-settles', 1);
+      // Both suites run in this process, and each one hears the warnings of the
+      // other: a chat of its own tells them apart.
+      const chatId = `orphan-settles-${crypto.randomUUID()}`;
+      const boom = ref(chatId, 1);
       const orphans: string[] = [];
       const deadLetterStates: (string | undefined)[] = [];
       const warnings: object[] = [];
@@ -899,7 +906,7 @@ void suite.each(turnQueueContracts, (contract) =>
           warning.name === 'TurnSettleWarning' &&
           'detail' in warning &&
           typeof warning.detail === 'string' &&
-          warning.detail.endsWith('chat: orphan-settles')
+          warning.detail.endsWith(`chat: ${chatId}`)
         ) {
           warnings.push(
             Object.assign({}, warning, { message: warning.message }),
@@ -945,7 +952,7 @@ void suite.each(turnQueueContracts, (contract) =>
               {
                 name: 'TurnSettleWarning',
                 code: 'DEEPAGENTS_ZUKHRUF_TURN_SETTLE_FAILED',
-                detail: `turn: ${boom.streamId}, chat: orphan-settles`,
+                detail: `turn: ${boom.streamId}, chat: ${chatId}`,
                 message:
                   'Settling a turn failed, and its job is released all the same: follow-up failed',
               },
@@ -1392,9 +1399,16 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
   });
 
   test('heartbeats every concurrently active handler', async (t) => {
+    // On the host's clock, a process that gets no CPU for one heartbeat window
+    // is a dead worker to pg-boss, and rightly so. Here time moves only while
+    // pg-boss has no statement in flight, so each heartbeat that is due lands.
+    const clock = new TestClock();
     await using h = await postgresQueueHarness({
-      boss: { monitorIntervalSeconds: 2, superviseIntervalSeconds: 2 },
-      queue: { heartbeatSeconds: 10 },
+      boss: { clock, monitorIntervalSeconds: 2, superviseIntervalSeconds: 2 },
+      // A worker takes the real time of a poll off its next delay, and with
+      // none left it polls again at once and holds the clock: a long interval
+      // keeps a slow poll within it.
+      queue: { heartbeatSeconds: 10, pollingIntervalSeconds: 10 },
     });
     const turns = [ref('heartbeat-a', 1), ref('heartbeat-b', 1)];
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -1419,8 +1433,17 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
     );
 
     try {
-      await waitFor(t, () => started.size === 2, 'both heartbeat turns active');
-      await deliveredLater(h.boss, 13, t.signal);
+      await waitForAsync(
+        async () => {
+          await clock.tick(1_000);
+          return started.size === 2;
+        },
+        'both heartbeat turns active',
+        t.signal,
+      );
+      // A handler with no heartbeat fails within 12 s, and the dead-letter
+      // worker claims its orphan within one poll more.
+      await clock.tick(25_000);
       assert.deepStrictEqual(
         orphaned,
         [],
