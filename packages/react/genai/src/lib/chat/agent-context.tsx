@@ -13,17 +13,13 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 
 import { onStoredDraftsCleared } from '@deepagents/react-input/browser';
 
 import type { ComponentRegistry } from '../tools/registry.ts';
-import {
-  type TurnAdmission,
-  admissionTransport,
-} from './admission-transport.ts';
+import { admissionTransport } from './admission-transport.ts';
 import {
   ChatManager,
   type ChatSubmission,
@@ -136,15 +132,11 @@ export function AgentProvider({
   onFinish?: ChatOnFinishCallback<UIMessage>;
   onResetChat: (chatId: string) => void;
 }) {
-  const admitRef = useRef<(admission: TurnAdmission) => void>(() => {});
-  const sendingTransport = useMemo(
-    () =>
-      admissionTransport(transport, (admission) => admitRef.current(admission)),
-    [transport],
-  );
   const agent = useAgentChatSetup({
     chatId,
-    transport: sendingTransport,
+    transport: admissionTransport(transport, (admission) => {
+      manager.admit(admission);
+    }),
     registry,
     initialMessages,
     resume,
@@ -158,14 +150,6 @@ export function AgentProvider({
   const [debugMode, setDebugMode] = useState(debugOn);
   const toggleDebugMode = useCallback(() => setDebugMode((prev) => !prev), []);
 
-  const onResetChatRef = useRef(onResetChat);
-  useEffect(() => {
-    onResetChatRef.current = onResetChat;
-  }, [onResetChat]);
-  const forwardResetChat = useCallback((id: string) => {
-    onResetChatRef.current(id);
-  }, []);
-
   const [queueInterrupted, setQueueInterrupted] = useState(false);
   const [runnerBusy, setRunnerBusy] = useState(false);
   const [refusedTurn, setRefusedTurn] = useState<TurnRefusal | null>(null);
@@ -175,7 +159,7 @@ export function AgentProvider({
         chat: agent,
         uploadFile: transport.uploadFile.bind(transport),
         cancel: transport.cancel.bind(transport),
-        onResetChat: forwardResetChat,
+        onResetChat,
         onQueueInterrupted: setQueueInterrupted,
         onRunningWork: setRunnerBusy,
         onTurnRefused: setRefusedTurn,
@@ -183,8 +167,8 @@ export function AgentProvider({
   );
   manager.bind(agent);
   useEffect(() => {
-    admitRef.current = manager.admit;
-  }, [manager]);
+    manager.bindResetChat(onResetChat);
+  }, [manager, onResetChat]);
 
   useEffect(() => manager.initialize(chatId), [manager, chatId]);
   useEffect(

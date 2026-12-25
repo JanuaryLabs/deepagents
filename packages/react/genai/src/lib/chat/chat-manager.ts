@@ -123,8 +123,7 @@ export class ChatManager {
   private draftClears = 0;
   /** The clear count each turn's submission started at, by message id, until the server answers its POST. */
   private readonly draftClearsAtSubmit = new Map<string, number>();
-
-  onResetChat: (chatId: string) => void;
+  private onResetChat: (chatId: string) => void;
 
   constructor(options: ChatManagerOptions) {
     this.chat = options.chat;
@@ -138,6 +137,11 @@ export class ChatManager {
 
   bind(chat: BoundChat): void {
     this.chat = chat;
+  }
+
+  /** Replaces the host's reset handler; the next `resetChat` calls this one. */
+  bindResetChat(onResetChat: (chatId: string) => void): void {
+    this.onResetChat = onResetChat;
   }
 
   /** Gives the runner a job, and reports it busy from now until its last job ends. */

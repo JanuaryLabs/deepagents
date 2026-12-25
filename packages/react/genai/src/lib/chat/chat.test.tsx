@@ -742,6 +742,44 @@ test('sends through the transport given on the latest render', async () => {
   }
 });
 
+test('a reset calls the onResetChat given on the latest render', async () => {
+  const user = userEvent.setup();
+  const transport = new RecordingTransport();
+  const calls: string[] = [];
+
+  try {
+    const { rerender } = render(
+      <AgentProvider
+        chatId="chat-reset"
+        transport={transport}
+        onResetChat={() => {
+          calls.push('first');
+        }}
+      >
+        <NewChatButton />
+      </AgentProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    rerender(
+      <AgentProvider
+        chatId="chat-reset"
+        transport={transport}
+        onResetChat={() => {
+          calls.push('latest');
+        }}
+      >
+        <NewChatButton />
+      </AgentProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+
+    expect(calls).toEqual(['first', 'latest']);
+  } finally {
+    clearPrefill();
+    cleanup();
+  }
+});
+
 function MessagesProbe() {
   const { messages } = useAgentMessages();
   return (

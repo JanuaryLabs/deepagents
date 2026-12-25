@@ -5,7 +5,7 @@ import { Msw } from '@zukhruf/testing/msw';
 import { ClockProvider } from '@zukhruf/ui';
 import type { ChatStatus, ChatTransport, UIMessage } from 'ai';
 import { HttpResponse, http } from 'msw';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -383,7 +383,9 @@ describe('the running status at the chat and message grain (#6453)', () => {
       const seen: Record<string, unknown> = {};
       function Probe() {
         const item = useMessageItem();
-        seen[item.message.id] = item;
+        useEffect(() => {
+          seen[item.message.id] = item;
+        }, [item]);
         return null;
       }
       render(
@@ -573,7 +575,10 @@ describe('the running status at the chat and message grain (#6453)', () => {
     let latest: unknown;
     function Chat() {
       const { submit } = useAgent();
-      latest = useAgentStatus();
+      const status = useAgentStatus();
+      useEffect(() => {
+        latest = status;
+      }, [status]);
       return (
         <button
           type="button"

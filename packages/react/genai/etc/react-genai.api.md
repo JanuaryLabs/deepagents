@@ -183,6 +183,7 @@ export class ChatManager {
     //
     // (undocumented)
     bind(chat: BoundChat): void;
+    bindResetChat(onResetChat: (chatId: string) => void): void;
     // (undocumented)
     clearChat(): void;
     // (undocumented)
@@ -200,8 +201,6 @@ export class ChatManager {
     getTriggeringUserMessage(toolCallId: string): UIMessage | null;
     get hasSubmitted(): boolean;
     initialize(chatId: string): () => void;
-    // (undocumented)
-    onResetChat: (chatId: string) => void;
     // (undocumented)
     removeQueuedMessage(id: string): void;
     // (undocumented)
