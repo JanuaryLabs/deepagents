@@ -353,6 +353,62 @@ in the child's environment. Inheriting that worker marker makes Node treat the
 new runner as recursive and skip its files. Assert that child tests actually
 ran, as well as checking their exit code.
 
+### pg-boss on PGlite
+
+In `packages/agent`, a test that needs pg-boss without a server takes its
+database from `PglitePgBoss`
+(`packages/agent/src/testing/pg-boss-pglite.fixture.ts`), one per test file:
+
+```ts
+const pgBoss = new PglitePgBoss();
+
+test('delivers a turn', async () => {
+  await using database = await pgBoss.database();
+  const boss = await database.boss();
+  const queue = await database.turnQueue(boss);
+});
+```
+
+Each `database()` is a PGlite of its own, loaded from one dump of a migrated
+database that the file makes once, so tests that run at the same time share no
+row, clock or session. Disposal stops the bosses, then closes the PGlite. It
+rejects when a boss reported an error on its `error` event; a test that provokes
+one takes it with `database.errors.splice(0)`.
+
+A second `boss()` on the same database is a second host, or the first after its
+restart:
+
+```ts
+await first.stop({ graceful: false });
+const second = await database.boss({ schedule: false });
+```
+
+`clocked(startsAt)` gives a database whose bosses, and their SQL, read one
+pg-boss `TestClock` that only the test moves. A spy tells when a job has settled:
+
+```ts
+await using database = await pgBoss.clocked(Date.UTC(2026, 0, 1));
+const boss = await database.boss({ schedule: false });
+const spy = boss.getSpy('wakes');
+// Send a job to 'wakes' that starts at `runAt`, and work the queue.
+await database.passTo(runAt);
+await untilAborted(spy.waitForJobWithId(id, 'completed'), t.signal);
+```
+
+`passTo(at)` jumps to `at`, where each idle worker polls once and takes one
+batch, one job by default; `database.clock.tick(interval)` takes the next. A
+worker polls at `at` only when its polling interval has passed since its last
+poll, so a jump to just before the due time and then to the due time does not
+deliver. Jump once, or step on with `database.clock.tick(interval)`.
+
+- A worker's error is not `instanceof Error`, so assert its `message`.
+- Never assert an exact count of polls or errors without a long
+  `pollingIntervalSeconds`: a round slower than the interval in real time is
+  followed by another at once, also while the clock stands still.
+- Release a held transaction before the database's disposal, or the disposal
+  waits for it.
+- While no boss runs on a clocked database, `pgboss.job_now()` reads real time.
+
 ### Local and remote Docker tests
 
 The context, text2sql, and agent Nx test targets default to the
