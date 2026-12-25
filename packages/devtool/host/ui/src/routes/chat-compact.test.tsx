@@ -109,22 +109,28 @@ it('renders the Devtool transcript through the compact trajectory', async () => 
   }
 });
 
-const started = {
+const historicalStarted = {
   id: 'compact-1',
   status: 'started',
-  tokenScope: 'request',
   triggerIndex: 1,
   tokensBefore: 2_000,
   targetTokens: 4_000,
   messageCount: 41,
 } satisfies CompactionEvent;
-const completed = {
+const started = {
+  ...historicalStarted,
+  tokenScope: 'request',
+} satisfies CompactionEvent;
+const historicalCompleted = {
   id: 'compact-1',
   status: 'completed',
-  tokenScope: 'request',
   tokens: { before: 2_000, after: 900 },
   replacedRange: { start: 0, end: 37 },
   usage: undefined,
+} satisfies CompactionEvent;
+const completed = {
+  ...historicalCompleted,
+  tokenScope: 'request',
 } satisfies CompactionEvent;
 const eventPart = (data: CompactionEvent) => ({
   type: 'data-compaction' as const,
@@ -270,8 +276,6 @@ it('shows failed, interrupted, and restored compactions from the saved transcrip
 });
 
 it('keeps historical message counts distinct from new input estimates', async () => {
-  const { tokenScope: _startedScope, ...historicalStarted } = started;
-  const { tokenScope: _completedScope, ...historicalCompleted } = completed;
   try {
     renderConversation(
       [

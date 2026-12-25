@@ -105,7 +105,22 @@ export class FileTraceAdapter implements AgentTraceReader {
       .sort((left, right) =>
         (right.startedAt ?? '').localeCompare(left.startedAt ?? ''),
       )
-      .map(({ spans: _spans, ...summary }) => summary);
+      .map((trace) => ({
+        id: trace.id,
+        chatId: trace.chatId,
+        userId: trace.userId,
+        streamId: trace.streamId,
+        agentName: trace.agentName,
+        agentPath: trace.agentPath,
+        workflowName: trace.workflowName,
+        startedAt: trace.startedAt,
+        endedAt: trace.endedAt,
+        status: trace.status,
+        stepCount: trace.stepCount,
+        finishReason: trace.finishReason,
+        usage: trace.usage,
+        recording: trace.recording,
+      }));
   }
 
   async get(
