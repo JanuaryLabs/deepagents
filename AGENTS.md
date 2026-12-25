@@ -47,7 +47,7 @@ npx nx run <project>:test -- test/file.test.ts '--test-name-pattern=two words'
 - **Do not run a project's tests with a bare `node --test`.** The target builds the project and
   its dependencies first, and the shell guard of the `coding` plugin refuses the bare form
   (`apps/coding/hooks/shell-guard/shell-traps.ts` in the agent-plugin repo). Database classes
-  share servers without runner setup; servers persist until explicit cleanup. See
+  share servers without runner setup; a shared server ends with its last user. See
   [TEST_PRIMITIVES.md](./TEST_PRIMITIVES.md).
 - **Tests use devbox's local Docker engine.** `DOCKER_HOST` points at devbox's own socket, and `@zukhruf/docker` ignores `DOCKER_CONTEXT` while `DOCKER_HOST` is set (zukhruf `packages/docker/src/context-store.ts`), so no command needs a context pin, and a context set elsewhere, such as `limerence-dokploy` (Meddit's production host), cannot move the tests there.
 - `nx run <project>:typecheck` runs only `tsc --build`: no ESLint and no Prettier. Before committing, run

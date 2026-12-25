@@ -266,15 +266,12 @@ already supply the dataset and location. Bound `cleanup()` and asynchronous
 disposal delete the dataset and its contents once, including tables and views.
 Acquisition and cleanup errors reject; callers own credentials, project/location
 selection, fixtures, adapter wiring, and any skip policy. No Docker is involved.
-The primitive's live integration tests require both
-`TEXT2SQL_BIGQUERY_PROJECT_ID` and `TEXT2SQL_BIGQUERY_LOCATION`; the SDK resolves
-credentials through its normal authentication configuration.
 
 ### Database servers
 
 The `@zukhruf/nx/test` plugin infers `test` targets from `*.test.*` files outside
 Vitest projects. It supplies the command, reporters, and a 300-second per-test
-timeout. Compaction and devtool-history override the timeout to 10 seconds.
+timeout. Compaction, devtool-history and trajectory override the timeout to 10 seconds.
 `nx.json` adds module mocks and the build dependency. JUnit reports are written
 to each project's `test-results.xml`.
 
@@ -293,52 +290,33 @@ it('stores a record', async () => {
 });
 ```
 
-`Postgres`, `Mysql`, and `SqlServer` use instance methods only. Constructors store
-configuration without starting anything. Each `database()` call finds or creates
-a shared server and returns a fresh database. `await using` drops that database
-on normal scope exit and on failure. Concurrent calls on the same instance are
-independent. These classes work with Nx, plain `node --test`, or another runner;
-no setup file or database project tags are required.
+Constructors store configuration without starting anything. Each `database()`
+call finds or creates a shared server and returns a fresh database. `await using`
+drops that database on normal scope exit and on failure. Concurrent calls on the
+same instance are independent. These classes work with Nx, plain `node --test`, or
+another runner; no setup file or database project tags are required.
 
-Docker reserves a deterministic name derived from the image and configuration.
-Concurrent processes attach to the same container and wait for readiness;
-Docker labels alone do not enforce uniqueness. Servers are shared on the same
-Docker daemon across files, projects, process restarts, and test runs. Different
-images, passwords, or labels select separate servers. Supply a unique label when
-a verification suite must own a separate server. The constructor's `database`
-option is used by `start()`; `database()` always creates a unique name.
+A shared server is chosen by its request: the image and the configuration.
+Processes that ask for the same request at the same time attach to the same
+container and wait for readiness, across files, projects, and test runs on the
+same Docker engine. Different images, passwords, or labels select separate
+servers. Supply a unique label when a verification suite must own a separate
+server. The constructor's `database` option is used by `start()`; `database()`
+always creates a unique name.
 
-A shared server has the label `dev.zukhruf.testing.server`, which holds the
-fingerprint of its request. At the end of a run that used Docker, the run's
-reaper removes each shared server older than its time to live (TTL) of 1 day,
-unless a test process still holds a lease on it (zukhruf testing ADR 0019). The
-reaper also drops the databases of a killed test process in that run. A readiness
-failure leaves the shared server available for diagnosis; one caller must not
-stop a server another caller may be using.
-
-List the shared containers and, after their tests finish, stop the selected IDs:
-
-```sh
-docker ps -a --filter label=dev.zukhruf.testing.server
-docker stop <container-id> [<container-id> ...]
-```
-
-Servers from `@zukhruf/testing` before ADR 0019 carry the label
-`dev.zukhruf.testing.shared=1` instead. The current version does not see them;
-stop them once with the same commands and that filter.
-
-These containers use Docker's `--rm` option, so stopping also removes them.
-Do not clean up a server while other tests are using it. The next acquisition
-creates a replacement. Image tags are part of the configuration; explicitly
-clean up to pick up a newer image behind the same tag.
+A test process uses a shared server until it exits, and the server ends with its
+last user, also after a SIGKILL, so a run that overlaps with no other starts its
+servers cold (zukhruf `packages/testing/docs/adr/0060`). A readiness timeout
+leaves the server running until its last user exits.
 
 Use `npx nx run <project>:test -- path/to/file.test.ts` for a focused test.
 `await using server = await postgres.start()` creates a dedicated container;
-disposing that handle stops its container. For other services, use a `Docker`
-instance's `serve(options)` (a dedicated server) or `reuse(options)` (a shared
-one); both return a `ServiceContainer` with `host`, `port`, bound `exec()` and
-`cleanup()`. `start(options)` starts a container without a published port.
-Explicit disposal of a reused container stops it for every caller. Engine
+disposing that handle removes its container. For other services, use a
+`DockerTestbed` from `@zukhruf/testing/docker`. Its `serve(body, options)` gives
+a `DedicatedServer`, which `cleanup()` or disposal removes; its
+`reuse(body, options)` gives a `SharedServer`, which has neither. Both have
+`host`, `port` and `container`, whose `exec({ Cmd })` runs a command.
+`start(body)` starts a container without a published port. Engine
 `database()` handles only drop their isolated database. MySQL handles provide
 `query()`. Context's SQL Server tests wait until the store's full-text index has indexed
 every written row with `waitForFtsReady(queryable, t.signal)` from
@@ -352,15 +330,16 @@ and functions without sharing them with another suite. Select the image explicit
 import { ClickHouse } from '@zukhruf/testing/clickhouse';
 
 const clickhouse = new ClickHouse({
-  docker,
+  environment: process.env,
   image: 'clickhouse/clickhouse-server:25.8.28.1',
 });
 await using server = await clickhouse.start();
-await server.exec(['clickhouse-client', '--query', 'SELECT 1']);
+await server.container.exec({
+  Cmd: ['clickhouse-client', '--query', 'SELECT 1'],
+});
 ```
 
-`start()` waits for a successful query and returns the existing `Container` handle
-with `host`, `port`, `exec()` and disposal. It retains the 2 GiB memory limit.
+`start()` waits for a successful query and returns a `DedicatedServer`.
 Database schemas, users, grants and read-only settings belong to each test suite.
 
 When a harness returns a resource to its caller, use native
@@ -379,32 +358,28 @@ ran, as well as checking their exit code.
 The context, text2sql, and agent Nx test targets default to the
 `limerence-dokploy` Docker context (Hetzner). Each project's `.env.test` sets
 this value when `DOCKER_CONTEXT` is unset or empty; a nonempty environment value
-takes precedence. For a run that uses `DOCKER_HOST`, also set
-`DOCKER_CONTEXT=default`, as CI does. `@zukhruf/testing` gives `DOCKER_HOST`
-precedence over the context, as the Docker CLI does. These defaults apply only to the test
+takes precedence. `@zukhruf/testing` gives `DOCKER_HOST` precedence over the
+context, as the Docker CLI does, so a run with `DOCKER_HOST` set, as on devbox
+and in CI, uses that engine. These defaults apply only to the test
 targets and leave the Docker CLI's globally selected context unchanged.
 
 ```sh
 npx nx run @deepagents/context:test
-# Use the engine of DOCKER_HOST (devbox's local engine), as CI does:
-DOCKER_CONTEXT=default npx nx run @deepagents/context:test
 # Docker test projects run beside each other and beside other tasks:
 npx nx run-many -t test --projects=@deepagents/context,@deepagents/text2sql,@deepagents/agent
 ```
 
 Docker test projects get the same `@zukhruf/nx/test` command as every other
 project: no tag, no global setup and no `--test-force-exit`. Each test process
-of `@zukhruf/testing` exits by itself, and its run's reaper removes what an
-exited or killed run left on the engine. A test file whose process a leaked
+of `@zukhruf/testing` exits by itself. A test file whose process a leaked
 handle keeps alive fails 10 s after its last test and names its open handles.
 
-These targets disable Nx test caching. Nx runs them beside other tasks, locally
-and in CI (zukhruf #6729). Within a project, the `@zukhruf/nx` test runner starts
-`os.availableParallelism() - 1` test files at once and runs the tests of each
-file at the same time, on a local engine and on an SSH engine, until a limit
-shared by every run of the machine replaces that default (zukhruf #6828). On
-`limerence-dokploy` on 2026-10-30, the context tests passed in parallel (1568 of
-1568, 1 skipped) in 19.6 minutes, with no SSH error and at most 34 SSH processes. With `--test-concurrency=1`, the same tests took more than 73 minutes.
+Nx runs these targets beside other tasks, locally and in CI. Nx caches a green
+run of a test target; to repeat it, give `-- --test-random-seed=<n>` with another
+number. Each test file waits for a permit before its tests load, so at most
+`os.availableParallelism()` test files run at once across every run of this user
+with the same temporary folder (zukhruf `packages/nx/docs/adr/0030`). The tests
+of a file run at the same time.
 
 Files or globs after `--` replace the test selection, so include every one you
 want to run. A Node flag alone keeps the selection:
@@ -422,35 +397,33 @@ form, the check of the output, and the three projects that need `--args`.
 A single case can still start multiple containers, and separate Nx invocations can
 overlap.
 
-`Docker`, `Postgres`, `Mysql`, and `SqlServer` support local Unix sockets and SSH
+`DockerTestbed`, `Postgres`, `Mysql`, and `SqlServer` support local Unix sockets and SSH
 endpoints. A local engine publishes test ports on 127.0.0.1. On an SSH engine,
 a test reaches a published port directly at the engine host's address (OpenSSH's
-`HostName`, resolved on this machine), not through an SSH channel (zukhruf
-testing ADR 0049). Use `handle.host`, `handle.port`, or
-`handle.connectionString`; do not construct `localhost` URLs from a port
-returned by `docker port`. SSH uses the normal SSH configuration, agent, jump
-hosts, and host-key checks.
+`HostName`, resolved on this machine) (zukhruf `packages/testing/docs/adr/0049`).
+Use `handle.host`, `handle.port`, or `handle.connectionString`; do not construct
+`localhost` URLs from a port returned by `docker port`. SSH uses the normal SSH
+configuration, agent, jump hosts, and host-key checks.
 
-`await using fixture = await docker.directory()` creates a fixture on the
+`await using fixture = await testbed.directory()` creates a fixture on the
 Docker host. Pass `fixture.path` to a bind mount, then use `mkdir`, `writeFile`,
-`readFile`, `chmod`, and `symlink` on the fixture. Build contexts, Dockerfiles,
-and seccomp files read by the Docker CLI remain local. SQL Server image choices
-and architecture-specific tests use `docker.info().architecture`.
+`readFile`, `chmod`, and `symlink` on the fixture. `SqlServer` runs one amd64
+image on every engine; `SqlServer.emulation({ environment })` gives the `skip`
+reason for a claim that holds only where amd64 is native.
 
-Container helpers default to one CPU and 1 GiB RAM, SQL Server to 3 GiB, and
-ClickHouse tests to 2 GiB. Database containers use private IPC. When testing
-another container API, give it `await testbed.defaults()`: its `Labels` are the
-current run's labels, so the run's reaper finds what that API created. Spread
-these defaults before explicit options. Sandbox tests import their public APIs
-directly.
+The testbed sets no memory or CPU limit on a container (zukhruf
+`packages/testing/docs/adr/0047`). When testing another container API, give it
+`await testbed.defaults()`: its `Labels` are those of this process's
+`DockerOwner`, so what that API created with them goes when the process ends.
+Spread these defaults before explicit options. Sandbox tests import their public
+APIs directly.
 
 Normal disposal removes owned containers with their anonymous volumes. A killed
-test process does not dispose its handles. Each test process is a run of its
-own and holds the run's reaper container on the engine; after the process ends,
-the reaper removes the run's labeled containers and volumes, drops the databases
-the run recorded on shared servers, and removes the run's host directories
-(zukhruf testing ADR 0048). Managed Docker sandbox volumes inherit the sandbox
-labels. Images and build caches remain.
+test process does not dispose its handles. Each test process has a `DockerOwner`
+on the engine; after the process ends, the owner's reaper removes the containers,
+volumes, networks and images with its labels, the databases the process created
+on shared servers, and its host directories (ADR 0060). Managed Docker sandbox
+volumes inherit the sandbox labels. Pulled images and build caches remain.
 
 GitHub CI explicitly uses the runner's Unix socket. It requires no personal
 server or Hetzner secrets.

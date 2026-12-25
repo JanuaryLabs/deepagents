@@ -687,7 +687,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     const schema = testSchema();
     const pool = container.pool({
       max: 1,
-      // Above one connect through an SSH forward to a remote engine.
+      // Above one direct connect to the host of a remote engine.
       connectionTimeoutMillis: 2_000,
     });
     await PostgresStreamStore.open(await withNotifyTables({ pool, schema }));
