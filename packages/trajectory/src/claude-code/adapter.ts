@@ -299,6 +299,8 @@ interface AssistantMessage {
  * step: text and thinking accumulate, each `tool_use` becomes a tool call,
  * and the latest usage becomes the metrics, summed as meticulous's
  * `usageToMetrics` does (ATIF's `prompt_tokens` counts every input token).
+ * The step has the time of its first entry; a tool call keeps its own entry's
+ * in `extra.claude_code.timestamp`, since ATIF gives a call no time.
  */
 function agentStep(
   entry: Entry,
@@ -323,6 +325,7 @@ function agentStep(
     messages.set(id, known);
   }
   const { step, claudeCode } = known;
+  const timestamp = stringOr(entry.timestamp);
   const model = stringOr(message.model);
   if (model !== undefined && model !== '' && model !== SYNTHETIC_MODEL)
     step.model_name = model;
@@ -351,6 +354,9 @@ function agentStep(
         tool_call_id: stringOr(part.id) ?? '',
         function_name: stringOr(part.name) ?? '',
         arguments: record(part.input) ?? {},
+        ...(timestamp === undefined
+          ? {}
+          : { extra: { claude_code: { timestamp } } }),
       });
     }
   }

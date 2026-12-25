@@ -68,6 +68,14 @@ export interface AudioSource {
     path: string;
 }
 
+// Warning: (ae-forgotten-export) The symbol "ToolDenialBase" needs to be exported by the entry point index.d.ts
+//
+// @public
+export interface CancelledToolCall extends ToolDenialBase {
+    // (undocumented)
+    readonly kind: 'cancelled';
+}
+
 // @public
 export class ClaudeCodeAdapter implements Adapter<ClaudeCodeSession | ClaudeCodeSubagent> {
     // (undocumented)
@@ -95,19 +103,24 @@ export interface ClaudeCodeAnswer extends Located_2 {
 export function claudeCodeAnswers(trajectory: Trajectory): ClaudeCodeAnswer[];
 
 // @public
+export interface ClaudeCodeAutoModeDenial extends RefusedToolCall {
+    // (undocumented)
+    readonly by: 'auto-mode';
+    readonly classifier: 'blocked' | 'unavailable';
+    readonly decision?: ClaudeCodePermissionDecision;
+}
+
+// @public
 export interface ClaudeCodeChain {
     readonly missing: readonly string[];
     readonly segments: readonly ClaudeCodeSegment[];
 }
 
-// Warning: (ae-forgotten-export) The symbol "ToolDenialBase" needs to be exported by the entry point index.d.ts
-//
 // @public
-export interface ClaudeCodeHookDenial extends ToolDenialBase {
-    readonly event: string;
+export interface ClaudeCodeHookDenial extends RefusedToolCall {
     // (undocumented)
-    readonly kind: 'hook';
-    readonly reason: string;
+    readonly by: 'hook';
+    readonly event: string;
 }
 
 // @public
@@ -226,13 +239,10 @@ export interface ClaudeCodePermissionDecision {
 }
 
 // @public
-export interface ClaudeCodePermissionDenial extends ToolDenialBase {
-    readonly decision?: ClaudeCodePermissionDecision;
+export interface ClaudeCodePermissionDenial extends RefusedToolCall {
     // (undocumented)
-    readonly denialKind: ClaudeCodeToolDenialKind;
-    // (undocumented)
-    readonly kind: 'permission';
-    readonly message: string;
+    readonly by: 'permission';
+    readonly decision: ClaudeCodePermissionDecision;
 }
 
 // @public
@@ -317,13 +327,23 @@ export class ClaudeCodeSubagent {
 }
 
 // @public
-export type ClaudeCodeToolDenial = ClaudeCodeHookDenial | ClaudeCodePermissionDenial;
-
-// @public
-export type ClaudeCodeToolDenialKind = 'permission-rule' | 'user-rejected' | 'automode-blocked' | 'automode-unavailable' | 'cancelled' | 'interrupted' | (string & {});
+export type ClaudeCodeToolDenial = ClaudeCodeHookDenial | ClaudeCodeAutoModeDenial | ClaudeCodePermissionDenial | ClaudeCodeUserDenial | ClaudeCodeUnrecordedDenial | InterruptedToolCall | CancelledToolCall | UnrecognizedToolDenial;
 
 // @public
 export function claudeCodeToolDenials(trajectory: Trajectory): ClaudeCodeToolDenial[];
+
+// @public
+export interface ClaudeCodeUnrecordedDenial extends RefusedToolCall {
+    // (undocumented)
+    readonly by: 'unrecorded';
+}
+
+// @public
+export interface ClaudeCodeUserDenial extends RefusedToolCall {
+    // (undocumented)
+    readonly by: 'user';
+    readonly decision?: ClaudeCodePermissionDecision;
+}
 
 // @public
 export class CodexAdapter implements Adapter<CodexThread> {
@@ -584,6 +604,12 @@ export interface ImageSource {
 export type Interrupt = Located;
 
 // @public
+export interface InterruptedToolCall extends ToolDenialBase {
+    // (undocumented)
+    readonly kind: 'interrupted';
+}
+
+// @public
 export interface Listing<Session> {
     readonly changed: Date;
     readonly id: string;
@@ -688,6 +714,13 @@ export interface ReadResult {
     trajectory: Trajectory;
 }
 
+// @public
+export interface RefusedToolCall extends ToolDenialBase {
+    readonly by: 'hook' | 'permission' | 'auto-mode' | 'user' | 'unrecorded';
+    // (undocumented)
+    readonly kind: 'refused';
+}
+
 // Warning: (ae-forgotten-export) The symbol "ToolCallBase" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -767,15 +800,7 @@ export interface ToolCall {
 export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall;
 
 // @public
-export interface ToolDenial extends Located {
-    // (undocumented)
-    readonly by: 'hook' | 'permission';
-    readonly reason: string;
-    // (undocumented)
-    readonly tool: string;
-    // (undocumented)
-    readonly toolCallId: string;
-}
+export type ToolDenial = RefusedToolCall | InterruptedToolCall | CancelledToolCall | UnrecognizedToolDenial;
 
 // @public (undocumented)
 export interface Trajectory {
@@ -796,6 +821,13 @@ export interface Trajectory {
     // (undocumented)
     subagent_trajectories?: Trajectory[] | null;
     trajectory_id?: string | null;
+}
+
+// @public
+export interface UnrecognizedToolDenial extends ToolDenialBase {
+    // (undocumented)
+    readonly kind: 'unrecognized';
+    readonly recorded: string;
 }
 
 // @public

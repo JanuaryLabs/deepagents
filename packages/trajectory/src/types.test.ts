@@ -8,8 +8,10 @@ import {
   ATIF_SCHEMA_VERSION,
   type Adapter,
   ClaudeCodeAdapter,
+  type ClaudeCodePermissionDecision,
   ClaudeCodeSession,
   ClaudeCodeStore,
+  type ClaudeCodeToolDenial,
   CodexStore,
   CodexThread,
   type Facts,
@@ -17,6 +19,7 @@ import {
   type Step,
   type SystemStep,
   type ToolCallFact,
+  type ToolDenial,
   type Trajectory,
   type UserStep,
 } from '@deepagents/trajectory';
@@ -165,4 +168,69 @@ export function claimsTheTypeCheckerProves(user: UserStep, system: SystemStep) {
   // @ts-expect-error a returned call carries its result text and error flag
   const returned: ToolCallFact = { kind: 'returned', ...located };
   return [user, system, unreturned, returned];
+}
+
+/**
+ * Never called, as above: a marked line must fail to compile, and every other
+ * line must compile.
+ */
+export function claimsOnToolDenials(
+  denial: ToolDenial,
+  recorded: ClaudeCodeToolDenial,
+  decision: ClaudeCodePermissionDecision,
+) {
+  // @ts-expect-error not every denial has a refuser: nobody refused an interrupted call
+  const inEveryDenial: keyof ToolDenial = 'by';
+  const refuser: string = denial.kind === 'refused' ? denial.by : 'nobody';
+  const agentsWord: string =
+    denial.kind === 'unrecognized' ? denial.recorded : denial.kind;
+  const classifier: 'blocked' | 'unavailable' | 'none' =
+    recorded.kind === 'refused' && recorded.by === 'auto-mode'
+      ? recorded.classifier
+      : 'none';
+
+  const denied = {
+    trajectoryId: 's-1',
+    stepId: 1,
+    toolCallId: 'c-1',
+    tool: 'Bash',
+    reason: '',
+  };
+  // @ts-expect-error every denial says its kind
+  const kindless: ToolDenial = { ...denied, by: 'hook' };
+
+  const refused = { kind: 'refused', ...denied } as const;
+  // @ts-expect-error a permission refusal carries the decision that proves it
+  const unproven: ClaudeCodeToolDenial = { ...refused, by: 'permission' };
+  const unrecorded: ClaudeCodeToolDenial = { ...refused, by: 'unrecorded' };
+  const unrecordedWithDecision: ClaudeCodeToolDenial = {
+    ...refused,
+    by: 'unrecorded',
+    // @ts-expect-error a decision would name who refused
+    decision,
+  };
+  const unrecordedWithEvent: ClaudeCodeToolDenial = {
+    ...refused,
+    by: 'unrecorded',
+    // @ts-expect-error only a hook's refusal has an event
+    event: 'PreToolUse',
+  };
+  const unrecordedWithClassifier: ClaudeCodeToolDenial = {
+    ...refused,
+    by: 'unrecorded',
+    // @ts-expect-error only auto mode has a classifier
+    classifier: 'blocked',
+  };
+  return [
+    inEveryDenial,
+    refuser,
+    agentsWord,
+    classifier,
+    kindless,
+    unproven,
+    unrecorded,
+    unrecordedWithDecision,
+    unrecordedWithEvent,
+    unrecordedWithClassifier,
+  ];
 }

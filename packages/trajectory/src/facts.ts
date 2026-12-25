@@ -1,4 +1,4 @@
-import type { ObservationResult, Trajectory } from './atif.ts';
+import type { ObservationResult, ToolCall, Trajectory } from './atif.ts';
 import { resultText, walkToolCalls } from './steps.ts';
 
 /**
@@ -10,7 +10,7 @@ import { resultText, walkToolCalls } from './steps.ts';
 export interface Facts {
   /** Each time the user stopped the agent. */
   interrupts(trajectory: Trajectory): Interrupt[];
-  /** Each tool call a hook or a permission rule refused. */
+  /** Each tool call the agent's record marks denied: refused, interrupted or cancelled. */
   toolDenials(trajectory: Trajectory): ToolDenial[];
   /** Each dialog the user answered. */
   answers(trajectory: Trajectory): Answer[];
@@ -29,14 +29,50 @@ interface Located {
 /** The user stopped the agent. */
 export type Interrupt = Located;
 
-/** A tool call the agent was not allowed to run. */
-export interface ToolDenial extends Located {
+interface ToolDenialBase extends Located {
   readonly toolCallId: string;
   readonly tool: string;
-  readonly by: 'hook' | 'permission';
-  /** The text the agent read: the hook's words, or the permission message. */
+  /** The text the agent read in place of the tool's result; of a hook's, its own words. */
   readonly reason: string;
 }
+
+/** A tool call that was refused, so it did not run. */
+export interface RefusedToolCall extends ToolDenialBase {
+  readonly kind: 'refused';
+  /**
+   * Who refused it: a hook, a permission rule, mode or safety check, auto
+   * mode's classifier, or the user. `unrecorded` when the agent's record does
+   * not say; the words of `reason` are no proof.
+   */
+  readonly by: 'hook' | 'permission' | 'auto-mode' | 'user' | 'unrecorded';
+}
+
+/** A tool call that stopped before its result was recorded. Nobody refused it, and it may have run in part or in full. */
+export interface InterruptedToolCall extends ToolDenialBase {
+  readonly kind: 'interrupted';
+}
+
+/** A tool call that was dropped before it ran, because the turn paused or was stopped. Nobody judged the call itself. */
+export interface CancelledToolCall extends ToolDenialBase {
+  readonly kind: 'cancelled';
+}
+
+/** A tool call the agent marks denied with a kind this package does not know, so whether it ran is unknown. */
+export interface UnrecognizedToolDenial extends ToolDenialBase {
+  readonly kind: 'unrecognized';
+  /** The kind as the agent wrote it. */
+  readonly recorded: string;
+}
+
+/**
+ * A tool call whose result the agent's record marks denied. Only a `refused`
+ * call was not allowed to run.
+ */
+export type ToolDenial =
+  | RefusedToolCall
+  | InterruptedToolCall
+  | CancelledToolCall
+  | UnrecognizedToolDenial;
 
 /** The user's answer to one dialog the agent opened. */
 export interface Answer extends Located {
@@ -78,7 +114,11 @@ export interface PersistedOutput extends Located {
 }
 
 interface ToolCallBase extends Located {
-  /** The ISO time of the agent step that made the call; absent when the agent's record gives none. */
+  /**
+   * The ISO time the agent's record gives the call itself, which can be
+   * later than its step's: a step has the time of its first entry. Absent when
+   * the record gives the call none.
+   */
   readonly timestamp?: string;
   readonly toolCallId: string;
   readonly tool: string;
@@ -96,11 +136,7 @@ export interface ReturnedToolCall extends ToolCallBase {
   readonly result: string;
   /** The transcript marks the result failed: Claude Code's `is_error`, Codex's failed event or non-zero exit code. */
   readonly isError: boolean;
-  /**
-   * The ISO time the result came back; absent when the agent's record gives
-   * none. Calls of one step share its `timestamp`, so this orders them by
-   * when each one returned.
-   */
+  /** The ISO time the result came back; absent when the agent's record gives none. */
   readonly resultTimestamp?: string;
 }
 
@@ -112,45 +148,42 @@ export interface UnreturnedToolCall extends ToolCallBase {
 /** A tool call the agent made, with its result or without one. */
 export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall;
 
-/** What an adapter reads from where it keeps a result's facts in `extra`. */
-interface ResultReading {
-  readonly isError: boolean;
-  readonly timestamp?: string;
+/** How an adapter reads what it keeps of a call and of its result in `extra`. */
+interface ToolCallReader {
+  /** The ISO time of the call's own entry. */
+  timestamp(call: ToolCall): string | undefined;
+  isError(result: ObservationResult): boolean;
+  /** The ISO time of the result's own entry. */
+  resultTimestamp(result: ObservationResult): string | undefined;
 }
 
 /**
  * Each tool call of the trajectory and its subagents, in step order and in
- * call order within a step, joined to its result. `read` reads where the
- * agent's adapter keeps a result's error flag and time.
+ * call order within a step, joined to its result.
  */
 export function toolCallFacts(
   trajectory: Trajectory,
-  read: (result: ObservationResult) => ResultReading,
+  reader: ToolCallReader,
 ): ToolCallFact[] {
   return [...walkToolCalls(trajectory)].map(
     ({ trajectoryId, step, call, result }): ToolCallFact => {
+      const timestamp = reader.timestamp(call);
       const base = {
         trajectoryId,
         stepId: step.step_id,
-        ...(step.timestamp !== undefined &&
-        step.timestamp !== null &&
-        step.timestamp !== ''
-          ? { timestamp: step.timestamp }
-          : {}),
+        ...(timestamp === undefined ? {} : { timestamp }),
         toolCallId: call.tool_call_id,
         tool: call.function_name,
         arguments: call.arguments,
       };
       if (result === undefined) return { kind: 'unreturned', ...base };
-      const { isError, timestamp } = read(result);
+      const resultTimestamp = reader.resultTimestamp(result);
       return {
         kind: 'returned',
         ...base,
         result: resultText(result.content),
-        isError,
-        ...(timestamp !== undefined && timestamp !== ''
-          ? { resultTimestamp: timestamp }
-          : {}),
+        isError: reader.isError(result),
+        ...(resultTimestamp === undefined ? {} : { resultTimestamp }),
       };
     },
   );

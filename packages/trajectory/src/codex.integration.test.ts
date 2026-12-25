@@ -118,6 +118,76 @@ test('a Codex thread reads as ATIF-v1.8: the typed prompt is a user step, inject
   );
 });
 
+test('each tool call of a Codex step carries the time of its own line beside its namespace, and the step the time of its first', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const line = (
+    timestamp: string | undefined,
+    payload: Record<string, unknown>,
+  ) => ({ timestamp, type: 'response_item', payload });
+  const lines = [
+    ...conversation(PARENT),
+    line('2026-11-20T10:02:00.120Z', {
+      type: 'reasoning',
+      id: 'rs-1',
+      summary: [{ type: 'summary_text', text: 'Read both files.' }],
+    }),
+    line('2026-11-20T10:02:03.410Z', {
+      type: 'function_call',
+      id: 'fc-1',
+      call_id: 'call-1',
+      name: 'exec_command',
+      arguments: JSON.stringify({ cmd: 'cat a.ts' }),
+    }),
+    line('2026-11-20T10:02:05.870Z', {
+      type: 'function_call',
+      id: 'fc-2',
+      call_id: 'call-2',
+      name: 'read_page',
+      namespace: 'browser',
+      arguments: JSON.stringify({ tab: 1 }),
+    }),
+    // JSON drops an undefined key: this line has no timestamp.
+    line(undefined, {
+      type: 'function_call',
+      id: 'fc-3',
+      call_id: 'call-3',
+      name: 'exec_command',
+      arguments: JSON.stringify({ cmd: 'cat b.ts' }),
+    }),
+  ];
+  await rollout(dir.path, 'sessions', PARENT, lines, { zst: false });
+  const thread = (await threads(dir.path)).at(0);
+  assert.ok(thread);
+
+  const { trajectory } = await new CodexAdapter().read(thread);
+
+  const step = trajectory.steps.at(-1);
+  assert.strictEqual(step?.source, 'agent');
+  assert.equal(step.timestamp, '2026-11-20T10:02:00.120Z');
+  assert.deepEqual(step.tool_calls, [
+    {
+      tool_call_id: 'call-1',
+      function_name: 'exec_command',
+      arguments: { cmd: 'cat a.ts' },
+      extra: { codex: { timestamp: '2026-11-20T10:02:03.410Z' } },
+    },
+    {
+      tool_call_id: 'call-2',
+      function_name: 'read_page',
+      arguments: { tab: 1 },
+      extra: {
+        namespace: 'browser',
+        codex: { timestamp: '2026-11-20T10:02:05.870Z' },
+      },
+    },
+    {
+      tool_call_id: 'call-3',
+      function_name: 'exec_command',
+      arguments: { cmd: 'cat b.ts' },
+    },
+  ]);
+});
+
 test('a rollout that names a parent thread groups under it and embeds as a linked subagent', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   await rollout(

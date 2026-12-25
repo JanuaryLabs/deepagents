@@ -23,11 +23,21 @@ export const codexFacts: Facts = {
       text,
     })),
   toolCalls: (trajectory) =>
-    toolCallFacts(trajectory, (result) => {
-      const timestamp = result.extra?.timestamp;
-      return {
-        isError: result.extra?.is_error === true,
-        ...(typeof timestamp === 'string' ? { timestamp } : {}),
-      };
+    toolCallFacts(trajectory, {
+      timestamp: ({ extra }) => stringOr(record(extra?.codex)?.timestamp),
+      isError: ({ extra }) => extra?.is_error === true,
+      resultTimestamp: ({ extra }) => stringOr(extra?.timestamp),
     }),
 };
+
+function stringOr(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

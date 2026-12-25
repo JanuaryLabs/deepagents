@@ -1,4 +1,10 @@
 import type { ObservationResult, Step, Trajectory } from '../atif.ts';
+import type {
+  CancelledToolCall,
+  InterruptedToolCall,
+  RefusedToolCall,
+  UnrecognizedToolDenial,
+} from '../facts.ts';
 import { resultText, walkSteps, walkToolCalls } from '../steps.ts';
 
 /** Where a fact is: the trajectory that holds its step (a subagent's own id for a subagent), and the step. */
@@ -11,19 +17,6 @@ interface Located {
 export interface ClaudeCodeInterrupt extends Located {
   readonly during: 'response' | 'tool_use';
 }
-
-/**
- * Claude Code's `toolDenialKind` (CLI 2.1.335). The CLI adds kinds over time,
- * so any other string can appear.
- */
-export type ClaudeCodeToolDenialKind =
-  | 'permission-rule'
-  | 'user-rejected'
-  | 'automode-blocked'
-  | 'automode-unavailable'
-  | 'cancelled'
-  | 'interrupted'
-  | (string & {});
 
 /** Claude Code's `permissionDecision` on a refused call, as it writes it. */
 export interface ClaudeCodePermissionDecision {
@@ -40,33 +33,58 @@ export interface ClaudeCodePermissionDecision {
   readonly classifierCategory?: string;
 }
 
-interface ToolDenialBase extends Located {
-  readonly toolCallId: string;
-  readonly tool: string;
-}
-
-/** A hook refused the call: its `permissionDecision` has `reasonType: 'hook'`. */
-export interface ClaudeCodeHookDenial extends ToolDenialBase {
-  readonly kind: 'hook';
-  /** The hook event that refused, from `reasonCode` `hook:<event>`: `PreToolUse`, … */
+/** A hook refused the call. */
+export interface ClaudeCodeHookDenial extends RefusedToolCall {
+  readonly by: 'hook';
+  /** The hook event that refused: `PreToolUse`, … */
   readonly event: string;
-  /** The hook's own words: the result text after `<event>:<tool> hook error: `. */
-  readonly reason: string;
 }
 
-/** Claude Code refused the call for a cause other than a hook: a mode, a settings rule, the auto mode classifier or the user. */
-export interface ClaudeCodePermissionDenial extends ToolDenialBase {
-  readonly kind: 'permission';
-  readonly denialKind: ClaudeCodeToolDenialKind;
-  /** Absent when Claude Code wrote none, as for most `user-rejected` calls. */
+/** Auto mode refused the call. */
+export interface ClaudeCodeAutoModeDenial extends RefusedToolCall {
+  readonly by: 'auto-mode';
+  /** `blocked`: the classifier judged the call and said no. `unavailable`: it gave no verdict. */
+  readonly classifier: 'blocked' | 'unavailable';
+  /** Absent when Claude Code wrote none. */
   readonly decision?: ClaudeCodePermissionDecision;
-  /** The result text the agent read. */
-  readonly message: string;
 }
 
-/** A tool call Claude Code refused: a result that carries a `toolDenialKind`. */
+/** A permission rule, mode or safety check refused the call. */
+export interface ClaudeCodePermissionDenial extends RefusedToolCall {
+  readonly by: 'permission';
+  /** What proves that the permission system refused; without it the refuser is `unrecorded`. */
+  readonly decision: ClaudeCodePermissionDecision;
+}
+
+/** The user refused the call at the prompt. */
+export interface ClaudeCodeUserDenial extends RefusedToolCall {
+  readonly by: 'user';
+  /** Absent when Claude Code wrote none, as for most calls the user refused. */
+  readonly decision?: ClaudeCodePermissionDecision;
+}
+
+/**
+ * The call was refused, and Claude Code did not record who refused it: the
+ * result has neither a `permissionDecision` nor a hook's opening. The text can
+ * read like a hook's or like the permission system's, which proves neither.
+ */
+export interface ClaudeCodeUnrecordedDenial extends RefusedToolCall {
+  readonly by: 'unrecorded';
+}
+
+/**
+ * A tool call whose result carries a `toolDenialKind`: the common `ToolDenial`,
+ * and on a refusal what Claude Code records of it.
+ */
 export type ClaudeCodeToolDenial =
-  ClaudeCodeHookDenial | ClaudeCodePermissionDenial;
+  | ClaudeCodeHookDenial
+  | ClaudeCodeAutoModeDenial
+  | ClaudeCodePermissionDenial
+  | ClaudeCodeUserDenial
+  | ClaudeCodeUnrecordedDenial
+  | InterruptedToolCall
+  | CancelledToolCall
+  | UnrecognizedToolDenial;
 
 /** The user's answer to one AskUserQuestion dialog. */
 export interface ClaudeCodeAnswer extends Located {
@@ -195,48 +213,80 @@ export function claudeCodeInterrupts(
 }
 
 /**
- * Each tool call Claude Code refused, in the trajectory and its subagents, in
- * step order, read from the `toolDenialKind` and `permissionDecision` the
- * adapter keeps in a result's `extra.claude_code`.
+ * Each tool call Claude Code marks denied, in the trajectory and its
+ * subagents, in step order, read from the `toolDenialKind` and
+ * `permissionDecision` the adapter keeps in a result's `extra.claude_code`.
  */
 export function claudeCodeToolDenials(
   trajectory: Trajectory,
 ): ClaudeCodeToolDenial[] {
   return [...callResults(trajectory)].flatMap(
     (call): ClaudeCodeToolDenial[] => {
-      const denialKind = call.claudeCode?.tool_denial_kind;
-      if (typeof denialKind !== 'string') return [];
-      const text = resultText(call.result.content);
-      const decision = rejection(record(call.claudeCode?.permission_decision));
-      const located = {
+      const recorded = call.claudeCode?.tool_denial_kind;
+      if (typeof recorded !== 'string') return [];
+      const denied = {
         trajectoryId: call.trajectoryId,
         stepId: call.stepId,
         toolCallId: call.toolCallId,
         tool: call.tool,
+        reason: resultText(call.result.content),
       };
-      if (decision?.reasonType === 'hook') {
-        const event = decision.reasonCode?.replace(/^hook:/, '') ?? '';
-        const prefix = `${event}:${call.tool} hook error: `;
-        return [
-          {
-            kind: 'hook',
-            ...located,
-            event,
-            reason: text.startsWith(prefix) ? text.slice(prefix.length) : text,
-          },
-        ];
+      const decision = rejection(record(call.claudeCode?.permission_decision));
+      const decided = decision ? { decision } : {};
+      switch (recorded) {
+        case 'permission-rule': {
+          const hook = hookRefusal(denied.reason, decision);
+          if (hook) {
+            return [{ kind: 'refused', by: 'hook', ...denied, ...hook }];
+          }
+          return decision
+            ? [{ kind: 'refused', by: 'permission', ...denied, decision }]
+            : [{ kind: 'refused', by: 'unrecorded', ...denied }];
+        }
+        case 'automode-blocked':
+        case 'automode-unavailable':
+          return [
+            {
+              kind: 'refused',
+              by: 'auto-mode',
+              ...denied,
+              classifier:
+                recorded === 'automode-blocked' ? 'blocked' : 'unavailable',
+              ...decided,
+            },
+          ];
+        case 'user-rejected':
+          return [{ kind: 'refused', by: 'user', ...denied, ...decided }];
+        case 'interrupted':
+        case 'cancelled':
+          return [{ kind: recorded, ...denied }];
+        default:
+          return [{ kind: 'unrecognized', recorded, ...denied }];
       }
-      return [
-        {
-          kind: 'permission',
-          ...located,
-          denialKind,
-          ...(decision ? { decision } : {}),
-          message: text,
-        },
-      ];
     },
   );
+}
+
+/**
+ * The hook event and the hook's own words when the record proves that a hook
+ * refused the call: by the opening `<event>:<tool> hook error: ` of the result
+ * text, beside which older builds write no decision, or one without a
+ * `reasonCode`; or by the decision alone. A result with neither is undefined,
+ * though many of these read like a hook's refusal.
+ */
+function hookRefusal(
+  text: string,
+  decision: ClaudeCodePermissionDecision | undefined,
+): { event: string; reason: string } | undefined {
+  const opening = /^(\w+):\S+ hook error: /.exec(text);
+  if (opening) {
+    return { event: opening[1], reason: text.slice(opening[0].length) };
+  }
+  if (decision?.reasonType !== 'hook') return undefined;
+  return {
+    event: decision.reasonCode?.replace(/^hook:/, '') ?? '',
+    reason: text,
+  };
 }
 
 /**

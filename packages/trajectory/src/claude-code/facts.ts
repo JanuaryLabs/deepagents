@@ -1,5 +1,7 @@
-import { type Facts, toolCallFacts } from '../facts.ts';
+import type { Extra } from '../atif.ts';
+import { type Facts, type ToolDenial, toolCallFacts } from '../facts.ts';
 import {
+  type ClaudeCodeToolDenial,
   claudeCodeAnswers,
   claudeCodeInterrupts,
   claudeCodePrompts,
@@ -14,14 +16,7 @@ export const claudeCodeFacts: Facts = {
       stepId,
     })),
   toolDenials: (trajectory) =>
-    claudeCodeToolDenials(trajectory).map((denial) => ({
-      trajectoryId: denial.trajectoryId,
-      stepId: denial.stepId,
-      toolCallId: denial.toolCallId,
-      tool: denial.tool,
-      by: denial.kind,
-      reason: denial.kind === 'hook' ? denial.reason : denial.message,
-    })),
+    claudeCodeToolDenials(trajectory).map(commonDenial),
   answers: (trajectory) =>
     claudeCodeAnswers(trajectory).map(({ trajectoryId, stepId, answers }) => ({
       trajectoryId,
@@ -38,18 +33,27 @@ export const claudeCodeFacts: Facts = {
       }),
     ),
   toolCalls: (trajectory) =>
-    toolCallFacts(trajectory, (result) => {
-      const claudeCode = record(result.extra?.claude_code);
-      const timestamp = claudeCode?.timestamp;
-      return {
-        isError: claudeCode?.is_error === true,
-        ...(typeof timestamp === 'string' &&
-        !Number.isNaN(Date.parse(timestamp))
-          ? { timestamp }
-          : {}),
-      };
+    toolCallFacts(trajectory, {
+      timestamp: ({ extra }) => entryTime(extra),
+      isError: ({ extra }) => record(extra?.claude_code)?.is_error === true,
+      resultTimestamp: ({ extra }) => entryTime(extra),
     }),
 };
+
+/** The denial without what only Claude Code records of a refusal: the hook's event, the classifier's part and the decision. */
+function commonDenial(denial: ClaudeCodeToolDenial): ToolDenial {
+  if (denial.kind !== 'refused') return denial;
+  const { kind, by, trajectoryId, stepId, toolCallId, tool, reason } = denial;
+  return { kind, by, trajectoryId, stepId, toolCallId, tool, reason };
+}
+
+/** The time of the transcript entry an `extra` came from; undefined when the entry holds none that parses. */
+function entryTime(extra: Extra | null | undefined): string | undefined {
+  const timestamp = record(extra?.claude_code)?.timestamp;
+  return typeof timestamp === 'string' && !Number.isNaN(Date.parse(timestamp))
+    ? timestamp
+    : undefined;
+}
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return isRecord(value) ? value : undefined;

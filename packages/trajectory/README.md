@@ -133,7 +133,7 @@ async function* whatHappened(stores: Store<unknown>[], since: Date) {
       yield {
         id: listing.id,
         interrupts: facts.interrupts(trajectory),
-        toolDenials: facts.toolDenials(trajectory), // by 'hook' | 'permission', reason: the text the agent read
+        toolDenials: facts.toolDenials(trajectory), // kind 'refused' (by) | 'interrupted' | 'cancelled' | 'unrecognized', reason: the text the agent read
         answers: facts.answers(trajectory),
         prompts: facts.prompts(trajectory), // form 'typed' | 'command' | 'bash'
         toolCalls: facts.toolCalls(trajectory), // kind 'returned' (result, isError, resultTimestamp?) | 'unreturned'
@@ -155,7 +155,29 @@ instead of listing nothing. An empty folder lists nothing, and Codex's
 `archived_sessions/` may be absent: Codex creates it only when it archives a
 thread. An agent that does not record a fact gives `[]`: Codex records no tool
 denial, no answered dialog, no memory write and no persisted output. Each per-agent reader below keeps every detail its
-agent records (`denialKind`, `during`, pasted blocks, …).
+agent records (`decision`, `during`, pasted blocks, …).
+
+`toolDenials` gives each call whose result the agent marks denied, and `kind`
+says what happened to it. Only a `refused` call was not allowed to run:
+
+```ts
+for (const denial of facts.toolDenials(trajectory)) {
+  switch (denial.kind) {
+    case 'refused': // denial.by: 'hook' | 'permission' | 'auto-mode' | 'user' | 'unrecorded'
+      break;
+    case 'interrupted': // it stopped before its result; it may have run
+      break;
+    case 'cancelled': // dropped before it ran; nobody judged the call
+      break;
+    case 'unrecognized': // denial.recorded: a kind the agent added since
+      break;
+  }
+}
+```
+
+A refusal is by `unrecorded` when the agent's record does not say who refused.
+Its `reason` can read like a hook's or like a permission rule's, but the words
+are no proof, so the package does not guess.
 
 `toolCalls` joins each call of the trajectory and its subagents to its result,
 in transcript order, so a host never matches `tool_calls` to
@@ -170,8 +192,9 @@ for (const call of facts.toolCalls(trajectory)) {
 }
 ```
 
-Claude Code writes several calls of one message as one step, so they share
-`timestamp`; `resultTimestamp` orders them by when each result came back.
+A step has the time of its first entry, which is often a thinking or text
+block, and a call can come seconds later. So `call.timestamp` is the time of the
+call's own entry, and `resultTimestamp` the time its result came back.
 
 A result Claude Code saved to `tool-results/` is its `<persisted-output>`
 preview in `result`, which is what the agent saw. `store.persistedOutputs()`
@@ -302,7 +325,7 @@ so the steps around it are one lookup away.
 ```ts
 const { trajectory } = await new ClaudeCodeAdapter().read(session);
 for (const denial of claudeCodeToolDenials(trajectory)) {
-  if (denial.kind === 'hook') {
+  if (denial.kind === 'refused' && denial.by === 'hook') {
     // denial.event 'PreToolUse', denial.tool 'Bash', denial.reason: the hook's own words
   }
 }
@@ -313,16 +336,16 @@ for (const prompt of claudeCodePrompts(trajectory)) {
 }
 ```
 
-| Reader                      | From                                                                                                                                                                                                    |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claudeCodePrompts(t)`      | `typed`: a user step with origin `human`, its `<pasted_content>` blocks apart; `command`: a `<command-name>` row; `bash`: a `<bash-input>` row. A plugin, peer or headless row is none.                 |
-| `claudeCodeInterrupts(t)`   | the user row `[Request interrupted by user]` (`response`) or `… for tool use]` (`tool_use`), which has no origin                                                                                        |
-| `claudeCodeToolDenials(t)`  | a result with a `toolDenialKind`: kind `hook` when its `permissionDecision.reasonType` is `hook` (`event` from `reasonCode` `hook:<event>`), else kind `permission`                                     |
-| `claudeCodeAnswers(t)`      | an AskUserQuestion result's `answers` and the `notes` of its `annotations`                                                                                                                              |
-| `codexInterrupts(t)`        | a `turn_aborted` event, with Codex's `reason` (`interrupted`, `replaced`, `review_ended`)                                                                                                               |
-| `codexPrompts(t)`           | a user step `CodexAdapter` made from a typed message (`content_item_kinds` `user.text` or `user.image`, or an older message with no kinds and no injected tag); no `origin_kind`, no compaction summary |
-| `claudeCodeLoadedSkills(t)` | the `isMeta` row that opens with `Base directory for this skill:`; named by the `Skill` call its `sourceToolUseID` names (`toolCallId`), else by the `/name` row before it                              |
-| `codexLoadedSkills(t)`      | the system step of an injected `<skill><name>…</name><path>…</path>` user message (`skills.selected_skill_instructions`)                                                                                |
+| Reader                      | From                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claudeCodePrompts(t)`      | `typed`: a user step with origin `human`, its `<pasted_content>` blocks apart; `command`: a `<command-name>` row; `bash`: a `<bash-input>` row. A plugin, peer or headless row is none.                                                                                                                                                                                                                                                                                    |
+| `claudeCodeInterrupts(t)`   | the user row `[Request interrupted by user]` (`response`) or `… for tool use]` (`tool_use`), which has no origin                                                                                                                                                                                                                                                                                                                                                           |
+| `claudeCodeToolDenials(t)`  | a result with a `toolDenialKind`. `permission-rule`: refused by `hook` when the text opens with `<event>:<tool> hook error: ` or the `permissionDecision.reasonType` is `hook`, by `permission` with any other `permissionDecision`, and by `unrecorded` with none; `automode-blocked` and `automode-unavailable`: refused by `auto-mode`, with the `classifier`; `user-rejected`: refused by `user`; `interrupted` and `cancelled` as they are; any other: `unrecognized` |
+| `claudeCodeAnswers(t)`      | an AskUserQuestion result's `answers` and the `notes` of its `annotations`                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `codexInterrupts(t)`        | a `turn_aborted` event, with Codex's `reason` (`interrupted`, `replaced`, `review_ended`)                                                                                                                                                                                                                                                                                                                                                                                  |
+| `codexPrompts(t)`           | a user step `CodexAdapter` made from a typed message (`content_item_kinds` `user.text` or `user.image`, or an older message with no kinds and no injected tag); no `origin_kind`, no compaction summary                                                                                                                                                                                                                                                                    |
+| `claudeCodeLoadedSkills(t)` | the `isMeta` row that opens with `Base directory for this skill:`; named by the `Skill` call its `sourceToolUseID` names (`toolCallId`), else by the `/name` row before it                                                                                                                                                                                                                                                                                                 |
+| `codexLoadedSkills(t)`      | the system step of an injected `<skill><name>…</name><path>…</path>` user message (`skills.selected_skill_instructions`)                                                                                                                                                                                                                                                                                                                                                   |
 
 Measured on 2026-12-03 and 2026-12-04, each reader matches the raw rows one for one (loaded skills: 491 Claude Code, 450 of them linked to their `Skill` call, and 216 Codex): over 213
 Claude Code transcripts of 3 days, 391 tool denials, 57 interrupts and 528
@@ -403,6 +426,7 @@ class GooseAdapter implements Adapter<GooseSession> {
     toolDenials: () => [],
     answers: () => [],
     prompts: (trajectory) => [],
+    toolCalls: (trajectory) => [],
   };
   async read(session: GooseSession): Promise<ReadResult> {
     // Read the store, then return { trajectory, diagnostics } in ATIF v1.8.
@@ -462,10 +486,14 @@ export interface Facts {
   prompts(trajectory: Trajectory): Prompt[];
   toolCalls(trajectory: Trajectory): ToolCallFact[]; // each call of the trajectory and its subagents, joined to its result
 }
-export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall; // kind 'returned' (result, isError, resultTimestamp?) | 'unreturned'
+export type ToolCallFact = ReturnedToolCall | UnreturnedToolCall; // kind 'returned' (result, isError, resultTimestamp?) | 'unreturned'; timestamp? is the call's own time, not its step's
 // Each fact names its trajectoryId (a subagent's own id for a subagent) and stepId.
 export type Interrupt = { trajectoryId: string; stepId: number };
-export interface ToolDenial { trajectoryId; stepId; toolCallId: string; tool: string; by: 'hook' | 'permission'; reason: string } // reason: the text the agent read
+export type ToolDenial = RefusedToolCall | InterruptedToolCall | CancelledToolCall | UnrecognizedToolDenial;
+export interface RefusedToolCall { kind: 'refused'; by: 'hook' | 'permission' | 'auto-mode' | 'user' | 'unrecorded'; trajectoryId; stepId; toolCallId: string; tool: string; reason: string } // it did not run; reason: the text the agent read; by 'unrecorded': the record does not say who refused
+export interface InterruptedToolCall { kind: 'interrupted'; trajectoryId; stepId; toolCallId: string; tool: string; reason: string } // it may have run
+export interface CancelledToolCall { kind: 'cancelled'; trajectoryId; stepId; toolCallId: string; tool: string; reason: string } // dropped before it ran
+export interface UnrecognizedToolDenial { kind: 'unrecognized'; recorded: string; trajectoryId; stepId; toolCallId: string; tool: string; reason: string } // recorded: the kind as the agent wrote it
 export interface Answer { trajectoryId; stepId; answers: readonly { question: string; answer: string; notes?: string }[] }
 export interface Prompt { trajectoryId; stepId; form: 'typed' | 'command' | 'bash'; text: string }
 export interface MemoryWrite { trajectoryId; stepId; toolCallId: string; path: string; kind: 'created' | 'updated' | 'edited'; after: string | null; before: string | null }
@@ -542,10 +570,13 @@ export type ClaudeCodePrompt =
   | { form: 'bash'; trajectoryId: string; stepId: number; text: string }; // the ! command
 export function claudeCodeInterrupts(trajectory: Trajectory): { trajectoryId: string; stepId: number; during: 'response' | 'tool_use' }[];
 export function claudeCodeToolDenials(trajectory: Trajectory): ClaudeCodeToolDenial[];
-export type ClaudeCodeToolDenial =
-  | { kind: 'hook'; trajectoryId: string; stepId: number; toolCallId: string; tool: string; event: string; reason: string }
-  | { kind: 'permission'; trajectoryId: string; stepId: number; toolCallId: string; tool: string; denialKind: ClaudeCodeToolDenialKind; decision?: ClaudeCodePermissionDecision; message: string };
-export type ClaudeCodeToolDenialKind = 'permission-rule' | 'user-rejected' | 'automode-blocked' | 'automode-unavailable' | 'cancelled' | 'interrupted' | (string & {});
+export type ClaudeCodeToolDenial = // the common ToolDenial, and on a refusal what only Claude Code records
+  | ClaudeCodeHookDenial // RefusedToolCall & { by: 'hook'; event: string }
+  | ClaudeCodeAutoModeDenial // RefusedToolCall & { by: 'auto-mode'; classifier: 'blocked' | 'unavailable'; decision?: ClaudeCodePermissionDecision }
+  | ClaudeCodePermissionDenial // RefusedToolCall & { by: 'permission'; decision: ClaudeCodePermissionDecision }
+  | ClaudeCodeUserDenial // RefusedToolCall & { by: 'user'; decision?: ClaudeCodePermissionDecision }
+  | ClaudeCodeUnrecordedDenial // RefusedToolCall & { by: 'unrecorded' }
+  | InterruptedToolCall | CancelledToolCall | UnrecognizedToolDenial;
 export interface ClaudeCodePermissionDecision { decision: 'reject'; source: string; reasonType?: string; reasonCode?: string; ruleSource?: string; classifierCategory?: string }
 export function claudeCodeAnswers(trajectory: Trajectory): { trajectoryId: string; stepId: number; toolCallId: string; answers: { question: string; answer: string; notes?: string }[] }[];
 export function codexInterrupts(trajectory: Trajectory): { trajectoryId: string; stepId: number; reason: CodexTurnAbortReason }[];
@@ -681,20 +712,20 @@ repo's `no-wall-clock-bound` rule forbids timing bounds in tests):
 
 ## Claude Code entry → ATIF
 
-| Entry                                                                                                              | Becomes                                                                                                                      |
-| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `user` with an `origin` (typed prompts, peer messages, task notifications; `isMeta` or not)                        | `UserStep`; `extra.claude_code.origin` = `origin.kind` (`human`, `peer`, `task-notification`, …)                             |
-| `user`, `isMeta`, no `origin` (skill bodies, command expansions)                                                   | `SystemStep`, `extra.claude_code.is_meta: true`                                                                              |
-| `user`, text content, no `origin`, not `isMeta` (Claude Code builds before `origin`)                               | `UserStep` with no `extra.claude_code.origin`: its author is unknown, so it never counts as typed                            |
-| `user` with `tool_result` blocks                                                                                   | `ObservationResult` on the agent step that made the call; `toolUseResult` goes in `result.extra.claude_code.tool_use_result` |
-| `assistant` (entries with one `message.id` merge into one step)                                                    | `AgentStep`: text → `message`, `thinking` → `reasoning_content`, `tool_use` → `tool_calls`, `usage` → `metrics`              |
-| `attachment` `queued_command`                                                                                      | `UserStep` with that attachment's `origin` (a prompt typed mid-turn, or a peer message)                                      |
-| any other `attachment` (`hook_additional_context`, `hook_success`, …)                                              | `SystemStep`, the attachment in `extra.claude_code.attachment`                                                               |
-| `system` (`stop_hook_summary`, `turn_duration`, `compact_boundary`, …)                                             | `SystemStep`, the entry in `extra.claude_code.system`                                                                        |
-| `derived-from`                                                                                                     | `Trajectory.extra.claude_code.derived_from`; `chain()` follows it                                                            |
-| `ai-title`, `custom-title`, `summary`, `pr-link`                                                                   | `Trajectory.extra.claude_code`                                                                                               |
-| `isSidechain` row in a main transcript                                                                             | skipped, counted as `sidechain_entry`                                                                                        |
-| bookkeeping (`api-request`, `data-flow-records`, `permission-mode`, `queue-operation`, `file-history-snapshot`, …) | skipped, counted by type as `unmapped_entry`                                                                                 |
+| Entry                                                                                                              | Becomes                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user` with an `origin` (typed prompts, peer messages, task notifications; `isMeta` or not)                        | `UserStep`; `extra.claude_code.origin` = `origin.kind` (`human`, `peer`, `task-notification`, …)                                                                                 |
+| `user`, `isMeta`, no `origin` (skill bodies, command expansions)                                                   | `SystemStep`, `extra.claude_code.is_meta: true`                                                                                                                                  |
+| `user`, text content, no `origin`, not `isMeta` (Claude Code builds before `origin`)                               | `UserStep` with no `extra.claude_code.origin`: its author is unknown, so it never counts as typed                                                                                |
+| `user` with `tool_result` blocks                                                                                   | `ObservationResult` on the agent step that made the call; `toolUseResult` goes in `result.extra.claude_code.tool_use_result`                                                     |
+| `assistant` (entries with one `message.id` merge into one step)                                                    | `AgentStep`: text → `message`, `thinking` → `reasoning_content`, `tool_use` → `tool_calls`, each with its own entry's time in `extra.claude_code.timestamp`, `usage` → `metrics` |
+| `attachment` `queued_command`                                                                                      | `UserStep` with that attachment's `origin` (a prompt typed mid-turn, or a peer message)                                                                                          |
+| any other `attachment` (`hook_additional_context`, `hook_success`, …)                                              | `SystemStep`, the attachment in `extra.claude_code.attachment`                                                                                                                   |
+| `system` (`stop_hook_summary`, `turn_duration`, `compact_boundary`, …)                                             | `SystemStep`, the entry in `extra.claude_code.system`                                                                                                                            |
+| `derived-from`                                                                                                     | `Trajectory.extra.claude_code.derived_from`; `chain()` follows it                                                                                                                |
+| `ai-title`, `custom-title`, `summary`, `pr-link`                                                                   | `Trajectory.extra.claude_code`                                                                                                                                                   |
+| `isSidechain` row in a main transcript                                                                             | skipped, counted as `sidechain_entry`                                                                                                                                            |
+| bookkeeping (`api-request`, `data-flow-records`, `permission-mode`, `queue-operation`, `file-history-snapshot`, …) | skipped, counted by type as `unmapped_entry`                                                                                                                                     |
 
 Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 `cwd`, `entrypoint` and `prompt_id`, so a consumer can join back to the raw line.
@@ -705,7 +736,7 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session_meta` (first per file)                                                                                         | the thread's version, cwd, branch, source, originator and subagent fields; its `subagent_history_start_ordinal` marks the lines before it as copied context                                   |
 | `turn_context`                                                                                                          | ends the agent step; its `model` and `effort` hold for the next agent steps                                                                                                                   |
-| `response_item` `message` `assistant`, `reasoning`, a tool call                                                         | an agent step (one per model response): message, reasoning, `tool_calls`, `extra.message_ids`, `phases`                                                                                       |
+| `response_item` `message` `assistant`, `reasoning`, a tool call                                                         | an agent step (one per model response): message, reasoning, `tool_calls` (each with its own line's time in `extra.codex.timestamp`), `extra.message_ids`, `phases`                            |
 | tool call output                                                                                                        | a result on the step that issued the call, `is_error` from the exec events or the output's exit-code header, `duration_ms`, `timestamp` (the output line's time); with no call, a system step |
 | `message` `user` typed (`user.text`, `user.image`)                                                                      | a user step, `extra.codex {role, content_item_kinds}`                                                                                                                                         |
 | `message` `user` with a kept kind (`multi_agent.*`, `shell.user_command`), `agent_message`, `inter_agent_communication` | a user step with `extra.origin_kind`                                                                                                                                                          |
@@ -753,13 +784,13 @@ Every step keeps `extra.claude_code` with `uuid`, `parent_uuid`, `timestamp`,
 
 ## Who uses what
 
-| Consumer                                                                                      | Uses                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| agent-plugin `apps/coding/hooks/compile-guard`                                                | `new ClaudeCodeSession(path)`, `read({ subagents: false })`, agent `tool_calls`                                                                       |
-| agent-plugin `apps/personal/hooks/ezzs-way-of-coding` stop and verification rules             | `read`, user steps by origin, system steps (`stop_hook_summary`), last agent message, subagent transcript                                             |
-| deepagents `experimental/coding-agent-reminders`                                              | `read`, user steps by origin, `hook_additional_context` system steps                                                                                  |
-| agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain` segments read with `{ run }`, `facts.toolCalls` (with `resultTimestamp`), `facts.answers` and `walkSteps` for each call's cwd |
-| agent-plugin update-docs evidence                                                             | `sessions({ since })`, `sessionInfo` `cwd`, typed prompts, agent text and tool calls                                                                  |
-| agent-backlog `packages/coding-agent-sessions` (elt source, #9067)                            | `sessions({ since })`, `sessionInfo` `cwd` and `headless` of each changed session (#9411), `read`, `walkSteps`, `facts.toolCalls`                     |
-| agent-plugin `apps/coding/mods/e2e.py` (Python)                                               | the `trajectory read claude-code` bin                                                                                                                 |
-| later: context-compiler sessions connector (#2400), rollover resume (#6075), night-run miners | `sessions({ since })`, `read`                                                                                                                         |
+| Consumer                                                                                      | Uses                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| agent-plugin `apps/coding/hooks/compile-guard`                                                | `new ClaudeCodeSession(path)`, `read({ subagents: false })`, agent `tool_calls`                                                                        |
+| agent-plugin `apps/personal/hooks/ezzs-way-of-coding` stop and verification rules             | `read`, user steps by origin, system steps (`stop_hook_summary`), last agent message, subagent transcript                                              |
+| deepagents `experimental/coding-agent-reminders`                                              | `read`, user steps by origin, `hook_additional_context` system steps                                                                                   |
+| agent-plugin housekeeping `close-check` / `records-check`                                     | `ClaudeCodeStore.chain` segments read with `{ run }`, `facts.toolCalls` (with `resultTimestamp`), `facts.answers` and `walkSteps` for each call's cwd  |
+| agent-plugin update-docs evidence                                                             | `sessions({ since })`, `sessionInfo` `cwd`, typed prompts, agent text and tool calls                                                                   |
+| agent-backlog `packages/coding-agent-sessions` (elt source, #9067)                            | `sessions({ since })`, `sessionInfo` `cwd` and `headless` of each changed session (#9411), `read`, `walkSteps`, `facts.toolCalls`, `facts.toolDenials` |
+| agent-plugin `apps/coding/mods/e2e.py` (Python)                                               | the `trajectory read claude-code` bin                                                                                                                  |
+| later: context-compiler sessions connector (#2400), rollover resume (#6075), night-run miners | `sessions({ since })`, `read`                                                                                                                          |

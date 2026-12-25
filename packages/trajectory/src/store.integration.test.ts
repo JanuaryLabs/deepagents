@@ -218,6 +218,7 @@ test("Claude Code's facts give each interrupt, hook and permission denial with t
       stepId: 2,
       toolCallId: 'toolu-1',
       tool: 'Bash',
+      kind: 'refused',
       by: 'hook',
       reason: 'Stage only in the command that commits.',
     },
@@ -226,7 +227,8 @@ test("Claude Code's facts give each interrupt, hook and permission denial with t
       stepId: 3,
       toolCallId: 'toolu-2',
       tool: 'Edit',
-      by: 'permission',
+      kind: 'refused',
+      by: 'user',
       reason:
         "The user doesn't want to proceed with this tool use. The tool use was rejected.",
     },
@@ -536,6 +538,265 @@ test("Codex's toolCalls fact gives each call with its output, failed when the ex
     new Set(calls.map(({ trajectoryId, tool }) => [trajectoryId, tool].join())),
     new Set([[THREAD, 'exec_command'].join()]),
   );
+});
+
+test('the toolCalls fact of both agents gives each call of one step the time of its own entry, and no time to a call whose entry has none', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const entry = (block: Record<string, unknown>, timestamp: string) => ({
+    isSidechain: false,
+    type: 'assistant',
+    message: {
+      model: 'claude-opus-5-5',
+      id: 'msg-1',
+      type: 'message',
+      role: 'assistant',
+      content: [block],
+    },
+    uuid: `u-${timestamp}`,
+    timestamp,
+    cwd: '/work',
+    sessionId: SESSION,
+    version: '2.1.335',
+  });
+  const bash = (id: string) => ({
+    type: 'tool_use',
+    id,
+    name: 'Bash',
+    input: { command: 'ls' },
+  });
+  await transcript(dir.path, '-work', SESSION, [
+    typed('do the work'),
+    entry(
+      { type: 'thinking', thinking: 'List them.' },
+      '2026-12-03T22:30:57.519Z',
+    ),
+    entry(bash('toolu-1'), '2026-12-03T22:31:04.375Z'),
+    entry(bash('toolu-2'), '2026-12-03T22:31:10.732Z'),
+    entry(bash('toolu-3'), 'not a time'),
+  ]);
+  const line = (
+    timestamp: string | undefined,
+    payload: Record<string, unknown>,
+  ) => ({ timestamp, type: 'response_item', payload });
+  const functionCall = (callId: string) => ({
+    type: 'function_call',
+    id: `fc-${callId}`,
+    call_id: callId,
+    name: 'exec_command',
+    arguments: '{}',
+  });
+  await rollout(dir.path, THREAD, [
+    ...meta(THREAD, { cwd: '/work', source: 'cli' }),
+    typedMessage('m-user-1', 'turn-1', 'do the work'),
+    line('2026-11-20T10:02:00.120Z', {
+      type: 'reasoning',
+      id: 'rs-1',
+      summary: [{ type: 'summary_text', text: 'Read both files.' }],
+    }),
+    line('2026-11-20T10:02:03.410Z', functionCall('call-1')),
+    line('2026-11-20T10:02:05.870Z', functionCall('call-2')),
+    // JSON drops an undefined key: this line has no timestamp.
+    line(undefined, functionCall('call-3')),
+  ]);
+  const stores: Store<unknown>[] = [
+    new ClaudeCodeStore({ root: dir.path }),
+    new CodexStore({ root: dir.path }),
+  ];
+
+  const times = await Promise.all(
+    stores.map(async (store) => {
+      const listing = (
+        await Array.fromAsync(store.sessions({ since: SINCE }))
+      ).at(0);
+      assert.ok(listing);
+      const { trajectory } = await store.adapter.read(listing.session);
+      return store.adapter.facts
+        .toolCalls(trajectory)
+        .map(({ stepId, toolCallId, timestamp }) => ({
+          stepId,
+          toolCallId,
+          timestamp,
+        }));
+    }),
+  );
+
+  assert.deepEqual(times, [
+    [
+      {
+        stepId: 2,
+        toolCallId: 'toolu-1',
+        timestamp: '2026-12-03T22:31:04.375Z',
+      },
+      {
+        stepId: 2,
+        toolCallId: 'toolu-2',
+        timestamp: '2026-12-03T22:31:10.732Z',
+      },
+      { stepId: 2, toolCallId: 'toolu-3', timestamp: undefined },
+    ],
+    [
+      {
+        stepId: 2,
+        toolCallId: 'call-1',
+        timestamp: '2026-11-20T10:02:03.410Z',
+      },
+      {
+        stepId: 2,
+        toolCallId: 'call-2',
+        timestamp: '2026-11-20T10:02:05.870Z',
+      },
+      { stepId: 2, toolCallId: 'call-3', timestamp: undefined },
+    ],
+  ]);
+});
+
+test('the toolDenials fact tells a refusal and who refused, or that the record names nobody, from an interrupted call, a cancelled call and a kind the package does not know', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const denied = (
+    id: string,
+    toolDenialKind: string,
+    text: string,
+    permissionDecision?: Record<string, unknown>,
+  ) =>
+    call(
+      id,
+      'Bash',
+      { command: 'npm test' },
+      {
+        text,
+        toolDenialKind,
+        ...(permissionDecision ? { permissionDecision } : {}),
+      },
+    );
+  await transcript(dir.path, '-work', SESSION, [
+    typed('do the work'),
+    ...denied(
+      'toolu-hook',
+      'permission-rule',
+      'PreToolUse:Bash hook error: Run the tests with nx.',
+      {
+        decision: 'reject',
+        source: 'hook',
+        reasonType: 'hook',
+        reasonCode: 'hook:PreToolUse',
+      },
+    ),
+    ...denied(
+      'toolu-rule',
+      'permission-rule',
+      'Permission to use Bash with command npm test has been denied.',
+      {
+        decision: 'reject',
+        source: 'config',
+        reasonType: 'rule',
+        reasonCode: 'rule:userSettings',
+        ruleSource: 'userSettings',
+      },
+    ),
+    ...denied(
+      'toolu-blocked',
+      'automode-blocked',
+      'Permission for this action was denied by the Claude Code auto mode classifier.',
+    ),
+    ...denied(
+      'toolu-unavailable',
+      'automode-unavailable',
+      'The server-side auto mode classifier gave no verdict (error).',
+    ),
+    ...denied(
+      'toolu-user',
+      'user-rejected',
+      "The user doesn't want to proceed with this tool use.",
+    ),
+    ...denied(
+      'toolu-interrupted',
+      'interrupted',
+      "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown.]",
+    ),
+    ...denied(
+      'toolu-cancelled',
+      'cancelled',
+      '[Tool call skipped: the turn paused before this call ran. Nothing refused it and it had no effects.]',
+    ),
+    ...denied('toolu-new', 'quota-exceeded', 'The quota is spent.'),
+    ...denied(
+      'toolu-unrecorded',
+      'permission-rule',
+      'Blocked npm test. User guardrail: run the tests with nx.',
+    ),
+  ]);
+  const store = new ClaudeCodeStore({ root: dir.path });
+  const listing = (await Array.fromAsync(store.sessions({ since: SINCE }))).at(
+    0,
+  );
+  assert.ok(listing);
+  const { trajectory } = await store.adapter.read(listing.session);
+
+  const denials = store.adapter.facts.toolDenials(trajectory);
+
+  const at = (stepId: number, toolCallId: string) => ({
+    trajectoryId: SESSION,
+    stepId,
+    toolCallId,
+    tool: 'Bash',
+  });
+  assert.deepEqual(denials, [
+    {
+      kind: 'refused',
+      by: 'hook',
+      ...at(2, 'toolu-hook'),
+      reason: 'Run the tests with nx.',
+    },
+    {
+      kind: 'refused',
+      by: 'permission',
+      ...at(3, 'toolu-rule'),
+      reason: 'Permission to use Bash with command npm test has been denied.',
+    },
+    {
+      kind: 'refused',
+      by: 'auto-mode',
+      ...at(4, 'toolu-blocked'),
+      reason:
+        'Permission for this action was denied by the Claude Code auto mode classifier.',
+    },
+    {
+      kind: 'refused',
+      by: 'auto-mode',
+      ...at(5, 'toolu-unavailable'),
+      reason: 'The server-side auto mode classifier gave no verdict (error).',
+    },
+    {
+      kind: 'refused',
+      by: 'user',
+      ...at(6, 'toolu-user'),
+      reason: "The user doesn't want to proceed with this tool use.",
+    },
+    {
+      kind: 'interrupted',
+      ...at(7, 'toolu-interrupted'),
+      reason:
+        "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown.]",
+    },
+    {
+      kind: 'cancelled',
+      ...at(8, 'toolu-cancelled'),
+      reason:
+        '[Tool call skipped: the turn paused before this call ran. Nothing refused it and it had no effects.]',
+    },
+    {
+      kind: 'unrecognized',
+      recorded: 'quota-exceeded',
+      ...at(9, 'toolu-new'),
+      reason: 'The quota is spent.',
+    },
+    {
+      kind: 'refused',
+      by: 'unrecorded',
+      ...at(10, 'toolu-unrecorded'),
+      reason: 'Blocked npm test. User guardrail: run the tests with nx.',
+    },
+  ]);
 });
 
 test("ClaudeCodeStore.memoryWrites gives each Write and Edit to the project's memory folder, and not a Read of it or a write elsewhere", async () => {

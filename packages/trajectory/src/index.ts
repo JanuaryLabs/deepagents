@@ -40,6 +40,7 @@ export {
 } from './claude-code/memory.ts';
 export {
   type ClaudeCodeAnswer,
+  type ClaudeCodeAutoModeDenial,
   type ClaudeCodeHookDenial,
   type ClaudeCodeInterrupt,
   type ClaudeCodeLoadedSkill,
@@ -47,7 +48,8 @@ export {
   type ClaudeCodePermissionDenial,
   type ClaudeCodePrompt,
   type ClaudeCodeToolDenial,
-  type ClaudeCodeToolDenialKind,
+  type ClaudeCodeUnrecordedDenial,
+  type ClaudeCodeUserDenial,
   claudeCodeAnswers,
   claudeCodeInterrupts,
   claudeCodeLoadedSkills,
@@ -86,14 +88,18 @@ export {
 export { SessionReadError } from './errors.ts';
 export type {
   Answer,
+  CancelledToolCall,
   Facts,
   Interrupt,
+  InterruptedToolCall,
   MemoryWrite,
   PersistedOutput,
   Prompt,
+  RefusedToolCall,
   ReturnedToolCall,
   ToolCallFact,
   ToolDenial,
+  UnrecognizedToolDenial,
   UnreturnedToolCall,
 } from './facts.ts';
 export { walkSteps } from './steps.ts';

@@ -908,7 +908,9 @@ interface Builder {
  * One agent step per model response, with each tool result on the step that
  * issued the call. A turn context, a turn boundary and a prompt end the open
  * step; a tool output ends it for the next model output; a usage line
- * meters it and ends it. A step's time and flags are those of its first line.
+ * meters it and ends it. A step's time and flags are those of its first line;
+ * a tool call keeps its own line's time in `extra.codex.timestamp`, since ATIF
+ * gives a call no time.
  */
 function buildSteps(items: Positioned[], events: Events): Step[] {
   const builder: Builder = {
@@ -1013,7 +1015,7 @@ function openStep(builder: Builder, position: Position): Accumulator {
 
 function addModelOutput(
   accumulator: Accumulator,
-  item: Extract<Item, { kind: 'assistant' | 'reasoning' | 'tool-call' }>,
+  item: Extract<Positioned, { kind: 'assistant' | 'reasoning' | 'tool-call' }>,
 ): void {
   switch (item.kind) {
     case 'assistant':
@@ -1026,7 +1028,17 @@ function addModelOutput(
       accumulator.encryptedReasoning ||= item.encrypted;
       return;
     case 'tool-call':
-      accumulator.toolCalls.push(item.call);
+      accumulator.toolCalls.push(
+        item.timestamp === undefined
+          ? item.call
+          : {
+              ...item.call,
+              extra: {
+                ...item.call.extra,
+                codex: { timestamp: item.timestamp },
+              },
+            },
+      );
       return;
   }
 }

@@ -20,7 +20,7 @@ The current readers depend on three of these signals: the reminders dedupe reads
 - **Tool results** land on the calling agent step's observation, with `toolUseResult` in the result's `extra`.
 - **Session-level entries:** `derived-from`, titles and `pr-link` go to `Trajectory.extra.claude_code`.
 - **Skipped but counted:** bookkeeping becomes an `unmapped_entry` diagnostic counted by type, and an `isSidechain` row in a main transcript becomes a `sidechain_entry` diagnostic.
-- **Join keys:** each step keeps `uuid`, `parent_uuid`, `timestamp`, `cwd`, `entrypoint` and `prompt_id` in `extra.claude_code`.
+- **Join keys:** each step keeps `uuid`, `parent_uuid`, `timestamp`, `cwd`, `entrypoint` and `prompt_id` in `extra.claude_code`. The entries of one message merge into one step with the keys of the first, so each tool call keeps its own entry's `timestamp` in its `extra.claude_code` (#7533, 2026-12-25).
 
 ## Ruled on review
 

@@ -16,7 +16,7 @@ import {
 
 const SESSION = '7f1c2a90-0000-4000-8000-000000000041';
 
-test('a PreToolUse hook that denies a call is a hook tool denial with its event, tool and reason', async () => {
+test('a PreToolUse hook that denies a call is a refusal by a hook with its event, tool and reason', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const transcript = await session(dir.path, [
     ...call(
@@ -40,7 +40,8 @@ test('a PreToolUse hook that denies a call is a hook tool denial with its event,
 
   assert.deepEqual(denials, [
     {
-      kind: 'hook',
+      kind: 'refused',
+      by: 'hook',
       trajectoryId: SESSION,
       stepId: 2,
       toolCallId: 'toolu-1',
@@ -55,7 +56,56 @@ test('a PreToolUse hook that denies a call is a hook tool denial with its event,
 void test.each(
   [
     {
-      name: "a call denied by don't ask mode is a permission denial whose decision names the mode",
+      name: 'a hook refusal that Claude Code wrote with no permission decision is still a refusal by that hook',
+      permissionDecision: undefined,
+    },
+    {
+      name: 'a hook refusal whose permission decision has no reason code takes its event from the text',
+      permissionDecision: {
+        decision: 'reject',
+        source: 'hook',
+        reasonType: 'hook',
+      },
+    },
+  ],
+  ({ name, permissionDecision }) =>
+    test(name, async () => {
+      await using dir = await new TemporaryFiles().directory('trajectory-');
+      const transcript = await session(dir.path, [
+        ...call(
+          'toolu-1',
+          'Bash',
+          { command: 'git add -A' },
+          {
+            text: 'PreToolUse:Bash hook error: Stage only in the command that commits.',
+            toolDenialKind: 'permission-rule',
+            permissionDecision,
+          },
+        ),
+      ]);
+
+      const denials = claudeCodeToolDenials(await read(transcript));
+
+      assert.deepEqual(denials, [
+        {
+          kind: 'refused',
+          by: 'hook',
+          trajectoryId: SESSION,
+          stepId: 2,
+          toolCallId: 'toolu-1',
+          tool: 'Bash',
+          event: 'PreToolUse',
+          reason: 'Stage only in the command that commits.',
+        },
+      ]);
+    }),
+);
+
+void test.each(
+  [
+    {
+      name: "a call denied by don't ask mode is a refusal by permission whose decision names the mode",
+      refusal: { by: 'permission' },
       text: "Permission to use Bash has been denied because Claude Code is running in don't ask mode.",
       toolDenialKind: 'permission-rule',
       permissionDecision: {
@@ -66,7 +116,8 @@ void test.each(
       },
     },
     {
-      name: 'a call the auto mode classifier blocks is a permission denial whose decision names its category',
+      name: 'a call the auto mode classifier blocks is a refusal by auto mode whose decision names its category',
+      refusal: { by: 'auto-mode', classifier: 'blocked' },
       text: 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].',
       toolDenialKind: 'automode-blocked',
       permissionDecision: {
@@ -78,7 +129,20 @@ void test.each(
       },
     },
     {
-      name: 'a call denied by a settings rule is a permission denial whose decision names the rule source',
+      name: 'a call refused because the auto mode classifier gave no verdict is a refusal by auto mode with an unavailable classifier',
+      refusal: { by: 'auto-mode', classifier: 'unavailable' },
+      text: 'The server-side auto mode classifier gave no verdict (error), so auto mode cannot determine the safety of Bash.',
+      toolDenialKind: 'automode-unavailable',
+      permissionDecision: {
+        decision: 'reject',
+        source: 'config',
+        reasonType: 'classifier',
+        reasonCode: 'classifier:auto-mode:unavailable',
+      },
+    },
+    {
+      name: 'a call denied by a settings rule is a refusal by permission whose decision names the rule source',
+      refusal: { by: 'permission' },
       text: 'Permission to use Bash with command rm -rf build has been denied.',
       toolDenialKind: 'permission-rule',
       permissionDecision: {
@@ -90,14 +154,22 @@ void test.each(
       },
     },
     {
-      name: 'a call the user rejects at the prompt is a permission denial with no decision',
+      name: 'a call the user rejects at the prompt is a refusal by the user with no decision',
+      refusal: { by: 'user' },
       text: "The user doesn't want to proceed with this tool use. The tool use was rejected.",
       toolDenialKind: 'user-rejected',
       toolUseResult: 'User rejected tool use',
       permissionDecision: undefined,
     },
   ],
-  ({ name, text, toolDenialKind, toolUseResult, permissionDecision }) =>
+  ({
+    name,
+    refusal,
+    text,
+    toolDenialKind,
+    toolUseResult,
+    permissionDecision,
+  }) =>
     test(name, async () => {
       await using dir = await new TemporaryFiles().directory('trajectory-');
       const transcript = await session(dir.path, [
@@ -118,18 +190,66 @@ void test.each(
 
       assert.deepEqual(denials, [
         {
-          kind: 'permission',
+          kind: 'refused',
+          ...refusal,
           trajectoryId: SESSION,
           stepId: 2,
           toolCallId: 'toolu-1',
           tool: 'Bash',
-          denialKind: toolDenialKind,
           ...(permissionDecision ? { decision: permissionDecision } : {}),
-          message: text,
+          reason: text,
         },
       ]);
     }),
 );
+
+test('a refusal with no permission decision and no hook opening has an unrecorded refuser, whatever its words suggest', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const transcript = await session(dir.path, [
+    ...call(
+      'toolu-1',
+      'Bash',
+      { command: 'git branch wip' },
+      {
+        text: 'Blocked git branch. User guardrail: stay on the current branch.',
+        toolDenialKind: 'permission-rule',
+      },
+    ),
+    ...call(
+      'toolu-2',
+      'Bash',
+      { command: 'rm -rf build' },
+      {
+        text: 'Permission to use Bash with command rm -rf build has been denied.',
+        toolDenialKind: 'permission-rule',
+      },
+    ),
+  ]);
+
+  const denials = claudeCodeToolDenials(await read(transcript));
+
+  assert.deepStrictEqual(denials, [
+    {
+      kind: 'refused',
+      by: 'unrecorded',
+      trajectoryId: SESSION,
+      stepId: 2,
+      toolCallId: 'toolu-1',
+      tool: 'Bash',
+      reason: 'Blocked git branch. User guardrail: stay on the current branch.',
+    },
+    {
+      kind: 'refused',
+      by: 'unrecorded',
+      trajectoryId: SESSION,
+      stepId: 3,
+      toolCallId: 'toolu-2',
+      tool: 'Bash',
+      reason:
+        'Permission to use Bash with command rm -rf build has been denied.',
+    },
+  ]);
+});
 
 test('a call that succeeds is no tool denial, though its permission decision is kept', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
@@ -189,7 +309,7 @@ test('an Esc during a reply is an interrupt during the response, and a rejected 
       kind,
       stepId,
     })),
-    [{ kind: 'permission', stepId: 5 }],
+    [{ kind: 'refused', stepId: 5 }],
   );
 });
 

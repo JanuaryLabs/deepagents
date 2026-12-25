@@ -299,6 +299,70 @@ void test.each(
     }),
 );
 
+test('each tool call of a Claude Code step carries the time of its own entry, and the step the time of its first', async () => {
+  await using dir = await new TemporaryFiles().directory('trajectory-');
+  const path = join(dir.path, '7f1c2a90-0000-4000-8000-000000000009.jsonl');
+  const bash = (id: string, command: string) => ({
+    type: 'tool_use',
+    id,
+    name: 'Bash',
+    input: { command },
+  });
+  await writeFile(
+    path,
+    [
+      typed('list the files'),
+      assistant(
+        'msg-1',
+        { type: 'thinking', thinking: 'I should run ls.' },
+        { uuid: 'u-a-1', timestamp: '2026-12-03T22:30:57.519Z' },
+      ),
+      assistant('msg-1', bash('toolu-1', 'ls'), {
+        uuid: 'u-a-2',
+        timestamp: '2026-12-03T22:31:04.375Z',
+      }),
+      assistant('msg-1', bash('toolu-2', 'pwd'), {
+        uuid: 'u-a-3',
+        timestamp: '2026-12-03T22:31:10.732Z',
+      }),
+      // JSON drops an undefined key: this entry has no timestamp.
+      assistant('msg-1', bash('toolu-3', 'id'), {
+        uuid: 'u-a-4',
+        timestamp: undefined,
+      }),
+    ]
+      .map((entry) => JSON.stringify(entry))
+      .join('\n') + '\n',
+  );
+
+  const { trajectory } = await new ClaudeCodeAdapter().read(
+    new ClaudeCodeSession(path),
+  );
+
+  const step = trajectory.steps.at(1);
+  assert.strictEqual(step?.source, 'agent');
+  assert.equal(step.timestamp, '2026-12-03T22:30:57.519Z');
+  assert.deepEqual(step.tool_calls, [
+    {
+      tool_call_id: 'toolu-1',
+      function_name: 'Bash',
+      arguments: { command: 'ls' },
+      extra: { claude_code: { timestamp: '2026-12-03T22:31:04.375Z' } },
+    },
+    {
+      tool_call_id: 'toolu-2',
+      function_name: 'Bash',
+      arguments: { command: 'pwd' },
+      extra: { claude_code: { timestamp: '2026-12-03T22:31:10.732Z' } },
+    },
+    {
+      tool_call_id: 'toolu-3',
+      function_name: 'Bash',
+      arguments: { command: 'id' },
+    },
+  ]);
+});
+
 test('assistant entries of one message become one agent step with its text, reasoning, tool calls, metrics and model', async () => {
   await using dir = await new TemporaryFiles().directory('trajectory-');
   const path = join(dir.path, '7f1c2a90-0000-4000-8000-000000000009.jsonl');
@@ -346,6 +410,7 @@ test('assistant entries of one message become one agent step with its text, reas
       tool_call_id: 'toolu-1',
       function_name: 'Bash',
       arguments: { command: 'ls' },
+      extra: { claude_code: { timestamp: '2026-11-27T10:00:01.000Z' } },
     },
   ]);
   assert.deepEqual(agent.metrics, {
