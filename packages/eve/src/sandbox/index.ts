@@ -85,10 +85,10 @@ function templating(
   throw new SandboxTemplateUnsupportedError(environment.constructor.name);
 }
 
-/** The build sandbox of a template has no session to stop: `buildTemplate` stops it when it captures it. */
+/** The build sandbox of a template has no session to stop: `buildTemplate` captures it and removes it. */
 async function stopBuild(): Promise<never> {
   throw new Error(
-    'DeepagentsSandbox: a template build sandbox stops when buildTemplate captures it, not through its connection.',
+    'DeepagentsSandbox: a template build sandbox ends when buildTemplate captures it, not through its connection.',
   );
 }
 
