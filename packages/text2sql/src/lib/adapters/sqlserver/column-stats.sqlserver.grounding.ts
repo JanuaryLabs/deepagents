@@ -93,7 +93,7 @@ export class SqlServerColumnStatsGrounding extends ColumnStatsGrounding {
           const { schema, table } = this.#adapter.parseTableName(t.name);
           return schema === row.schema_name && table === row.table_name;
         })?.name;
-        if (!tableName) continue;
+        if (tableName === undefined || tableName === '') continue;
 
         let map = this.#nDistinctCache.get(tableName);
         if (!map) {
@@ -168,7 +168,7 @@ export class SqlServerColumnStatsGrounding extends ColumnStatsGrounding {
   }
 
   #shouldCollectStats(type: string | undefined): boolean {
-    if (!type) {
+    if (type === undefined || type === '') {
       return false;
     }
     const normalized = type.toLowerCase();

@@ -84,9 +84,10 @@ export class PostHog extends Adapter {
     const relation = schema
       ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(table)}`
       : this.quoteIdentifier(table);
-    const projection = columns?.length
-      ? columns.map((column) => this.quoteIdentifier(column)).join(', ')
-      : '*';
+    const projection =
+      columns?.length !== undefined && columns.length !== 0
+        ? columns.map((column) => this.quoteIdentifier(column)).join(', ')
+        : '*';
     return `SELECT ${projection} FROM ${relation} LIMIT ${limit}`;
   }
 

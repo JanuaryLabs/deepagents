@@ -406,7 +406,8 @@ export abstract class Adapter {
       )
       .filter(
         (c) =>
-          !c.columns?.length ||
+          c.columns?.length === undefined ||
+          c.columns.length === 0 ||
           c.columns.every((column) => presentColumns.has(column)),
       )
       .map((c) =>
@@ -497,7 +498,7 @@ export abstract class Adapter {
       .replace(/\\n/g, '\n')
       .replace(/\\t/g, '\t')
       .replace(/\\([().*$])/g, '$1')
-      .replace(/\\(?=$)/gm, '');
+      .replace(/\\$/gm, '');
   }
 
   readonly #resolveScope = pMemoize(() => this.resolveAllowedEntities());

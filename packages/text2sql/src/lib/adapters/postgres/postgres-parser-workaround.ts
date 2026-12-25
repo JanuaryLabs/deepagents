@@ -7,7 +7,7 @@
 import z from 'zod';
 
 const TYPE_BEFORE_LITERAL =
-  /(?<type>(?:pg_catalog\.)?[A-Za-z_][A-Za-z0-9_$]*(?:\s+(?:varying|precision))?(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\s+(?:with|without)\s+time\s+zone)?)\s*$/i;
+  /(?<type>(?:pg_catalog\.)?[A-Z_][\w$]*(?:\s+(?:varying|precision))?(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\s+(?:with|without)\s+time\s+zone)?)\s*$/i;
 const TIME_ZONE_SUFFIX = /^\s+time\s+zone\s+/i;
 const TIME_BEFORE_SUFFIX =
   /(?<type>time(?:stamp)?(?:\s*\(\s*\d+\s*\))?)\s+(?<qualifier>with|without)$/i;
@@ -29,13 +29,21 @@ export function recoverPostgresTypedLiteralParserGap(
     const suffixMatch = TIME_ZONE_SUFFIX.exec(sql.slice(errorOffset));
     typeMatch = TIME_BEFORE_SUFFIX.exec(prefix);
     type =
-      typeMatch?.groups?.type && typeMatch.groups.qualifier && suffixMatch
+      typeMatch?.groups?.type !== undefined &&
+      typeMatch.groups.type !== '' &&
+      typeMatch.groups.qualifier &&
+      suffixMatch
         ? `${typeMatch.groups.type} ${typeMatch.groups.qualifier} TIME ZONE`
         : undefined;
     literalStart = errorOffset + (suffixMatch?.[0].length ?? 0);
     literalEnd = findLiteralEnd(sql, literalStart);
   }
-  if (!type || typeMatch?.index === undefined || literalEnd === null)
+  if (
+    type === undefined ||
+    type === '' ||
+    typeMatch?.index === undefined ||
+    literalEnd === null
+  )
     return null;
 
   // PostgreSQL defines type 'value' and CAST('value' AS type) as equivalent.
@@ -61,10 +69,8 @@ function parserErrorOffset(error: unknown): number | null {
 
 function findLiteralEnd(sql: string, start: number): number | null {
   if (sql[start] !== "'") {
-    const delimiter = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(
-      sql.slice(start),
-    )?.[0];
-    if (!delimiter) return null;
+    const delimiter = /^\$(?:[A-Z_]\w*)?\$/i.exec(sql.slice(start))?.[0];
+    if (delimiter === undefined || delimiter === '') return null;
     const end = sql.indexOf(delimiter, start + delimiter.length);
     return end === -1 ? null : end + delimiter.length;
   }

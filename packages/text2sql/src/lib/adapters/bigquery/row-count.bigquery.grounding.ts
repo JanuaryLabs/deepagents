@@ -139,7 +139,7 @@ export class BigQueryRowCountGrounding extends RowCountGrounding {
 
     const result = new Map<string, number>();
     for (const row of rows) {
-      if (!row.table_name) continue;
+      if (row.table_name === null || row.table_name === '') continue;
       const count = this.#adapter.toNumber(row.total_rows);
       if (count != null) result.set(row.table_name, count);
     }
@@ -150,9 +150,10 @@ export class BigQueryRowCountGrounding extends RowCountGrounding {
     dataset: string,
     inList: string,
   ): Promise<Map<string, number>> {
-    const projectPrefix = this.#adapter.projectId
-      ? `\`${this.#adapter.projectId}\`.`
-      : '';
+    const projectPrefix =
+      this.#adapter.projectId !== undefined && this.#adapter.projectId !== ''
+        ? `\`${this.#adapter.projectId}\`.`
+        : '';
     const rows = await this.#adapter.runQuery(
       `
       SELECT table_id AS table_name, row_count
@@ -164,7 +165,7 @@ export class BigQueryRowCountGrounding extends RowCountGrounding {
 
     const result = new Map<string, number>();
     for (const row of rows) {
-      if (!row.table_name) continue;
+      if (row.table_name === null || row.table_name === '') continue;
       const count = this.#adapter.toNumber(row.row_count);
       if (count != null) result.set(row.table_name, count);
     }

@@ -66,8 +66,8 @@ function parseRange(value: string): string {
       `Invalid --range value "${value}". Use "start,end" or "start-end".`,
     );
   }
-  const start = parsePositiveInt(parts[0]!, '--range');
-  const end = parsePositiveInt(parts[1]!, '--range');
+  const start = parsePositiveInt(parts[0], '--range');
+  const end = parsePositiveInt(parts[1], '--range');
   if (end < start) {
     throw new Error(`Invalid --range value "${value}". End must be >= start.`);
   }
@@ -81,7 +81,7 @@ function parseCliArgs(argv: string[]): CliOptions {
   };
 
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
+    const arg = argv[i];
 
     if (arg === '--help' || arg === '-h') {
       options.help = true;
@@ -133,7 +133,7 @@ Options:
 const caseInput = z.object({ question: z.string() });
 
 const sqlSemanticMatch: Scorer = async ({ input, output, expected }) => {
-  if (!geminiApiKey) {
+  if (geminiApiKey === undefined || geminiApiKey === '') {
     throw new Error(
       'Missing Gemini API key. Set GEMINI_API_KEY (or GOOGLE_API_KEY) to use Gemini as the SQL judge model.',
     );
@@ -171,9 +171,10 @@ if (cli.help) {
   process.exit(0);
 }
 
-const rangeSelection = cli.rangeSpec
-  ? parseRecordSelection(cli.rangeSpec)
-  : undefined;
+const rangeSelection =
+  cli.rangeSpec !== undefined && cli.rangeSpec !== ''
+    ? parseRecordSelection(cli.rangeSpec)
+    : undefined;
 const suiteName = rangeSelection
   ? `SQL Create Context [range ${cli.rangeSpec}]`
   : 'SQL Create Context';

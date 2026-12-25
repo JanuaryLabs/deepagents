@@ -104,7 +104,7 @@ export class Text2SqlUnknownDatabaseError extends Error {
   constructor(requested: string | undefined, available: readonly string[]) {
     const list = available.join(', ') || '(none configured)';
     super(
-      requested
+      requested !== undefined && requested !== ''
         ? `unknown database "${requested}". Available: ${list}`
         : `no database specified. Available: ${list}`,
     );

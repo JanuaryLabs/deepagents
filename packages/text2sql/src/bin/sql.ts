@@ -80,7 +80,10 @@ function registerCommand(cli: CAC, command: SqlCommand): void {
 function resolveIndexCache(): FileIndexCache | undefined {
   const dir = process.env.TEXT2SQL_INDEX_CACHE_DIR;
   const namespace = process.env.TEXT2SQL_INDEX_VERSION;
-  if (!dir && !namespace) {
+  if (
+    (dir === undefined || dir === '') &&
+    (namespace === undefined || namespace === '')
+  ) {
     return undefined;
   }
   return new FileIndexCache({ clock: globalThis, dir, namespace });
@@ -122,7 +125,8 @@ async function runCommand(
 
 function rewriteCommandsHelp(body: string): string {
   return commands.reduce((current, command) => {
-    if (!command.helpDisplay) return current;
+    if (command.helpDisplay === undefined || command.helpDisplay === '')
+      return current;
     return current.replace(
       `${command.name} ${command.args}`,
       `${command.name} ${command.helpDisplay}`,

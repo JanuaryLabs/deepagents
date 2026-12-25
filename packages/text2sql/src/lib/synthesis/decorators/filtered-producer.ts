@@ -46,7 +46,10 @@ export class FilteredProducer extends PairProducer {
           return false;
         }
 
-        if (this.#options.tables?.length) {
+        if (
+          this.#options.tables?.length !== undefined &&
+          this.#options.tables.length !== 0
+        ) {
           if (!this.matchesTables(pair.sql, this.#options.tables)) return false;
         }
 

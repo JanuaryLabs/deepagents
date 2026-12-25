@@ -46,7 +46,7 @@ export class BigQueryViewGrounding extends ViewGrounding {
       );
 
       for (const row of rows) {
-        if (!row.table_name) continue;
+        if (row.table_name === null || row.table_name === '') continue;
         names.push(`${dataset}.${row.table_name}`);
       }
     }

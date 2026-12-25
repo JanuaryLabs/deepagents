@@ -5,7 +5,7 @@ import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
  * same schema. The host applies it; PostgresFs only checks it.
  */
 export function declaration(schema: string): PostgresDeclaration {
-  if (!/^[a-zA-Z_]\w*$/.test(schema)) {
+  if (!/^[a-z_]\w*$/i.test(schema)) {
     throw new Error(`Invalid schema name: "${schema}"`);
   }
   return new PostgresDeclaration(

@@ -94,9 +94,10 @@ export class SchemaSynthesizer extends PairProducer {
       ? `As ${persona.role}, ${persona.perspective}\n\nGenerate questions this persona would ask.`
       : undefined;
 
-    const prompt = personaContext
-      ? `${personaContext}\n\nGenerate ${this.#options.count} questions at ${complexity} complexity.`
-      : undefined;
+    const prompt =
+      personaContext !== undefined && personaContext !== ''
+        ? `${personaContext}\n\nGenerate ${this.#options.count} questions at ${complexity} complexity.`
+        : undefined;
 
     const { questions } = await this.#limit(() =>
       generateQuestions({

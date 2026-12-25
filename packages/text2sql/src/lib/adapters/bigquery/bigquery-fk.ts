@@ -85,7 +85,13 @@ async function resolveFK(
   );
 
   const referenced = refRows.find((r) => r.table_schema && r.table_name);
-  if (!referenced?.table_schema || !referenced.table_name) {
+  if (
+    referenced?.table_schema === undefined ||
+    referenced.table_schema === null ||
+    referenced.table_schema === '' ||
+    referenced.table_name === null ||
+    referenced.table_name === ''
+  ) {
     return undefined;
   }
 
@@ -123,7 +129,12 @@ async function resolveFK(
 
   const pkByOrdinal = new Map<number, string>();
   for (const row of pkColumnRows) {
-    if (!row.column_name || row.ordinal_position == null) continue;
+    if (
+      row.column_name === null ||
+      row.column_name === '' ||
+      row.ordinal_position == null
+    )
+      continue;
     pkByOrdinal.set(row.ordinal_position, row.column_name);
   }
 

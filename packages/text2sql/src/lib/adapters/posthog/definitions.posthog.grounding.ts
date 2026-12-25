@@ -120,7 +120,10 @@ function readEvents(values: unknown[], filter?: Filter): FragmentData[] {
       compact({
         name: event.name,
         description: event.description ?? undefined,
-        tags: event.tags?.length ? event.tags : undefined,
+        tags:
+          event.tags?.length !== undefined && event.tags.length !== 0
+            ? event.tags
+            : undefined,
         verified: event.verified ?? undefined,
       }),
     );

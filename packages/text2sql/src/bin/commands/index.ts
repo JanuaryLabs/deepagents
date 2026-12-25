@@ -67,7 +67,7 @@ export class IndexCommand extends SqlCommand {
 
     try {
       await mkdir(outputDir, { recursive: true });
-      if (explicitEventsPath) {
+      if (explicitEventsPath !== null && explicitEventsPath !== '') {
         await mkdir(path.dirname(explicitEventsPath), { recursive: true });
       }
       const eventsStream = await openEventsWriter(
@@ -139,7 +139,9 @@ function createProgressHandler(
 
 function resolveExplicitEventsPath(ctx: ExecutionContext): string | null {
   const explicit = ctx.env.TEXT2SQL_INDEX_EVENTS_PATH?.trim();
-  return explicit ? path.resolve(ctx.cwd, explicit) : null;
+  return explicit !== undefined && explicit !== ''
+    ? path.resolve(ctx.cwd, explicit)
+    : null;
 }
 
 async function openEventsWriter(
@@ -147,9 +149,10 @@ async function openEventsWriter(
   explicitEventsPath: string | null,
   stderr: NodeJS.WritableStream,
 ): Promise<WriteStream> {
-  const probe = explicitEventsPath
-    ? await probeFifoWriter(explicitEventsPath, stderr)
-    : null;
+  const probe =
+    explicitEventsPath !== null && explicitEventsPath !== ''
+      ? await probeFifoWriter(explicitEventsPath, stderr)
+      : null;
   await using cleanup = new AsyncDisposableStack();
   if (probe) cleanup.defer(() => probe.close());
   const stream = createWriteStream(eventsPath, {

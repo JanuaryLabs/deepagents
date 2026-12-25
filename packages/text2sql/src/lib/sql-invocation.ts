@@ -30,10 +30,10 @@ export function parseSqlQueryInvocation(
   if (subcommand !== 'run' && subcommand !== 'validate') return null;
 
   const dbName = asStaticWordText(simpleCommand.args[1]);
-  if (!dbName) return null;
+  if (dbName === null || dbName === '') return null;
 
   const sql = joinSqlWords(simpleCommand.args.slice(2));
-  if (!sql) return null;
+  if (sql === null || sql === '') return null;
 
   return { subcommand, dbName, sql };
 }

@@ -98,7 +98,10 @@ export class BigQuery extends Adapter {
    * Uses standard BigQuery backtick quoting on the full path.
    */
   infoSchemaView(dataset: string, viewName: string): string {
-    const projectPrefix = this.projectId ? `${this.projectId}.` : '';
+    const projectPrefix =
+      this.projectId !== undefined && this.projectId !== ''
+        ? `${this.projectId}.`
+        : '';
     return `\`${projectPrefix}${dataset}.INFORMATION_SCHEMA.${viewName}\``;
   }
 
@@ -138,17 +141,18 @@ export class BigQuery extends Adapter {
   ): string {
     const qualifiedTableName = this.#qualifyTableName(tableName);
     const tableIdentifier = this.quoteIdentifier(qualifiedTableName);
-    const columnList = columns?.length
-      ? columns
-          .map((c) => (c === '*' ? '*' : this.quoteIdentifier(c)))
-          .join(', ')
-      : '*';
+    const columnList =
+      columns?.length !== undefined && columns.length !== 0
+        ? columns
+            .map((c) => (c === '*' ? '*' : this.quoteIdentifier(c)))
+            .join(', ')
+        : '*';
 
     return `SELECT ${columnList} FROM ${tableIdentifier} LIMIT ${limit}`;
   }
 
   #qualifyTableName(tableName: string): string {
-    if (!this.projectId) {
+    if (this.projectId === undefined || this.projectId === '') {
       return tableName;
     }
     // If already qualified as project.dataset.table, keep as-is.

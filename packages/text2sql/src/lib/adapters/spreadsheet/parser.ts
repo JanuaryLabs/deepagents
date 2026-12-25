@@ -125,7 +125,7 @@ export function sanitizeIdentifier(name: string): string {
   sanitized = sanitized.replace(/^_+|_+$/g, '');
 
   // If starts with number, prefix with underscore
-  if (/^[0-9]/.test(sanitized)) {
+  if (/^\d/.test(sanitized)) {
     sanitized = '_' + sanitized;
   }
 

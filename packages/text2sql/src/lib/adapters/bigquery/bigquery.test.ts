@@ -113,7 +113,7 @@ describe('BigQuery adapter class', () => {
         },
       });
       const result = await adapter.validate('SELECT bad');
-      assert.ok(result?.kind === 'database');
+      assert.strictEqual(result?.kind, 'database');
       const parsed = result.payload;
       assert.strictEqual(parsed.error, 'syntax error at position 5');
       assert.strictEqual(parsed.error_type, 'BIGQUERY_ERROR');
@@ -126,7 +126,7 @@ describe('BigQuery adapter class', () => {
         validate: () => Promise.reject('raw string error'),
       });
       const result = await adapter.validate('SELECT x');
-      assert.ok(result?.kind === 'database');
+      assert.strictEqual(result?.kind, 'database');
       const parsed = result.payload;
       assert.strictEqual(parsed.error, 'raw string error');
     });
@@ -137,7 +137,7 @@ describe('BigQuery adapter class', () => {
         validate: () => Promise.reject({ message: 'obj error' }),
       });
       const result = await adapter.validate('SELECT x');
-      assert.ok(result?.kind === 'database');
+      assert.strictEqual(result?.kind, 'database');
       const parsed = result.payload;
       assert.strictEqual(parsed.error, 'obj error');
     });

@@ -76,7 +76,7 @@ export class PostgresColumnStatsGrounding extends ColumnStatsGrounding {
         const { schema, table } = this.#adapter.parseTableName(c.name);
         return schema === row.schemaname && table === row.tablename;
       })?.name;
-      if (!tableName) continue;
+      if (tableName === undefined || tableName === '') continue;
 
       let map = this.#pgStatsCache.get(tableName);
       if (!map) {
@@ -100,17 +100,20 @@ export class PostgresColumnStatsGrounding extends ColumnStatsGrounding {
   }
 
   #fromPgStats(row: PgStatsRow): ColumnStats | undefined {
-    const bounds = row.histogram_bounds
-      ? this.#parsePgArray(row.histogram_bounds)
-      : undefined;
+    const bounds =
+      row.histogram_bounds !== null && row.histogram_bounds !== ''
+        ? this.#parsePgArray(row.histogram_bounds)
+        : undefined;
 
     const nullFraction = this.#adapter.toNumber(row.null_frac);
     const nDistinct = this.#adapter.toNumber(row.n_distinct);
     const correlation = this.#adapter.toNumber(row.correlation);
 
     const result: ColumnStats = {
-      ...(bounds?.length && { min: bounds[0] }),
-      ...(bounds?.length && { max: bounds.at(-1) }),
+      ...(bounds?.length !== undefined &&
+        bounds.length !== 0 && { min: bounds[0] }),
+      ...(bounds?.length !== undefined &&
+        bounds.length !== 0 && { max: bounds.at(-1) }),
       ...(nullFraction != null && {
         nullFraction: Math.max(0, Math.min(1, nullFraction)),
       }),
@@ -169,7 +172,7 @@ export class PostgresColumnStatsGrounding extends ColumnStatsGrounding {
   }
 
   #shouldCollectStats(type: string | undefined): boolean {
-    if (!type) {
+    if (type === undefined || type === '') {
       return false;
     }
     const normalized = type.toLowerCase();

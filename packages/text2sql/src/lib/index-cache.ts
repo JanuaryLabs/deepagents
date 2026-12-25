@@ -64,7 +64,10 @@ export class FileIndexCache implements IndexCache {
   }
 
   #cacheFor(key: string): JsonCache<ContextFragment[]> {
-    const watermark = this.#namespace ? `${this.#namespace}-${key}` : key;
+    const watermark =
+      this.#namespace !== undefined && this.#namespace !== ''
+        ? `${this.#namespace}-${key}`
+        : key;
     return new JsonCache(watermark, isFragmentList, {
       clock: this.#clock,
       baseDir: this.#dir,

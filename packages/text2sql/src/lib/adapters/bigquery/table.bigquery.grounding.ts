@@ -67,7 +67,7 @@ export class BigQueryTableGrounding extends TableGrounding {
       );
 
       for (const row of rows) {
-        if (!row.table_name) continue;
+        if (row.table_name === null || row.table_name === '') continue;
         names.push(`${dataset}.${row.table_name}`);
       }
     }
@@ -144,7 +144,13 @@ export class BigQueryTableGrounding extends TableGrounding {
     const byConstraint = new Map<string, FKChildColumn[]>();
 
     for (const row of rows) {
-      if (!row.constraint_name || !row.column_name) continue;
+      if (
+        row.constraint_name === null ||
+        row.constraint_name === '' ||
+        row.column_name === null ||
+        row.column_name === ''
+      )
+        continue;
       const list = byConstraint.get(row.constraint_name) ?? [];
       list.push({
         column: row.column_name,
@@ -197,7 +203,8 @@ export class BigQueryTableGrounding extends TableGrounding {
       );
 
       for (const row of rows) {
-        if (!row.constraint_name) continue;
+        if (row.constraint_name === null || row.constraint_name === '')
+          continue;
         const rel = await this.#resolveIncomingRelationship(
           constraintDataset,
           row.constraint_name,
@@ -240,7 +247,7 @@ export class BigQueryTableGrounding extends TableGrounding {
 
     if (keyRows.length === 0) return undefined;
     const childTable = keyRows[0]?.child_table_name;
-    if (!childTable) return undefined;
+    if (childTable === null || childTable === '') return undefined;
 
     const childColumns: FKChildColumn[] = keyRows
       .filter((r) => r.column_name)

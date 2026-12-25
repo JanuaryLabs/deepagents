@@ -76,7 +76,11 @@ export abstract class ColumnValuesGrounding extends AbstractGrounding {
     constraint: TableConstraint,
     columnName: string,
   ): string[] | undefined {
-    if (constraint.type !== 'CHECK' || !constraint.definition) {
+    if (
+      constraint.type !== 'CHECK' ||
+      constraint.definition === undefined ||
+      constraint.definition === ''
+    ) {
       return undefined;
     }
 
@@ -209,7 +213,11 @@ export abstract class ColumnValuesGrounding extends AbstractGrounding {
   ): Promise<ColumnValuesResult | undefined> {
     // Priority 1: Native ENUM type
     const enumValues = await this.collectEnumValues(tableName, column);
-    if (enumValues?.length && !this.exceedsMaxValueLength(enumValues)) {
+    if (
+      enumValues?.length !== undefined &&
+      enumValues.length !== 0 &&
+      !this.exceedsMaxValueLength(enumValues)
+    ) {
       return { kind: 'Enum', values: enumValues };
     }
 
@@ -217,7 +225,11 @@ export abstract class ColumnValuesGrounding extends AbstractGrounding {
     if (constraints) {
       for (const constraint of constraints) {
         const checkValues = this.parseCheckConstraint(constraint, column.name);
-        if (checkValues?.length && !this.exceedsMaxValueLength(checkValues)) {
+        if (
+          checkValues?.length !== undefined &&
+          checkValues.length !== 0 &&
+          !this.exceedsMaxValueLength(checkValues)
+        ) {
           return { kind: 'Enum', values: checkValues };
         }
       }
@@ -225,7 +237,11 @@ export abstract class ColumnValuesGrounding extends AbstractGrounding {
 
     // Priority 3: Low cardinality data scan
     const lowCardValues = await this.collectLowCardinality(tableName, column);
-    if (lowCardValues?.length && !this.exceedsMaxValueLength(lowCardValues)) {
+    if (
+      lowCardValues?.length !== undefined &&
+      lowCardValues.length !== 0 &&
+      !this.exceedsMaxValueLength(lowCardValues)
+    ) {
       return { kind: 'LowCardinality', values: lowCardValues };
     }
 

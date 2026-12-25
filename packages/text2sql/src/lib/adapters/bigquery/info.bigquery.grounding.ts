@@ -11,9 +11,10 @@ export class BigQueryInfoGrounding extends InfoGrounding {
   }
 
   protected override async collectInfo(): Promise<AdapterInfo> {
-    const qualifiedTable = this.#adapter.projectId
-      ? 'project.dataset.table'
-      : 'dataset.table';
+    const qualifiedTable =
+      this.#adapter.projectId !== undefined && this.#adapter.projectId !== ''
+        ? 'project.dataset.table'
+        : 'dataset.table';
 
     return {
       dialect: 'bigquery',

@@ -140,7 +140,9 @@ export class PostHogSchemaGrounding extends AbstractGrounding {
             {
               name,
               columns,
-              ...(table.query?.query ? { definition: table.query.query } : {}),
+              ...(table.query?.query !== undefined && table.query.query !== ''
+                ? { definition: table.query.query }
+                : {}),
             },
             this.#config.columns,
           ),
@@ -221,10 +223,14 @@ function readRelationships(
     const joiningTable = readNonEmptyString(join.joining_table_name);
     const joiningKey = readNonEmptyString(join.joining_table_key);
     if (
-      !sourceTable ||
-      !sourceKey ||
-      !joiningTable ||
-      !joiningKey ||
+      sourceTable === undefined ||
+      sourceTable === '' ||
+      sourceKey === undefined ||
+      sourceKey === '' ||
+      joiningTable === undefined ||
+      joiningTable === '' ||
+      joiningKey === undefined ||
+      joiningKey === '' ||
       !entityColumns.get(sourceTable)?.has(sourceKey) ||
       !entityColumns.get(joiningTable)?.has(joiningKey)
     ) {

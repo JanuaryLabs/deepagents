@@ -104,12 +104,21 @@ export class MysqlConstraintGrounding extends ConstraintGrounding {
     >();
 
     for (const row of constraintRows) {
-      if (!row.CONSTRAINT_NAME || !row.COLUMN_NAME) continue;
+      if (
+        row.CONSTRAINT_NAME === null ||
+        row.CONSTRAINT_NAME === '' ||
+        row.COLUMN_NAME === null ||
+        row.COLUMN_NAME === ''
+      )
+        continue;
 
       const existing = constraintMap.get(row.CONSTRAINT_NAME);
       if (existing) {
         existing.columns.push(row.COLUMN_NAME);
-        if (row.REFERENCED_COLUMN_NAME) {
+        if (
+          row.REFERENCED_COLUMN_NAME !== null &&
+          row.REFERENCED_COLUMN_NAME !== ''
+        ) {
           existing.referencedColumns = existing.referencedColumns ?? [];
           existing.referencedColumns.push(row.REFERENCED_COLUMN_NAME);
         }
@@ -127,11 +136,20 @@ export class MysqlConstraintGrounding extends ConstraintGrounding {
           columns: [row.COLUMN_NAME],
         };
 
-        if (type === 'FOREIGN_KEY' && row.REFERENCED_TABLE_NAME) {
-          entry.referencedTable = row.REFERENCED_TABLE_SCHEMA
-            ? `${row.REFERENCED_TABLE_SCHEMA}.${row.REFERENCED_TABLE_NAME}`
-            : row.REFERENCED_TABLE_NAME;
-          if (row.REFERENCED_COLUMN_NAME) {
+        if (
+          type === 'FOREIGN_KEY' &&
+          row.REFERENCED_TABLE_NAME !== null &&
+          row.REFERENCED_TABLE_NAME !== ''
+        ) {
+          entry.referencedTable =
+            row.REFERENCED_TABLE_SCHEMA !== null &&
+            row.REFERENCED_TABLE_SCHEMA !== ''
+              ? `${row.REFERENCED_TABLE_SCHEMA}.${row.REFERENCED_TABLE_NAME}`
+              : row.REFERENCED_TABLE_NAME;
+          if (
+            row.REFERENCED_COLUMN_NAME !== null &&
+            row.REFERENCED_COLUMN_NAME !== ''
+          ) {
             entry.referencedColumns = [row.REFERENCED_COLUMN_NAME];
           }
         }
@@ -166,7 +184,7 @@ export class MysqlConstraintGrounding extends ConstraintGrounding {
     const pkColumns = new Set(pkConstraint?.columns ?? []);
 
     for (const row of columnRows) {
-      if (!row.COLUMN_NAME) continue;
+      if (row.COLUMN_NAME === null || row.COLUMN_NAME === '') continue;
 
       // NOT NULL constraint - exclude PK columns which are implicitly NOT NULL
       if (row.IS_NULLABLE === 'NO' && !pkColumns.has(row.COLUMN_NAME)) {
@@ -215,7 +233,8 @@ export class MysqlConstraintGrounding extends ConstraintGrounding {
       );
 
       for (const row of checkRows) {
-        if (!row.CONSTRAINT_NAME) continue;
+        if (row.CONSTRAINT_NAME === null || row.CONSTRAINT_NAME === '')
+          continue;
         // Only include checks for this table
         if (checkTableMap.get(row.CONSTRAINT_NAME) !== table) continue;
 

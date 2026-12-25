@@ -69,8 +69,9 @@ const scopeErrorPayload = z.object({
 function scopeRejection(
   rejection: SqlRejection | undefined,
 ): SQLScopeErrorPayload {
-  assert.ok(
-    rejection?.kind === 'scope',
+  assert.strictEqual(
+    rejection?.kind,
+    'scope',
     `expected a scope rejection, got ${JSON.stringify(rejection)}`,
   );
   return scopeErrorPayload.parse(rejection.payload);
@@ -809,7 +810,8 @@ void describe.each(adapterCases, (adapterCase) =>
         (error: unknown) => {
           // The adapter entry bundles its own SQLScopeError class, so
           // SQLScopeError.isInstance of the root entry does not match it.
-          assert.ok(Error.isError(error) && error.name === 'SQLScopeError');
+          assert.ok(Error.isError(error));
+          assert.strictEqual(error.name, 'SQLScopeError');
           assert.ok('payload' in error);
           const payload = scopeErrorPayload.parse(error.payload);
           assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
@@ -846,7 +848,8 @@ void describe.each(adapterCases, (adapterCase) =>
         (error: unknown) => {
           // The adapter entry bundles its own SQLScopeError class, so
           // SQLScopeError.isInstance of the root entry does not match it.
-          assert.ok(Error.isError(error) && error.name === 'SQLScopeError');
+          assert.ok(Error.isError(error));
+          assert.strictEqual(error.name, 'SQLScopeError');
           assert.ok('payload' in error);
           const payload = scopeErrorPayload.parse(error.payload);
           assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');

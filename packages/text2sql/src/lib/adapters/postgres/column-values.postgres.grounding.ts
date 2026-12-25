@@ -105,7 +105,9 @@ export class PostgresColumnValuesGrounding extends ColumnValuesGrounding {
     const fullKey = `${udt_schema}.${udt_name}`;
     const values = enumValues.get(fullKey) ?? enumValues.get(udt_name);
 
-    return values?.length ? values : undefined;
+    return values?.length !== undefined && values.length !== 0
+      ? values
+      : undefined;
   }
 
   protected override async collectLowCardinality(

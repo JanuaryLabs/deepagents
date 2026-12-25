@@ -7,7 +7,7 @@ import { errorMessage } from './command.ts';
 
 export async function loadAdapters(): Promise<Record<string, Adapter>> {
   const target = process.env.TEXT2SQL_ADAPTERS;
-  if (!target) {
+  if (target === undefined || target === '') {
     throw new Error(
       'TEXT2SQL_ADAPTERS env var is not set. Point it at a module whose default export is Record<string, Adapter>.',
     );

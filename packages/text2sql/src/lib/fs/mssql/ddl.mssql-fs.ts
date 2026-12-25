@@ -5,7 +5,7 @@ import { SqlServerDeclaration } from '@zukhruf/schema-drift/sqlserver';
  * same schema. The host applies it; MssqlFs only checks it.
  */
 export function declaration(schema: string): SqlServerDeclaration {
-  if (!/^[a-zA-Z_]\w*$/.test(schema)) {
+  if (!/^[a-z_]\w*$/i.test(schema)) {
     throw new Error(`Invalid schema name: "${schema}"`);
   }
   return new SqlServerDeclaration(

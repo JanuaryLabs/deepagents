@@ -15,12 +15,14 @@ import {
   views,
 } from '@deepagents/text2sql/clickhouse';
 
-const CLICKHOUSE_IMAGES = process.env.CLICKHOUSE_TEST_IMAGE
-  ? [process.env.CLICKHOUSE_TEST_IMAGE]
-  : [
-      'clickhouse/clickhouse-server:25.8.28.1',
-      'clickhouse/clickhouse-server:26.6.1.1193',
-    ];
+const CLICKHOUSE_IMAGES =
+  process.env.CLICKHOUSE_TEST_IMAGE !== undefined &&
+  process.env.CLICKHOUSE_TEST_IMAGE !== ''
+    ? [process.env.CLICKHOUSE_TEST_IMAGE]
+    : [
+        'clickhouse/clickhouse-server:25.8.28.1',
+        'clickhouse/clickhouse-server:26.6.1.1193',
+      ];
 const DATABASE = 'analytics';
 const USER = 'deepagents_test';
 const PASSWORD = 'deepagents_test';
@@ -154,7 +156,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -205,7 +208,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
               throw new Error(await response.text());
             }
             const result = clickHouseJsonResult.parse(await response.json());
-            if (result.exception) throw new Error(result.exception);
+            if (result.exception !== undefined && result.exception !== '')
+              throw new Error(result.exception);
             return result;
           },
         );
@@ -248,7 +252,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -354,7 +359,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -382,7 +388,7 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         );
 
         assert.equal(validatorCalls, 0);
-        assert.ok(result?.kind === 'scope');
+        assert.strictEqual(result?.kind, 'scope');
         assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
         assert.match(JSON.stringify(result.payload), /secrets/);
         assert.ok(!databaseQueries.includes(sql));
@@ -419,7 +425,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -461,7 +468,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
           const response = await fetch(endpoint, { method: 'POST', body: sql });
           if (!response.ok) throw new Error(await response.text());
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
         let validatorCalls = 0;
@@ -482,7 +490,7 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             Error.isError(error) && error.name === 'SQLScopeError',
         );
 
-        assert.ok(validation?.kind === 'scope');
+        assert.strictEqual(validation?.kind, 'scope');
         assert.equal(validation.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
         assert.match(JSON.stringify(validation.payload), /readonly = 1/);
         assert.equal(validatorCalls, 0);
@@ -536,7 +544,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
                 throw new Error(await response.text());
               }
               const result = clickHouseJsonResult.parse(await response.json());
-              if (result.exception) throw new Error(result.exception);
+              if (result.exception !== undefined && result.exception !== '')
+                throw new Error(result.exception);
               return result;
             };
 
@@ -603,7 +612,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
                 throw new Error(await response.text());
               }
               const result = clickHouseJsonResult.parse(await response.json());
-              if (result.exception) throw new Error(result.exception);
+              if (result.exception !== undefined && result.exception !== '')
+                throw new Error(result.exception);
               return result;
             };
 
@@ -671,7 +681,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
                 throw new Error(await response.text());
               }
               const result = clickHouseJsonResult.parse(await response.json());
-              if (result.exception) throw new Error(result.exception);
+              if (result.exception !== undefined && result.exception !== '')
+                throw new Error(result.exception);
               return result;
             };
 
@@ -686,7 +697,7 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             });
 
             const result = await adapter.validate(fixture.sql);
-            assert.ok(result?.kind === 'scope');
+            assert.strictEqual(result?.kind, 'scope');
             assert.equal(result.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
             assert.match(
               JSON.stringify(result.payload),
@@ -722,7 +733,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -788,7 +800,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
                 throw new Error(await response.text());
               }
               const result = clickHouseJsonResult.parse(await response.json());
-              if (result.exception) throw new Error(result.exception);
+              if (result.exception !== undefined && result.exception !== '')
+                throw new Error(result.exception);
               return result;
             };
 
@@ -839,7 +852,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -887,7 +901,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -940,7 +955,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -988,7 +1004,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -1006,7 +1023,7 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         const result = await adapter.validate(sql);
 
         assert.equal(validatorCalls, 0);
-        assert.ok(result?.kind === 'scope');
+        assert.strictEqual(result?.kind, 'scope');
         assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
         assert.match(JSON.stringify(result.payload), /secrets/);
       } finally {
@@ -1034,7 +1051,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -1051,7 +1069,7 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         const result = await adapter.validate('SELECT * FROM Users');
 
         assert.equal(validatorCalls, 0);
-        assert.ok(result?.kind === 'scope');
+        assert.strictEqual(result?.kind, 'scope');
         assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
         assert.match(JSON.stringify(result.payload), /analytics\.Users/);
       } finally {
@@ -1079,7 +1097,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -1100,7 +1119,7 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         const result = await adapter.validate(sql);
 
         assert.equal(validatorCalls, 0);
-        assert.ok(result?.kind === 'scope');
+        assert.strictEqual(result?.kind, 'scope');
         assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
         assert.match(JSON.stringify(result.payload), /analytics\.secrets/);
       } finally {
@@ -1128,7 +1147,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 
@@ -1146,7 +1166,7 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
         const result = await adapter.validate(sql);
 
         assert.equal(validatorCalls, 0);
-        assert.ok(result?.kind === 'scope');
+        assert.strictEqual(result?.kind, 'scope');
         assert.equal(result.payload.error_type, 'OUT_OF_SCOPE');
         assert.match(JSON.stringify(result.payload), /secrets/);
       } finally {
@@ -1174,7 +1194,8 @@ void describe.each(CLICKHOUSE_IMAGES, (CLICKHOUSE_IMAGE) =>
             throw new Error(await response.text());
           }
           const result = clickHouseJsonResult.parse(await response.json());
-          if (result.exception) throw new Error(result.exception);
+          if (result.exception !== undefined && result.exception !== '')
+            throw new Error(result.exception);
           return result;
         };
 

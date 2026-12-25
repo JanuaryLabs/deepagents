@@ -27,7 +27,14 @@ it(
   'matches the live PostHog query, schema, and definition contracts',
   { skip: !configured },
   async () => {
-    if (!host || !projectId || !accessToken) {
+    if (
+      host === undefined ||
+      host === '' ||
+      projectId === undefined ||
+      projectId === '' ||
+      accessToken === undefined ||
+      accessToken === ''
+    ) {
       throw new Error('PostHog live test credentials are not configured.');
     }
     const transport = createPostHogTransport({

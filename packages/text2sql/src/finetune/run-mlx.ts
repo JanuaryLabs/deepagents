@@ -250,23 +250,33 @@ After Training - Using the Model:
   }
 
   const options: MlxOptions = {
-    iters: values.iters ? parseInt(values.iters, 10) : undefined,
-    batchSize: values['batch-size']
-      ? parseInt(values['batch-size'], 10)
-      : undefined,
-    lr: values.lr ? parseFloat(values.lr) : undefined,
+    iters:
+      values.iters !== undefined && values.iters !== ''
+        ? parseInt(values.iters, 10)
+        : undefined,
+    batchSize:
+      values['batch-size'] !== undefined && values['batch-size'] !== ''
+        ? parseInt(values['batch-size'], 10)
+        : undefined,
+    lr:
+      values.lr !== undefined && values.lr !== ''
+        ? parseFloat(values.lr)
+        : undefined,
     outputDir: values['output-dir'],
-    maxSamples: values['max-samples']
-      ? parseInt(values['max-samples'], 10)
-      : undefined,
+    maxSamples:
+      values['max-samples'] !== undefined && values['max-samples'] !== ''
+        ? parseInt(values['max-samples'], 10)
+        : undefined,
     useHf: values['use-hf'],
     model: values.model,
-    numLayers: values['num-layers']
-      ? parseInt(values['num-layers'], 10)
-      : undefined,
-    evalSplit: values['eval-split']
-      ? parseFloat(values['eval-split'])
-      : undefined,
+    numLayers:
+      values['num-layers'] !== undefined && values['num-layers'] !== ''
+        ? parseInt(values['num-layers'], 10)
+        : undefined,
+    evalSplit:
+      values['eval-split'] !== undefined && values['eval-split'] !== ''
+        ? parseFloat(values['eval-split'])
+        : undefined,
     noGguf: values['no-gguf'],
   };
 
@@ -282,7 +292,7 @@ After Training - Using the Model:
   });
 }
 
-main().catch((err) => {
+main().catch((err: unknown) => {
   console.error(err);
   process.exit(1);
 });

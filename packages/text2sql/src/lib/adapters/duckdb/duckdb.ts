@@ -94,9 +94,10 @@ export class DuckDB extends Adapter {
     const path = [relation.catalog, relation.schema, relation.table].filter(
       (part): part is string => part !== undefined,
     );
-    const projection = columns?.length
-      ? columns.map((column) => this.quoteIdentifier(column)).join(', ')
-      : '*';
+    const projection =
+      columns?.length !== undefined && columns.length !== 0
+        ? columns.map((column) => this.quoteIdentifier(column)).join(', ')
+        : '*';
     return `SELECT ${projection} FROM ${formatDuckDBIdentifierPath(path)} LIMIT ${limit}`;
   }
 

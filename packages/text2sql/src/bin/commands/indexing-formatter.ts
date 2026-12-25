@@ -8,10 +8,14 @@ const REDUNDANT_MESSAGE_TYPES = new Set<Text2SqlIndexProgressEvent['type']>([
 ]);
 
 export function formatPretty(event: Text2SqlIndexProgressEvent): string {
-  const head = event.adapter ? `${event.type} ${event.adapter}` : event.type;
+  const head =
+    event.adapter !== undefined && event.adapter !== ''
+      ? `${event.type} ${event.adapter}`
+      : event.type;
   const parts = [`[${head}]`];
   if (event.phase) parts.push(`phase=${event.phase}`);
-  if (event.table) parts.push(`table=${event.table}`);
+  if (event.table !== undefined && event.table !== '')
+    parts.push(`table=${event.table}`);
   if (
     typeof event.current === 'number' &&
     typeof event.total === 'number' &&

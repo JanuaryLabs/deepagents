@@ -356,7 +356,7 @@ describe('Adapter policy option', () => {
 
     // Assert
     assert.ok(Text2SqlValidationError.isInstance(refused));
-    assert.ok(refused.rejection.kind === 'database');
+    assert.strictEqual(refused.rejection.kind, 'database');
     assert.deepStrictEqual(refused.rejection.payload, {
       error: 'no such table: missing',
       error_type: 'MISSING_TABLE',
@@ -392,7 +392,7 @@ describe('Adapter policy option', () => {
 
     // Assert
     assert.ok(Text2SqlValidationError.isInstance(refused));
-    assert.ok(refused.rejection.kind === 'scope');
+    assert.strictEqual(refused.rejection.kind, 'scope');
     const { payload } = refused.rejection;
     assert.strictEqual(payload.error_type, 'OUT_OF_SCOPE');
     assert.deepStrictEqual(payload.referenced_entities, ['secrets']);

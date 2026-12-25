@@ -58,7 +58,7 @@ export class JsonCache<T> extends FileCache {
 
   async read(): Promise<T | null> {
     const content = await this.get();
-    if (!content) {
+    if (content === null || content === '') {
       return null;
     }
     try {

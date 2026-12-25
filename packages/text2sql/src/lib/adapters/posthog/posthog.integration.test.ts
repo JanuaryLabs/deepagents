@@ -71,11 +71,12 @@ it('uses the native HTTP transport with rotating bearer tokens and local paginat
 
       const url = new URL(request.url ?? '/', 'http://localhost');
       if (url.pathname.endsWith('/query/')) {
-        return json(response, { results: [[1]], columns: ['value'] });
+        json(response, { results: [[1]], columns: ['value'] });
+        return;
       }
       if (url.pathname.endsWith('/event_definitions/')) {
         const offset = url.searchParams.get('offset');
-        return json(
+        json(
           response,
           offset === '0'
             ? {
@@ -84,9 +85,11 @@ it('uses the native HTTP transport with rotating bearer tokens and local paginat
               }
             : { next: null, results: [{ name: 'b' }] },
         );
+        return;
       }
       if (url.pathname.endsWith('/property_definitions/')) {
-        return json(response, { next: null, results: [{ name: 'company' }] });
+        json(response, { next: null, results: [{ name: 'company' }] });
+        return;
       }
       response.writeHead(404).end();
     }),
@@ -441,7 +444,8 @@ it('validates HogQL scope server-side and normalizes query rows', async () => {
     (error: unknown) => {
       // The adapter entry bundles its own SQLScopeError class, so
       // SQLScopeError.isInstance of the root entry does not match it.
-      assert.ok(Error.isError(error) && error.name === 'SQLScopeError');
+      assert.ok(Error.isError(error));
+      assert.strictEqual(error.name, 'SQLScopeError');
       assert.ok('payload' in error);
       const payload = scopeErrorPayload.parse(error.payload);
       assert.equal(
@@ -454,13 +458,13 @@ it('validates HogQL scope server-side and normalizes query rows', async () => {
     },
   );
   const invalid = await adapter.validate('DROP TABLE events');
-  assert.ok(invalid?.kind === 'scope');
+  assert.strictEqual(invalid?.kind, 'scope');
   assert.equal(invalid.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
   assert.match(JSON.stringify(invalid.payload), /Expected a SELECT query/);
   const missingMetadata = await adapter.validate(
     'SELECT * FROM missing_metadata',
   );
-  assert.ok(missingMetadata?.kind === 'scope');
+  assert.strictEqual(missingMetadata?.kind, 'scope');
   assert.equal(missingMetadata.payload.error_type, 'SQL_SCOPE_PARSE_ERROR');
   assert.match(JSON.stringify(missingMetadata.payload), /table_names/);
 });

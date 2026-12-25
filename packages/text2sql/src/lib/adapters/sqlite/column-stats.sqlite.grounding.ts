@@ -69,7 +69,7 @@ export class SqliteColumnStatsGrounding extends ColumnStatsGrounding {
   }
 
   #shouldCollectStats(type: string | undefined): boolean {
-    if (!type) {
+    if (type === undefined || type === '') {
       return false;
     }
     const normalized = type.toLowerCase();

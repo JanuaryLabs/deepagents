@@ -103,7 +103,11 @@ export class Mysql extends Adapter {
     super(options.policy ?? policy());
     this.#options = {
       ...options,
-      databases: options.databases?.length ? options.databases : undefined,
+      databases:
+        options.databases?.length !== undefined &&
+        options.databases.length !== 0
+          ? options.databases
+          : undefined,
     };
     this.grounding = options.grounding;
   }
@@ -143,9 +147,10 @@ export class Mysql extends Adapter {
     const tableIdentifier = schema
       ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(table)}`
       : this.quoteIdentifier(table);
-    const columnList = columns?.length
-      ? columns.map((c) => this.quoteIdentifier(c)).join(', ')
-      : '*';
+    const columnList =
+      columns?.length !== undefined && columns.length !== 0
+        ? columns.map((c) => this.quoteIdentifier(c)).join(', ')
+        : '*';
     return `SELECT ${columnList} FROM ${tableIdentifier} LIMIT ${limit}`;
   }
 

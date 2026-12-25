@@ -268,21 +268,30 @@ After Training - Using the Model:
   }
 
   const options: FinetuneOptions = {
-    epochs: values.epochs ? parseInt(values.epochs, 10) : undefined,
-    batchSize: values['batch-size']
-      ? parseInt(values['batch-size'], 10)
-      : undefined,
-    lr: values.lr ? parseFloat(values.lr) : undefined,
+    epochs:
+      values.epochs !== undefined && values.epochs !== ''
+        ? parseInt(values.epochs, 10)
+        : undefined,
+    batchSize:
+      values['batch-size'] !== undefined && values['batch-size'] !== ''
+        ? parseInt(values['batch-size'], 10)
+        : undefined,
+    lr:
+      values.lr !== undefined && values.lr !== ''
+        ? parseFloat(values.lr)
+        : undefined,
     outputDir: values['output-dir'],
-    maxSamples: values['max-samples']
-      ? parseInt(values['max-samples'], 10)
-      : undefined,
+    maxSamples:
+      values['max-samples'] !== undefined && values['max-samples'] !== ''
+        ? parseInt(values['max-samples'], 10)
+        : undefined,
     input: values.input,
     useHf: values['use-hf'],
     model: values.model,
-    evalSplit: values['eval-split']
-      ? parseFloat(values['eval-split'])
-      : undefined,
+    evalSplit:
+      values['eval-split'] !== undefined && values['eval-split'] !== ''
+        ? parseFloat(values['eval-split'])
+        : undefined,
     noGguf: values['no-gguf'],
     ggufType: values['gguf-type'],
   };
@@ -299,7 +308,7 @@ After Training - Using the Model:
   });
 }
 
-main().catch((err) => {
+main().catch((err: unknown) => {
   console.error(err);
   process.exit(1);
 });

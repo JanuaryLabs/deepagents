@@ -97,7 +97,13 @@ export class BigQueryIndexesGrounding extends IndexesGrounding {
     >();
 
     for (const row of rows) {
-      if (!row.table_name || !row.column_name) continue;
+      if (
+        row.table_name === null ||
+        row.table_name === '' ||
+        row.column_name === null ||
+        row.column_name === ''
+      )
+        continue;
       const entry = byTable.get(row.table_name) ?? {
         partition: [],
         clustering: [],

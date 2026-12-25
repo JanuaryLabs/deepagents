@@ -87,20 +87,34 @@ export class PostgresConstraintGrounding extends ConstraintGrounding {
     for (const row of constraintRows) {
       const existing = constraintMap.get(row.constraint_name);
       if (existing) {
-        if (row.column_name && !existing.columns.includes(row.column_name)) {
+        if (
+          row.column_name !== null &&
+          row.column_name !== '' &&
+          !existing.columns.includes(row.column_name)
+        ) {
           existing.columns.push(row.column_name);
         }
-        if (row.ref_column && !existing.refColumns.includes(row.ref_column)) {
+        if (
+          row.ref_column !== null &&
+          row.ref_column !== '' &&
+          !existing.refColumns.includes(row.ref_column)
+        ) {
           existing.refColumns.push(row.ref_column);
         }
       } else {
         constraintMap.set(row.constraint_name, {
           type: row.constraint_type,
           definition: row.definition,
-          columns: row.column_name ? [row.column_name] : [],
+          columns:
+            row.column_name !== null && row.column_name !== ''
+              ? [row.column_name]
+              : [],
           refSchema: row.ref_schema,
           refTable: row.ref_table,
-          refColumns: row.ref_column ? [row.ref_column] : [],
+          refColumns:
+            row.ref_column !== null && row.ref_column !== ''
+              ? [row.ref_column]
+              : [],
         });
       }
     }
@@ -116,7 +130,10 @@ export class PostgresConstraintGrounding extends ConstraintGrounding {
       } else if (data.type === 'f') {
         // FOREIGN KEY constraint
         const referencedTable =
-          data.refSchema && data.refTable
+          data.refSchema !== null &&
+          data.refSchema !== '' &&
+          data.refTable !== null &&
+          data.refTable !== ''
             ? `${data.refSchema}.${data.refTable}`
             : (data.refTable ?? undefined);
         constraints.push({

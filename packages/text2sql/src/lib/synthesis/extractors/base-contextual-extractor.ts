@@ -61,7 +61,7 @@ export async function resolveContext(params: {
       objective:
         'Transform context-dependent messages into standalone questions that fully capture user intent',
     }),
-    ...(params.introspection
+    ...(params.introspection !== undefined && params.introspection !== ''
       ? [fragment('database_schema', params.introspection)]
       : []),
     fragment('conversation', params.conversation),
@@ -209,7 +209,7 @@ export abstract class BaseContextualExtractor extends PairProducer {
 
       // Use 'input' property (not 'args') to match useChat structure
       const sql = toolInputSql('input' in part ? part.input : undefined);
-      if (!sql) {
+      if (sql === undefined || sql === '') {
         continue;
       }
 

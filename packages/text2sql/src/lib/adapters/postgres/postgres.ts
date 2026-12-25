@@ -89,7 +89,10 @@ export class Postgres extends Adapter {
     super(options.policy ?? policy());
     this.#options = {
       ...options,
-      schemas: options.schemas?.length ? options.schemas : undefined,
+      schemas:
+        options.schemas?.length !== undefined && options.schemas.length !== 0
+          ? options.schemas
+          : undefined,
     };
     this.grounding = options.grounding;
   }
@@ -129,9 +132,10 @@ export class Postgres extends Adapter {
     const tableIdentifier = schema
       ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(table)}`
       : this.quoteIdentifier(table);
-    const columnList = columns?.length
-      ? columns.map((c) => this.quoteIdentifier(c)).join(', ')
-      : '*';
+    const columnList =
+      columns?.length !== undefined && columns.length !== 0
+        ? columns.map((c) => this.quoteIdentifier(c)).join(', ')
+        : '*';
     return `SELECT ${columnList} FROM ${tableIdentifier} LIMIT ${limit}`;
   }
 

@@ -57,7 +57,7 @@ export class MysqlIndexesGrounding extends IndexesGrounding {
     const indexMap = new Map<string, TableIndex>();
 
     for (const row of rows) {
-      if (!row.INDEX_NAME) continue;
+      if (row.INDEX_NAME === null || row.INDEX_NAME === '') continue;
 
       let index = indexMap.get(row.INDEX_NAME);
       if (!index) {
@@ -70,7 +70,7 @@ export class MysqlIndexesGrounding extends IndexesGrounding {
         indexMap.set(row.INDEX_NAME, index);
       }
 
-      if (row.COLUMN_NAME) {
+      if (row.COLUMN_NAME !== null && row.COLUMN_NAME !== '') {
         index.columns.push(row.COLUMN_NAME);
       }
     }

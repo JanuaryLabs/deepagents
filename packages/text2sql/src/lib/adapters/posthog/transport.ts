@@ -234,9 +234,10 @@ function apiError(
   const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
   return new PostHogApiError({
     status: response.status,
-    message: detail
-      ? `PostHog API returned ${response.status}: ${detail}`
-      : `PostHog API returned HTTP ${response.status}.`,
+    message:
+      detail !== undefined && detail !== ''
+        ? `PostHog API returned ${response.status}: ${detail}`
+        : `PostHog API returned HTTP ${response.status}.`,
     code,
     detail,
     retryAfterMs,

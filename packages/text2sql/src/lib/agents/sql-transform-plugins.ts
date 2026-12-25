@@ -721,7 +721,7 @@ function isBlockedSimpleCommand(
   }
 
   const commandName = asStaticWordText(command.name);
-  if (!commandName) {
+  if (commandName === null || commandName === '') {
     return false;
   }
 
@@ -737,7 +737,7 @@ function isBlockedSimpleCommand(
 
   if (normalizedName === 'sql') {
     const subcommand = asStaticWordText(command.args[0])?.toLowerCase();
-    if (!subcommand) {
+    if (subcommand === undefined || subcommand === '') {
       return true;
     }
     if (mode === 'block-all-sql') {
@@ -800,7 +800,7 @@ function isBlockedSimpleCommand(
     }
 
     if (shellInvocation.kind === 'command') {
-      if (!shellInvocation.payload) {
+      if (shellInvocation.payload === null || shellInvocation.payload === '') {
         return true;
       }
       if (

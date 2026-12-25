@@ -67,7 +67,8 @@ export function formatSqlServerError(sql: string, error: unknown) {
       : 'Unknown error occurred';
 
   const code = getErrorCode(error);
-  const metadata = code ? SQL_SERVER_ERROR_MAP[code] : undefined;
+  const metadata =
+    code !== null && code !== '' ? SQL_SERVER_ERROR_MAP[code] : undefined;
 
   if (metadata) {
     return {
@@ -100,7 +101,10 @@ export class SqlServer extends Adapter {
     super(options.policy ?? textPolicy());
     this.#options = {
       ...options,
-      schemas: options.schemas?.length ? options.schemas : undefined,
+      schemas:
+        options.schemas?.length !== undefined && options.schemas.length !== 0
+          ? options.schemas
+          : undefined,
     };
     this.grounding = options.grounding;
   }
@@ -126,11 +130,11 @@ export class SqlServer extends Adapter {
   }
 
   override quoteIdentifier(name: string): string {
-    return `[${name.replace(/]/g, ']]')}]`;
+    return `[${name.replace(/\]/g, ']]')}]`;
   }
 
   override escape(value: string): string {
-    return value.replace(/]/g, ']]');
+    return value.replace(/\]/g, ']]');
   }
 
   override buildSampleRowsQuery(
@@ -140,9 +144,10 @@ export class SqlServer extends Adapter {
   ): string {
     const { schema, table } = this.parseTableName(tableName);
     const tableIdentifier = `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(table)}`;
-    const columnList = columns?.length
-      ? columns.map((c) => this.quoteIdentifier(c)).join(', ')
-      : '*';
+    const columnList =
+      columns?.length !== undefined && columns.length !== 0
+        ? columns.map((c) => this.quoteIdentifier(c)).join(', ')
+        : '*';
     return `SELECT TOP ${limit} ${columnList} FROM ${tableIdentifier}`;
   }
 

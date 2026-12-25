@@ -106,7 +106,13 @@ export class BigQueryConstraintGrounding extends ConstraintGrounding {
     );
 
     for (const row of rows) {
-      if (!row.table_name || !row.column_name) continue;
+      if (
+        row.table_name === null ||
+        row.table_name === '' ||
+        row.column_name === null ||
+        row.column_name === ''
+      )
+        continue;
       const constraints = constraintsByTable.get(row.table_name);
       if (!constraints) continue;
 
@@ -159,7 +165,15 @@ export class BigQueryConstraintGrounding extends ConstraintGrounding {
     const fkByTable = new Map<string, Map<string, FKChildColumn[]>>();
 
     for (const row of rows) {
-      if (!row.table_name || !row.constraint_name || !row.column_name) continue;
+      if (
+        row.table_name === null ||
+        row.table_name === '' ||
+        row.constraint_name === null ||
+        row.constraint_name === '' ||
+        row.column_name === null ||
+        row.column_name === ''
+      )
+        continue;
       const type = (row.constraint_type ?? '').toUpperCase();
 
       if (type === 'PRIMARY KEY') {

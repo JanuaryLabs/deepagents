@@ -297,8 +297,8 @@ describe('toSql', () => {
           maxRetries: 3,
         }),
       (error) => {
-        assert(APICallError.isInstance(error));
-        assert(
+        assert.ok(APICallError.isInstance(error));
+        assert.ok(
           error.message.includes('does not exist or you do not have access'),
         );
         return true;
@@ -358,7 +358,7 @@ describe('toSql', () => {
           maxRetries: 5,
         }),
       (error) => {
-        assert(SQLValidationError.isInstance(error));
+        assert.ok(SQLValidationError.isInstance(error));
         return true;
       },
     );
@@ -386,7 +386,7 @@ describe('toSql', () => {
           maxRetries: 0,
         }),
       (error) => {
-        assert(error instanceof TypeError);
+        assert.ok(error instanceof TypeError);
         return true;
       },
     );
@@ -413,8 +413,8 @@ describe('toSql', () => {
           maxRetries: 1,
         }),
       (error) => {
-        assert(SQLValidationError.isInstance(error));
-        assert(error.message === 'validation error');
+        assert.ok(SQLValidationError.isInstance(error));
+        assert.strictEqual(error.message, 'validation error');
         assert.deepStrictEqual(error.rejection, {
           kind: 'custom',
           message: 'validation error',
@@ -580,8 +580,8 @@ describe('toSql', () => {
           maxRetries: 1,
         }),
       (error) => {
-        assert(APICallError.isInstance(error));
-        assert(error.message.includes('Failed to validate JSON'));
+        assert.ok(APICallError.isInstance(error));
+        assert.ok(error.message.includes('Failed to validate JSON'));
         return true;
       },
     );
@@ -616,8 +616,8 @@ describe('toSql', () => {
           maxRetries: 1,
         }),
       (error) => {
-        assert(APICallError.isInstance(error));
-        assert(error.message.includes('response did not match schema'));
+        assert.ok(APICallError.isInstance(error));
+        assert.ok(error.message.includes('response did not match schema'));
         return true;
       },
     );
@@ -720,8 +720,8 @@ describe('toSql', () => {
               maxRetries: 1,
             }),
           (error: unknown) => {
-            assert(SQLValidationError.isInstance(error));
-            assert(error.rejection.kind === 'scope');
+            assert.ok(SQLValidationError.isInstance(error));
+            assert.strictEqual(error.rejection.kind, 'scope');
             assert.strictEqual(
               error.message,
               JSON.stringify(error.rejection.payload),
@@ -759,8 +759,8 @@ describe('toSql', () => {
           maxRetries: 1,
         }),
       (error: unknown) => {
-        assert(SQLValidationError.isInstance(error));
-        assert(error.rejection.kind === 'scope');
+        assert.ok(SQLValidationError.isInstance(error));
+        assert.strictEqual(error.rejection.kind, 'scope');
         const payload = scopeErrorPayload.parse(error.rejection.payload);
         assert.deepStrictEqual(
           {
@@ -908,8 +908,8 @@ describe('toSql', () => {
             maxRetries: 1,
           }),
         (error) => {
-          assert(SQLValidationError.isInstance(error));
-          assert(error.message.includes('Database connection lost'));
+          assert.ok(SQLValidationError.isInstance(error));
+          assert.ok(error.message.includes('Database connection lost'));
           return true;
         },
       );
@@ -1239,7 +1239,7 @@ describe('toSql', () => {
             maxRetries: 3,
           }),
         (error: unknown) => {
-          assert(Error.isError(error));
+          assert.ok(Error.isError(error));
           assert.strictEqual(error.message, 'Unknown internal failure');
           return true;
         },

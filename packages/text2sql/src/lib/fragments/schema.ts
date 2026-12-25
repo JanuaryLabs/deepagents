@@ -43,8 +43,10 @@ export function dialectInfo(input: {
     name: 'dialectInfo',
     data: {
       dialect: input.dialect,
-      ...(input.version && { version: input.version }),
-      ...(input.database && { database: input.database }),
+      ...(input.version !== undefined &&
+        input.version !== '' && { version: input.version }),
+      ...(input.database !== undefined &&
+        input.database !== '' && { database: input.database }),
       ...(input.details && { details: input.details }),
     },
   };
@@ -88,12 +90,15 @@ export function table(input: {
     name: 'table',
     data: {
       name: input.name,
-      ...(input.schema && { schema: input.schema }),
+      ...(input.schema !== undefined &&
+        input.schema !== '' && { schema: input.schema }),
       ...(input.rowCount != null && { rowCount: input.rowCount }),
       ...(input.sizeHint && { sizeHint: input.sizeHint }),
       columns: input.columns,
-      ...(input.indexes?.length && { indexes: input.indexes }),
-      ...(input.constraints?.length && { constraints: input.constraints }),
+      ...(input.indexes?.length !== undefined &&
+        input.indexes.length !== 0 && { indexes: input.indexes }),
+      ...(input.constraints?.length !== undefined &&
+        input.constraints.length !== 0 && { constraints: input.constraints }),
     },
   };
 }
@@ -145,12 +150,14 @@ export function column(input: {
       name: input.name,
       type: input.type,
       ...(input.pk && { pk: true }),
-      ...(input.fk && { fk: input.fk }),
+      ...(input.fk !== undefined && input.fk !== '' && { fk: input.fk }),
       ...(input.unique && { unique: true }),
       ...(input.notNull && { notNull: true }),
-      ...(input.default && { default: input.default }),
+      ...(input.default !== undefined &&
+        input.default !== '' && { default: input.default }),
       ...(input.indexed && { indexed: true }),
-      ...(input.values?.length && { values: input.values }),
+      ...(input.values?.length !== undefined &&
+        input.values.length !== 0 && { values: input.values }),
       ...(input.stats && { stats: input.stats }),
     },
   };
@@ -179,7 +186,8 @@ export function index(input: {
       name: input.name,
       columns: input.columns,
       ...(input.unique && { unique: true }),
-      ...(input.type && { type: input.type }),
+      ...(input.type !== undefined &&
+        input.type !== '' && { type: input.type }),
     },
   };
 }
@@ -226,13 +234,20 @@ export function constraint(input: {
     data: {
       name: input.name,
       type: input.type,
-      ...(input.columns?.length && { columns: input.columns }),
-      ...(input.definition && { definition: input.definition }),
-      ...(input.defaultValue && { defaultValue: input.defaultValue }),
-      ...(input.referencedTable && { referencedTable: input.referencedTable }),
-      ...(input.referencedColumns?.length && {
-        referencedColumns: input.referencedColumns,
-      }),
+      ...(input.columns?.length !== undefined &&
+        input.columns.length !== 0 && { columns: input.columns }),
+      ...(input.definition !== undefined &&
+        input.definition !== '' && { definition: input.definition }),
+      ...(input.defaultValue !== undefined &&
+        input.defaultValue !== '' && { defaultValue: input.defaultValue }),
+      ...(input.referencedTable !== undefined &&
+        input.referencedTable !== '' && {
+          referencedTable: input.referencedTable,
+        }),
+      ...(input.referencedColumns?.length !== undefined &&
+        input.referencedColumns.length !== 0 && {
+          referencedColumns: input.referencedColumns,
+        }),
     },
   };
 }
@@ -265,9 +280,11 @@ export function view(input: {
     name: 'view',
     data: {
       name: input.name,
-      ...(input.schema && { schema: input.schema }),
+      ...(input.schema !== undefined &&
+        input.schema !== '' && { schema: input.schema }),
       columns: input.columns,
-      ...(input.definition && { definition: input.definition }),
+      ...(input.definition !== undefined &&
+        input.definition !== '' && { definition: input.definition }),
     },
   };
 }

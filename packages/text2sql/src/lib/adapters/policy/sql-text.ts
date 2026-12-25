@@ -114,7 +114,13 @@ export class SqlText implements FactSource<TextFacts> {
         return parser.astify(parserSql, { database: dialect });
       } catch (error) {
         const recovered = this.#recover?.(parserSql, error);
-        if (!recovered || attempted.has(recovered)) throw error;
+        if (
+          recovered === undefined ||
+          recovered === null ||
+          recovered === '' ||
+          attempted.has(recovered)
+        )
+          throw error;
         attempted.add(recovered);
         parserSql = recovered;
       }
@@ -224,7 +230,7 @@ function firstStatementKeyword(sql: string): string | null {
       continue;
     }
 
-    const keyword = /^[A-Za-z]+/.exec(sql.slice(offset));
+    const keyword = /^[A-Z]+/i.exec(sql.slice(offset));
     return keyword ? keyword[0].toUpperCase() : null;
   }
 
@@ -267,7 +273,8 @@ function visitStatement(node: AstLike, parentState: ScopeVisitState): void {
   for (const item of withItems) {
     if (!isAstLike(item)) continue;
     const cteName = readCteName(item);
-    if (cteName) localState.cteNames.add(cteName.toLowerCase());
+    if (cteName !== undefined && cteName !== '')
+      localState.cteNames.add(cteName.toLowerCase());
   }
 
   for (const item of withItems) {
@@ -281,10 +288,11 @@ function visitStatement(node: AstLike, parentState: ScopeVisitState): void {
 
 function addReference(node: AstLike, state: ScopeVisitState): void {
   const table = typeof node.table === 'string' ? node.table : null;
-  if (!table || state.cteNames.has(table.toLowerCase())) return;
+  if (table === null || table === '' || state.cteNames.has(table.toLowerCase()))
+    return;
 
   const db = typeof node.db === 'string' ? node.db : null;
-  state.references.add(db ? `${db}.${table}` : table);
+  state.references.add(db !== null && db !== '' ? `${db}.${table}` : table);
 }
 
 function readCteName(node: AstLike): string | undefined {

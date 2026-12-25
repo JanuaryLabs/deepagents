@@ -400,7 +400,7 @@ describe('Text2Sql index progress events', () => {
       const events: IntrospectionProgress[] = [];
       await adapter.introspect(
         createGroundingContext({
-          onProgress: (event) => events.push(event),
+          onProgress: (event) => void events.push(event),
         }),
       );
       assertTimestamped(events);
@@ -521,7 +521,7 @@ describe('Text2Sql index progress events', () => {
       () =>
         adapter.introspect(
           createGroundingContext({
-            onProgress: (event) => events.push(event),
+            onProgress: (event) => void events.push(event),
           }),
         ),
       /grounding failed/,

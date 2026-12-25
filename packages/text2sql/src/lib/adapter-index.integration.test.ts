@@ -59,12 +59,12 @@ describe('AdapterIndexer with a cache', () => {
 
     const firstEvents: Text2SqlIndexProgressEvent[] = [];
     const first = await indexer.index({
-      onProgress: (event) => firstEvents.push(event),
+      onProgress: (event) => void firstEvents.push(event),
     });
 
     const secondEvents: Text2SqlIndexProgressEvent[] = [];
     const second = await indexer.index({
-      onProgress: (event) => secondEvents.push(event),
+      onProgress: (event) => void secondEvents.push(event),
     });
 
     assert.strictEqual(
@@ -95,8 +95,8 @@ describe('AdapterIndexer without a cache', () => {
     });
 
     const events: Text2SqlIndexProgressEvent[] = [];
-    await indexer.index({ onProgress: (event) => events.push(event) });
-    await indexer.index({ onProgress: (event) => events.push(event) });
+    await indexer.index({ onProgress: (event) => void events.push(event) });
+    await indexer.index({ onProgress: (event) => void events.push(event) });
 
     assert.strictEqual(introspections.count(), 2, 'no cache means no reuse');
     assert.ok(!eventTypes(events).includes('adapter:cache-hit'));
@@ -141,10 +141,10 @@ describe('FileIndexCache shared across indexers', () => {
     const eventsA: Text2SqlIndexProgressEvent[] = [];
     const eventsB: Text2SqlIndexProgressEvent[] = [];
     const a = await indexerA.index({
-      onProgress: (event) => eventsA.push(event),
+      onProgress: (event) => void eventsA.push(event),
     });
     const b = await indexerB.index({
-      onProgress: (event) => eventsB.push(event),
+      onProgress: (event) => void eventsB.push(event),
     });
 
     assert.strictEqual(
@@ -195,7 +195,7 @@ describe('FileIndexCache corrupt-file resilience', () => {
 
     const events: Text2SqlIndexProgressEvent[] = [];
     const fragments = await indexer.index({
-      onProgress: (event) => events.push(event),
+      onProgress: (event) => void events.push(event),
     });
 
     assert.strictEqual(
@@ -228,12 +228,12 @@ describe('AdapterIndexer.indexAdapter (single-adapter entry point)', () => {
 
     const firstEvents: Text2SqlIndexProgressEvent[] = [];
     const first = await indexer.indexAdapter('main', {
-      onProgress: (event) => firstEvents.push(event),
+      onProgress: (event) => void firstEvents.push(event),
     });
 
     const secondEvents: Text2SqlIndexProgressEvent[] = [];
     const second = await indexer.indexAdapter('main', {
-      onProgress: (event) => secondEvents.push(event),
+      onProgress: (event) => void secondEvents.push(event),
     });
 
     assert.ok(

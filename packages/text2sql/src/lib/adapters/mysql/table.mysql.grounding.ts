@@ -143,9 +143,12 @@ export class MysqlTableGrounding extends TableGrounding {
 
     for (const row of rows) {
       if (
-        !row.TABLE_NAME ||
-        !row.REFERENCED_TABLE_NAME ||
-        !row.CONSTRAINT_NAME
+        row.TABLE_NAME === null ||
+        row.TABLE_NAME === '' ||
+        row.REFERENCED_TABLE_NAME === null ||
+        row.REFERENCED_TABLE_NAME === '' ||
+        row.CONSTRAINT_NAME === null ||
+        row.CONSTRAINT_NAME === ''
       ) {
         continue;
       }

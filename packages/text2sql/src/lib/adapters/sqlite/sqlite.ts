@@ -126,9 +126,10 @@ export class Sqlite extends Adapter {
     columns: string[] | undefined,
     limit: number,
   ): string {
-    const columnList = columns?.length
-      ? columns.map((c) => this.quoteIdentifier(c)).join(', ')
-      : '*';
+    const columnList =
+      columns?.length !== undefined && columns.length !== 0
+        ? columns.map((c) => this.quoteIdentifier(c)).join(', ')
+        : '*';
     return `SELECT ${columnList} FROM ${this.quoteIdentifier(tableName)} LIMIT ${limit}`;
   }
 }

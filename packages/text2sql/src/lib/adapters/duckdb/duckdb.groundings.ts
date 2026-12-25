@@ -677,7 +677,7 @@ function parseEnumLabels(type: string): string[] | undefined {
   const body = /^ENUM\((.*)\)$/i.exec(type)?.[1];
   if (body === undefined) return undefined;
   const labels = [...body.matchAll(/'((?:''|[^'])*)'/g)].map((match) =>
-    match[1]!.replaceAll("''", "'"),
+    match[1].replaceAll("''", "'"),
   );
   return labels.length > 0 ? labels : undefined;
 }

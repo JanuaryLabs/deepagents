@@ -128,7 +128,13 @@ export class Checkpoint {
       throw new CheckpointUnreadableError(path, { cause: error });
     }
 
-    if (configHash && file.configHash && file.configHash !== configHash) {
+    if (
+      configHash !== undefined &&
+      configHash !== '' &&
+      file.configHash !== undefined &&
+      file.configHash !== '' &&
+      file.configHash !== configHash
+    ) {
       console.log('⚠ Config changed, starting fresh');
       return new Checkpoint(path, configHash, clock, {});
     }

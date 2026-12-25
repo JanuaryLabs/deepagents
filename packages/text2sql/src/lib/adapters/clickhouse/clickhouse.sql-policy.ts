@@ -204,7 +204,7 @@ function analyzeAst(lines: string[]): {
 }
 
 function validateAstLine(text: string): void {
-  const type = /^([A-Za-z][A-Za-z0-9]*)/.exec(text)?.[1];
+  const type = /^([A-Z][A-Z0-9]*)/i.exec(text)?.[1];
   const allowed = new Set([
     'ArrayJoin',
     'Asterisk',
@@ -224,7 +224,7 @@ function validateAstLine(text: string): void {
     'WithElement',
     'WindowDefinition',
   ]);
-  if (!type || !allowed.has(type)) {
+  if (type === undefined || type === '' || !allowed.has(type)) {
     throw new Error(`Unknown ClickHouse AST node: ${text}`);
   }
 }
@@ -243,7 +243,8 @@ function collectAstFunctions(node: ExplainNode): string[] {
   const functions: string[] = [];
   if (node.text.startsWith('Function ')) {
     const name = /^Function (\S+)/.exec(node.text)?.[1];
-    if (!name) throw new Error(`Unknown ClickHouse AST function: ${node.text}`);
+    if (name === undefined || name === '')
+      throw new Error(`Unknown ClickHouse AST function: ${node.text}`);
     functions.push(name);
   }
   for (const child of node.children)
@@ -325,7 +326,7 @@ function visitQueryTree(
 ): void {
   if (relationPosition && node.text.startsWith('IDENTIFIER ')) {
     const identifier = /(?:^|, )identifier: (.+)$/.exec(node.text)?.[1];
-    if (!identifier) {
+    if (identifier === undefined || identifier === '') {
       throw new Error(`Unknown ClickHouse ${phase} relation: ${node.text}`);
     }
     if (!cteNames.has(identifier)) {
@@ -333,7 +334,7 @@ function visitQueryTree(
     }
   } else if (relationPosition && node.text.startsWith('TABLE ')) {
     const table = /(?:^|, )table_name: ([^,]+)(?:,|$)/.exec(node.text)?.[1];
-    if (!table) {
+    if (table === undefined || table === '') {
       throw new Error(`Unknown ClickHouse ${phase} relation: ${node.text}`);
     }
     relations.push(table);
@@ -351,7 +352,7 @@ function visitQueryTree(
 
 function collectCteNames(node: ExplainNode, cteNames: Set<string>): void {
   const name = /(?:^|, )cte_name: ([^,]+)(?:,|$)/.exec(node.text)?.[1];
-  if (name) cteNames.add(name);
+  if (name !== undefined && name !== '') cteNames.add(name);
   for (const child of node.children) collectCteNames(child, cteNames);
 }
 

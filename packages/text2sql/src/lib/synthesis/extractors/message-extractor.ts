@@ -54,7 +54,7 @@ export class MessageExtractor extends PairProducer {
 
           // Handle both static and dynamic tool part shapes
           const sql = toolInputSql('input' in part ? part.input : undefined);
-          if (!sql) {
+          if (sql === undefined || sql === '') {
             continue;
           }
 
