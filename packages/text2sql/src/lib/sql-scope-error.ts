@@ -5,9 +5,8 @@ export function buildScopeParseErrorPayload(
   parserDialect: string,
   error: unknown,
 ): SQLScopeErrorPayload {
-  const parserError = Error.isError(error)
-    ? error.message
-    : String(error ?? 'Unknown error');
+  const thrown: unknown = error ?? 'Unknown error';
+  const parserError = Error.isError(thrown) ? thrown.message : String(thrown);
 
   return {
     error: `SQL scope analysis failed before validation/execution: ${parserError}`,

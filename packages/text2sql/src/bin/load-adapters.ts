@@ -28,7 +28,11 @@ export async function loadAdapters(): Promise<Record<string, Adapter>> {
     typeof mod === 'object' && mod !== null && 'default' in mod
       ? mod.default
       : undefined;
-  if (!exported || typeof exported !== 'object' || Array.isArray(exported)) {
+  if (
+    typeof exported !== 'object' ||
+    exported === null ||
+    Array.isArray(exported)
+  ) {
     throw new Error(
       `TEXT2SQL_ADAPTERS=${target}: default export must be a Record<string, Adapter> (got ${describe(exported)}).`,
     );

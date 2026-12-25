@@ -5,7 +5,10 @@ import { type ExtractedPair, PairProducer } from '../types.ts';
 const { Parser } = nodeSqlParser;
 const parser = new Parser();
 
-const unqualify = (name: string) => name.split('.').pop()!.toLowerCase();
+const lastSegment = (text: string, separator: string) =>
+  text.split(separator).at(-1) ?? text;
+
+const unqualify = (name: string) => lastSegment(name, '.').toLowerCase();
 
 export interface FilteredProducerOptions {
   successOnly?: boolean;
@@ -72,7 +75,7 @@ export class FilteredProducer extends PairProducer {
       const refs = parser.tableList(sql, {
         database: this.#options.dialect,
       });
-      const sqlNames = refs.map((r) => r.split('::').pop()!.toLowerCase());
+      const sqlNames = refs.map((r) => lastSegment(r, '::').toLowerCase());
       return sqlNames.some((t) => filterNames.has(t));
     } catch {
       const sqlLower = sql.toLowerCase();

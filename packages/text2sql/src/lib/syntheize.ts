@@ -49,7 +49,11 @@ const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
 });
 const adapter = new postgres.Postgres({
-  execute: async (sql) => pool.query(sql).then((it) => it.rows),
+  execute: async (sql) =>
+    pool.query(sql).then((it) => {
+      const rows: unknown[] = it.rows;
+      return rows;
+    }),
   grounding: [
     postgres.info(),
     postgres.tables(),

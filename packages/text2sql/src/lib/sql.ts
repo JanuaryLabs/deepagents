@@ -124,7 +124,7 @@ export class Text2SqlUnknownDatabaseError extends Error {
 }
 
 export class Text2Sql {
-  #config: Text2SqlConfig;
+  #config: { readonly adapters: Partial<Record<string, Adapter>> };
   #indexer: AdapterIndexer;
 
   constructor(config: Text2SqlConfig) {
@@ -210,9 +210,9 @@ export class Text2Sql {
     });
   }
 
-  async toPairs<T extends PairProducer>(
+  async toPairs(
     adapterName: string,
-    factory: (adapter: Adapter) => T,
+    factory: (adapter: Adapter) => PairProducer,
   ): Promise<ExtractedPair[]> {
     const adapter = this.#requireAdapter(adapterName);
     const producer = factory(adapter);

@@ -18,7 +18,7 @@ export abstract class PairProducer<T extends ExtractedPair = ExtractedPair> {
    */
   abstract produce(): AsyncGenerator<T[], void, unknown>;
 
-  protected from(producer: PairProducer<ExtractedPair> | ExtractedPair[]) {
+  protected from(producer: PairProducer | ExtractedPair[]) {
     return Array.isArray(producer)
       ? (async function* (pairs: ExtractedPair[]) {
           yield pairs;

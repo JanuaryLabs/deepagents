@@ -49,11 +49,11 @@ export class LastQueryExtractor extends BaseContextualExtractor {
   protected override async *resolveQuestions(
     introspection: string,
   ): AsyncGenerator<ExtractedPair[]> {
-    if (this.results.length === 0) {
+    const last = this.results.at(-1);
+    if (!last) {
       return;
     }
 
-    const last = this.results.at(-1)!;
     const output = await resolveContext({
       conversation: formatConversation(last.conversationContext),
       sql: last.sql,

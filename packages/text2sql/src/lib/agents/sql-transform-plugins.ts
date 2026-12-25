@@ -454,11 +454,6 @@ function getHereDocPayload(redirections: SimpleCommandNode['redirections']): {
       continue;
     }
 
-    if (!redirection.target.content) {
-      payloads.push('');
-      continue;
-    }
-
     const payload = asStaticWordText(redirection.target.content);
     if (payload == null) {
       return { hasHereDoc: true, payload: null };
@@ -707,14 +702,11 @@ function isBlockedSimpleCommand(
       if (redirection.target.type === 'Word') {
         return wordContainsBlockedCommand(redirection.target, context, mode);
       }
-      if (redirection.target.type === 'HereDoc' && redirection.target.content) {
-        return wordContainsBlockedCommand(
-          redirection.target.content,
-          context,
-          mode,
-        );
-      }
-      return false;
+      return wordContainsBlockedCommand(
+        redirection.target.content,
+        context,
+        mode,
+      );
     })
   ) {
     return true;
@@ -900,23 +892,30 @@ export interface SqlCommandRewriteMetadata {
   rewritten: boolean;
 }
 
-function isSqlCommandRequiringRewrite(
-  cmd: CommandNode,
-): cmd is Extract<CommandNode, { type: 'SimpleCommand' }> {
-  if (cmd.type !== 'SimpleCommand') return false;
-  if (cmd.assignments.length > 0 || cmd.redirections.length > 0) return false;
-  if (asStaticWordText(cmd.name) !== 'sql') return false;
-  if (cmd.args.length < 3) return false;
+/** A `sql validate` or `sql run` whose SQL must move into a file. */
+interface InlineSqlCommand {
+  subcommand: 'validate' | 'run';
+  dbName: string;
+  sqlArgs: WordNode[];
+}
+
+function parseInlineSqlCommand(cmd: CommandNode): InlineSqlCommand | null {
+  if (cmd.type !== 'SimpleCommand') return null;
+  if (cmd.assignments.length > 0 || cmd.redirections.length > 0) return null;
+  if (asStaticWordText(cmd.name) !== 'sql') return null;
+  if (cmd.args.length < 3) return null;
 
   const subcommand = asStaticWordText(cmd.args[0]);
-  if (subcommand !== 'validate' && subcommand !== 'run') return false;
+  if (subcommand !== 'validate' && subcommand !== 'run') return null;
 
   const dbName = asStaticWordText(cmd.args[1]);
-  if (!isValidAdapterName(dbName)) return false;
+  if (!isValidAdapterName(dbName)) return null;
 
   const sqlArgs = cmd.args.slice(2);
-  if (sqlArgs.length > 1) return true;
-  return sqlArgs.some((arg) => wordPartsContainExpansion(arg.parts));
+  const needsFile =
+    sqlArgs.length > 1 ||
+    sqlArgs.some((arg) => wordPartsContainExpansion(arg.parts));
+  return needsFile ? { subcommand, dbName, sqlArgs } : null;
 }
 
 function extractWordPartText(parts: readonly WordPart[]): string {
@@ -962,12 +961,9 @@ function extractSqlText(args: WordNode[]): string {
 }
 
 function rewriteSqlCommand(
-  cmd: Extract<CommandNode, { type: 'SimpleCommand' }>,
+  { subcommand, dbName, sqlArgs }: InlineSqlCommand,
   ast: ScriptNode,
 ): CommandNode {
-  const subcommand = asStaticWordText(cmd.args[0])!;
-  const dbName = asStaticWordText(cmd.args[1])!;
-  const sqlArgs = cmd.args.slice(2);
   const unquotedSql = extractSqlText(sqlArgs);
 
   const digest = hash('sha256', serialize(ast)).slice(0, 12);
@@ -992,8 +988,9 @@ function rewriteSqlCommandsInList(
   let rewritten = false;
   for (let i = 0; i < commands.length; i++) {
     const cmd = commands[i];
-    if (isSqlCommandRequiringRewrite(cmd)) {
-      commands[i] = rewriteSqlCommand(cmd, ast);
+    const inlineSql = parseInlineSqlCommand(cmd);
+    if (inlineSql) {
+      commands[i] = rewriteSqlCommand(inlineSql, ast);
       rewritten = true;
       continue;
     }

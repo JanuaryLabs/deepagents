@@ -18,8 +18,9 @@ const client = new BigQueryClient({
   projectId: PROJECT_ID,
 });
 
-async function execute(sql: string) {
-  const [rows] = await client.query({ query: sql, location: 'US' });
+async function execute(sql: string): Promise<unknown[]> {
+  const response = await client.query({ query: sql, location: 'US' });
+  const rows: unknown[] = response[0];
   return rows;
 }
 

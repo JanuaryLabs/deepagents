@@ -73,10 +73,10 @@ export class CheckpointUnreadableError extends Error {
   }
 
   static isInstance(error: unknown): error is CheckpointUnreadableError {
-    return (
-      error instanceof CheckpointUnreadableError &&
-      error[checkpointUnreadableMarker] === true
-    );
+    if (!(error instanceof CheckpointUnreadableError)) return false;
+    // An object can have the prototype without the constructor's marker.
+    const candidate: Partial<CheckpointUnreadableError> = error;
+    return candidate[checkpointUnreadableMarker] === true;
   }
 }
 

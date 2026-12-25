@@ -1,5 +1,6 @@
 import {
   type CreateSqlMetaHookOptions,
+  type SqlMetaAfterHookInput,
   createSqlMetaHook,
 } from './sql-meta-hook.ts';
 import { repairSqlCommand } from './sql-repair.ts';
@@ -27,6 +28,7 @@ export function createSqlCommandHooks({
       meta.track({ repaired, transformed });
       return { command: transformed };
     },
-    onAfterBashCall: meta.onAfterBashCall,
+    onAfterBashCall: (input: SqlMetaAfterHookInput) =>
+      meta.onAfterBashCall(input),
   };
 }

@@ -36,7 +36,8 @@ async function runCli(): Promise<number> {
   try {
     cli.parse(process.argv, { run: false });
 
-    if (cli.options.help) return 0;
+    const help = Boolean(cli.options.help);
+    if (help) return 0;
 
     if (!cli.matchedCommand) {
       try {
@@ -47,14 +48,14 @@ async function runCli(): Promise<number> {
       }
       const [subcommand] = cli.args;
       const label = subcommand
-        ? `unknown subcommand "${String(subcommand)}"`
+        ? `unknown subcommand "${subcommand}"`
         : 'missing subcommand';
       process.stderr.write(`sql: ${label}\n`);
       cli.outputHelp();
       return 2;
     }
 
-    const result = await cli.runMatchedCommand();
+    const result: unknown = await cli.runMatchedCommand();
     return typeof result === 'number' ? result : 0;
   } catch (error) {
     return writeCliError(error);

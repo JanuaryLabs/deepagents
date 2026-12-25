@@ -277,6 +277,8 @@ function extractSql(output: string): string {
 
 export async function toSql(options: ToSqlOptions): Promise<ToSqlResult> {
   const { maxRetries = 3 } = options;
+  // An untyped caller may leave the model out, which the type forbids.
+  const override: Partial<Pick<ToSqlOptions, 'model'>> = options;
 
   return withRetry(
     async (attemptNumber, errors, attempts) => {
@@ -299,8 +301,8 @@ export async function toSql(options: ToSqlOptions): Promise<ToSqlResult> {
       );
 
       // Add user message(s)
-      if (errors.length) {
-        const lastError = errors.at(-1);
+      const lastError = errors.at(-1);
+      if (lastError) {
         context.set(
           user(dedent`
             Answer the following question with the SQL code. Use the piece of evidence and base your answer on the database schema.
@@ -313,7 +315,7 @@ Question: ${options.input}
                 `<retry_instruction>Your previous response marked the task as unanswerable. Re-evaluate using best-effort schema mapping. If the core intent is answerable with existing tables/columns, return SQL. Return error only when required core intent cannot be mapped without inventing schema elements.</retry_instruction>`,
               )
             : user(
-                `<validation_error>Your previous SQL query had the following error: ${lastError?.message}. Please fix the query.</validation_error>`,
+                `<validation_error>Your previous SQL query had the following error: ${lastError.message}. Please fix the query.</validation_error>`,
               ),
         );
       } else {
@@ -330,7 +332,7 @@ Question: ${options.input}
       // Create structured output with schema
       const temperature =
         RETRY_TEMPERATURES[attemptNumber - 1] ?? RETRY_TEMPERATURES.at(-1);
-      const baseModel = options.model ?? groq('openai/gpt-oss-20b');
+      const baseModel = override.model ?? groq('openai/gpt-oss-20b');
       const model = wrapLanguageModel({
         model: baseModel,
         middleware: defaultSettingsMiddleware({ settings: { temperature } }),

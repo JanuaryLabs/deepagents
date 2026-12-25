@@ -66,7 +66,7 @@ async function createVenv(): Promise<void> {
         console.log('Virtual environment created.');
         resolve();
       } else {
-        reject(new Error(`Failed to create venv (exit code ${code})`));
+        reject(new Error(`Failed to create venv (exit code ${String(code)})`));
       }
     });
     proc.on('error', (err) => {
@@ -105,7 +105,7 @@ async function installDeps(): Promise<void> {
         console.log('Dependencies installed.');
         resolve();
       } else {
-        reject(new Error(`pip install failed with code ${code}`));
+        reject(new Error(`pip install failed with code ${String(code)}`));
       }
     });
     proc.on('error', reject);

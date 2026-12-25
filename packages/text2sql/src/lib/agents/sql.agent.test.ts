@@ -17,7 +17,7 @@ import { fragment } from '@deepagents/context';
 import { Adapter, SQLValidationError, toSql } from '@deepagents/text2sql';
 import { Sqlite, tables } from '@deepagents/text2sql/sqlite';
 
-import { usage } from '../../../test/helpers/usage.ts';
+import { usage } from '../../testing/usage.fixture.ts';
 
 const testSqlite = new TestSqlite();
 
@@ -57,7 +57,7 @@ function createThrowingModel(errorFactory: () => Error) {
 function createCapturingModel(responses: Array<MockModelResponse | Error>) {
   const model: MockLanguageModelV4 = new MockLanguageModelV4({
     doGenerate: async (): Promise<LanguageModelV4GenerateResult> => {
-      const response = responses[model.doGenerateCalls.length - 1];
+      const response = responses.at(model.doGenerateCalls.length - 1);
       assert.ok(response, 'Mock model exhausted its configured responses');
       if (Error.isError(response)) {
         throw response;
@@ -87,11 +87,11 @@ class ClickHouseFormatterAdapter extends Adapter {
     });
   }
 
-  override executeImpl(): any[] {
+  override executeImpl(): unknown[] {
     return [];
   }
 
-  override validateImpl(): void {}
+  override validateImpl(): undefined {}
 
   protected override queryRows(): unknown[] {
     return [];
@@ -330,7 +330,7 @@ describe('toSql', () => {
           fragments: [],
           model,
         }),
-      SQLValidationError.isInstance,
+      (error) => SQLValidationError.isInstance(error),
     );
   });
 
@@ -1132,7 +1132,11 @@ describe('toSql', () => {
       });
       const model = createCapturingModel([
         new NoObjectGeneratedError({
-          response: { id: 'r1', timestamp: new Date(), modelId: 'test' },
+          response: {
+            id: 'r1',
+            timestamp: new Date('2026-01-01T00:00:00.000Z'),
+            modelId: 'test',
+          },
           usage: {
             inputTokens: 10,
             inputTokenDetails: {

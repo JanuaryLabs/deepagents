@@ -1,4 +1,7 @@
-export const ADAPTER_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const ADAPTER_NAME_PATTERN = /^[a-z_]\w*$/i;
+
+/** The same pattern as the "Invalid adapter name" error prints it. */
+const ADAPTER_NAME_PATTERN_TEXT = '/^[A-Za-z_][A-Za-z0-9_]*$/';
 
 /**
  * Tag name used to label each adapter's configured connection name inside its
@@ -14,14 +17,18 @@ const RESERVED_ADAPTER_NAMES = new Set<string>([DATABASE_NAME_FRAGMENT]);
 export function isValidAdapterName(
   name: string | null | undefined,
 ): name is string {
+  return matchesAdapterName(name);
+}
+
+function matchesAdapterName(name: string | null | undefined): boolean {
   return name != null && ADAPTER_NAME_PATTERN.test(name);
 }
 
 export function validateAdapterNames(names: Iterable<string>): void {
   for (const name of names) {
-    if (!isValidAdapterName(name)) {
+    if (!matchesAdapterName(name)) {
       throw new Error(
-        `Invalid adapter name "${name}": must match ${ADAPTER_NAME_PATTERN}`,
+        `Invalid adapter name "${name}": must match ${ADAPTER_NAME_PATTERN_TEXT}`,
       );
     }
     if (RESERVED_ADAPTER_NAMES.has(name)) {

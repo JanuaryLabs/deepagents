@@ -171,15 +171,15 @@ if (cli.help) {
   process.exit(0);
 }
 
-const rangeSelection =
+const range =
   cli.rangeSpec !== undefined && cli.rangeSpec !== ''
-    ? parseRecordSelection(cli.rangeSpec)
+    ? { spec: cli.rangeSpec, selection: parseRecordSelection(cli.rangeSpec) }
     : undefined;
-const suiteName = rangeSelection
-  ? `SQL Create Context [range ${cli.rangeSpec}]`
+const suiteName = range
+  ? `SQL Create Context [range ${range.spec}]`
   : 'SQL Create Context';
-const evalDataset = rangeSelection
-  ? dataset(DATASET).pick(rangeSelection.indexes)
+const evalDataset = range
+  ? dataset(DATASET).pick(range.selection.indexes)
   : dataset(DATASET);
 
 mkdirSync('.evals', { recursive: true });

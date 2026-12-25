@@ -26,6 +26,19 @@ import { type VerboseFormat, formatPretty } from './indexing-formatter.ts';
 /** The positional arguments of `[...adapters]`. */
 const indexArgs = z.tuple([z.array(cliWord)]);
 
+/** What each accepted value of --verbose prints; null prints nothing. */
+const VERBOSE_FORMATS: ReadonlyMap<unknown, VerboseFormat | null> = new Map<
+  unknown,
+  VerboseFormat | null
+>([
+  [undefined, null],
+  [false, null],
+  [true, 'pretty'],
+  ['', 'pretty'],
+  ['pretty', 'pretty'],
+  ['json', 'json'],
+]);
+
 interface IndexManifest {
   fragmentsPath: string;
   eventsPath: string;
@@ -54,7 +67,8 @@ export class IndexCommand extends SqlCommand {
     options: Record<string, unknown>,
   ): Promise<number> {
     const [adapterNames] = indexArgs.parse(args);
-    const requested = options.all ? [] : adapterNames;
+    const all = Boolean(options.all);
+    const requested = all ? [] : adapterNames;
     const names = this.resolveNames(ctx.text2Sql, requested);
     const verbose = this.resolveVerbose(options.verbose);
 
@@ -114,12 +128,13 @@ export class IndexCommand extends SqlCommand {
   }
 
   private resolveVerbose(value: unknown): VerboseFormat | null {
-    if (value === undefined || value === false) return null;
-    if (value === true || value === '' || value === 'pretty') return 'pretty';
-    if (value === 'json') return 'json';
-    this.fail(
-      `invalid --verbose value "${String(value)}". Expected "pretty" or "json".`,
-    );
+    const format = VERBOSE_FORMATS.get(value);
+    if (format === undefined) {
+      this.fail(
+        `invalid --verbose value "${String(value)}". Expected "pretty" or "json".`,
+      );
+    }
+    return format;
   }
 }
 

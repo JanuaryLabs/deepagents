@@ -97,7 +97,7 @@ async function evolveQuestion(params: {
   schema: string;
   technique: DepthTechnique;
   techniqueInstruction: string;
-  model?: AgentModel;
+  model: AgentModel;
 }): Promise<{ evolvedQuestion: string }> {
   const context = new ContextEngine({
     store: new InMemoryContextStore(),
@@ -152,7 +152,7 @@ async function evolveQuestion(params: {
   );
 
   const evolverOutput = structuredOutput({
-    model: params.model ?? groq('openai/gpt-oss-20b'),
+    model: params.model,
     context,
     schema: evolverOutputSchema,
   });
@@ -167,6 +167,11 @@ const ALL_TECHNIQUES: DepthTechnique[] = [
   'add-reasoning',
   'hypothetical',
 ];
+
+function evolutionLimit(options: DepthEvolverOptions | undefined) {
+  return pLimit(options?.concurrency ?? 4);
+}
+
 /**
  * DepthEvolver - Evolve questions into more complex versions (in-depth evolution).
  *
@@ -179,7 +184,8 @@ const ALL_TECHNIQUES: DepthTechnique[] = [
 export class DepthEvolver extends PairProducer {
   readonly #source: PairProducer | ExtractedPair[];
   readonly #adapter: Adapter;
-  readonly #options: DepthEvolverOptions;
+  // The docs also build an evolver without options, so a caller may give none.
+  readonly #options: DepthEvolverOptions | undefined;
 
   #limit: ReturnType<typeof pLimit>;
 
@@ -197,7 +203,7 @@ export class DepthEvolver extends PairProducer {
     this.#source = source;
     this.#adapter = adapter;
     this.#options = options;
-    this.#limit = pLimit(this.#options?.concurrency ?? 4);
+    this.#limit = evolutionLimit(options);
   }
 
   /**
@@ -236,6 +242,7 @@ export class DepthEvolver extends PairProducer {
     technique: DepthTechnique,
     introspection: string,
   ) {
+    const model = this.#options?.model ?? groq('openai/gpt-oss-20b');
     const output = await withRetry(() =>
       evolveQuestion({
         question: pair.question,
@@ -243,7 +250,7 @@ export class DepthEvolver extends PairProducer {
         schema: introspection,
         technique,
         techniqueInstruction: techniqueInstructions[technique],
-        model: this.#options?.model,
+        model,
       }),
     );
 
@@ -254,7 +261,7 @@ export class DepthEvolver extends PairProducer {
         input: evolvedQuestion,
         adapter: this.#adapter,
         fragments: [],
-        model: this.#options?.model,
+        model,
       });
 
       return {

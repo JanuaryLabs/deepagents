@@ -102,7 +102,7 @@ async function paraphraseQuestion(params: {
         3. Use natural language without SQL keywords (SELECT, WHERE, JOIN, etc.)
         4. Keep paraphrases realistic - how actual users would ask
         5. Do not add or remove any conditions, filters, or requirements from the original
-        ${params.persona?.styles?.length !== undefined && params.persona.styles.length !== 0 ? '6. Apply the specified communication styles to create diverse phrasings' : ''}
+        ${styleInstruction ? '6. Apply the specified communication styles to create diverse phrasings' : ''}
       `,
     ),
     guardrail({ rule: 'NEVER change what data is being requested' }),

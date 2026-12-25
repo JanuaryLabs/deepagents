@@ -4,7 +4,6 @@ import assert from 'node:assert';
 import { readdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   type Adapter,
@@ -25,7 +24,6 @@ function countIntrospections(adapter: Pick<Adapter, 'introspect'>): {
   const original = adapter.introspect.bind(adapter);
   adapter.introspect = async (ctx) => {
     count += 1;
-    await sleep(50);
     return original(ctx);
   };
   return { count: () => count };

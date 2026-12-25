@@ -66,7 +66,7 @@ export class SqlExtractor extends PairProducer {
       let isValid = true;
       if (validateSql) {
         const error = await this.#adapter.validate(sql);
-        isValid = error === undefined || error === null;
+        isValid = error == null;
 
         if (!isValid && skipInvalid) {
           continue;

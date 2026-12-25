@@ -57,7 +57,7 @@ function alreadyValidated(
 export function sqlRunMissingValidate(): WhenPredicate {
   return (ctx) => {
     const call = ctx.toolOutcome;
-    if (!call || call.state !== 'output-available' || call.name !== 'bash') {
+    if (call?.state !== 'output-available' || call.name !== 'bash') {
       return false;
     }
     const run = extractSqlInvocation(inputCommand(call.input));

@@ -25,6 +25,8 @@ export interface SqlMetaAfterHookInput {
 
 export function createSqlMetaHook({ adapters }: CreateSqlMetaHookOptions) {
   const pendingByCommand = new Map<string, SqlQueryInvocation[]>();
+  // The command's text names the database, so the name may match no adapter.
+  const formatters: Partial<Record<string, SqlCommandFormatter>> = adapters;
 
   return {
     track({ repaired, transformed }: SqlMetaTrackInput): void {
@@ -41,7 +43,7 @@ export function createSqlMetaHook({ adapters }: CreateSqlMetaHookOptions) {
       if (pending?.length === 0) pendingByCommand.delete(command);
       if (!invocation) return undefined;
 
-      const adapter = adapters[invocation.dbName];
+      const adapter = formatters[invocation.dbName];
       if (!adapter) return undefined;
 
       try {

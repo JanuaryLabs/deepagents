@@ -89,7 +89,7 @@ function databaseNameFragment(name: string): ContextFragment {
 }
 
 export class AdapterIndexer {
-  readonly #adapters: Record<string, Adapter>;
+  readonly #adapters: Partial<Record<string, Adapter>>;
   readonly #cache: IndexCache | undefined;
 
   constructor(options: AdapterIndexerOptions) {
