@@ -45,6 +45,24 @@ deploy or at start; `open` checks the tables and rejects with
 pg-boss on PGlite in `<directory>/zukhruf.queue`. One process opens a directory
 at a time.
 
+A new directory needs only `install`. On a `zukhruf.sqlite` that a release of
+`@deepagents/agent` up to 7.125.3 made, `install` rejects with "belongs to
+another declaration" and writes nothing. Stop the host, run this once on the
+file, then run `install`. It changes only the ledger, `zukhruf_schema_drift`; a
+file without that table needs no step:
+
+```sql
+UPDATE zukhruf_schema_drift SET owner = CASE
+  WHEN name IN ('streams', 'stream_chunks') OR name LIKE 'idx_streams_%' THEN '@deepagents/context/stream'
+  WHEN name LIKE 'zukhruf_mailbox_%' THEN '@deepagents/agent/mailbox'
+  WHEN name = 'zukhruf_deleted_conversations' THEN '@deepagents/agent/deleted-conversations'
+  WHEN name LIKE 'zukhruf_admitted_messages%' THEN '@deepagents/agent/admitted-messages'
+  WHEN name = 'zukhruf_sandbox_uses' THEN '@deepagents/agent/sandbox-uses'
+  WHEN name LIKE 'zukhruf_%_outbox%' THEN '@deepagents/agent/turn-outbox'
+  ELSE '@deepagents/context/store' END
+WHERE owner = '@deepagents/agent/embedded-agent-storage';
+```
+
 ### PostgreSQL
 
 `PostgresAgentStorage` opens the stores on the host's `pg` pool and the turn

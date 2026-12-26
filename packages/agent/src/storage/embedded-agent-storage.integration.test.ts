@@ -5,6 +5,7 @@ import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import spawn from 'nano-spawn';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { getTestContext, test } from 'node:test';
@@ -160,6 +161,78 @@ async function crashAt(directory: string, stop: string, signal: AbortSignal) {
     await completed;
   }
 }
+
+test('a directory of 7.122.3: install rejects and writes nothing until the ledger step of the README has run, then the rows of every store read back and the turn left in the outbox runs once', async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  using file = open(join(directory.path, 'zukhruf.sqlite'));
+  file.exec(
+    await readFile(
+      join(import.meta.dirname, '../testing/embedded-7.122.3.fixture.sql'),
+      'utf8',
+    ),
+  );
+  const schema = file.prepare('SELECT * FROM sqlite_schema ORDER BY rowid');
+  const ledger = file.prepare('SELECT * FROM zukhruf_schema_drift');
+  const before = { schema: schema.all(), ledger: ledger.all() };
+
+  await assert.rejects(
+    EmbeddedAgentStorage.install({ directory: directory.path }),
+    /belongs to another declaration: chats \(table\) belongs to '@deepagents\/agent\/embedded-agent-storage'/,
+  );
+  const refused = { schema: schema.all(), ledger: ledger.all() };
+  file.exec(`
+    UPDATE zukhruf_schema_drift SET owner = CASE
+      WHEN name IN ('streams', 'stream_chunks') OR name LIKE 'idx_streams_%' THEN '@deepagents/context/stream'
+      WHEN name LIKE 'zukhruf_mailbox_%' THEN '@deepagents/agent/mailbox'
+      WHEN name = 'zukhruf_deleted_conversations' THEN '@deepagents/agent/deleted-conversations'
+      WHEN name LIKE 'zukhruf_admitted_messages%' THEN '@deepagents/agent/admitted-messages'
+      WHEN name = 'zukhruf_sandbox_uses' THEN '@deepagents/agent/sandbox-uses'
+      WHEN name LIKE 'zukhruf_%_outbox%' THEN '@deepagents/agent/turn-outbox'
+      ELSE '@deepagents/context/store' END
+    WHERE owner = '@deepagents/agent/embedded-agent-storage'`);
+  await EmbeddedAgentStorage.install({ directory: directory.path });
+  await using storage = await EmbeddedAgentStorage.open({
+    directory: directory.path,
+  });
+
+  assert.deepStrictEqual(refused, before);
+  assert.deepStrictEqual(
+    {
+      messages: (await storage.store.getMessages('child')).map(
+        ({ id, data }) => ({ id, data }),
+      ),
+      found: (await storage.store.searchMessages('child', 'harbour')).map(
+        ({ message }) => message.id,
+      ),
+      stream: await storage.streams.store.getStreamStatus('turn/child#0'),
+      chunks: (await storage.streams.store.getChunks('turn/child#0')).map(
+        ({ data }) => data,
+      ),
+      mail: (
+        await storage.mailboxStore.drain({ chatId: 'child', userId: 'user-1' })
+      ).map(({ id, content }) => ({ id, content })),
+      deleted: await storage.deletedConversations.has('deleted'),
+      digest: await storage.admit(
+        { userId: 'user-1', treeId: 'root' },
+        (scope) => scope.admittedMessages.digestOf('turn/child#0'),
+      ),
+      turn: await deliveries(storage, childTurn('child'), t.signal),
+    },
+    {
+      messages: [{ id: 'old-message', data: 'harbour' }],
+      found: ['old-message'],
+      stream: 'completed',
+      chunks: [{ type: 'text-delta', id: 'text-1', delta: 'harbour' }],
+      mail: [{ id: 'old-mail', content: 'the pier is open' }],
+      deleted: true,
+      digest:
+        '48427463f9a2efcbd12444d1c0eecc569881ae8843dc269850a80afa296dba8b',
+      turn: { delivered: [childTurn('child')], afterwards: 'idle' },
+    },
+  );
+});
 
 test('an admission whose work throws leaves none of its chat, stream, mail and turn; one that resolves commits all four', async () => {
   await using directory = await new TemporaryFiles().directory(

@@ -1,6 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
 import { FileLock } from '@zukhruf/fs';
-import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -88,20 +87,6 @@ function emitWarning(error: unknown, directory: string): void {
   process.emitWarning(new EmbeddedStorageWarning(error, directory));
 }
 
-/** The tables of every store the storage opens on `zukhruf.sqlite`, whose rows `install` keeps. */
-const tables = new SqliteDeclaration(
-  [
-    ...SqliteContextStore.declaration.statements,
-    ...SqliteStreamStore.declaration.statements,
-    ...SqliteMailboxStore.declaration.statements,
-    ...SqliteDeletedConversationStore.declaration.statements,
-    ...SqliteAdmittedMessageStore.declaration.statements,
-    ...SqliteSandboxUseStore.declaration.statements,
-    ...TurnOutbox.declaration.statements,
-  ],
-  { name: '@deepagents/agent/embedded-agent-storage' },
-);
-
 /** Takes the directory's lock, or rejects with `EmbeddedAgentStorageInUseError`. */
 function lockDirectory(directory: string): FileLock {
   // Two storages on one directory would run two relays and two writers. The
@@ -185,6 +170,9 @@ export class EmbeddedAgentStorage
    * Makes `zukhruf.sqlite` in `directory` store the tables of every store the
    * storage opens, keeping their rows, and builds the context store's search
    * index again. The host runs it before `open`, at deploy or at start.
+   * Rejects, and writes nothing, on a file that a release of
+   * `@deepagents/agent` up to 7.125.3 made, while its ledger still names one
+   * owner for every table: the README has the SQL step.
    * Rejects with `EmbeddedAgentStorageInUseError` while a storage has the
    * directory open.
    */
@@ -197,7 +185,17 @@ export class EmbeddedAgentStorage
     const database = resources.use(
       open(join(options.directory, 'zukhruf.sqlite')),
     );
-    tables.apply(database, { rows: 'keep' });
+    for (const declaration of [
+      SqliteContextStore.declaration,
+      SqliteStreamStore.declaration,
+      SqliteMailboxStore.declaration,
+      SqliteDeletedConversationStore.declaration,
+      SqliteAdmittedMessageStore.declaration,
+      SqliteSandboxUseStore.declaration,
+      TurnOutbox.declaration,
+    ]) {
+      declaration.apply(database, { rows: 'keep' });
+    }
     SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   }
 

@@ -184,6 +184,26 @@ const stack = defineStack(async (resources) => ({
 }));
 ```
 
+`EmbeddedAgentStorage.install` applies the declaration of each store under that
+store's own name. A `zukhruf.sqlite` that a release of `@deepagents/agent` up
+to 7.125.3 made has one owner for all these tables in its ledger,
+`zukhruf_schema_drift`, so `install` rejects with "belongs to another
+declaration" and writes nothing. Stop the host, run this once on
+`<directory>/zukhruf.sqlite`, then run `install`. It changes only the ledger,
+and every table keeps its rows. A file with no such ledger needs no step:
+
+```sql
+UPDATE zukhruf_schema_drift SET owner = CASE
+  WHEN name IN ('streams', 'stream_chunks') OR name LIKE 'idx_streams_%' THEN '@deepagents/context/stream'
+  WHEN name LIKE 'zukhruf_mailbox_%' THEN '@deepagents/agent/mailbox'
+  WHEN name = 'zukhruf_deleted_conversations' THEN '@deepagents/agent/deleted-conversations'
+  WHEN name LIKE 'zukhruf_admitted_messages%' THEN '@deepagents/agent/admitted-messages'
+  WHEN name = 'zukhruf_sandbox_uses' THEN '@deepagents/agent/sandbox-uses'
+  WHEN name LIKE 'zukhruf_%_outbox%' THEN '@deepagents/agent/turn-outbox'
+  ELSE '@deepagents/context/store' END
+WHERE owner = '@deepagents/agent/embedded-agent-storage';
+```
+
 `multiAgent` takes a `Team` from [`@deepagents/team`](../team/README.md), the
 collaboration tools and guidance every agent of the tree gets; omitted, it is
 `Team.codex()`, all six tools. The mailbox stores, the communication types and
