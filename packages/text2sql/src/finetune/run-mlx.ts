@@ -292,7 +292,9 @@ After Training - Using the Model:
   });
 }
 
-main().catch((err: unknown) => {
+try {
+  await main();
+} catch (err: unknown) {
   console.error(err);
   process.exit(1);
-});
+}

@@ -1,4 +1,4 @@
-import type { EngineApi } from '@zukhruf/docker';
+import type { EventMessage } from '@zukhruf/docker';
 import type { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert';
 
@@ -37,7 +37,7 @@ export async function execEvents(
  * execID of the exec_create. Both reject when the stream ends or fails first.
  */
 export function execsOf(
-  events: AsyncIterable<EngineApi.EventMessage>,
+  events: AsyncIterable<EventMessage>,
   ...markers: string[]
 ) {
   const execs: {

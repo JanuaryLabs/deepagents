@@ -3,18 +3,24 @@ import {
   BindSourceNotFoundError,
   ConnectionFailedError,
   type Container,
+  type ContainerConfig,
+  type ContainerCreateRequest,
+  type ContainerInspectResponse,
   ContainerNotFoundError,
   ContainerNotRunningError,
+  type ContainerPathStat,
   type ContainerProcess,
   type Containers,
   type Created,
   Docker,
   DockerEngineError,
   DockerError,
-  type EngineApi,
   type Environment,
+  type ExecConfig,
   type ExecResult,
+  type HostConfig,
   ImageNotFoundError,
+  type Mount,
   NameConflictError,
   NotAFileError,
   type OwnedContainer,
@@ -127,10 +133,10 @@ export {
  * volumes that the sandbox creates.
  */
 export type DockerContainerConfig = Omit<
-  EngineApi.ContainerCreateRequest,
+  ContainerCreateRequest,
   'Image' | 'WorkingDir' | 'Env' | 'Cmd' | 'HostConfig'
 > & {
-  HostConfig?: Omit<EngineApi.HostConfig, 'AutoRemove' | 'Mounts'>;
+  HostConfig?: Omit<HostConfig, 'AutoRemove' | 'Mounts'>;
 };
 
 /** What the Docker engine reads, beside what the shared skeleton reads. */
@@ -208,7 +214,7 @@ export function isComposeOptions(
   return 'compose' in opts;
 }
 
-function mount(volume: SandboxVolume): EngineApi.Mount {
+function mount(volume: SandboxVolume): Mount {
   const ReadOnly = volume.readOnly !== false;
   if (volume.type === 'bind') {
     return {
@@ -246,7 +252,7 @@ type ContainerLifetime =
   | { kind: 'build'; leaseId: string };
 
 /** The part of the host configuration that the lifetime of a container sets. */
-function lifetimeHostConfig(lifetime: ContainerLifetime): EngineApi.HostConfig {
+function lifetimeHostConfig(lifetime: ContainerLifetime): HostConfig {
   switch (lifetime.kind) {
     case 'one-off':
       return { AutoRemove: true };
@@ -272,7 +278,7 @@ function containerCreateRequest(
   opts: DockerCommonOptions,
   workdir: string,
   lifetime: ContainerLifetime,
-): EngineApi.ContainerCreateRequest {
+): ContainerCreateRequest {
   const { HostConfig, ...config } = opts.container ?? {};
   return {
     ...config,
@@ -373,8 +379,8 @@ interface FileLayout {
 
 /** The layout of a container from its configuration, as created or inspected. */
 function fileLayout(
-  config: EngineApi.ContainerConfig | undefined,
-  hostConfig: EngineApi.HostConfig | undefined,
+  config: ContainerConfig | undefined,
+  hostConfig: HostConfig | undefined,
 ): FileLayout {
   const workdir = config?.WorkingDir ?? '';
   return {
@@ -468,7 +474,7 @@ class DockerContainer implements EngineContainer {
   #config(
     argv: string[],
     { workingDirectory, env = {} }: EngineProcessOptions,
-  ): EngineApi.ExecConfig {
+  ): ExecConfig {
     return {
       Cmd: argv,
       Env: Object.entries(env).map(([key, value]) => `${key}=${value}`),
@@ -557,7 +563,7 @@ class DockerContainer implements EngineContainer {
   async #followLinks(
     path: string,
     signal: AbortSignal | undefined,
-  ): Promise<{ path: string; stat: EngineApi.ContainerPathStat } | undefined> {
+  ): Promise<{ path: string; stat: ContainerPathStat } | undefined> {
     let target = path;
     for (;;) {
       const stat = await this.#container.stat(target, { signal });
@@ -871,7 +877,7 @@ export class DockerEngine
   container(
     name: string,
     container: Container,
-    info: EngineApi.ContainerInspectResponse,
+    info: ContainerInspectResponse,
   ): DockerContainer {
     return new DockerContainer(
       name,
@@ -885,7 +891,7 @@ export class DockerEngine
   #chatContainer(
     name: string,
     container: Container,
-    info: EngineApi.ContainerInspectResponse,
+    info: ContainerInspectResponse,
   ): DockerChatContainer {
     return new DockerChatContainer(
       name,
@@ -1015,7 +1021,7 @@ export class DockerEngine
   /** The inspect of a create; a container that this call created is removed when it fails. */
   async #inspect(
     result: Created<'container', OwnedContainer, Container>,
-  ): Promise<EngineApi.ContainerInspectResponse> {
+  ): Promise<ContainerInspectResponse> {
     try {
       return await result.container.inspect();
     } catch (error) {

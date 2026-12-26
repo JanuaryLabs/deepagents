@@ -1,3 +1,4 @@
+import { Shutdown } from '@zukhruf/shutdown';
 import type { SessionStreamEvent } from 'eve/client';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
@@ -22,8 +23,7 @@ const pool = new pg.Pool({
   application_name: 'zukhruf-simple-run',
 });
 const client = operatorClient(operator, origin);
-const stopping = new AbortController();
-process.once('SIGINT', () => stopping.abort());
+const stopping = new Shutdown();
 
 try {
   await using mirror = await SessionMirror.open({ pool, client });

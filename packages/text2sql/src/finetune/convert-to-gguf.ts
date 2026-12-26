@@ -128,7 +128,9 @@ Examples:
   console.log(`Done! GGUF model saved to: ${outputPath}/${outputName}`);
 }
 
-main().catch((err: unknown) => {
+try {
+  await main();
+} catch (err: unknown) {
   console.error('Conversion failed:', Error.isError(err) ? err.message : err);
   process.exit(1);
-});
+}
