@@ -26,7 +26,4 @@ export {
   createCodexAccounts,
 } from './accounts.ts';
 export { CodexAuthError, type CodexAuthErrorCode } from './errors.ts';
-export {
-  PostgresAccountStore,
-  type PostgresAccountStoreOptions,
-} from '../postgres-account-store.ts';
+export { AccountStore, type AccountStoreOptions } from '../account-store.ts';

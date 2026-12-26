@@ -1,5 +1,6 @@
 import { createClock } from '@sinonjs/fake-timers';
 import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { test } from '@zukhruf/parameterized-test';
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
@@ -16,18 +17,20 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
 import {
+  AccountStore,
   ClaudeAuthError,
   type ClaudeConnectionState,
-  PostgresAccountStore,
   createClaudeAccounts,
 } from '@deepagents/providers/claude';
 
-/** Installs the account tables on the pool, as a host does at deploy, then opens the store. */
-async function openAccountStore(
-  options: Parameters<typeof PostgresAccountStore.open>[0],
-) {
-  await PostgresAccountStore.install(options);
-  return PostgresAccountStore.open(options);
+/** A store on the pool with its tables made, so a test can write or lock their rows itself. */
+async function openAccountStore({ pool }: { pool: Pool }) {
+  const store = new AccountStore(
+    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
+    { clock: globalThis },
+  );
+  await store.provision();
+  return store;
 }
 
 const testPostgres = new Postgres({ environment: process.env });
@@ -1934,7 +1937,7 @@ test('a token refreshes when the clock reaches its expiry margin, and the new to
   );
 });
 
-test('install keeps the accounts and the pending sign-ins of a database whose rows still have a fence', async () => {
+test('a store keeps the accounts and the pending sign-ins of a database whose rows still have a fence', async () => {
   await using db = await testPostgres.database();
   const pool = db.pool();
   const fenced = new PostgresDeclaration(

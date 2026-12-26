@@ -1,7 +1,4 @@
-import type {
-  AccountProvider,
-  PostgresAccountStore,
-} from './postgres-account-store.ts';
+import type { AccountProvider, AccountStore } from './account-store.ts';
 
 export type RefreshResult<T> =
   { status: 'refreshed'; tokens: T } | { status: 'revoked' };
@@ -15,7 +12,7 @@ export type RefreshResult<T> =
 export function createTokenResolver<
   T extends { accessToken: string },
 >(options: {
-  store: PostgresAccountStore;
+  store: AccountStore;
   provider: AccountProvider;
   parse(value: unknown): T | undefined;
   isFresh(tokens: T): boolean;

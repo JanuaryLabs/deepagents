@@ -2,11 +2,11 @@
 
 **Use case.** Let each user connect their own Claude Pro or Max account. Keep each user's tokens separate and select their account for every model call.
 
-**What you need.** [Application-owned accounts](../../README.md#application-owned-accounts) and a Postgres database for `PostgresAccountStore`. This program reads its address from `DATABASE_URL`.
+**What you need.** [Application-owned accounts](../../README.md#application-owned-accounts) and a Postgres database for `AccountStore`. This program reads its address from `DATABASE_URL`.
 
 ## The steps
 
-1. Install the account tables on your `pg` Pool with `PostgresAccountStore.install({ pool })`, at deploy or at start; then open the store with `PostgresAccountStore.open({ pool })`, and create the account manager with `createClaudeAccounts({ store, clock, onChange })`.
+1. Build a `PostgresDatabase` over your `pg` Pool, the store with `new AccountStore(database, { clock })`, and the account manager with `createClaudeAccounts({ store, clock, onChange })`. The store makes its tables before its first statement.
 2. When a user starts connecting, call `accounts.connect(owner)`, using your application's user ID as `owner`.
 3. Show `authorizationUrl` to the user. The user signs in at claude.ai, and Claude shows a code.
 4. Give the code to `accounts.complete(owner, code)`. If the state stays `pending`, show its `message` and ask for the code again.
@@ -18,19 +18,23 @@
 This CLI program prints the URL and reads the code from the terminal.
 
 ```ts title="connect-account.ts"
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { generateText } from 'ai';
 import { createInterface } from 'node:readline/promises';
 import pg from 'pg';
 
 import {
-  PostgresAccountStore,
+  AccountStore,
   createClaudeAccounts,
 } from '@deepagents/providers/claude';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-await PostgresAccountStore.install({ pool }); // at deploy or at start
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
 const accounts = createClaudeAccounts({
-  store: await PostgresAccountStore.open({ pool }),
+  store: new AccountStore(database, { clock: globalThis }),
   clock: globalThis,
   onChange: (owner, state) => console.log(`[${owner}] ${state.status}`),
 });

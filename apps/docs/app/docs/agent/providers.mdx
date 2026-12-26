@@ -39,17 +39,21 @@ environment.
 ## Accounts per user
 
 An application that owns user accounts signs each user in to their own
-subscription. Accounts live in `PostgresAccountStore`, shared by every
-instance on the database: a sign-in started on one host finishes on another.
+subscription. Accounts live in `AccountStore`, over a Postgres database that
+the application builds. Every instance on the database shares them: a sign-in
+started on one host finishes on another.
 
 ```ts
-import {
-  PostgresAccountStore,
-  createCodexAccounts,
-} from '@deepagents/providers/codex';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 
-await PostgresAccountStore.install({ pool });
-const store = await PostgresAccountStore.open({ pool });
+import { AccountStore, createCodexAccounts } from '@deepagents/providers/codex';
+
+// `pool` is the host's pg Pool.
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
+const store = new AccountStore(database, { clock: globalThis });
 const accounts = createCodexAccounts({
   store,
   onChange: (owner, state) => notify(owner, state),
@@ -65,19 +69,34 @@ if (pending.status !== 'pending') {
 const model = accounts.provider(userId)('gpt-5.5');
 ```
 
+There is no install step: the store makes its tables in `schema` before its
+first statement, so the pool's role needs `CREATE` there. Call
+`await store.provision()` to make them earlier, at deploy or at start.
+
+Over a database built with `migrate: false` the store only checks the tables,
+and a call rejects with `SchemaDriftError` when one is missing or stale. A
+process that may migrate must first call `provision()` and take one account
+lock, as a token refresh does: the lock makes its own sequence in `schema` the
+first time it is taken.
+
 Claude uses PKCE: the user opens `authorizationUrl` and pastes back the code
-Claude shows.
+Claude shows. One store serves both the Claude and the ChatGPT accounts.
 
 ```ts
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+
 import {
-  PostgresAccountStore,
+  AccountStore,
   createClaudeAccounts,
 } from '@deepagents/providers/claude';
 
-const accounts = createClaudeAccounts({
-  store: await PostgresAccountStore.open({ pool }),
-  clock: globalThis,
+// `pool` is the host's pg Pool.
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
 });
+const store = new AccountStore(database, { clock: globalThis });
+const accounts = createClaudeAccounts({ store, clock: globalThis });
 
 const pending = await accounts.connect(userId);
 if (pending.status !== 'pending') {

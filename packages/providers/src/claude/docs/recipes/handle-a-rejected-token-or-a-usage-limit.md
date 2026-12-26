@@ -2,7 +2,7 @@
 
 **Use case.** Explain a failed model call and the next step: sign in again for a rejected token, or wait for an account usage limit to reset. For other HTTP 429 responses, show the available rate-limit headers.
 
-**What you need.** The AI SDK's `APICallError` for model request failures, including calls using an [environment token](../../README.md#environment-token) or a [stored login](../../README.md#stored-claude-code-login). Use the provider's `ClaudeAuthError` when a stored login or an [application-owned account](../../README.md#application-owned-accounts) gives no usable token. The accounts keep their tokens in a Postgres database through `PostgresAccountStore`; this program reads its address from `DATABASE_URL`.
+**What you need.** The AI SDK's `APICallError` for model request failures, including calls using an [environment token](../../README.md#environment-token) or a [stored login](../../README.md#stored-claude-code-login). Use the provider's `ClaudeAuthError` when a stored login or an [application-owned account](../../README.md#application-owned-accounts) gives no usable token. The accounts keep their tokens in a Postgres database through `AccountStore`; this program reads its address from `DATABASE_URL`.
 
 ## The steps
 
@@ -17,12 +17,14 @@
 The program makes two model calls: one through `claude`, which uses the environment token or the stored login, and one through an application-owned account with no connected tokens.
 
 ```ts title="handle-failures.ts"
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { APICallError, type LanguageModel, generateText } from 'ai';
 import pg from 'pg';
 
 import {
+  AccountStore,
   ClaudeAuthError,
-  PostgresAccountStore,
   claude,
   createClaudeAccounts,
 } from '@deepagents/providers/claude';
@@ -72,9 +74,11 @@ function describe(error: unknown) {
 console.log('login:', await ask(claude('claude-haiku-5-5')));
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-await PostgresAccountStore.install({ pool }); // at deploy or at start
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
 const accounts = createClaudeAccounts({
-  store: await PostgresAccountStore.open({ pool }),
+  store: new AccountStore(database, { clock: globalThis }),
   clock: globalThis,
 });
 const model = accounts.provider('user-42')('claude-haiku-5-5');

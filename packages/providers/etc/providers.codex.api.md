@@ -5,10 +5,39 @@
 ```ts
 
 import { ChatGPTUser } from '@opencoredev/loginwithchatgpt-core';
+import type { Clock } from '@zukhruf/async';
 import { LanguageModelV4 } from '@ai-sdk/provider';
-import type { Pool } from 'pg';
-import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
+import { PostgresDataSource } from '@zukhruf/sql/postgres';
 import { ProviderV4 } from '@ai-sdk/provider';
+
+// @public
+export class AccountStore {
+    constructor(database: PostgresDatabase<PostgresDataSource>, options: AccountStoreOptions);
+    // Warning: (ae-forgotten-export) The symbol "AccountProvider" needs to be exported by the entry point index.d.ts
+    account(provider: AccountProvider, owner: string): Promise<{
+        tokens: unknown;
+        version: bigint;
+    }>;
+    beginSignIn(provider: AccountProvider, owner: string, signIn: StoredSignIn): Promise<void>;
+    disconnect(provider: AccountProvider, owner: string): Promise<string | undefined>;
+    // Warning: (ae-forgotten-export) The symbol "AccountLease" needs to be exported by the entry point index.d.ts
+    exclusive<T>(provider: AccountProvider, owner: string, task: (lease: AccountLease) => Promise<T>, signal?: AbortSignal): Promise<T>;
+    finishSignIn(provider: AccountProvider, owner: string, state: string, tokens: unknown, now: number): Promise<boolean>;
+    provision(options?: {
+        readonly signal?: AbortSignal;
+    }): Promise<void>;
+    // Warning: (ae-forgotten-export) The symbol "StoredSignIn" needs to be exported by the entry point index.d.ts
+    signIn(provider: AccountProvider, owner: string): Promise<StoredSignIn | undefined>;
+    takeSignIn(provider: AccountProvider, owner: string, state?: string): Promise<string | undefined>;
+    tryExclusive<T>(provider: AccountProvider, owner: string, task: (lease: AccountLease) => Promise<T>): Promise<T | undefined>;
+    updateSignIn(provider: AccountProvider, owner: string, state: string, pending: unknown): Promise<boolean>;
+}
+
+// @public (undocumented)
+export interface AccountStoreOptions {
+    readonly clock: Clock;
+}
 
 // @public (undocumented)
 export const codex: ProviderV4 & ((modelId: string) => LanguageModelV4);
@@ -19,7 +48,7 @@ export type CodexAccounts = ReturnType<typeof createCodexAccounts>;
 // @public (undocumented)
 export interface CodexAccountsOptions {
     onChange?: (owner: string, state: CodexConnectionState) => void;
-    store: PostgresAccountStore;
+    store: AccountStore;
 }
 
 // @public
@@ -60,34 +89,6 @@ export function createCodexAccounts(options: CodexAccountsOptions): {
     cancel: (owner: string) => Promise<void>;
     disconnect: (owner: string) => Promise<CodexConnectionState>;
 };
-
-// @public
-export class PostgresAccountStore {
-    // Warning: (ae-forgotten-export) The symbol "AccountProvider" needs to be exported by the entry point index.d.ts
-    account(provider: AccountProvider, owner: string): Promise<{
-        tokens: unknown;
-        version: bigint;
-    }>;
-    beginSignIn(provider: AccountProvider, owner: string, signIn: StoredSignIn): Promise<void>;
-    static declaration(schema?: string): PostgresDeclaration;
-    disconnect(provider: AccountProvider, owner: string): Promise<string | undefined>;
-    // Warning: (ae-forgotten-export) The symbol "AccountLease" needs to be exported by the entry point index.d.ts
-    exclusive<T>(provider: AccountProvider, owner: string, task: (lease: AccountLease) => Promise<T>, signal?: AbortSignal): Promise<T>;
-    finishSignIn(provider: AccountProvider, owner: string, state: string, tokens: unknown, now: number): Promise<boolean>;
-    static install(options: PostgresAccountStoreOptions): Promise<void>;
-    static open(options: PostgresAccountStoreOptions): Promise<PostgresAccountStore>;
-    // Warning: (ae-forgotten-export) The symbol "StoredSignIn" needs to be exported by the entry point index.d.ts
-    signIn(provider: AccountProvider, owner: string): Promise<StoredSignIn | undefined>;
-    takeSignIn(provider: AccountProvider, owner: string, state?: string): Promise<string | undefined>;
-    tryExclusive<T>(provider: AccountProvider, owner: string, task: (lease: AccountLease) => Promise<T>): Promise<T | undefined>;
-    updateSignIn(provider: AccountProvider, owner: string, state: string, pending: unknown): Promise<boolean>;
-}
-
-// @public (undocumented)
-export interface PostgresAccountStoreOptions {
-    pool: Pool;
-    schema?: string;
-}
 
 // (No @packageDocumentation comment for this package)
 

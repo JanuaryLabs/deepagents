@@ -1,20 +1,19 @@
-import { PostgresDatabase } from '@zukhruf/database/postgres';
+import type { Clock } from '@zukhruf/async';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
 import { Modes, Mutex } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
-import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import type { Pool } from 'pg';
+import {
+  type PostgresDataSource,
+  type PostgresParameter,
+  quoteIdentifier,
+} from '@zukhruf/sql/postgres';
 import { z } from 'zod';
-
-import { PostgresStoreDatabase } from '@deepagents/context';
 
 export type AccountProvider = 'claude' | 'codex';
 
-export interface PostgresAccountStoreOptions {
-  /** Borrowed: the host owns the pool and the store never ends it. */
-  pool: Pool;
-  /** PostgreSQL schema the account tables live in. Default: `public`. */
-  schema?: string;
+export interface AccountStoreOptions {
+  /** The clock of the lock's heartbeat: `globalThis` in a host, a fake clock in a test. */
+  readonly clock: Clock;
 }
 
 /** A sign-in that waits for its user, readable from every process. */
@@ -45,31 +44,40 @@ const versionColumn = z
   .regex(/^\d+$/)
   .transform((text) => BigInt(text));
 
-const accountRow = z.object({ tokens: z.unknown(), version: versionColumn });
-const signInRow = z.object({
-  state: z.string(),
-  pending: z.unknown(),
-  version: versionColumn,
-  expires_at: z
-    .string()
-    .regex(/^\d+$/)
-    .transform((text) => Number(text)),
-});
-const stateRow = z.object({ state: z.string() });
+const accountRows = z.array(
+  z.object({ tokens: z.unknown(), version: versionColumn }),
+);
+const signInRows = z.array(
+  z.object({
+    state: z.string(),
+    pending: z.unknown(),
+    version: versionColumn,
+    expires_at: z
+      .string()
+      .regex(/^\d+$/)
+      .transform((text) => Number(text)),
+  }),
+);
+const stateRows = z.array(z.object({ state: z.string() }));
 
-/** The account tables in `schema`, with the ledger of schema-drift in the same schema. */
-function declaration(schema: string): PostgresDeclaration {
-  return new PostgresDeclaration(
-    [
-      `CREATE SCHEMA "${schema}"`,
-      `CREATE TABLE "${schema}".provider_accounts (
+/**
+ * The account tables in `schema`, an identifier quoted for SQL. The name is
+ * their owner in the ledger of schema-drift: a live database refuses another
+ * one, so it stays.
+ */
+function declaration(schema: string) {
+  return {
+    name: '@deepagents/agent/account-store',
+    statements: [
+      `CREATE SCHEMA ${schema}`,
+      `CREATE TABLE ${schema}.provider_accounts (
   provider TEXT NOT NULL,
   owner TEXT NOT NULL,
   tokens JSONB,
   version BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (provider, owner)
 )`,
-      `CREATE TABLE "${schema}".provider_account_sign_ins (
+      `CREATE TABLE ${schema}.provider_account_sign_ins (
   provider TEXT NOT NULL,
   owner TEXT NOT NULL,
   state TEXT NOT NULL,
@@ -79,13 +87,15 @@ function declaration(schema: string): PostgresDeclaration {
   PRIMARY KEY (provider, owner)
 )`,
     ],
-    { name: '@deepagents/agent/account-store', ledgerSchema: schema },
-  );
+  };
 }
 
 /**
  * The accounts of `createClaudeAccounts` and `createCodexAccounts` in
  * Postgres, shared by every process on every host that reaches the database.
+ * The host builds the database. Before its first statement the store makes the
+ * tables in the database's schema and keeps their rows, or only checks them when
+ * the database was built with `migrate: false`.
  * Every write is a compare-and-set on the account's row version: it saves only
  * while the row has the version that the writer read, and adds one. So a
  * refresh or a sign-in that outlived a disconnect cannot overwrite it. A
@@ -95,73 +105,58 @@ function declaration(schema: string): PostgresDeclaration {
  * which would otherwise raise the version under a refresh, so that the refresh
  * loses its new tokens.
  */
-export class PostgresAccountStore {
-  readonly #database: PostgresStoreDatabase;
+export class AccountStore {
+  readonly #database: PostgresDatabase<PostgresDataSource>;
+  readonly #declaration: ReturnType<typeof declaration>;
+  readonly #accounts: string;
+  readonly #signIns: string;
   readonly #locks: Mutex;
 
-  private constructor(database: PostgresStoreDatabase, locks: Mutex) {
+  /** Runs no query. */
+  constructor(
+    database: PostgresDatabase<PostgresDataSource>,
+    options: AccountStoreOptions,
+  ) {
+    const schema = quoteIdentifier(database.schema);
     this.#database = database;
-    this.#locks = locks;
-  }
-
-  /** The two account tables in `schema`; `install` applies them with `rows: 'keep'`. */
-  static declaration(schema = 'public'): PostgresDeclaration {
-    return declaration(schema);
-  }
-
-  /**
-   * Makes `schema` store the account tables, keeping their rows. The host runs
-   * it before `open`, at deploy or at start, with a role that may create in the
-   * schema.
-   */
-  static async install(options: PostgresAccountStoreOptions): Promise<void> {
-    const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
-    const queryable = new NodePostgresQueryable(options.pool);
-    await declaration(schema).apply(queryable, { rows: 'keep' });
-  }
-
-  /**
-   * Opens the store. Throws `SchemaDriftError` when `install` has not made
-   * the account tables; runs no DDL. The lock store of @zukhruf/mutex makes its
-   * own objects in the schema at the first lock.
-   */
-  static async open(
-    options: PostgresAccountStoreOptions,
-  ): Promise<PostgresAccountStore> {
-    const { pool } = options;
-    const database = new PostgresStoreDatabase(pool, options.schema);
-    await declaration(database.schema).check(new NodePostgresQueryable(pool));
-    const locks = new PostgresStore(
-      new PostgresDatabase(new NodePostgresQueryable(pool), {
-        schema: database.schema,
-      }),
-      {
+    this.#declaration = declaration(schema);
+    this.#accounts = `${schema}.provider_accounts`;
+    this.#signIns = `${schema}.provider_account_sign_ins`;
+    this.#locks = new Mutex(
+      new PostgresStore(database, {
         // The mutex documentation's interval: a holder whose session ended
         // learns it within 5 s.
         heartbeatInterval: 5_000,
-        clock: globalThis,
-      },
+        clock: options.clock,
+      }),
     );
-    return new PostgresAccountStore(database, new Mutex(locks));
   }
 
-  get #accounts() {
-    return this.#database.table('provider_accounts');
+  /**
+   * Makes the account tables fit now, for a deploy step; the store does it
+   * itself before its first statement. The lock store of @zukhruf/mutex makes its own
+   * sequence in the schema at the first lock.
+   */
+  async provision(options?: { readonly signal?: AbortSignal }): Promise<void> {
+    await this.#database.provision(this.#declaration, {
+      rows: 'keep',
+      signal: options?.signal,
+    });
   }
 
-  get #signIns() {
-    return this.#database.table('provider_account_sign_ins');
+  async #query(sql: string, parameters: readonly PostgresParameter[]) {
+    await this.provision();
+    return this.#database.queryable.query(sql, parameters);
   }
 
   /** The stored tokens (`null` when disconnected) and the version of their last write. */
   async account(provider: AccountProvider, owner: string) {
-    const rows = await this.#database.rows(
-      accountRow,
+    const rows = await this.#query(
       `SELECT tokens, version::text AS version FROM ${this.#accounts}
        WHERE provider = $1 AND owner = $2`,
       [provider, owner],
     );
-    return rows.at(0) ?? { tokens: null, version: 0n };
+    return accountRows.parse(rows).at(0) ?? { tokens: null, version: 0n };
   }
 
   /** Runs `task` while this process holds the owner's lock on every host. */
@@ -204,13 +199,14 @@ export class PostgresAccountStore {
     return {
       signal,
       write: async (tokens, version) => {
-        const result = await this.#database.query(
+        const saved = await this.#query(
           `UPDATE ${this.#accounts}
            SET tokens = $3::jsonb, version = version + 1
-           WHERE provider = $1 AND owner = $2 AND version = $4::bigint`,
+           WHERE provider = $1 AND owner = $2 AND version = $4::bigint
+           RETURNING version`,
           [provider, owner, json(tokens), version.toString()],
         );
-        return result.rowCount === 1;
+        return saved.length === 1;
       },
     };
   }
@@ -228,7 +224,7 @@ export class PostgresAccountStore {
     tokens: unknown,
     now: number,
   ): Promise<boolean> {
-    const result = await this.#database.query(
+    const saved = await this.#query(
       `WITH taken AS (
          DELETE FROM ${this.#signIns}
          WHERE provider = $1 AND owner = $2 AND state = $4 AND expires_at > $5::bigint
@@ -238,10 +234,11 @@ export class PostgresAccountStore {
        SELECT $1, $2, $3::jsonb, version + 1 FROM taken
        ON CONFLICT (provider, owner) DO UPDATE
          SET tokens = EXCLUDED.tokens, version = EXCLUDED.version
-         WHERE account.version = (SELECT version FROM taken)`,
+         WHERE account.version = (SELECT version FROM taken)
+       RETURNING version`,
       [provider, owner, json(tokens), state, now],
     );
-    return result.rowCount === 1;
+    return saved.length === 1;
   }
 
   /**
@@ -256,8 +253,7 @@ export class PostgresAccountStore {
     provider: AccountProvider,
     owner: string,
   ): Promise<string | undefined> {
-    const rows = await this.#database.rows(
-      stateRow,
+    const rows = await this.#query(
       `WITH ended AS (
          DELETE FROM ${this.#signIns}
          WHERE provider = $1 AND owner = $2
@@ -271,7 +267,7 @@ export class PostgresAccountStore {
        SELECT state FROM ended`,
       [provider, owner],
     );
-    return rows.at(0)?.state;
+    return stateRows.parse(rows).at(0)?.state;
   }
 
   /** The owner's sign-in, unless the account changed since it started. */
@@ -279,15 +275,14 @@ export class PostgresAccountStore {
     provider: AccountProvider,
     owner: string,
   ): Promise<StoredSignIn | undefined> {
-    const rows = await this.#database.rows(
-      signInRow,
+    const rows = await this.#query(
       `SELECT state, pending, version::text AS version, expires_at::text AS expires_at
        FROM ${this.#signIns} WHERE provider = $1 AND owner = $2
          AND version = COALESCE(
            (SELECT version FROM ${this.#accounts} WHERE provider = $1 AND owner = $2), 0)`,
       [provider, owner],
     );
-    const row = rows.at(0);
+    const row = signInRows.parse(rows).at(0);
     return (
       row && {
         state: row.state,
@@ -309,7 +304,7 @@ export class PostgresAccountStore {
     owner: string,
     signIn: StoredSignIn,
   ): Promise<void> {
-    await this.#database.query(
+    await this.#query(
       `INSERT INTO ${this.#signIns} AS sign_in (provider, owner, state, pending, version, expires_at)
        VALUES ($1, $2, $3, $4::jsonb, $5::bigint, $6::bigint)
        ON CONFLICT (provider, owner) DO UPDATE
@@ -334,12 +329,13 @@ export class PostgresAccountStore {
     state: string,
     pending: unknown,
   ): Promise<boolean> {
-    const result = await this.#database.query(
+    const saved = await this.#query(
       `UPDATE ${this.#signIns} SET pending = $4::jsonb
-       WHERE provider = $1 AND owner = $2 AND state = $3`,
+       WHERE provider = $1 AND owner = $2 AND state = $3
+       RETURNING state`,
       [provider, owner, state, json(pending)],
     );
-    return result.rowCount === 1;
+    return saved.length === 1;
   }
 
   /**
@@ -352,14 +348,13 @@ export class PostgresAccountStore {
     owner: string,
     state?: string,
   ): Promise<string | undefined> {
-    const rows = await this.#database.rows(
-      stateRow,
+    const rows = await this.#query(
       `DELETE FROM ${this.#signIns}
        WHERE provider = $1 AND owner = $2 AND ($3::text IS NULL OR state = $3)
        RETURNING state`,
       [provider, owner, state ?? null],
     );
-    return rows.at(0)?.state;
+    return stateRows.parse(rows).at(0)?.state;
   }
 }
 

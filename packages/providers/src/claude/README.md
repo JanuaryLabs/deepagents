@@ -105,13 +105,19 @@ token. For credentials your application owns, see
 ## Application-owned accounts
 
 ```ts
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+
 import {
-  PostgresAccountStore,
+  AccountStore,
   createClaudeAccounts,
 } from '@deepagents/providers/claude';
 
-await PostgresAccountStore.install({ pool }); // at deploy or at start
-const store = await PostgresAccountStore.open({ pool }); // the host's pg Pool
+// `pool` is the host's pg Pool.
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
+const store = new AccountStore(database, { clock: globalThis });
 const accounts = createClaudeAccounts({
   store,
   clock: globalThis,
@@ -131,19 +137,22 @@ const modelIds = await accounts.listModels(userId);
 
 Each owner (for example, your application's user ID) connects a Claude Pro or Max account
 through PKCE sign-in; neither Claude Code nor a local login is involved.
-The host runs `PostgresAccountStore.install({ pool, schema? })` first, at deploy
-or at start, with a role that may create in `schema` (default `public`): it
-makes the account tables, keeping their rows. `PostgresAccountStore.open({ pool, schema? })`
-only checks them, rejecting with `SchemaDriftError` of `@zukhruf/schema-drift`
-when one is missing or stale, and runs no DDL. The lock store of
-`@zukhruf/mutex` makes its own objects in `schema` at the first lock, so the
-pool's role needs `CREATE` there too. A database whose account tables still have
-a `fence` column needs one `install` after every instance of the older version
-has stopped, because that version reads `fence`. Delete the rows of
-`provider_account_sign_ins` before that `install`: it keeps the pending sign-ins
-and starts every version at 0, so a sign-in that a disconnect had already ended
-could still save. A user in the middle of a sign-in starts again. The store
-borrows the host's `pg` Pool and never ends it. One store serves both the Claude and the ChatGPT accounts. Values
+The host builds one `PostgresDatabase` of `@zukhruf/database` over its `pg` Pool,
+which the store borrows and never ends. The constructor runs no query. Before its
+first statement the store makes the account tables in the database's `schema`,
+keeping their rows, so the pool's role needs `CREATE` there. The lock store of
+`@zukhruf/mutex` makes its own sequence in `schema` at the first lock, on the
+`clock` that the store got. Call `await store.provision()` to make the tables
+earlier, at deploy or at start. Over a database built with `migrate: false` the
+store only checks them, and a verb rejects with `SchemaDriftError` of
+`@zukhruf/schema-drift` when one is missing or stale; a process that may migrate
+then has to have made the tables and taken one lock. A database whose account
+tables still have a `fence` column moves at the first statement of this version,
+so stop every instance of the older version first, because that version reads
+`fence`. Delete the rows of `provider_account_sign_ins` before it: the move keeps
+the pending sign-ins and starts every version at 0, so a sign-in that a
+disconnect had already ended could still save. A user in the middle of a sign-in
+starts again. One store serves both the Claude and the ChatGPT accounts. Values
 that do not parse as tokens read as `unauthenticated`.
 
 `state(owner)` and `onChange` report `unauthenticated`, `pending`

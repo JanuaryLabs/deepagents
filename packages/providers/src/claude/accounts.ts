@@ -2,12 +2,12 @@ import type { WallClock } from '@zukhruf/async';
 import { hash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
+import type { AccountStore } from '../account-store.ts';
 import {
   type RefreshResult,
   createTokenResolver,
   retryUnauthorized,
 } from '../account-tokens.ts';
-import type { PostgresAccountStore } from '../postgres-account-store.ts';
 import { requestSignal } from '../request-signal.ts';
 import { ClaudeAuthError } from './errors.ts';
 import { CLAUDE_CLIENT_ID, CLAUDE_TOKEN_URL } from './oauth.ts';
@@ -73,7 +73,7 @@ export type ClaudeConnectionState =
 
 export interface ClaudeAccountsOptions {
   /** Holds each owner's tokens and sign-ins, shared by every instance on the database. */
-  store: PostgresAccountStore;
+  store: AccountStore;
   /** An entry gives `globalThis`; a test gives `createClock()`. */
   clock: Pick<WallClock, 'Date'>;
   /** Receives every connection change, including a revoked refresh token. */

@@ -18,12 +18,12 @@ import {
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
+import type { AccountStore } from '../account-store.ts';
 import {
   type RefreshResult,
   createTokenResolver,
   retryUnauthorized,
 } from '../account-tokens.ts';
-import type { PostgresAccountStore } from '../postgres-account-store.ts';
 import { requestSignal } from '../request-signal.ts';
 import { CodexAuthError } from './errors.ts';
 import { codexProvider } from './provider.ts';
@@ -58,7 +58,7 @@ export type CodexConnectionState =
 
 export interface CodexAccountsOptions {
   /** Holds each owner's tokens and sign-ins, shared by every instance on the database. */
-  store: PostgresAccountStore;
+  store: AccountStore;
   /** Receives every connection change, including device sign-in completion. */
   onChange?: (owner: string, state: CodexConnectionState) => void;
 }

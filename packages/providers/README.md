@@ -10,7 +10,7 @@ AI SDK providers that call Claude and ChatGPT models with a subscription login i
 | ------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `./claude`: `claude`, `createClaude`, Claude accounts, `ClaudeAuthError` | Limerence as the first outside consumer of accounts (#7546) | Tools, history, the turn loop: the engine or the calling application owns them |
 | `./codex`: `codex`, `createCodex`, Codex accounts, `CodexAuthError`      |                                                             | Any import of `@deepagents/agent`, in source or in tests (sessions ADR 0001)   |
-| `PostgresAccountStore` on both subpaths                                  |                                                             | Starting the Claude Code CLI or the Claude Agent SDK                           |
+| `AccountStore` on both subpaths                                          |                                                             | Starting the Claude Code CLI or the Claude Agent SDK                           |
 
 ## Call a model with the local login
 
@@ -30,13 +30,19 @@ Importing the provider reads no credentials and makes no request. Each request r
 ## Let each user connect their own account
 
 ```ts
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+
 import {
-  PostgresAccountStore,
+  AccountStore,
   createClaudeAccounts,
 } from '@deepagents/providers/claude';
 
-await PostgresAccountStore.install({ pool }); // once for a database, at deploy or at start
-const store = await PostgresAccountStore.open({ pool }); // the host's pg Pool
+// The host builds one database over its pg Pool, for every store in it.
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
+const store = new AccountStore(database, { clock: globalThis });
 const accounts = createClaudeAccounts({ store, clock: globalThis });
 ```
 
@@ -44,12 +50,12 @@ Recipes: [`src/claude/docs/recipes`](./src/claude/docs/recipes). Each subpath ha
 
 ## Imports
 
-| Import                         | Exports                                                                                                                                                                                                                                                              |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@deepagents/providers/claude` | `claude`, `createClaude`, `ClaudeOptions`, `createClaudeAccounts`, `ClaudeAccounts`, `ClaudeAccountsOptions`, `ClaudeConnectionState`, `ClaudeTokens`, `ClaudeUser`, `ClaudeAuthError`, `ClaudeAuthErrorCode`, `PostgresAccountStore`, `PostgresAccountStoreOptions` |
-| `@deepagents/providers/codex`  | `codex`, `createCodex`, `createCodexAccounts`, `CodexAccounts`, `CodexAccountsOptions`, `CodexConnectionState`, `CodexAuthError`, `CodexAuthErrorCode`, `PostgresAccountStore`, `PostgresAccountStoreOptions`                                                        |
+| Import                         | Exports                                                                                                                                                                                                                                              |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@deepagents/providers/claude` | `claude`, `createClaude`, `ClaudeOptions`, `createClaudeAccounts`, `ClaudeAccounts`, `ClaudeAccountsOptions`, `ClaudeConnectionState`, `ClaudeTokens`, `ClaudeUser`, `ClaudeAuthError`, `ClaudeAuthErrorCode`, `AccountStore`, `AccountStoreOptions` |
+| `@deepagents/providers/codex`  | `codex`, `createCodex`, `createCodexAccounts`, `CodexAccounts`, `CodexAccountsOptions`, `CodexConnectionState`, `CodexAuthError`, `CodexAuthErrorCode`, `AccountStore`, `AccountStoreOptions`                                                        |
 
-No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `PostgresAccountStore` and its options are on both, as today. Every name is the one `@deepagents/agent` published (sessions ADR 0002), in `src/{claude,codex}/index.ts`, and so is every signature outside `PostgresAccountStore`. There (#9373), `account()` resolves with `version` instead of `fence`, and `finishSignIn` is a method of the store instead of the lease that `exclusive()` gives, whose one `write(tokens, version)` replaces `write(tokens)` and `writeIfUnchanged(tokens, observed)`; `tryExclusive()` is new. Internal modules stay internal: `account-tokens.ts`, `language-model-provider.ts`, `request-signal.ts`, each provider's `provider.ts`, `oauth.ts`, `local-credentials.ts`.
+No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `AccountStore` and its options are on both. Every other name is the one `@deepagents/agent` published (sessions ADR 0002), in `src/{claude,codex}/index.ts`, and so is every signature outside the store. The store was `PostgresAccountStore`, with a static `declaration`, `install` and `open`; it is now `new AccountStore(database, { clock })` with `provision()` (ADR 0004). In its verbs (#9373), `account()` resolves with `version` instead of `fence`, and `finishSignIn` is a method of the store instead of the lease that `exclusive()` gives, whose one `write(tokens, version)` replaces `write(tokens)` and `writeIfUnchanged(tokens, observed)`; `tryExclusive()` is new. Internal modules stay internal: `account-tokens.ts`, `language-model-provider.ts`, `request-signal.ts`, each provider's `provider.ts`, `oauth.ts`, `local-credentials.ts`.
 
 ## Errors
 
@@ -60,18 +66,19 @@ No root export (ADR 0001). 23 exports on two subpaths, 21 distinct names; `Postg
 
 ## Dependencies
 
-- Runtime: `@deepagents/context` (`PostgresStoreDatabase` in `postgres-account-store.ts`), `ai`, `@ai-sdk/anthropic`, `@ai-sdk/openai`, `@ai-sdk/provider`, `@opencoredev/loginwithchatgpt-core`, `@zukhruf/keyring` (dynamic import), `@iarna/toml`, `atomically`, `zod`, `@zukhruf/async` (`WallClock`, the type of the accounts' clock; ADR 0002), `@zukhruf/database` and `@zukhruf/sql` (`postgres-account-store.ts`), `@zukhruf/model-middleware`, `@zukhruf/mutex`, `@zukhruf/schema-drift`, `pg` as an optional peer.
+- Runtime: `ai`, `@ai-sdk/anthropic`, `@ai-sdk/openai`, `@ai-sdk/provider`, `@opencoredev/loginwithchatgpt-core`, `@zukhruf/keyring` (dynamic import), `@iarna/toml`, `atomically`, `zod`, `@zukhruf/async` (`WallClock` and `Clock`, the types of the clocks of the accounts and of the store; ADR 0002), `@zukhruf/database` (types only) and `@zukhruf/sql` (`account-store.ts`), `@zukhruf/model-middleware`, `@zukhruf/mutex`. No driver: the host builds the database over its own (ADR 0004).
 - The direction rule: this package never imports `@deepagents/agent`. No engine source imports it either (grep of `packages/agent/src`, 2026-12-16): it is a leaf. The engine takes it as a devDependency for one test (ADR 0001).
-- Build: `splitting: true`, so the two subpaths share one `PostgresAccountStore` class (ADR 0003).
+- Build: `splitting: true`, so the two subpaths share one `AccountStore` class (ADR 0003).
 
 ## Decisions
 
-| ADR                                                                                                                                                                                                                                                                                                                                                       | Decision                                                                                                |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| [0001](./docs/adr/0001-providers-moves-whole-as-retained-surface-with-its-two-subpaths.md)                                                                                                                                                                                                                                                                | moves whole as retained surface, with `./claude` and `./codex` and no root                              |
-| [0002](./docs/adr/0002-providers-takes-its-clock-from-zukhruf-async.md)                                                                                                                                                                                                                                                                                   | the accounts' clock is `Pick<WallClock, 'Date'>` from `@zukhruf/async`; no copy of the engine's `Clock` |
-| [0003](./docs/adr/0003-the-two-subpaths-share-one-postgres-account-store-class-through-code-splitting.md)                                                                                                                                                                                                                                                 | the subpaths share one `PostgresAccountStore` class through esbuild code splitting                      |
-| sessions [0001](../sessions/docs/adr/0001-the-engine-stays-in-deepagents-agent-and-three-gap-packages-depend-away-from-it.md), [0002](../sessions/docs/adr/0002-the-move-renames-no-export-and-keeps-no-re-export-in-deepagents-agent.md), [0003](../sessions/docs/adr/0003-context-keeps-its-stream-module-and-a-lint-rule-bans-gap-packages-from-it.md) | the cross-package decisions                                                                             |
+| ADR                                                                                                                                                                                                                                                                                                                                                       | Decision                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [0001](./docs/adr/0001-providers-moves-whole-as-retained-surface-with-its-two-subpaths.md)                                                                                                                                                                                                                                                                | moves whole as retained surface, with `./claude` and `./codex` and no root                                                                    |
+| [0002](./docs/adr/0002-providers-takes-its-clock-from-zukhruf-async.md)                                                                                                                                                                                                                                                                                   | the accounts' clock is `Pick<WallClock, 'Date'>` from `@zukhruf/async`; no copy of the engine's `Clock`                                       |
+| [0003](./docs/adr/0003-the-two-subpaths-share-one-postgres-account-store-class-through-code-splitting.md)                                                                                                                                                                                                                                                 | the subpaths share one store class (`AccountStore`, named `PostgresAccountStore` at that time) through esbuild code splitting                 |
+| [0004](./docs/adr/0004-the-account-store-takes-a-database-that-the-host-built-and-the-clock-of-its-lock.md)                                                                                                                                                                                                                                               | the store is `new AccountStore(database, { clock })`: the host builds the database, and the store makes its tables before its first statement |
+| sessions [0001](../sessions/docs/adr/0001-the-engine-stays-in-deepagents-agent-and-three-gap-packages-depend-away-from-it.md), [0002](../sessions/docs/adr/0002-the-move-renames-no-export-and-keeps-no-re-export-in-deepagents-agent.md), [0003](../sessions/docs/adr/0003-context-keeps-its-stream-module-and-a-lint-rule-bans-gap-packages-from-it.md) | the cross-package decisions                                                                                                                   |
 
 ## The same concepts in other systems
 

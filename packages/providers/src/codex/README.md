@@ -104,13 +104,16 @@ its own native login transport.
 ## Application-owned accounts
 
 ```ts
-import {
-  PostgresAccountStore,
-  createCodexAccounts,
-} from '@deepagents/providers/codex';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 
-await PostgresAccountStore.install({ pool }); // at deploy or at start
-const store = await PostgresAccountStore.open({ pool }); // the host's pg Pool
+import { AccountStore, createCodexAccounts } from '@deepagents/providers/codex';
+
+// `pool` is the host's pg Pool.
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
+const store = new AccountStore(database, { clock: globalThis });
 const accounts = createCodexAccounts({
   store,
   onChange: (owner, state) => notify(owner, state),

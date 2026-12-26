@@ -1,5 +1,7 @@
 import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { test } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Msw } from '@zukhruf/testing/msw';
 import { Postgres } from '@zukhruf/testing/postgres';
@@ -11,18 +13,20 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import {
+  AccountStore,
   CodexAuthError,
   type CodexConnectionState,
-  PostgresAccountStore,
   createCodexAccounts,
 } from '@deepagents/providers/codex';
 
-/** Installs the account tables on the pool, as a host does at deploy, then opens the store. */
-async function openAccountStore(
-  options: Parameters<typeof PostgresAccountStore.open>[0],
-) {
-  await PostgresAccountStore.install(options);
-  return PostgresAccountStore.open(options);
+/** A store on the pool with its tables made, so a test can write or lock their rows itself. */
+async function openAccountStore({ pool }: { pool: Pool }) {
+  const store = new AccountStore(
+    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
+    { clock: globalThis },
+  );
+  await store.provision();
+  return store;
 }
 
 const testPostgres = new Postgres({ environment: process.env });
@@ -231,7 +235,7 @@ function reply(text: string) {
 }
 
 function connectedAccounts(
-  store: PostgresAccountStore,
+  store: AccountStore,
   changes: CodexConnectionState[] = [],
 ) {
   const settled = new Map<string, PromiseWithResolvers<void>>();
