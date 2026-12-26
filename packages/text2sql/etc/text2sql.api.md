@@ -142,8 +142,6 @@ export interface CheckpointOptions {
 
 // @public
 export class CheckpointUnreadableError extends Error {
-    // (undocumented)
-    [checkpointUnreadableMarker]: true;
     constructor(path: string, options: {
         cause: unknown;
     });
@@ -692,8 +690,6 @@ export type SqlPolicyViolation = {
 
 // @public
 export class SQLReadOnlyError extends Error {
-    // (undocumented)
-    [sqlReadOnlyMarker]: true;
     constructor(message: string);
     // (undocumented)
     static isInstance(error: unknown): error is SQLReadOnlyError;
@@ -704,8 +700,6 @@ export type SqlRejection = SqlPolicyViolation | SqlDatabaseRejection | SqlCustom
 
 // @public
 export class SQLScopeError extends Error {
-    // (undocumented)
-    [sqlScopeMarker]: true;
     constructor(payload: SQLScopeErrorPayload);
     // (undocumented)
     readonly errorType: SQLScopeErrorType;
@@ -743,8 +737,6 @@ export function sqlValidateReminder(): ContextFragment<FragmentData>;
 
 // @public
 export class SQLValidationError extends Error {
-    // (undocumented)
-    [sqlValidationMarker]: true;
     constructor(rejection: SqlRejection);
     // (undocumented)
     static isInstance(error: unknown): error is SQLValidationError;
@@ -901,8 +893,6 @@ export interface Text2SqlRunResult {
 
 // @public (undocumented)
 export class Text2SqlUnknownAdapterError extends Error {
-    // (undocumented)
-    [text2SqlUnknownAdapterMarker]: true;
     constructor(adapter: string, available: readonly string[]);
     // (undocumented)
     readonly adapter: string;
@@ -914,8 +904,6 @@ export class Text2SqlUnknownAdapterError extends Error {
 
 // @public
 export class Text2SqlUnknownDatabaseError extends Error {
-    // (undocumented)
-    [text2SqlUnknownDatabaseMarker]: true;
     constructor(requested: string | undefined, available: readonly string[]);
     // (undocumented)
     readonly available: readonly string[];
@@ -927,8 +915,6 @@ export class Text2SqlUnknownDatabaseError extends Error {
 
 // @public
 export class Text2SqlValidationError extends Error {
-    // (undocumented)
-    [text2SqlValidationMarker]: true;
     constructor(rejection: SqlRejection);
     // (undocumented)
     static isInstance(error: unknown): error is Text2SqlValidationError;
@@ -960,8 +946,6 @@ export function transformSqlCommand(command: string): string;
 
 // @public
 export class UnanswerableSQLError extends Error {
-    // (undocumented)
-    [unanswerableSqlMarker]: true;
     constructor(message: string);
     // (undocumented)
     static isInstance(error: unknown): error is UnanswerableSQLError;

@@ -54,29 +54,24 @@ type PointData = z.infer<typeof pointData>;
 
 type CheckpointFile = z.infer<typeof checkpointFile>;
 
-const checkpointUnreadableMarker = Symbol('CheckpointUnreadableError');
-
 /**
  * A checkpoint file exists but does not hold a checkpoint: it is not JSON, or
  * its JSON does not have the shape that save() writes. The file is left as it
  * is, so the outputs it stores are not lost; `cause` holds the parse error.
  */
 export class CheckpointUnreadableError extends Error {
-  [checkpointUnreadableMarker]: true;
+  readonly #constructed = true;
   readonly path: string;
 
   constructor(path: string, options: { cause: unknown }) {
     super(`Checkpoint file ${path} cannot be read`, options);
     this.name = 'CheckpointUnreadableError';
     this.path = path;
-    this[checkpointUnreadableMarker] = true;
   }
 
   static isInstance(error: unknown): error is CheckpointUnreadableError {
-    if (!(error instanceof CheckpointUnreadableError)) return false;
-    // An object can have the prototype without the constructor's marker.
-    const candidate: Partial<CheckpointUnreadableError> = error;
-    return candidate[checkpointUnreadableMarker] === true;
+    // An object can have the prototype without the constructor's field.
+    return error instanceof CheckpointUnreadableError && #constructed in error;
   }
 }
 

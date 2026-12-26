@@ -5,13 +5,15 @@
 ```ts
 
 import { Container } from '@zukhruf/docker';
+import { ContainerCreateRequest } from '@zukhruf/docker';
+import { ContainerInspectResponse } from '@zukhruf/docker';
 import { Containers } from '@zukhruf/docker';
 import { Docker } from '@zukhruf/docker';
-import { EngineApi } from '@zukhruf/docker';
 import { Environment } from '@zukhruf/docker';
 import type { Experimental_SandboxFileStat } from '@ai-sdk/provider-utils';
 import type { Experimental_SandboxRunOptions } from '@ai-sdk/provider-utils';
 import type { Experimental_SandboxSession } from 'ai';
+import { HostConfig } from '@zukhruf/docker';
 
 // @public (undocumented)
 export interface ComposeSandboxOptions {
@@ -100,8 +102,8 @@ export interface DockerCommonOptions extends CommonSandboxOptions {
 }
 
 // @public
-export type DockerContainerConfig = Omit<EngineApi.ContainerCreateRequest, 'Image' | 'WorkingDir' | 'Env' | 'Cmd' | 'HostConfig'> & {
-    HostConfig?: Omit<EngineApi.HostConfig, 'AutoRemove' | 'Mounts'>;
+export type DockerContainerConfig = Omit<ContainerCreateRequest, 'Image' | 'WorkingDir' | 'Env' | 'Cmd' | 'HostConfig'> & {
+    HostConfig?: Omit<HostConfig, 'AutoRemove' | 'Mounts'>;
 };
 
 // Warning: (ae-forgotten-export) The symbol "UnstartedChatContainerEngine" needs to be exported by the entry point index.d.ts
@@ -117,7 +119,7 @@ export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOp
     buildImage(spec: ImageBuildSpec): Promise<void>;
     readonly cliEnv: NodeJS.ProcessEnv;
     static connect(environment: Environment, commandTimeout: number | undefined, images: DockerEngineImages): Promise<DockerEngine>;
-    container(name: string, container: Container, info: EngineApi.ContainerInspectResponse): DockerContainer;
+    container(name: string, container: Container, info: ContainerInspectResponse): DockerContainer;
     // (undocumented)
     createChat(image: string, name: string, opts: DockerCommonOptions, workdir: string, labels: Record<string, string>): Promise<{
         created: boolean;

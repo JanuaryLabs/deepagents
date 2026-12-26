@@ -41,7 +41,7 @@ const text2SqlUnknownAdapterMarker = Symbol.for(
  * it in one line, and `cause` is the database's own error when it refused.
  */
 export class Text2SqlValidationError extends Error {
-  [text2SqlValidationMarker]: true;
+  private readonly [text2SqlValidationMarker] = true;
   readonly rejection: SqlRejection;
 
   constructor(rejection: SqlRejection) {
@@ -51,7 +51,6 @@ export class Text2SqlValidationError extends Error {
     );
     this.name = 'Text2SqlValidationError';
     this.rejection = rejection;
-    this[text2SqlValidationMarker] = true;
   }
 
   static isInstance(error: unknown): error is Text2SqlValidationError {
@@ -64,7 +63,7 @@ export class Text2SqlValidationError extends Error {
 }
 
 export class Text2SqlUnknownAdapterError extends Error {
-  [text2SqlUnknownAdapterMarker]: true;
+  private readonly [text2SqlUnknownAdapterMarker] = true;
   readonly adapter: string;
   readonly available: readonly string[];
 
@@ -74,7 +73,6 @@ export class Text2SqlUnknownAdapterError extends Error {
     this.name = 'Text2SqlUnknownAdapterError';
     this.adapter = adapter;
     this.available = available;
-    this[text2SqlUnknownAdapterMarker] = true;
   }
 
   static isInstance(error: unknown): error is Text2SqlUnknownAdapterError {
@@ -97,7 +95,7 @@ const text2SqlUnknownDatabaseMarker = Symbol.for(
  * so each port (CLI, sandbox command, JSON-RPC, MCP) can render it its own way.
  */
 export class Text2SqlUnknownDatabaseError extends Error {
-  [text2SqlUnknownDatabaseMarker]: true;
+  private readonly [text2SqlUnknownDatabaseMarker] = true;
   readonly requested: string | undefined;
   readonly available: readonly string[];
 
@@ -111,7 +109,6 @@ export class Text2SqlUnknownDatabaseError extends Error {
     this.name = 'Text2SqlUnknownDatabaseError';
     this.requested = requested;
     this.available = available;
-    this[text2SqlUnknownDatabaseMarker] = true;
   }
 
   static isInstance(error: unknown): error is Text2SqlUnknownDatabaseError {

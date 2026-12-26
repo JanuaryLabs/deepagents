@@ -14,7 +14,7 @@ const nonRetryable = Symbol.for('@deepagents/agent/non-retryable');
  */
 export class NonRetryableError extends Error {
   override readonly name: string = 'NonRetryableError';
-  readonly [nonRetryable] = true;
+  private readonly [nonRetryable] = true;
 }
 
 /** Whether `error` is a NonRetryableError of any copy of this module. */

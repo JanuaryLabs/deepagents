@@ -19,6 +19,7 @@
  *   node convert-to-gguf.ts ./qwen3-sql-final ./qwen3-sql-q4.gguf q4_0
  */
 import { Docker } from '@zukhruf/docker';
+import { Shutdown } from '@zukhruf/shutdown';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -80,12 +81,10 @@ Examples:
   console.log(`  Quantization: ${quantType}`);
   console.log('');
 
-  // The first Ctrl-C stops and removes the container; a second one ends the process.
-  const interrupt = new AbortController();
-  process.once('SIGINT', () =>
-    interrupt.abort(new Error('The conversion was interrupted')),
-  );
-  const { signal } = interrupt;
+  // The first Ctrl-C stops and removes the container, and then the process dies
+  // by SIGINT; a second one ends the process at once.
+  using shutdown = new Shutdown();
+  const { signal } = shutdown;
 
   await using docker = await Docker.connect({
     clock: globalThis,

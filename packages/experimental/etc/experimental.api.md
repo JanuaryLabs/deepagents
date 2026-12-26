@@ -5,25 +5,25 @@
 ```ts
 
 // @public (undocumented)
-const always: HookPredicate;
+export const always: HookPredicate;
 
 // @public (undocumented)
-const and: (...predicates: HookPredicate[]) => AsyncHookPredicate;
+export const and: (...predicates: HookPredicate[]) => AsyncHookPredicate;
 
 // @public (undocumented)
-function anyToolCalled(): HookPredicate;
+export function anyToolCalled(): HookPredicate;
 
 // @public (undocumented)
-function assertCountSpec(spec: CountSpec): void;
+export function assertCountSpec(spec: CountSpec): void;
 
 // @public (undocumented)
-type AsyncHookPredicate = (ctx: ClaudeHookInput) => Promise<boolean>;
+export type AsyncHookPredicate = (ctx: ClaudeHookInput) => Promise<boolean>;
 
 // @public (undocumented)
-const bashCommandMatches: (pattern: RegExp) => HookPredicate;
+export const bashCommandMatches: (pattern: RegExp) => HookPredicate;
 
 // @public (undocumented)
-class BM25Classifier<T extends {
+export class BM25Classifier<T extends {
     name: string;
     description: string;
 }> implements IClassifier<T> {
@@ -33,10 +33,10 @@ class BM25Classifier<T extends {
 }
 
 // @public (undocumented)
-function checkCount(count: number, spec: CountSpec): boolean;
+export function checkCount(count: number, spec: CountSpec): boolean;
 
 // @public (undocumented)
-interface ClassifierMatch<T> {
+export interface ClassifierMatch<T> {
     // (undocumented)
     item: T;
     // (undocumented)
@@ -44,7 +44,7 @@ interface ClassifierMatch<T> {
 }
 
 // @public (undocumented)
-interface ClassifierOptions {
+export interface ClassifierOptions {
     // (undocumented)
     threshold?: number;
     // (undocumented)
@@ -52,10 +52,10 @@ interface ClassifierOptions {
 }
 
 // @public (undocumented)
-function classifies<T>(classifier: IClassifier<T>, options?: ClassifierOptions): HookPredicate;
+export function classifies<T>(classifier: IClassifier<T>, options?: ClassifierOptions): HookPredicate;
 
 // @public (undocumented)
-type ClaudeBatchToolCall = {
+export type ClaudeBatchToolCall = {
     tool_name: string;
     tool_input?: Record<string, unknown>;
     tool_use_id?: string;
@@ -63,7 +63,7 @@ type ClaudeBatchToolCall = {
 };
 
 // @public (undocumented)
-type ClaudeHookInput = {
+export type ClaudeHookInput = {
     hook_event_name: string;
     session_id?: string;
     prompt_id?: string;
@@ -86,7 +86,7 @@ type ClaudeHookInput = {
 };
 
 // @public (undocumented)
-type ClaudeHookOutput = {
+export type ClaudeHookOutput = {
     decision?: 'block';
     reason?: string;
     hookSpecificOutput?: {
@@ -97,132 +97,82 @@ type ClaudeHookOutput = {
     };
 };
 
-declare namespace codingAgentReminders {
-    export {
-        evaluateReminderHook,
-        readStdin,
-        writeOutput,
-        BM25Classifier,
-        always,
-        and,
-        or,
-        not,
-        contentMatches,
-        classifies,
-        contentIncludes,
-        contentPattern,
-        promptMatches,
-        assertCountSpec,
-        checkCount,
-        envFlag,
-        eventIs,
-        toolCall,
-        toolCalled,
-        toolFailed,
-        anyToolCalled,
-        toolCallCount,
-        toolIs,
-        bashCommandMatches,
-        outputMatches,
-        toolOutputMatches,
-        HookEventName,
-        ClaudeBatchToolCall,
-        ClaudeHookInput,
-        HookPredicate,
-        AsyncHookPredicate,
-        ReminderTarget,
-        ContinuedStops,
-        ReminderRule,
-        GuardRule,
-        ClaudeHookOutput,
-        ReminderHookConfig,
-        CountSpec,
-        ToolNameSpec,
-        ToolCallState,
-        ToolCallOptions,
-        ClassifierMatch,
-        ClassifierOptions,
-        IClassifier,
-        ContentMatchesOptions
-    }
-}
+// @public (undocumented)
+export function contentIncludes(keywords: string[]): HookPredicate;
 
 // @public (undocumented)
-function contentIncludes(keywords: string[]): HookPredicate;
+export function contentMatches(topics: string[], options?: ContentMatchesOptions): HookPredicate;
 
 // @public (undocumented)
-function contentMatches(topics: string[], options?: ContentMatchesOptions): HookPredicate;
-
-// @public (undocumented)
-interface ContentMatchesOptions {
+export interface ContentMatchesOptions {
     // (undocumented)
     threshold?: number;
 }
 
 // @public (undocumented)
-const contentPattern: (pattern: RegExp) => HookPredicate;
+export const contentPattern: (pattern: RegExp) => HookPredicate;
 
 // @public
-type ContinuedStops = 'skip' | 'once';
+export type ContinuedStops = 'skip' | 'once';
 
 // @public (undocumented)
-type CountSpec = {
+export type CountSpec = {
     gte?: number;
     lte?: number;
     eq?: number;
 };
 
 // @public (undocumented)
-const envFlag: (name: string) => HookPredicate;
+export const envFlag: (name: string) => HookPredicate;
 
 // @public (undocumented)
-function evaluateReminderHook(input: ClaudeHookInput, config: ReminderHookConfig): Promise<ClaudeHookOutput | undefined>;
+export function evaluateReminderHook(input: ClaudeHookInput, config: ReminderHookConfig): Promise<ClaudeHookOutput | undefined>;
 
 // @public (undocumented)
-const eventIs: (...events: HookEventName[]) => HookPredicate;
+export const eventIs: (...events: HookEventName[]) => HookPredicate;
 
 // @public (undocumented)
-type GuardRule = {
+export type GuardRule = {
     id: string;
     when: HookPredicate;
     deny: string | ((ctx: ClaudeHookInput) => string);
 };
 
 // @public (undocumented)
-type HookEventName = 'SessionStart' | 'Setup' | 'SubagentStart' | 'UserPromptSubmit' | 'UserPromptExpansion' | 'PreToolUse' | 'PostToolUse' | 'PostToolUseFailure' | 'PostToolBatch' | 'Stop' | 'SubagentStop';
+export type HookEventName = 'SessionStart' | 'Setup' | 'SubagentStart' | 'UserPromptSubmit' | 'UserPromptExpansion' | 'PreToolUse' | 'PostToolUse' | 'PostToolUseFailure' | 'PostToolBatch' | 'Stop' | 'SubagentStop';
 
 // @public (undocumented)
-type HookPredicate = (ctx: ClaudeHookInput) => boolean | Promise<boolean>;
+export type HookPredicate = (ctx: ClaudeHookInput) => boolean | Promise<boolean>;
 
 // @public (undocumented)
-interface IClassifier<T> {
+export interface IClassifier<T> {
     // (undocumented)
     match(query: string, options?: ClassifierOptions): ClassifierMatch<T>[];
 }
 
 // @public (undocumented)
-const not: (predicate: HookPredicate) => AsyncHookPredicate;
+export const not: (predicate: HookPredicate) => AsyncHookPredicate;
 
 // @public (undocumented)
-const or: (...predicates: HookPredicate[]) => AsyncHookPredicate;
+export const or: (...predicates: HookPredicate[]) => AsyncHookPredicate;
 
 // @public (undocumented)
-const outputMatches: (pattern: RegExp) => HookPredicate;
+export const outputMatches: (pattern: RegExp) => HookPredicate;
 
 // @public (undocumented)
-const promptMatches: typeof contentPattern;
+export const promptMatches: typeof contentPattern;
 
 // @public (undocumented)
-function readStdin(): Promise<string>;
+export function readStdin(): Promise<string>;
 
 // @public (undocumented)
-type ReminderHookConfig = {
+export type ReminderHookConfig = {
     reminders: ReminderRule[];
     guards: GuardRule[];
 };
 
 // @public (undocumented)
-type ReminderRule = {
+export type ReminderRule = {
     id: string;
     target: ReminderTarget;
     events: HookEventName[];
@@ -232,19 +182,19 @@ type ReminderRule = {
 };
 
 // @public (undocumented)
-type ReminderTarget = 'session' | 'prompt' | 'tool-result' | 'tool-batch' | 'stop-feedback';
+export type ReminderTarget = 'session' | 'prompt' | 'tool-result' | 'tool-batch' | 'stop-feedback';
 
 // @public (undocumented)
-function toolCall(options: ToolCallOptions): HookPredicate;
+export function toolCall(options: ToolCallOptions): HookPredicate;
 
 // @public (undocumented)
-function toolCallCount(name: ToolNameSpec, spec: CountSpec): HookPredicate;
+export function toolCallCount(name: ToolNameSpec, spec: CountSpec): HookPredicate;
 
 // @public (undocumented)
-function toolCalled(name: ToolNameSpec): HookPredicate;
+export function toolCalled(name: ToolNameSpec): HookPredicate;
 
 // @public (undocumented)
-type ToolCallOptions = {
+export type ToolCallOptions = {
     name?: ToolNameSpec;
     state?: ToolCallState;
     input?: (input: unknown) => boolean;
@@ -253,22 +203,22 @@ type ToolCallOptions = {
 };
 
 // @public (undocumented)
-type ToolCallState = 'input-available' | 'output-available' | 'output-error';
+export type ToolCallState = 'input-available' | 'output-available' | 'output-error';
 
 // @public (undocumented)
-function toolFailed(name: ToolNameSpec): HookPredicate;
+export function toolFailed(name: ToolNameSpec): HookPredicate;
 
 // @public (undocumented)
-const toolIs: (name: string) => HookPredicate;
+export const toolIs: (name: string) => HookPredicate;
 
 // @public (undocumented)
-type ToolNameSpec = string | ((name: string) => boolean);
+export type ToolNameSpec = string | ((name: string) => boolean);
 
 // @public (undocumented)
-const toolOutputMatches: (pattern: RegExp) => HookPredicate;
+export const toolOutputMatches: (pattern: RegExp) => HookPredicate;
 
 // @public (undocumented)
-function writeOutput(output: ClaudeHookOutput): void;
+export function writeOutput(output: ClaudeHookOutput): void;
 
 // (No @packageDocumentation comment for this package)
 

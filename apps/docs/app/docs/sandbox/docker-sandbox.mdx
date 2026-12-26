@@ -229,7 +229,7 @@ before connecting, so invalid input is reported even when the engine is down.
 
 Runtime and Dockerfile strategies take `container`: the body of the Engine API's
 [container create](https://docs.docker.com/reference/api/engine/) request, as
-`@zukhruf/docker` types it (`EngineApi.ContainerCreateRequest`). Field names follow
+`@zukhruf/docker` types it (`ContainerCreateRequest`). Field names follow
 the Engine API reference, not the `docker run` flags. The sandbox owns `Image`,
 `WorkingDir` (from `workdir`), `Env` (from `env`), `Cmd` (from `command`),
 `HostConfig.AutoRemove` and `HostConfig.Mounts` (from `volumes`), so the type leaves

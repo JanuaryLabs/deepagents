@@ -27,7 +27,7 @@ export interface SQLScopeErrorPayload {
  * says why, as data; `message` is the text the model reads on its retry.
  */
 export class SQLValidationError extends Error {
-  [sqlValidationMarker]: true;
+  private readonly [sqlValidationMarker] = true;
   readonly rejection: SqlRejection;
 
   constructor(rejection: SqlRejection) {
@@ -37,7 +37,6 @@ export class SQLValidationError extends Error {
     );
     this.name = 'SQLValidationError';
     this.rejection = rejection;
-    this[sqlValidationMarker] = true;
   }
 
   static isInstance(error: unknown): error is SQLValidationError {
@@ -53,12 +52,11 @@ export class SQLValidationError extends Error {
  * Error thrown when the question cannot be answered with the given schema.
  */
 export class UnanswerableSQLError extends Error {
-  [unanswerableSqlMarker]: true;
+  private readonly [unanswerableSqlMarker] = true;
 
   constructor(message: string) {
     super(message);
     this.name = 'UnanswerableSQLError';
-    this[unanswerableSqlMarker] = true;
   }
 
   static isInstance(error: unknown): error is UnanswerableSQLError {
@@ -75,7 +73,7 @@ export class UnanswerableSQLError extends Error {
  * scope. `payload` says why, as data; `message` is its `error` line.
  */
 export class SQLScopeError extends Error {
-  [sqlScopeMarker]: true;
+  private readonly [sqlScopeMarker] = true;
   readonly payload: SQLScopeErrorPayload;
   readonly errorType: SQLScopeErrorType;
 
@@ -84,7 +82,6 @@ export class SQLScopeError extends Error {
     this.name = 'SQLScopeError';
     this.payload = payload;
     this.errorType = payload.error_type;
-    this[sqlScopeMarker] = true;
   }
 
   static isInstance(error: unknown): error is SQLScopeError {
@@ -98,12 +95,11 @@ export class SQLScopeError extends Error {
  * Error thrown when a query is not read-only (does not start with SELECT or WITH).
  */
 export class SQLReadOnlyError extends Error {
-  [sqlReadOnlyMarker]: true;
+  private readonly [sqlReadOnlyMarker] = true;
 
   constructor(message: string) {
     super(message);
     this.name = 'SQLReadOnlyError';
-    this[sqlReadOnlyMarker] = true;
   }
 
   static isInstance(error: unknown): error is SQLReadOnlyError {

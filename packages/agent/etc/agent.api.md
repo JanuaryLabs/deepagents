@@ -522,8 +522,6 @@ export class MessageIdReusedError extends Error {
 // @public
 export class NonRetryableError extends Error {
     // (undocumented)
-    readonly [nonRetryable] = true;
-    // (undocumented)
     readonly name: string;
 }
 

@@ -1,1 +1,1 @@
-export * as codingAgentReminders from './coding-agent-reminders/index.ts';
+export * from './coding-agent-reminders/index.ts';
