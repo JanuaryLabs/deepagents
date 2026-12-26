@@ -1194,7 +1194,7 @@ pool, boss, schema?, queue?, changeSource? })` checks the stores' tables, which 
   first with `PostgresAgentStorage.install({ pool, schema })` (a `SchemaDriftError` when it did not), builds
   the turn queue on PgBoss, throws `AgentStorageDatabaseMismatchError` when `current_database()` or
   `pg_control_system().system_identifier` differ between the pool and `boss.getDb()`, and admits
-  in one `postgresTransaction` under `pg_advisory_xact_lock(hashtextextended('zukhruf:agent-tree:'
+  in one transaction under `pg_advisory_xact_lock(hashtextextended('zukhruf:agent-tree:'
   - [schema, userId, treeId]))`, so a session that dies mid-admission leaves nothing. It borrows
 the pool and PgBoss and is `AsyncDisposable`only for the`PostgresNotifyChangeSource`it opens
 when no`changeSource`is given. Every turn push admits through it (see Residency in the parity section). `EmbeddedAgentStorage.open({ directory, queue? })`, after the host ran `EmbeddedAgentStorage.install({ directory })`(it checks the tables and throws`SchemaDriftError` without them), owns its parts for one process: the

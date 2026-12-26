@@ -1,11 +1,11 @@
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import type { PostgresParameter } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { bigintColumn } from '../store/columns.ts';
 import { PostgresStoreDatabase } from '../store/postgres-store-database.ts';
-import type { PostgresTransaction } from '../store/postgres-transaction.ts';
 import { declaration } from './ddl.stream.postgres.ts';
 import { streamStatus, toStreamPart } from './rows.ts';
 import type {
@@ -83,14 +83,12 @@ export class PostgresStreamStore extends StreamStore {
     options: PostgresStreamStoreOptions,
   ): Promise<PostgresStreamStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(
-      new NodePostgresQueryable(options.pool),
-    );
+    await database.check(declaration(database.schema));
     return new PostgresStreamStore(database);
   }
 
   /** A view of this store whose reads and writes run inside `tx`. */
-  bind(tx: PostgresTransaction): PostgresStreamStore {
+  bind(tx: PostgresDatabaseTransaction): PostgresStreamStore {
     return new PostgresStreamStore(this.#database.bind(tx));
   }
 
@@ -149,7 +147,7 @@ export class PostgresStreamStore extends StreamStore {
   }
 
   async listStreamIds(options?: ListStreamIdsOptions): Promise<string[]> {
-    const params: unknown[] = [];
+    const params: PostgresParameter[] = [];
     const where: string[] = [];
 
     if (options?.status) {
@@ -175,11 +173,11 @@ export class PostgresStreamStore extends StreamStore {
     update: StreamUpdater,
   ): Promise<StreamUpdateResult> {
     return this.#database.transaction(async (tx) => {
-      const selected = await tx.query(
+      const [selected] = await tx.queryable.query(
         `SELECT * FROM ${this.#database.table('streams')} WHERE id = $1 FOR UPDATE`,
         [streamId],
       );
-      const stream = storedStream.optional().parse(selected.rows[0]);
+      const stream = storedStream.optional().parse(selected);
       if (!stream) {
         throw new Error(`updateStream: stream "${streamId}" not found`);
       }
@@ -188,8 +186,8 @@ export class PostgresStreamStore extends StreamStore {
       if (updates === undefined) return { stream, updated: false };
 
       const setClauses: string[] = [];
-      const params: unknown[] = [];
-      const set = (column: string, value: unknown) => {
+      const params: PostgresParameter[] = [];
+      const set = (column: string, value: PostgresParameter) => {
         params.push(value);
         setClauses.push(`${column} = $${params.length}`);
       };
@@ -206,14 +204,14 @@ export class PostgresStreamStore extends StreamStore {
       if (setClauses.length === 0) return { stream, updated: false };
 
       params.push(streamId);
-      const updated = await tx.query(
+      const [updated] = await tx.queryable.query(
         `UPDATE ${this.#database.table('streams')}
             SET ${setClauses.join(', ')}
           WHERE id = $${params.length}
           RETURNING *`,
         params,
       );
-      return { stream: storedStream.parse(updated.rows[0]), updated: true };
+      return { stream: storedStream.parse(updated), updated: true };
     });
   }
 
@@ -287,21 +285,22 @@ export class PostgresStreamStore extends StreamStore {
     }
 
     await this.#database.transaction(async (tx) => {
-      await tx.query(insertSql, params);
+      await tx.queryable.query(insertSql, params);
       const failedAt = Date.now();
       for (const failure of failures) {
-        const result = await tx.query(
+        const failed = await tx.queryable.query(
           `UPDATE ${this.#database.table('streams')}
            SET status = $1, finished_at = $2, error = $3
-           WHERE id = $4 AND status IN ('queued', 'running')`,
+           WHERE id = $4 AND status IN ('queued', 'running')
+           RETURNING id`,
           ['failed', failedAt, failure.error, failure.streamId],
         );
-        if (result.rowCount !== 1) {
-          const existing = await tx.query(
+        if (failed.length !== 1) {
+          const existing = await tx.queryable.query(
             `SELECT id FROM ${this.#database.table('streams')} WHERE id = $1`,
             [failure.streamId],
           );
-          if (existing.rowCount !== 1) {
+          if (existing.length !== 1) {
             throw new Error(`Stream "${failure.streamId}" not found`);
           }
         }
@@ -314,7 +313,7 @@ export class PostgresStreamStore extends StreamStore {
     fromSeq?: number,
     limit?: number,
   ): Promise<StreamChunkData[]> {
-    const params: unknown[] = [streamId];
+    const params: PostgresParameter[] = [streamId];
     let sql = `SELECT * FROM ${this.#database.table('stream_chunks')} WHERE stream_id = $1`;
 
     if (fromSeq !== undefined) {
@@ -349,11 +348,11 @@ export class PostgresStreamStore extends StreamStore {
 
   async reopenStream(streamId: string): Promise<StreamData> {
     return this.#database.transaction(async (tx) => {
-      const result = await tx.query(
+      const [selected] = await tx.queryable.query(
         `SELECT * FROM ${this.#database.table('streams')} WHERE id = $1 FOR UPDATE`,
         [streamId],
       );
-      const row = statusRow.optional().parse(result.rows[0]);
+      const row = statusRow.optional().parse(selected);
       if (!row) {
         throw new Error(`Stream "${streamId}" not found`);
       }
@@ -363,7 +362,7 @@ export class PostgresStreamStore extends StreamStore {
         );
       }
 
-      await tx.query(
+      await tx.queryable.query(
         `DELETE FROM ${this.#database.table('streams')} WHERE id = $1`,
         [streamId],
       );
@@ -379,7 +378,7 @@ export class PostgresStreamStore extends StreamStore {
         error: null,
       };
 
-      await tx.query(
+      await tx.queryable.query(
         `INSERT INTO ${this.#database.table('streams')}
          (id, status, created_at, started_at, finished_at, cancel_requested_at, error)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -391,7 +390,7 @@ export class PostgresStreamStore extends StreamStore {
   }
 }
 
-function streamParams(stream: StreamData): unknown[] {
+function streamParams(stream: StreamData): PostgresParameter[] {
   return [
     stream.id,
     stream.status,

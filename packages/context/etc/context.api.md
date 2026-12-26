@@ -22,10 +22,11 @@ import { LanguageModelUsage } from 'ai';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { Output } from 'ai';
 import type { Pool } from 'pg';
+import { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { PostgresParameter } from '@zukhruf/sql/postgres';
+import { PostgresRow } from '@zukhruf/sql/postgres';
 import { PrepareStepFunction } from 'ai';
-import type { QueryResult } from 'pg';
-import type { QueryResultRow } from 'pg';
 import { Rows } from '@zukhruf/schema-drift';
 import type { SandboxTools } from '@deepagents/sandbox';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
@@ -1148,7 +1149,7 @@ export type PollingTelemetryEvent = {
 export class PostgresContextStore extends ContextStore {
     // (undocumented)
     addMessage(message: MessageData): Promise<void>;
-    bind(tx: PostgresTransaction): PostgresContextStore;
+    bind(tx: PostgresDatabaseTransaction): PostgresContextStore;
     // (undocumented)
     createBranch(branch: BranchData): Promise<void>;
     // (undocumented)
@@ -1220,16 +1221,17 @@ export interface PostgresNotifyChangeSourceOptions {
 
 // @public
 export class PostgresStoreDatabase {
-    constructor(db: Pool | PostgresTransaction, schema?: string);
-    bind(tx: PostgresTransaction): PostgresStoreDatabase;
+    constructor(db: Pool | PostgresDatabaseTransaction, schema?: string);
+    bind(tx: PostgresDatabaseTransaction): PostgresStoreDatabase;
+    check(declaration: PostgresDeclaration): Promise<void>;
     // (undocumented)
-    query<Row extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]): Promise<QueryResult<Row>>;
+    query(text: string, values?: readonly PostgresParameter[]): Promise<readonly PostgresRow[]>;
     // (undocumented)
-    rows<Row extends z.ZodType>(row: Row, text: string, values?: unknown[]): Promise<z.output<Row>[]>;
+    rows<Row extends z.ZodType>(row: Row, text: string, values?: readonly PostgresParameter[]): Promise<z.output<Row>[]>;
     // (undocumented)
     readonly schema: string;
     table(name: string): string;
-    transaction<T>(fn: (tx: PostgresTransaction) => Promise<T>): Promise<T>;
+    transaction<T>(fn: (tx: PostgresDatabaseTransaction) => Promise<T>): Promise<T>;
 }
 
 // @public (undocumented)
@@ -1242,7 +1244,7 @@ export interface PostgresStoreOptions {
 export class PostgresStreamStore extends StreamStore {
     // (undocumented)
     appendChunks(chunks: StreamChunkData[]): Promise<void>;
-    bind(tx: PostgresTransaction): PostgresStreamStore;
+    bind(tx: PostgresDatabaseTransaction): PostgresStreamStore;
     // (undocumented)
     createStream(stream: StreamData): Promise<void>;
     static declaration(schema?: string): PostgresDeclaration;
@@ -1278,15 +1280,6 @@ export interface PostgresStreamStoreOptions {
     // (undocumented)
     schema?: string;
 }
-
-// @public
-export class PostgresTransaction {
-    // (undocumented)
-    query<Row extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]): Promise<QueryResult<Row>>;
-}
-
-// @public
-export function postgresTransaction<T>(db: Pool | PostgresTransaction, fn: (tx: PostgresTransaction) => Promise<T>): Promise<T>;
 
 // @public
 export function preference(aspect: string, value: string): ContextFragment;

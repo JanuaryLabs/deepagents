@@ -36,6 +36,7 @@
     "@ai-sdk/code-mode": "^2.0.8",
     "@deepagents/context": "7.16.0",
     "@deepagents/sessions": "7.16.0",
+    "@zukhruf/database": "^0.8.794",
     "@zukhruf/schema-drift": "^0.8.794",
     "@zukhruf/sql": "^0.8.794",
     "@zukhruf/sqlite-transaction": "^0.8.794",

@@ -9,8 +9,8 @@ import { ContextStore } from '@deepagents/context';
 import type { DatabaseSync } from 'node:sqlite';
 import type { JSONSchema7 } from 'ai';
 import type { Pool } from 'pg';
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { PostgresTransaction } from '@deepagents/context';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { TelemetryOptions } from 'ai';
@@ -484,7 +484,7 @@ export type OwnerEvent = {
 export class PostgresDeletedConversationStore extends DeletedConversationStore {
     // (undocumented)
     add(chatId: string, deletedAt: number): Promise<void>;
-    bind(tx: PostgresTransaction): DeletedConversationStore;
+    bind(tx: PostgresDatabaseTransaction): DeletedConversationStore;
     static declaration(schema?: string): PostgresDeclaration;
     // (undocumented)
     has(chatId: string): Promise<boolean>;

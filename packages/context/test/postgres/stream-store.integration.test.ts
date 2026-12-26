@@ -1,5 +1,9 @@
 import { Backoff, untilAborted } from '@zukhruf/async';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import {
+  PostgresConnectionClosedError,
+  PostgresError,
+} from '@zukhruf/sql/postgres';
 import { retryUntilReady, waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { StreamHarness } from '@zukhruf/testing/streams';
@@ -103,12 +107,10 @@ function openStoreWithRetry(
 }
 
 function isTransientPostgresStartupError(error: unknown): boolean {
-  const maybeCode =
-    Error.isError(error) && 'code' in error ? error.code : undefined;
+  if (error instanceof PostgresError) return error.sqlState === '57P03';
   return (
-    maybeCode === 'ECONNRESET' ||
-    maybeCode === 'ECONNREFUSED' ||
-    maybeCode === '57P03'
+    error instanceof PostgresConnectionClosedError ||
+    (Error.isError(error) && 'code' in error && error.code === 'ECONNREFUSED')
   );
 }
 

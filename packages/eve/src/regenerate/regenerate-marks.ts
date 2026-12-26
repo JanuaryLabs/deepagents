@@ -1,4 +1,3 @@
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pMemoize from 'p-memoize';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -37,9 +36,7 @@ export class RegenerateMarks {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
     this.#database = database;
     this.#check = pMemoize(() =>
-      regenerateMarksDeclaration(database.schema).check(
-        new NodePostgresQueryable(options.pool),
-      ),
+      database.check(regenerateMarksDeclaration(database.schema)),
     );
   }
 

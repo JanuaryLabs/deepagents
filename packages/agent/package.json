@@ -89,6 +89,7 @@
     "@opentelemetry/semantic-conventions": "1.43.0",
     "@sdk-it/hono": "0.53.43",
     "@zukhruf/async": "^0.8.794",
+    "@zukhruf/database": "^0.8.794",
     "@zukhruf/fs": "^0.8.794",
     "@zukhruf/mutex": "^0.8.794",
     "@zukhruf/schema-drift": "^0.8.794",

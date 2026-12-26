@@ -4,10 +4,7 @@ import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  PostgresStoreDatabase,
-  postgresTransaction,
-} from '@deepagents/context';
+import { PostgresStoreDatabase } from '@deepagents/context';
 import {
   PostgresMailboxStore,
   createInterAgentCommunication,
@@ -38,12 +35,13 @@ function mail(content: string) {
 }
 
 test('mail written through a store bound to a transaction is gone when the transaction throws and kept when it commits', async () => {
-  await using database = await testPostgres.database();
-  const pool = database.pool();
+  await using server = await testPostgres.database();
+  const pool = server.pool();
   const mailbox = await openPostgresMailbox({ pool });
+  const database = new PostgresStoreDatabase(pool);
 
   await assert.rejects(
-    postgresTransaction(pool, async (tx) => {
+    database.transaction(async (tx) => {
       const bound = mailbox.bind(tx);
       await bound.beginTurn(researcher, 'refused-turn');
       await bound.enqueue(mail('refused'));
@@ -57,7 +55,7 @@ test('mail written through a store bound to a transaction is gone when the trans
   };
   await mailbox.drain(researcher);
 
-  await postgresTransaction(pool, async (tx) => {
+  await database.transaction(async (tx) => {
     await mailbox.bind(tx).enqueue(mail('admitted'));
   });
 
@@ -75,26 +73,27 @@ test('mail written through a store bound to a transaction is gone when the trans
   );
 });
 
-test('a nested transaction on a bound mailbox discards only its own mail', async () => {
-  await using database = await testPostgres.database();
-  const pool = database.pool();
+test('an inner transaction on a bound mailbox joins the outer one, which keeps its mail when the work swallows its throw', async () => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
   const mailbox = await openPostgresMailbox({ pool });
+  const database = new PostgresStoreDatabase(pool);
 
-  await postgresTransaction(pool, async (tx) => {
-    await mailbox.bind(tx).enqueue(mail('kept'));
+  await database.transaction(async (tx) => {
+    await mailbox.bind(tx).enqueue(mail('before'));
     await assert.rejects(
-      postgresTransaction(tx, async (inner) => {
-        await mailbox.bind(inner).enqueue(mail('discarded'));
+      database.bind(tx).transaction(async (inner) => {
+        await mailbox.bind(inner).enqueue(mail('inner'));
         throw new Error('inner refused');
       }),
       /inner refused/,
     );
-    await mailbox.bind(tx).enqueue(mail('after the savepoint'));
+    await mailbox.bind(tx).enqueue(mail('after'));
   });
 
   assert.deepStrictEqual(
     (await mailbox.drain(researcher)).map(({ content }) => content),
-    ['kept', 'after the savepoint'],
+    ['before', 'inner', 'after'],
   );
 });
 
@@ -107,7 +106,7 @@ test("a bound store holds the recipient's lock until its transaction ends, so an
   });
   let drained: Promise<string[]> | undefined;
 
-  await postgresTransaction(pool, async (tx) => {
+  await new PostgresStoreDatabase(pool).transaction(async (tx) => {
     await mailbox.bind(tx).enqueue(mail('admitted'));
     drained = otherWorker
       .drain(researcher)

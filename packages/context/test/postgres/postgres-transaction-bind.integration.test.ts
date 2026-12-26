@@ -1,15 +1,20 @@
+import { test } from '@zukhruf/parameterized-test';
+import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import {
+  PostgresForeignKeyConstraintViolationError,
+  PostgresTransactionAlreadyClosedError,
+} from '@zukhruf/sql/postgres';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 
 import {
+  ChatNotFoundError,
   PostgresContextStore,
   PostgresStoreDatabase,
   type PostgresStoreOptions,
   PostgresStreamStore,
   type PostgresStreamStoreOptions,
-  postgresTransaction,
 } from '@deepagents/context';
 
 /** Applies the store's declaration, as a host does before it opens the store. */
@@ -59,7 +64,7 @@ test('writes through bound stores are gone when the transaction throws', async (
   );
 
   await assert.rejects(
-    postgresTransaction(pool, async (tx) => {
+    new PostgresStoreDatabase(pool).transaction(async (tx) => {
       await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
       await streams.bind(tx).createStream(stream('stream-1'));
       await streams.bind(tx).appendChunks([
@@ -95,13 +100,15 @@ test('writes through bound stores are visible once the transaction commits', asy
     await withPostgresStreamTables({ pool }),
   );
 
-  const update = await postgresTransaction(pool, async (tx) => {
-    await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
-    await streams.bind(tx).createStream(stream('stream-1'));
-    return streams
-      .bind(tx)
-      .updateStream('stream-1', () => ({ status: 'running', startedAt: 3 }));
-  });
+  const update = await new PostgresStoreDatabase(pool).transaction(
+    async (tx) => {
+      await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
+      await streams.bind(tx).createStream(stream('stream-1'));
+      return streams
+        .bind(tx)
+        .updateStream('stream-1', () => ({ status: 'running', startedAt: 3 }));
+    },
+  );
 
   const otherConnection = database.pool();
   const reader = await PostgresContextStore.open(
@@ -129,7 +136,52 @@ test('writes through bound stores are visible once the transaction commits', asy
   );
 });
 
-test('a bound store method that fails rolls back only its own savepoint', async () => {
+test('a transaction whose work swallows a failed statement rejects with that failure and stores nothing', async () => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  const database = new PostgresStoreDatabase(pool);
+
+  const missing = /relation "no_such_table" does not exist/;
+  await assert.rejects(
+    database.transaction(async (tx) => {
+      await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
+      await assert.rejects(
+        database.bind(tx).query('SELECT * FROM no_such_table'),
+        missing,
+      );
+    }),
+    missing,
+  );
+
+  assert.equal(await store.getChat('chat-1'), undefined);
+});
+
+test('a bound store method whose statement fails ends the whole transaction, also when the work swallows the failure', async () => {
+  await using database = await testPostgres.database();
+  const pool = database.pool();
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+
+  await assert.rejects(
+    new PostgresStoreDatabase(pool).transaction(async (tx) => {
+      const bound = store.bind(tx);
+      await bound.createChat({ id: 'chat-1', userId: 'user-1' });
+      await assert.rejects(
+        bound.createChat({ id: 'chat-1', userId: 'user-1' }),
+        /duplicate key/,
+      );
+    }),
+    /duplicate key/,
+  );
+
+  assert.equal(await store.getChat('chat-1'), undefined);
+});
+
+test('a bound store method that throws with no failed statement leaves the transaction open', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
   const store = await PostgresContextStore.open(
@@ -139,13 +191,9 @@ test('a bound store method that fails rolls back only its own savepoint', async 
     await withPostgresStreamTables({ pool }),
   );
 
-  await postgresTransaction(pool, async (tx) => {
+  await new PostgresStoreDatabase(pool).transaction(async (tx) => {
     const bound = store.bind(tx);
     await bound.createChat({ id: 'chat-1', userId: 'user-1' });
-    await assert.rejects(
-      bound.createChat({ id: 'chat-1', userId: 'user-1' }),
-      /duplicate key/,
-    );
     await assert.rejects(
       bound.updateChat('chat-1', () => {
         throw new Error('updater refused');
@@ -164,18 +212,19 @@ test('a bound store method that fails rolls back only its own savepoint', async 
   );
 });
 
-test('a nested postgresTransaction on a transaction discards only its own writes', async () => {
-  await using database = await testPostgres.database();
-  const pool = database.pool();
+test('an inner transaction joins the outer one, which keeps its writes when the work swallows its throw', async () => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
   const store = await PostgresContextStore.open(
     await withPostgresContextTables({ pool }),
   );
+  const database = new PostgresStoreDatabase(pool);
 
-  await postgresTransaction(pool, async (tx) => {
-    await store.bind(tx).createChat({ id: 'kept', userId: 'user-1' });
+  await database.transaction(async (tx) => {
+    await store.bind(tx).createChat({ id: 'outer', userId: 'user-1' });
     await assert.rejects(
-      postgresTransaction(tx, async (inner) => {
-        await store.bind(inner).createChat({ id: 'discarded', userId: 'u' });
+      database.bind(tx).transaction(async (inner) => {
+        await store.bind(inner).createChat({ id: 'inner', userId: 'user-1' });
         throw new Error('inner refused');
       }),
       /inner refused/,
@@ -184,10 +233,90 @@ test('a nested postgresTransaction on a transaction discards only its own writes
 
   assert.deepStrictEqual(
     {
-      kept: (await store.getChat('kept'))?.id,
-      discarded: await store.getChat('discarded'),
+      outer: (await store.getChat('outer'))?.id,
+      inner: (await store.getChat('inner'))?.id,
     },
-    { kept: 'kept', discarded: undefined },
+    { outer: 'outer', inner: 'inner' },
+  );
+});
+
+test('a bound write to a missing chat rejects with ChatNotFoundError naming it', async () => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  const database = new PostgresStoreDatabase(pool);
+  const row = { chatId: 'no-such-chat', createdAt: 1 };
+  const refused = (error: unknown) =>
+    error instanceof ChatNotFoundError && error.chatId === 'no-such-chat';
+
+  await assert.rejects(
+    database.transaction((tx) =>
+      store.bind(tx).addMessage({
+        ...row,
+        id: 'message-1',
+        parentId: null,
+        name: 'user',
+        data: 'hi',
+      }),
+    ),
+    refused,
+  );
+  await assert.rejects(
+    database.transaction((tx) =>
+      store.bind(tx).createBranch({
+        ...row,
+        id: 'branch-1',
+        name: 'draft',
+        headMessageId: null,
+        isActive: false,
+      }),
+    ),
+    refused,
+  );
+  await store.createChat({ id: 'chat-1', userId: 'user-1' });
+  await store.addMessage({
+    id: 'message-1',
+    chatId: 'chat-1',
+    parentId: null,
+    name: 'user',
+    data: 'hi',
+    createdAt: 1,
+  });
+  await assert.rejects(
+    database.transaction((tx) =>
+      store.bind(tx).createCheckpoint({
+        ...row,
+        id: 'checkpoint-1',
+        name: 'start',
+        messageId: 'message-1',
+      }),
+    ),
+    refused,
+  );
+});
+
+test('a bound write that another foreign key refuses rejects with that violation, not with ChatNotFoundError', async () => {
+  await using database = await testPostgres.database();
+  const pool = database.pool();
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+  await store.createChat({ id: 'chat-1', userId: 'user-1' });
+
+  await assert.rejects(
+    new PostgresStoreDatabase(pool).transaction((tx) =>
+      store.bind(tx).createBranch({
+        id: 'branch-1',
+        chatId: 'chat-1',
+        name: 'draft',
+        headMessageId: 'no-such-message',
+        isActive: false,
+        createdAt: 1,
+      }),
+    ),
+    PostgresForeignKeyConstraintViolationError,
   );
 });
 
@@ -201,7 +330,7 @@ test('bound stores run on the transaction client alone, so a one-client pool com
     await withPostgresStreamTables({ pool }),
   );
 
-  await postgresTransaction(pool, async (tx) => {
+  await new PostgresStoreDatabase(pool).transaction(async (tx) => {
     const boundStore = store.bind(tx);
     const boundStreams = streams.bind(tx);
     await boundStore.createChat({ id: 'chat-1', userId: 'user-1' });
@@ -223,15 +352,16 @@ test('bound stores run on the transaction client alone, so a one-client pool com
 });
 
 test('a store bound to a finished transaction refuses to query instead of using a released client', async () => {
-  await using database = await testPostgres.database();
-  const pool = database.pool();
+  await using server = await testPostgres.database();
+  const pool = server.pool();
   const store = await PostgresContextStore.open(
     await withPostgresContextTables({ pool }),
   );
   const streams = await PostgresStreamStore.open(
     await withPostgresStreamTables({ pool }),
   );
-  const committed = await postgresTransaction(pool, async (tx) => ({
+  const database = new PostgresStoreDatabase(pool);
+  const committed = await database.transaction(async (tx) => ({
     store: store.bind(tx),
     streams: streams.bind(tx),
   }));
@@ -242,24 +372,26 @@ test('a store bound to a finished transaction refuses to query instead of using 
       this.bound = bound;
     }
   }
-  const rolledBack = await postgresTransaction(pool, async (tx) => {
-    throw new RefusedWithStores({
-      store: store.bind(tx),
-      streams: streams.bind(tx),
+  const rolledBack = await database
+    .transaction(async (tx) => {
+      throw new RefusedWithStores({
+        store: store.bind(tx),
+        streams: streams.bind(tx),
+      });
+    })
+    .catch((error: unknown) => {
+      if (error instanceof RefusedWithStores) return error.bound;
+      throw error;
     });
-  }).catch((error: unknown) => {
-    if (error instanceof RefusedWithStores) return error.bound;
-    throw error;
-  });
 
-  const finished = /transaction is already finished/;
+  const finished = PostgresTransactionAlreadyClosedError;
   await assert.rejects(committed.store.getChat('chat-1'), finished);
   await assert.rejects(committed.streams.getStream('stream-1'), finished);
   await assert.rejects(rolledBack.store.getChat('chat-1'), finished);
   await assert.rejects(rolledBack.streams.getStream('stream-1'), finished);
 });
 
-test('parallel bound calls on one transaction are refused instead of interleaving their savepoints', async () => {
+test('parallel bound calls on one transaction are refused instead of interleaving their writes', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
   const store = await PostgresContextStore.open(
@@ -270,13 +402,13 @@ test('parallel bound calls on one transaction are refused instead of interleavin
   );
 
   await assert.rejects(
-    postgresTransaction(pool, (tx) =>
+    new PostgresStoreDatabase(pool).transaction((tx) =>
       Promise.all([
         store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' }),
         streams.bind(tx).createStream(stream('stream-1')),
       ]),
     ),
-    /savepoint .* is still running/,
+    /another call on this transaction is still running/,
   );
 
   assert.deepStrictEqual(
@@ -288,23 +420,120 @@ test('parallel bound calls on one transaction are refused instead of interleavin
   );
 });
 
-test('a query left running after the transaction body returns is refused and never committed', async () => {
-  await using database = await testPostgres.database();
-  const pool = database.pool();
+void test.each(
+  [
+    { microtasks: 0, unit: 'rejects' },
+    { microtasks: 1, unit: 'rejects' },
+    { microtasks: 2, unit: 'commits' },
+    { microtasks: 3, unit: 'commits' },
+    { microtasks: 12, unit: 'commits' },
+  ],
+  ({ microtasks, unit }) =>
+    test(`a store call that the work leaves behind and that starts after ${microtasks} microtasks stores nothing, and the transaction ${unit}`, async () => {
+      await using database = await testPostgres.database();
+      const pool = database.pool();
+      const store = await PostgresContextStore.open(
+        await withPostgresContextTables({ pool }),
+      );
+      const leaked = Promise.withResolvers<unknown>();
+
+      const outcome = await new PostgresStoreDatabase(pool)
+        .transaction(async (tx) => {
+          const bound = store.bind(tx);
+          await bound.createChat({ id: 'own-chat', userId: 'user-1' });
+          const leave = async () => {
+            for (let passed = 0; passed < microtasks; passed++)
+              await Promise.resolve();
+            await bound.createChat({ id: 'leaked-chat', userId: 'user-1' });
+          };
+          leave().then(leaked.resolve, leaked.resolve);
+        })
+        .then(
+          () => 'commits',
+          (error: unknown) => {
+            assert.match(
+              String(error),
+              /another call on this transaction is still running/,
+            );
+            return 'rejects';
+          },
+        );
+
+      assert.ok(
+        (await leaked.promise) instanceof PostgresTransactionAlreadyClosedError,
+      );
+      assert.deepStrictEqual(
+        {
+          outcome,
+          own: (await store.getChat('own-chat'))?.id,
+          leaked: await store.getChat('leaked-chat'),
+        },
+        {
+          outcome: unit,
+          own: unit === 'commits' ? 'own-chat' : undefined,
+          leaked: undefined,
+        },
+      );
+    }),
+);
+
+test('a store bound to an inner transaction that has ended is refused while the outer one goes on', async () => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
   const store = await PostgresContextStore.open(
     await withPostgresContextTables({ pool }),
   );
-  const leaked = Promise.withResolvers<unknown>();
+  const database = new PostgresStoreDatabase(pool);
 
-  await postgresTransaction(pool, async (tx) => {
-    queueMicrotask(() => {
-      store
-        .bind(tx)
-        .createChat({ id: 'leaked-chat', userId: 'user-1' })
-        .then(leaked.resolve, leaked.resolve);
-    });
+  await database.transaction(async (tx) => {
+    const ended = await database
+      .bind(tx)
+      .transaction(async (inner) => store.bind(inner));
+    await assert.rejects(
+      ended.createChat({ id: 'late', userId: 'user-1' }),
+      PostgresTransactionAlreadyClosedError,
+    );
+    await assert.rejects(
+      ended.getChat('late'),
+      PostgresTransactionAlreadyClosedError,
+    );
+    await store.bind(tx).createChat({ id: 'outer', userId: 'user-1' });
   });
 
-  assert.match(String(await leaked.promise), /transaction is already finished/);
-  assert.equal(await store.getChat('leaked-chat'), undefined);
+  assert.deepStrictEqual(
+    {
+      outer: (await store.getChat('outer'))?.id,
+      late: await store.getChat('late'),
+    },
+    { outer: 'outer', late: undefined },
+  );
+});
+
+test('a write to a missing chat rejects with ChatNotFoundError on a schema upgraded from the JSONB messages of an older release', async () => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
+  const older = PostgresContextStore.declaration('public').statements.map(
+    (statement) =>
+      statement.replace('data JSON NOT NULL', 'data JSONB NOT NULL'),
+  );
+  await new PostgresDeclaration(older, {
+    name: '@deepagents/context/store',
+    ledgerSchema: 'public',
+  }).apply(new NodePostgresQueryable(pool), { rows: 'keep' });
+  const store = await PostgresContextStore.open(
+    await withPostgresContextTables({ pool }),
+  );
+
+  await assert.rejects(
+    store.addMessage({
+      id: 'message-1',
+      chatId: 'no-such-chat',
+      parentId: null,
+      name: 'user',
+      data: 'hi',
+      createdAt: 1,
+    }),
+    (error: unknown) =>
+      error instanceof ChatNotFoundError && error.chatId === 'no-such-chat',
+  );
 });

@@ -1,3 +1,4 @@
+import { PostgresUniqueConstraintViolationError } from '@zukhruf/sql/postgres';
 import type { RouteHandlerArgs } from 'eve/channels';
 import type { AuthResult } from 'eve/channels/auth';
 import { SessionNotActiveError } from 'eve/sessions';
@@ -174,5 +175,5 @@ export async function ended(end: () => Promise<unknown>): Promise<void> {
 
 /** Postgres' `unique_violation`: the mirror's registry already holds the chat id for another conversation. */
 function isUniqueViolation(error: unknown): boolean {
-  return Error.isError(error) && 'code' in error && error.code === '23505';
+  return error instanceof PostgresUniqueConstraintViolationError;
 }

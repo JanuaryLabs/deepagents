@@ -1,12 +1,9 @@
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-import {
-  PostgresStoreDatabase,
-  type PostgresTransaction,
-} from '@deepagents/context';
+import { PostgresStoreDatabase } from '@deepagents/context';
 
 import { declaration } from './ddl.postgres.ts';
 import { DeletedConversationStore } from './store.ts';
@@ -42,25 +39,23 @@ export class PostgresDeletedConversationStore extends DeletedConversationStore {
     options: PostgresDeletedConversationStoreOptions,
   ): Promise<PostgresDeletedConversationStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(
-      new NodePostgresQueryable(options.pool),
-    );
+    await database.check(declaration(database.schema));
     return new PostgresDeletedConversationStore(database);
   }
 
   /** A view of this store whose reads and writes run inside `tx`. */
-  bind(tx: PostgresTransaction): DeletedConversationStore {
+  bind(tx: PostgresDatabaseTransaction): DeletedConversationStore {
     return new PostgresDeletedConversationStore(this.#database.bind(tx));
   }
 
   override async has(chatId: string): Promise<boolean> {
-    const result = await this.#database.query(
+    const rows = await this.#database.query(
       `SELECT EXISTS (
          SELECT 1 FROM ${this.#database.table('zukhruf_deleted_conversations')}
           WHERE chat_id = $1)`,
       [chatId],
     );
-    return existsRowsSchema.parse(result.rows)[0].exists;
+    return existsRowsSchema.parse(rows)[0].exists;
   }
 
   override async add(chatId: string, deletedAt: number): Promise<void> {

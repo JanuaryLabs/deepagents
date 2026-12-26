@@ -1,12 +1,9 @@
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-import {
-  PostgresStoreDatabase,
-  type PostgresTransaction,
-} from '@deepagents/context';
+import { PostgresStoreDatabase } from '@deepagents/context';
 
 import { declaration } from './ddl.postgres.ts';
 import { AdmittedMessageStore } from './store.ts';
@@ -42,24 +39,22 @@ export class PostgresAdmittedMessageStore extends AdmittedMessageStore {
     options: PostgresAdmittedMessageStoreOptions,
   ): Promise<PostgresAdmittedMessageStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(
-      new NodePostgresQueryable(options.pool),
-    );
+    await database.check(declaration(database.schema));
     return new PostgresAdmittedMessageStore(database);
   }
 
   /** A view of this store whose reads and writes run inside `tx`. */
-  bind(tx: PostgresTransaction): AdmittedMessageStore {
+  bind(tx: PostgresDatabaseTransaction): AdmittedMessageStore {
     return new PostgresAdmittedMessageStore(this.#database.bind(tx));
   }
 
   override async digestOf(turnId: string): Promise<string | undefined> {
-    const result = await this.#database.query(
+    const rows = await this.#database.query(
       `SELECT digest FROM ${this.#database.table('zukhruf_admitted_messages')}
         WHERE turn_id = $1`,
       [turnId],
     );
-    return digestRowsSchema.parse(result.rows)[0]?.digest;
+    return digestRowsSchema.parse(rows)[0]?.digest;
   }
 
   override async record(

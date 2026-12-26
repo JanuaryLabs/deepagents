@@ -64,6 +64,7 @@
     "@ai-sdk/provider-utils": "^5.0.94",
     "@deepagents/sandbox": "7.16.0",
     "@zukhruf/async": "^0.8.794",
+    "@zukhruf/database": "^0.8.794",
     "@zukhruf/schema-drift": "^0.8.794",
     "@zukhruf/sql": "^0.8.794",
     "@zukhruf/sqlite-open": "^0.8.794",

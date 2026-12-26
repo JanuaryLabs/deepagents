@@ -1,12 +1,9 @@
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-import {
-  PostgresStoreDatabase,
-  type PostgresTransaction,
-} from '@deepagents/context';
+import { PostgresStoreDatabase } from '@deepagents/context';
 
 import { declaration } from './ddl.postgres.ts';
 import { type SandboxUse, SandboxUseStore } from './store.ts';
@@ -49,25 +46,23 @@ export class PostgresSandboxUseStore extends SandboxUseStore {
     options: PostgresSandboxUseStoreOptions,
   ): Promise<PostgresSandboxUseStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(
-      new NodePostgresQueryable(options.pool),
-    );
+    await database.check(declaration(database.schema));
     return new PostgresSandboxUseStore(database);
   }
 
   /** A view of this store whose reads and writes run inside `tx`. */
-  bind(tx: PostgresTransaction): SandboxUseStore {
+  bind(tx: PostgresDatabaseTransaction): SandboxUseStore {
     return new PostgresSandboxUseStore(this.#database.bind(tx));
   }
 
   override async lastUse(chatId: string): Promise<SandboxUse | undefined> {
-    const result = await this.#database.query(
+    const rows = await this.#database.query(
       `SELECT turn_id AS "turnId", used_at AS "usedAt"
          FROM ${this.#database.table('zukhruf_sandbox_uses')}
         WHERE chat_id = $1`,
       [chatId],
     );
-    return useRowsSchema.parse(result.rows)[0];
+    return useRowsSchema.parse(rows)[0];
   }
 
   override async record(
@@ -76,7 +71,7 @@ export class PostgresSandboxUseStore extends SandboxUseStore {
   ): Promise<number> {
     // clock_timestamp(), not now(): now() is when the transaction began,
     // before it waited for the tree's lock.
-    const result = await this.#database.query(
+    const rows = await this.#database.query(
       `INSERT INTO ${this.#database.table('zukhruf_sandbox_uses')} AS last
          (chat_id, turn_id, used_at)
        VALUES ($1, $2, floor(extract(epoch FROM clock_timestamp()) * 1000))
@@ -86,7 +81,7 @@ export class PostgresSandboxUseStore extends SandboxUseStore {
        RETURNING used_at AS "usedAt"`,
       [chatId, turnId],
     );
-    return usedAtRowsSchema.parse(result.rows)[0].usedAt;
+    return usedAtRowsSchema.parse(rows)[0].usedAt;
   }
 
   override async forget(chatId: string): Promise<void> {

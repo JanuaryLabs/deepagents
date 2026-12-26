@@ -1,4 +1,5 @@
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import type { PostgresParameter } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import type { Db, PgBoss } from 'pg-boss';
 import { z } from 'zod';
@@ -10,7 +11,6 @@ import {
   PostgresStreamStore,
   type StreamChangeSource,
   StreamManager,
-  postgresTransaction,
 } from '@deepagents/context';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 import { PostgresMailboxStore } from '@deepagents/team';
@@ -52,6 +52,9 @@ async function databaseIdentity(
 ): Promise<PostgresDatabaseIdentity> {
   return databaseIdentityRowsSchema.parse((await result).rows)[0];
 }
+
+/** pg-boss types the values of a statement as unknown; it writes them for pg, whose scalars and arrays the port takes. */
+const bossParameters = z.custom<PostgresParameter[]>();
 
 /** The pool and PgBoss reach different databases, so one transaction cannot hold both. */
 export class AgentStorageDatabaseMismatchError extends Error {
@@ -102,18 +105,16 @@ export class PostgresAgentStorage
   readonly mailboxStore: PostgresMailboxStore;
   readonly sandboxIdleWakes: PgBossWakeScheduler<SandboxIdleWake>;
   readonly deletedConversations: PostgresDeletedConversationStore;
-  readonly #pool: Pool;
+  readonly #database: PostgresStoreDatabase;
   readonly #boss: PgBoss;
-  readonly #schema: string;
   readonly #streamStore: PostgresStreamStore;
   readonly #admittedMessages: PostgresAdmittedMessageStore;
   readonly #sandboxUses: PostgresSandboxUseStore;
   readonly #ownedChangeSource: PostgresNotifyChangeSource | undefined;
 
   private constructor(parts: {
-    pool: Pool;
+    database: PostgresStoreDatabase;
     boss: PgBoss;
-    schema: string;
     store: PostgresContextStore;
     streamStore: PostgresStreamStore;
     streams: StreamManager;
@@ -126,9 +127,8 @@ export class PostgresAgentStorage
     ownedChangeSource: PostgresNotifyChangeSource | undefined;
   }) {
     super();
-    this.#pool = parts.pool;
+    this.#database = parts.database;
     this.#boss = parts.boss;
-    this.#schema = parts.schema;
     this.store = parts.store;
     this.#streamStore = parts.streamStore;
     this.streams = parts.streams;
@@ -213,9 +213,8 @@ export class PostgresAgentStorage
       changeSource = ownedChangeSource;
     }
     return new PostgresAgentStorage({
-      pool,
+      database: new PostgresStoreDatabase(pool, schema),
       boss,
-      schema,
       store,
       streamStore,
       streams: new StreamManager({ store: streamStore, changeSource }),
@@ -241,11 +240,19 @@ export class PostgresAgentStorage
     tree: AgentTree,
     work: (scope: AdmissionScope) => Promise<T>,
   ): Promise<T> {
-    return postgresTransaction(this.#pool, async (tx) => {
-      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        `zukhruf:agent-tree:${JSON.stringify([this.#schema, tree.userId, tree.treeId])}`,
-      ]);
-      const db: Db = { executeSql: (text, values) => tx.query(text, values) };
+    return this.#database.transaction(async (tx) => {
+      await tx.queryable.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [
+          `zukhruf:agent-tree:${JSON.stringify([this.#database.schema, tree.userId, tree.treeId])}`,
+        ],
+      );
+      const database = this.#database.bind(tx);
+      const db: Db = {
+        executeSql: async (text, values = []) => ({
+          rows: [...(await database.query(text, bossParameters.parse(values)))],
+        }),
+      };
       return work({
         store: this.store.bind(tx),
         streams: this.#streamStore.bind(tx),

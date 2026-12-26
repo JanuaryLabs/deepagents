@@ -13,8 +13,8 @@ import { Experimental_SandboxSession } from 'ai';
 import { FlexibleSchema } from 'ai';
 import { JSONObject } from '@ai-sdk/provider';
 import type { Pool } from 'pg';
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { PostgresTransaction } from '@deepagents/context';
 import { ProviderOptions } from '@ai-sdk/provider-utils';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import type { Tool } from 'ai';
@@ -707,7 +707,7 @@ export type NewInterAgentCommunication = Omit<InterAgentCommunication, 'id' | 'o
 export class PostgresMailboxStore extends MailboxStore {
     // (undocumented)
     beginTurn(recipient: ConversationId, turnId: string): Promise<void>;
-    bind(tx: PostgresTransaction): TransactionalMailboxStore;
+    bind(tx: PostgresDatabaseTransaction): TransactionalMailboxStore;
     static declaration(schema?: string): PostgresDeclaration;
     // (undocumented)
     drain(recipient: ConversationId): Promise<InterAgentCommunication[]>;

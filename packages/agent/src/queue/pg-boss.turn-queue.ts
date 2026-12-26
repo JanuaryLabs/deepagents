@@ -1,8 +1,10 @@
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
+import type { PostgresParameter } from '@zukhruf/sql/postgres';
 import type { Db, JobWithMetadata, PgBoss } from 'pg-boss';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
 
-import { type PostgresTransaction, isRecord } from '@deepagents/context';
+import { PostgresStoreDatabase, isRecord } from '@deepagents/context';
 
 import {
   type ConsumeContext,
@@ -31,6 +33,9 @@ export interface PgBossTurnQueueOptions {
 const queueCatalogRowSchema = z.object({ table: z.string() });
 
 const withdrawnRecoverySchema = z.object({ chatId: z.string() });
+
+/** pg-boss types the values of a statement as unknown; it writes them for pg, whose scalars and arrays the port takes. */
+const bossParameters = z.custom<PostgresParameter[]>();
 
 /** A settled turn's onSettled callback failed; the turn's job is released all the same. */
 class TurnSettleWarning extends Error {
@@ -279,11 +284,15 @@ export class PgBossTurnQueue extends TurnQueue {
   /**
    * A view whose `push` and `getTurnActivity` run inside `tx`: a pushed turn
    * reaches workers only if `tx` commits, and activity counts what `tx` has
-   * pushed so far. `tx` must be on the database PgBoss uses.
+   * pushed so far. Both are refused, as a bound store's calls are, while an
+   * inner transaction of `tx` runs. `tx` must be on the database PgBoss uses.
    */
-  bind(tx: PostgresTransaction): TransactionalTurnQueue {
+  bind(tx: PostgresDatabaseTransaction): TransactionalTurnQueue {
+    const database = new PostgresStoreDatabase(tx);
     const db: Db = {
-      executeSql: (text, values) => tx.query(text, values),
+      executeSql: async (text, values = []) => ({
+        rows: [...(await database.query(text, bossParameters.parse(values)))],
+      }),
     };
     return {
       push: (turn) => this.#push(turn, db),

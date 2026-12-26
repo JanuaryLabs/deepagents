@@ -338,6 +338,87 @@ test('an admission to another tree runs while one tree is held', async (t) => {
   );
 });
 
+test('an admission refuses an idle wake and a settle intent while one of its store calls still runs an inner transaction, and stores neither', async (t) => {
+  await using resources = new AsyncDisposableStack();
+  const database = resources.use(await testPostgres.database());
+  const boss = await startedBoss(resources, database);
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using storage = await PostgresAgentStorage.open({
+    pool: database.pool(),
+    boss,
+    queue: { queue: 'tree' },
+  });
+  await storage.settleQueue('follow-up');
+  await storage.store.createChat({ id: 'root', userId: 'user-1' });
+  // Platform setup no storage operation exposes: another connection locks the
+  // chat's row, so updateChat stays inside its inner transaction.
+  const holder = await database.pool().connect();
+  resources.defer(() => holder.release());
+  await holder.query('BEGIN');
+  await holder.query(
+    `SELECT 1 FROM "public"."chats" WHERE id = 'root' FOR UPDATE`,
+  );
+  const outcomes: Record<string, string> = {};
+  const record = (name: string, call: Promise<void>) =>
+    call.then(
+      () => {
+        outcomes[name] = 'accepted';
+      },
+      (error: unknown) => {
+        outcomes[name] = String(error);
+      },
+    );
+
+  await storage.admit({ userId: 'user-1', treeId: 'root' }, async (scope) => {
+    const update = scope.store.updateChat('root', () => ({ title: 'new' }));
+    const calls = [
+      record('wake', scope.sandboxIdleWakes.schedule(idleWake('root'))),
+      record(
+        'intent',
+        scope.settleIntents.record('follow-up', crypto.randomUUID(), {
+          conversation: { chatId: 'root', userId: 'user-1' },
+          turnId: 'turn/root#1',
+        }),
+      ),
+    ];
+    try {
+      // Both calls reach their statement with no round trip, as their queues
+      // are in PgBoss's cache: before another connection can see updateChat
+      // wait for the row. One that is not refused waits behind it.
+      await waitFor(
+        async () => {
+          const { rows } = await holder.query(
+            `SELECT pid FROM pg_stat_activity
+             WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid))`,
+          );
+          assert.equal(rows.length, 1);
+        },
+        { signal: t.signal, interval: 25 },
+      );
+    } finally {
+      await holder.query('ROLLBACK');
+      await Promise.all([update, ...calls]);
+    }
+  });
+
+  const refusal =
+    'Error: PostgresStoreDatabase: another call on this transaction is still running; run its work in sequence';
+  assert.deepStrictEqual(
+    {
+      outcomes,
+      title: (await storage.store.getChat('root'))?.title,
+      wakes: await boss.findJobs('tree-sandbox-idle'),
+      intents: await boss.findJobs('tree-settle-follow-up'),
+    },
+    {
+      outcomes: { wake: refusal, intent: refusal },
+      title: 'new',
+      wakes: [],
+      intents: [],
+    },
+  );
+});
+
 test('two storages on one database whose turn queues differ each keep their sandbox idle wakes on a queue named after their turn queue and deliver only their own', async (t) => {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());

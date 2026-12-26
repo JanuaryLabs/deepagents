@@ -39,9 +39,9 @@ import { PgBoss } from 'pg-boss';
 import { PGlite } from '@electric-sql/pglite';
 import type { Pool } from 'pg';
 import { PostgresContextStore } from '@deepagents/context';
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 import { PostgresMailboxStore } from '@deepagents/team';
-import { PostgresTransaction } from '@deepagents/context';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { SandboxContext } from '@deepagents/sandbox';
 import type { SandboxEnvironment } from '@deepagents/sandbox';
@@ -544,7 +544,7 @@ export interface PgBossConversationStatusChangeSourceOptions {
 
 // @public
 export class PgBossTurnQueue extends TurnQueue {
-    bind(tx: PostgresTransaction): TransactionalTurnQueue;
+    bind(tx: PostgresDatabaseTransaction): TransactionalTurnQueue;
     // (undocumented)
     cancel(streamId: string): Promise<void>;
     // (undocumented)

@@ -71,7 +71,7 @@ describe('PostgreSQL ContextStore Integration', () => {
         );
         // The update can reject before the blocker hears that the kill was sent.
         await Promise.all([
-          assert.rejects(update, { code: '57P01' }),
+          assert.rejects(update, { name: 'PostgresError', sqlState: '57P01' }),
           blocker.query('SELECT pg_terminate_backend($1)', [waiting]),
         ]);
       } finally {

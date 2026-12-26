@@ -1,12 +1,15 @@
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import {
+  PostgresForeignKeyConstraintViolationError,
+  type PostgresParameter,
+} from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { bigintColumn, jsonObject } from './columns.ts';
 import { declaration } from './ddl.postgres.ts';
 import { PostgresStoreDatabase } from './postgres-store-database.ts';
-import type { PostgresTransaction } from './postgres-transaction.ts';
 import type {
   BranchData,
   BranchInfo,
@@ -28,7 +31,33 @@ import type {
 } from './store.ts';
 import { ChatNotFoundError, ContextStore } from './store.ts';
 
-const FOREIGN_KEY_VIOLATION = '23503';
+/** pg's error, which @zukhruf/sql keeps as the cause of its own: the constraint that refused the statement. */
+const violation = z.object({ constraint: z.string() });
+
+/**
+ * Rethrows the failure of a statement, as the absence of the chat when the
+ * foreign key of `table` to `chats` refused it. It reads no table: the failure
+ * also ended the transaction of a bound store. pg's error names the constraint
+ * and its table, but the referenced table only in the text of `detail`, which
+ * follows the server's language. Postgres names the key
+ * `<table>_chatid_fkey`, and adds a number when that name is taken, as it is
+ * while schema-drift rebuilds the table.
+ */
+function rethrowMissingChat(
+  error: unknown,
+  table: 'messages' | 'branches' | 'checkpoints',
+  chatId: string,
+): never {
+  if (
+    error instanceof PostgresForeignKeyConstraintViolationError &&
+    new RegExp(`^${table}_chatid_fkey\\d*$`).test(
+      violation.safeParse(error.cause).data?.constraint ?? '',
+    )
+  ) {
+    throw new ChatNotFoundError(chatId, { cause: error });
+  }
+  throw error;
+}
 
 // Row shapes as pg returns them for ddl.postgres.ts: unquoted identifiers fold
 // to lowercase, BIGINT and COUNT() arrive as strings (see bigintColumn), JSONB
@@ -226,14 +255,12 @@ export class PostgresContextStore extends ContextStore {
     options: PostgresStoreOptions,
   ): Promise<PostgresContextStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(
-      new NodePostgresQueryable(options.pool),
-    );
+    await database.check(declaration(database.schema));
     return new PostgresContextStore(database);
   }
 
   /** A view of this store whose reads and writes run inside `tx`. */
-  bind(tx: PostgresTransaction): PostgresContextStore {
+  bind(tx: PostgresDatabaseTransaction): PostgresContextStore {
     return new PostgresContextStore(this.#database.bind(tx));
   }
 
@@ -243,7 +270,7 @@ export class PostgresContextStore extends ContextStore {
 
   async createChat(chat: ChatData): Promise<StoredChatData> {
     return this.#database.transaction(async (tx) => {
-      const result = await tx.query(
+      const [row] = await tx.queryable.query(
         `INSERT INTO ${this.#database.table('chats')} (id, userId, title, metadata)
          VALUES ($1, $2, $3, $4)
          RETURNING *`,
@@ -254,9 +281,9 @@ export class PostgresContextStore extends ContextStore {
           chat.metadata ? JSON.stringify(chat.metadata) : null,
         ],
       );
-      const created = storedChat.parse(result.rows[0]);
+      const created = storedChat.parse(row);
 
-      await tx.query(
+      await tx.queryable.query(
         `INSERT INTO ${this.#database.table('branches')} (id, chatId, name, headMessageId, isActive, createdAt)
          VALUES ($1, $2, 'main', NULL, TRUE, $3)`,
         [crypto.randomUUID(), chat.id, Date.now()],
@@ -268,7 +295,7 @@ export class PostgresContextStore extends ContextStore {
 
   async upsertChat(chat: ChatData): Promise<StoredChatData> {
     return this.#database.transaction(async (tx) => {
-      const result = await tx.query(
+      const [row] = await tx.queryable.query(
         `INSERT INTO ${this.#database.table('chats')} (id, userId, title, metadata)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT(id) DO UPDATE SET id = EXCLUDED.id
@@ -280,9 +307,9 @@ export class PostgresContextStore extends ContextStore {
           chat.metadata ? JSON.stringify(chat.metadata) : null,
         ],
       );
-      const upserted = storedChat.parse(result.rows[0]);
+      const upserted = storedChat.parse(row);
 
-      await tx.query(
+      await tx.queryable.query(
         `INSERT INTO ${this.#database.table('branches')} (id, chatId, name, headMessageId, isActive, createdAt)
          VALUES ($1, $2, 'main', NULL, TRUE, $3)
          ON CONFLICT(chatId, name) DO NOTHING`,
@@ -302,28 +329,16 @@ export class PostgresContextStore extends ContextStore {
     return chat;
   }
 
-  async #rethrowMissingChat(error: unknown, chatId: string): Promise<never> {
-    if (
-      Error.isError(error) &&
-      'code' in error &&
-      error.code === FOREIGN_KEY_VIOLATION &&
-      !(await this.getChat(chatId))
-    ) {
-      throw new ChatNotFoundError(chatId, { cause: error });
-    }
-    throw error;
-  }
-
   async updateChat(
     chatId: string,
     update: ChatUpdater,
   ): Promise<StoredChatData> {
     return this.#database.transaction(async (tx) => {
-      const result = await tx.query(
+      const [row] = await tx.queryable.query(
         `SELECT * FROM ${this.#database.table('chats')} WHERE id = $1 FOR UPDATE`,
         [chatId],
       );
-      const current = storedChat.optional().parse(result.rows[0]);
+      const current = storedChat.optional().parse(row);
       if (!current) {
         throw new ChatNotFoundError(chatId);
       }
@@ -334,7 +349,7 @@ export class PostgresContextStore extends ContextStore {
       const setClauses = [
         'updatedAt = (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT',
       ];
-      const params: unknown[] = [];
+      const params: PostgresParameter[] = [];
       let paramIndex = 1;
       if (updates.title !== undefined) {
         setClauses.push(`title = $${paramIndex++}`);
@@ -346,16 +361,16 @@ export class PostgresContextStore extends ContextStore {
       }
       params.push(chatId);
 
-      const updated = await tx.query(
+      const [updated] = await tx.queryable.query(
         `UPDATE ${this.#database.table('chats')} SET ${setClauses.join(', ')} WHERE id = $${paramIndex} RETURNING *`,
         params,
       );
-      return storedChat.parse(updated.rows[0]);
+      return storedChat.parse(updated);
     });
   }
 
   async listChats(options?: ListChatsOptions): Promise<ChatInfo[]> {
-    const params: unknown[] = [];
+    const params: PostgresParameter[] = [];
     const whereClauses: string[] = [];
     let paramIndex = 1;
 
@@ -412,15 +427,15 @@ export class PostgresContextStore extends ContextStore {
   ): Promise<boolean> {
     return this.#database.transaction(async (tx) => {
       let sql = `DELETE FROM ${this.#database.table('chats')} WHERE id = $1`;
-      const params: unknown[] = [chatId];
+      const params: PostgresParameter[] = [chatId];
 
       if (options?.userId !== undefined) {
         sql += ' AND userId = $2';
         params.push(options.userId);
       }
 
-      const result = await tx.query(sql, params);
-      return (result.rowCount ?? 0) > 0;
+      const deleted = await tx.queryable.query(`${sql} RETURNING id`, params);
+      return deleted.length > 0;
     });
   }
 
@@ -435,7 +450,7 @@ export class PostgresContextStore extends ContextStore {
 
     await this.#database
       .transaction(async (tx) => {
-        await tx.query(
+        await tx.queryable.query(
           `INSERT INTO ${this.#database.table('messages')} (id, chatId, parentId, name, type, data, createdAt)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT(id) DO UPDATE SET
@@ -458,7 +473,7 @@ export class PostgresContextStore extends ContextStore {
             ? message.data
             : JSON.stringify(message.data);
 
-        await tx.query(
+        await tx.queryable.query(
           `INSERT INTO ${this.#database.table('messages_fts')} (messageId, chatId, name, content)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT(messageId) DO UPDATE SET
@@ -469,7 +484,7 @@ export class PostgresContextStore extends ContextStore {
         );
       })
       .catch((error: unknown) =>
-        this.#rethrowMissingChat(error, message.chatId),
+        rethrowMissingChat(error, 'messages', message.chatId),
       );
   }
 
@@ -560,7 +575,7 @@ export class PostgresContextStore extends ContextStore {
         ],
       )
       .catch((error: unknown) =>
-        this.#rethrowMissingChat(error, branch.chatId),
+        rethrowMissingChat(error, 'branches', branch.chatId),
       );
   }
 
@@ -587,12 +602,12 @@ export class PostgresContextStore extends ContextStore {
 
   async setActiveBranch(chatId: string, branchId: string): Promise<void> {
     await this.#database.transaction(async (tx) => {
-      await tx.query(
+      await tx.queryable.query(
         `UPDATE ${this.#database.table('branches')} SET isActive = FALSE WHERE chatId = $1`,
         [chatId],
       );
 
-      await tx.query(
+      await tx.queryable.query(
         `UPDATE ${this.#database.table('branches')} SET isActive = TRUE WHERE id = $1`,
         [branchId],
       );
@@ -683,7 +698,7 @@ export class PostgresContextStore extends ContextStore {
         ],
       )
       .catch((error: unknown) =>
-        this.#rethrowMissingChat(error, checkpoint.chatId),
+        rethrowMissingChat(error, 'checkpoints', checkpoint.chatId),
       );
   }
 
@@ -747,7 +762,7 @@ export class PostgresContextStore extends ContextStore {
         AND fts.chatId = $1
     `;
 
-    const params: unknown[] = [chatId, query];
+    const params: PostgresParameter[] = [chatId, query];
     let paramIndex = 3;
 
     if (roles && roles.length > 0) {

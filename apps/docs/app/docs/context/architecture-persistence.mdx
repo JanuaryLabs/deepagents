@@ -232,7 +232,6 @@ returning and runs no DDL.
 
 ```typescript
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 
 class PostgresContextStore extends ContextStore {
   readonly #database: PostgresStoreDatabase;
@@ -250,9 +249,7 @@ class PostgresContextStore extends ContextStore {
     options: PostgresStoreOptions,
   ): Promise<PostgresContextStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(
-      new NodePostgresQueryable(options.pool),
-    );
+    await database.check(declaration(database.schema));
     return new PostgresContextStore(database);
   }
 }
@@ -327,26 +324,47 @@ LIMIT $3
 
 ### Async transaction handling
 
-PostgreSQL uses client-based transactions.
+Multi-step PostgreSQL writes use `transaction` of `PostgresStoreDatabase`, which
+commits when the work resolves and rolls back when it rejects. For example,
+`setActiveBranch` runs two updates:
 
 ```typescript
-async #useTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await this.#pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
+await this.#database.transaction(async (tx) => {
+  await tx.queryable.query(
+    `UPDATE ${this.#database.table('branches')} SET isActive = FALSE WHERE chatId = $1`,
+    [chatId],
+  );
+
+  await tx.queryable.query(
+    `UPDATE ${this.#database.table('branches')} SET isActive = TRUE WHERE id = $1`,
+    [branchId],
+  );
+});
 ```
 
-**Source:** `#useTransaction` in `packages/context/src/lib/store/postgres.store.ts`.
+To run store calls in one transaction, bind the store to it:
+
+```typescript
+const database = new PostgresStoreDatabase(pool, schema);
+
+await database.transaction(async (transaction) => {
+  const bound = store.bind(transaction);
+  await bound.createChat({ id: 'chat-1', userId: 'user-1' });
+  await bound.updateChat('chat-1', () => ({ title: 'First chat' }));
+});
+```
+
+A bound call joins the transaction without a savepoint. A failed statement ends
+the whole transaction: `transaction` rejects and stores nothing, even when the
+work catches the error. Run bound calls in sequence and await each one.
+
+An error that PostgreSQL sends is a `PostgresError` of `@zukhruf/sql/postgres`:
+`sqlState` holds its SQLSTATE and `cause` holds the error of `pg`. When the
+foreign key to `chats` refuses an `addMessage`, `createBranch` or
+`createCheckpoint`, the call rejects with `ChatNotFoundError`, whose `cause` is
+that `PostgresError`.
+
+**Source:** `transaction` in `packages/context/src/lib/store/postgres-store-database.ts` and `setActiveBranch` and `bind` in `packages/context/src/lib/store/postgres.store.ts`.
 
 ## SQL Server adapter
 

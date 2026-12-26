@@ -1,12 +1,13 @@
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import type {
+  PostgresParameter,
+  PostgresQueryable,
+} from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-import {
-  PostgresStoreDatabase,
-  type PostgresTransaction,
-} from '@deepagents/context';
+import { PostgresStoreDatabase } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
 
 import { communicationSchema } from './communication-schema.ts';
@@ -60,18 +61,15 @@ export class PostgresMailboxStore extends MailboxStore {
     options: PostgresMailboxStoreOptions,
   ): Promise<PostgresMailboxStore> {
     const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await declaration(database.schema).check(
-      new NodePostgresQueryable(options.pool),
-    );
+    await database.check(declaration(database.schema));
     return new PostgresMailboxStore(database);
   }
 
   /**
    * A view of this store whose reads and writes run inside `tx`. Each of its
-   * writes takes the recipient's lock in a savepoint of `tx`, and the lock is
-   * held until `tx` ends.
+   * writes takes the recipient's lock, which is held until `tx` ends.
    */
-  bind(tx: PostgresTransaction): TransactionalMailboxStore {
+  bind(tx: PostgresDatabaseTransaction): TransactionalMailboxStore {
     return new PostgresMailboxStore(this.#database.bind(tx));
   }
 
@@ -82,13 +80,16 @@ export class PostgresMailboxStore extends MailboxStore {
    */
   #forRecipient<T>(
     recipient: ConversationId,
-    fn: (tx: PostgresTransaction) => Promise<T>,
+    fn: (tx: PostgresQueryable) => Promise<T>,
   ): Promise<T> {
-    return this.#database.transaction(async (tx) => {
-      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        `zukhruf:mailbox:${JSON.stringify([this.#database.schema, recipient.chatId, recipient.userId])}`,
-      ]);
-      return fn(tx);
+    return this.#database.transaction(async ({ queryable }) => {
+      await queryable.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [
+          `zukhruf:mailbox:${JSON.stringify([this.#database.schema, recipient.chatId, recipient.userId])}`,
+        ],
+      );
+      return fn(queryable);
     });
   }
 
@@ -149,12 +150,13 @@ export class PostgresMailboxStore extends MailboxStore {
         `DELETE FROM ${this.#database.table('zukhruf_mailbox_activity')}
           WHERE recipient_chat_id = $1
             AND recipient_user_id = $2
-            AND turn_id = $3`,
+            AND turn_id = $3
+          RETURNING turn_id`,
         [recipient.chatId, recipient.userId, turnId],
       );
       return {
         hasPending: await this.#hasPending(client, recipient),
-        turnEnded: ended.rowCount === 1,
+        turnEnded: ended.length === 1,
       };
     });
   }
@@ -208,16 +210,14 @@ export class PostgresMailboxStore extends MailboxStore {
   ): Promise<InterAgentCommunication[]> {
     return this.#forRecipient(recipient, async (client) => {
       const items = mailboxItemRowsSchema.parse(
-        (
-          await client.query(
-            `SELECT sequence, communication
-               FROM ${this.#database.table('zukhruf_mailbox_items')}
-              WHERE recipient_chat_id = $1
-                AND recipient_user_id = $2
-              ORDER BY sequence`,
-            [recipient.chatId, recipient.userId],
-          )
-        ).rows,
+        await client.query(
+          `SELECT sequence, communication
+             FROM ${this.#database.table('zukhruf_mailbox_items')}
+            WHERE recipient_chat_id = $1
+              AND recipient_user_id = $2
+            ORDER BY sequence`,
+          [recipient.chatId, recipient.userId],
+        ),
       );
       const firstTrigger = leadingQueueOnly
         ? items.findIndex(({ communication }) => communication.triggerTurn)
@@ -249,7 +249,7 @@ export class PostgresMailboxStore extends MailboxStore {
   }
 
   #hasPending(
-    queryable: Pick<PostgresTransaction, 'query'>,
+    queryable: Pick<PostgresStoreDatabase, 'query'>,
     recipient: ConversationId,
   ): Promise<boolean> {
     return this.#exists(
@@ -262,7 +262,7 @@ export class PostgresMailboxStore extends MailboxStore {
   }
 
   #isTurnActive(
-    client: PostgresTransaction,
+    client: PostgresQueryable,
     recipient: ConversationId,
   ): Promise<boolean> {
     return this.#exists(
@@ -275,12 +275,12 @@ export class PostgresMailboxStore extends MailboxStore {
   }
 
   async #exists(
-    queryable: Pick<PostgresTransaction, 'query'>,
+    queryable: Pick<PostgresStoreDatabase, 'query'>,
     sql: string,
-    params: unknown[],
+    params: readonly PostgresParameter[],
   ): Promise<boolean> {
     const [{ exists }] = existsRowsSchema.parse(
-      (await queryable.query(sql, params)).rows,
+      await queryable.query(sql, params),
     );
     return exists;
   }

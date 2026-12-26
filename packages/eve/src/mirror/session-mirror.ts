@@ -1,5 +1,8 @@
 import { Backoff, delay as clockDelay } from '@zukhruf/async';
-import { PostgresDatabase } from '@zukhruf/database/postgres';
+import {
+  PostgresDatabase,
+  type PostgresDatabaseTransaction,
+} from '@zukhruf/database/postgres';
 import { LeaderSelector, type Term } from '@zukhruf/election';
 import { Mutex, MutexElection } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
@@ -17,7 +20,6 @@ import {
   type ChatInfo,
   PostgresContextStore,
   PostgresStoreDatabase,
-  type PostgresTransaction,
   isRecord,
 } from '@deepagents/context';
 import {
@@ -263,7 +265,7 @@ export class SessionMirror implements AsyncDisposable {
     const { pool, client } = options;
     const database = new PostgresStoreDatabase(pool, options.schema);
     const { schema } = database;
-    await declaration(schema).check(new NodePostgresQueryable(pool));
+    await database.check(declaration(schema));
     const store = await PostgresContextStore.open({ pool, schema });
     const tombstones = await PostgresDeletedConversationStore.open({
       pool,
@@ -1213,10 +1215,11 @@ export class SessionMirror implements AsyncDisposable {
         const inserted = await db.query(
           `INSERT INTO ${this.#table('lines')} (session_id, line, idx, event)
            VALUES ($1, $2, $3, $4)
-           ON CONFLICT (session_id, line, idx) DO NOTHING`,
+           ON CONFLICT (session_id, line, idx) DO NOTHING
+           RETURNING line`,
           [sessionId, at, index, JSON.stringify(event)],
         );
-        if (inserted.rowCount === 0) continue;
+        if (inserted.length === 0) continue;
         await projection.apply(event);
         if (event.type === 'child.opened') {
           await this.#open(db, store, conversation, session.tree_id, {
@@ -1346,7 +1349,7 @@ export class SessionMirror implements AsyncDisposable {
    * files in the commit.
    */
   async #deliverFinalAnswer(
-    tx: PostgresTransaction,
+    tx: PostgresDatabaseTransaction,
     sessionId: string,
     settled: SettledTurn,
     head: UIMessage | undefined,
@@ -1461,7 +1464,7 @@ export class SessionMirror implements AsyncDisposable {
    */
   async #member(
     conversation: ConversationId,
-    tx?: PostgresTransaction,
+    tx?: PostgresDatabaseTransaction,
   ): Promise<MemberRow> {
     const db = tx === undefined ? this.#database : this.#database.bind(tx);
     const tombstones =
@@ -1484,10 +1487,13 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   /** Runs `read` in one read-only transaction whose every statement sees the snapshot of its first. */
-  #snapshot<T>(read: (tx: PostgresTransaction) => Promise<T>): Promise<T> {
+  #snapshot<T>(
+    read: (tx: PostgresDatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
     return this.#database.transaction(async (tx) => {
-      await tx.query(
+      await tx.queryable.query(
         'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+        [],
       );
       return read(tx);
     });
@@ -1496,7 +1502,7 @@ export class SessionMirror implements AsyncDisposable {
   /** As `#member`, with the registry row locked until `tx` ends. */
   async #locked(
     conversation: ConversationId,
-    tx: PostgresTransaction,
+    tx: PostgresDatabaseTransaction,
   ): Promise<MemberRow> {
     await this.#database
       .bind(tx)
@@ -1510,7 +1516,7 @@ export class SessionMirror implements AsyncDisposable {
   /** As `#locked`, for a root: a subagent's chat reads as absent, as the old engine's session operations read it. */
   async #root(
     conversation: ConversationId,
-    tx: PostgresTransaction,
+    tx: PostgresDatabaseTransaction,
   ): Promise<MemberRow> {
     const member = await this.#locked(conversation, tx);
     if (member.parent_session_id !== null) {
@@ -1579,7 +1585,7 @@ export class SessionMirror implements AsyncDisposable {
 
   /** A root's history item, with each subagent's progress, as the old engine's `#historyItem` makes it. */
   async #historyItem(
-    tx: PostgresTransaction,
+    tx: PostgresDatabaseTransaction,
     chat: ChatInfo,
     root: MemberRow,
   ): Promise<AgentHistoryItem> {
