@@ -132,7 +132,7 @@ The engine throws it (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:160`,
 
 ## Dependencies
 
-- Runtime: `@deepagents/sessions`, `@deepagents/context`, `ai`, `@ai-sdk/code-mode`, `zod`, `uuid`, `@zukhruf/schema-drift`, `@zukhruf/sqlite-transaction`, `pg` as an optional peer (a type).
+- Runtime: `@deepagents/sessions`, `@deepagents/context`, `ai`, `@ai-sdk/code-mode`, `zod`, `uuid`, `@zukhruf/database` (a type), `@zukhruf/schema-drift`, `@zukhruf/sql` (types), `@zukhruf/sqlite-transaction`, `pg` as an optional peer (a type).
 - The direction rule: the engine imports this package; this package never imports `@deepagents/agent` or `@deepagents/providers`, and never context's stream symbols (sessions ADRs 0001, 0003).
 
 ## Decisions
