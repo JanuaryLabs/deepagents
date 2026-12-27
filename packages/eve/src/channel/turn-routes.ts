@@ -64,11 +64,11 @@ const MAX_MESSAGE_ID_LENGTH = 256;
 const DUPLICATE_KEY = 'duplicate idempotency key';
 
 const sessionParams = validate((payload) => ({
-  sessionId: payload.params('sessionId', sessionIdSchema),
+  sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
 }));
 const turnParams = validate((payload) => ({
-  sessionId: payload.params('sessionId', sessionIdSchema),
-  turnId: payload.params('turnId', agentTurnIdSchema),
+  sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
+  turnId: { select: payload.params.turnId, against: agentTurnIdSchema },
 }));
 
 export function turnRoutes(host: ChannelHost) {
@@ -86,8 +86,8 @@ export function turnRoutes(host: ChannelHost) {
   app.post(
     SESSION_ROUTE_PATH,
     validate('application/json', (payload) => ({
-      body: payload.body(turnBodySchema),
-      sessionId: payload.params('sessionId', sessionIdSchema),
+      body: { select: payload.body, against: turnBodySchema },
+      sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
     })),
     async (context) => {
       const { body, sessionId } = context.var.input;

@@ -31,7 +31,7 @@ export const HISTORY_ROUTE_PATH = '/history';
 const HEARTBEAT_MS = 15_000;
 
 const sessionParams = validate((payload) => ({
-  sessionId: payload.params('sessionId', sessionIdSchema),
+  sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
 }));
 
 /**
@@ -46,7 +46,10 @@ export function sessionRoutes(host: ChannelHost) {
   app.get(
     HISTORY_ROUTE_PATH,
     validate((payload) => ({
-      archived: payload.query('archived', historyArchivedSchema),
+      archived: {
+        select: payload.query.archived,
+        against: historyArchivedSchema,
+      },
     })),
     async (context) => {
       const mirror = await host.mirror();
@@ -127,8 +130,8 @@ export function sessionRoutes(host: ChannelHost) {
   app.post(
     SESSION_TITLE_ROUTE_PATH,
     validate('application/json', (payload) => ({
-      body: payload.body(titleBodySchema),
-      sessionId: payload.params('sessionId', sessionIdSchema),
+      body: { select: payload.body, against: titleBodySchema },
+      sessionId: { select: payload.params.sessionId, against: sessionIdSchema },
     })),
     async (context) => {
       const { body, sessionId } = context.var.input;
