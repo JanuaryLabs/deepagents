@@ -163,7 +163,11 @@ async function jobDeliveries<T>(
   return { waiting, delivered };
 }
 
-/** Runs the crash fixture on `directory` until it prints `stop`, then SIGKILLs it. */
+/**
+ * Runs the crash fixture on `directory` until it prints `stop`, then SIGKILLs
+ * it. Resolves with every line it printed: a line after `stop` is of work that
+ * it did before the SIGKILL reached it.
+ */
 async function crashAt(directory: string, stop: string, signal: AbortSignal) {
   const subprocess = spawn(process.execPath, [fixture, directory, stop], {
     stdin: 'ignore',
@@ -173,15 +177,19 @@ async function crashAt(directory: string, stop: string, signal: AbortSignal) {
   try {
     assert.ok(child.stdout);
     using lines = createInterface({ input: child.stdout, signal });
+    const printed: string[] = [];
     for await (const line of lines) {
-      if (line === stop) return;
+      printed.push(line);
+      if (line === stop) child.kill('SIGKILL');
     }
     // The end of the test closes the lines too, and the fixture still runs then.
     signal.throwIfAborted();
     const [result] = await completed;
-    assert.fail(
+    assert.ok(
+      printed.includes(stop),
       `fixture ended before "${stop}": ${String(result.status === 'rejected' ? result.reason : '')}`,
     );
+    return printed;
   } finally {
     child.kill('SIGKILL');
     await completed;
@@ -601,6 +609,52 @@ test('a process killed after the relay sent a sandbox idle wake and before it de
         },
       ],
     },
+  );
+});
+
+test('ten kills inside a checkpoint of the queue database, one process after another on one directory: each next open succeeds, and every committed turn is delivered once', async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
+  const committed: string[] = [];
+  let rounds = 0;
+  let killsInside = 0;
+  while (killsInside < 10) {
+    const printed = await crashAt(directory.path, 'checkpoint', t.signal);
+    rounds++;
+    committed.push(...printed.filter((line) => line.startsWith('committed ')));
+    // A SIGKILL that came after the checkpoint tested none, but the turns of its round count.
+    if (!printed.includes('checkpointed')) killsInside++;
+  }
+
+  await using storage = await EmbeddedAgentStorage.open({
+    directory: directory.path,
+  });
+  const { waiting, delivered } = await jobDeliveries<TurnRef>(
+    storage,
+    'zukhruf-turns',
+    {
+      consume: (handler) =>
+        storage.queue.consume(handler, {
+          concurrency: 10,
+          onOrphaned: async (orphan, error) =>
+            assert.fail(`${orphan.streamId} orphaned: ${error}`),
+          onSettled: async () => undefined,
+        }),
+    },
+    t.signal,
+  );
+
+  assert.deepStrictEqual(
+    {
+      waiting: waiting.length,
+      delivered: delivered
+        .map(({ streamId }) => `committed ${streamId}`)
+        .toSorted(),
+    },
+    // The fixture commits six turns in a round.
+    { waiting: rounds * 6, delivered: committed.toSorted() },
   );
 });
 

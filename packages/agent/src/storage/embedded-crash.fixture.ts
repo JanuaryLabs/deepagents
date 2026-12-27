@@ -12,11 +12,17 @@
  * - `pushed`, `settle-sent`, `wake-sent`: it admitted a child turn, a settle
  *   intent or a sandbox idle wake; pg-boss holds its job and its outbox row is
  *   still there. The process fails when the relay fails before pg-boss has the job.
+ * - `checkpoint`: it pushed three turns that pg-boss holds and admitted three
+ *   more, printed `committed <stream id>` for each, and a checkpoint of
+ *   pg-boss's database has written the first of its pages. It prints
+ *   `checkpointed` when that checkpoint ends before the SIGKILL.
  *
  * The test installs the storage in the directory before it starts this
  * process, as a host does before the first open.
  */
 import { open } from '@zukhruf/sqlite-open';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
@@ -25,6 +31,7 @@ import {
   type AdmissionScope,
   EmbeddedAgentStorage,
   EmbeddedAgentStorageInUseError,
+  type TurnRef,
 } from '@deepagents/agent';
 
 // The process that started this one can die at each point below, also by a
@@ -39,6 +46,22 @@ const {
 } = parseArgs({ allowPositionals: true });
 const child = { chatId: 'child', userId: 'user-1' };
 
+function turnOf(chatId: string): TurnRef {
+  return {
+    kind: 'message',
+    streamId: `turn/${chatId}#1`,
+    chatId,
+    userId: 'user-1',
+    message: {
+      id: `${chatId}-task`,
+      role: 'user',
+      parts: [{ type: 'text', text: 'new task' }],
+    },
+    trigger: 'submit-message',
+    elements: [],
+  };
+}
+
 /** What a stop admits: the outbox table of its row, and the queue its job goes to. */
 interface OutboxedWork {
   readonly table: string;
@@ -50,19 +73,7 @@ interface OutboxedWork {
 const childTurn: OutboxedWork = {
   table: 'zukhruf_turn_outbox',
   queue: 'zukhruf-turns',
-  admit: (scope) =>
-    scope.queue.push({
-      kind: 'message',
-      streamId: 'turn/child#1',
-      ...child,
-      message: {
-        id: 'child-task',
-        role: 'user',
-        parts: [{ type: 'text', text: 'new task' }],
-      },
-      trigger: 'submit-message',
-      elements: [],
-    }),
+  admit: (scope) => scope.queue.push(turnOf(child.chatId)),
 };
 const settleIntent: OutboxedWork = {
   table: 'zukhruf_settle_outbox',
@@ -96,7 +107,7 @@ const admissions = new Map([
   ['settle-sent', settleIntent],
   ['wake-sent', idleWake],
 ]);
-const stops = ['open', 'opened', ...admissions.keys()];
+const stops = ['open', 'opened', 'checkpoint', ...admissions.keys()];
 if (!directory || !stop || !stops.includes(stop)) {
   throw new Error(
     `usage: embedded-crash.fixture.ts <directory> ${stops.join('|')}`,
@@ -115,6 +126,7 @@ if (stop === 'open') {
 }
 
 const storage = await EmbeddedAgentStorage.open({ directory });
+if (stop === 'checkpoint') await checkpointAfterTurns(storage);
 const work = admissions.get(stop);
 if (!work) await waitToBeKilled(stop);
 else await crashAfter(work, storage, directory, stop);
@@ -167,6 +179,47 @@ async function crashAfter(
       `expected the outbox row to survive the send, found ${rows}`,
     );
   return waitToBeKilled(stop);
+}
+
+async function checkpointAfterTurns(
+  storage: EmbeddedAgentStorage,
+): Promise<never> {
+  // Platform setup no storage operation exposes: 30 MB of new pages, so the
+  // checkpoint still writes for some milliseconds when the SIGKILL comes.
+  await storage.queueDatabase.exec(`
+    DROP TABLE IF EXISTS new_pages;
+    CREATE TABLE new_pages AS
+      SELECT repeat('x', 1000) AS filler FROM generate_series(1, 30000);
+  `);
+  // A chat of its own for each turn, so no turn waits for one of an earlier process.
+  for (let count = 0; count < 3; count++) {
+    const turn = turnOf(randomUUID());
+    await storage.queue.push(turn);
+    console.log(`committed ${turn.streamId}`);
+  }
+  // The relay may still have to send these when the checkpoint starts.
+  for (let count = 0; count < 3; count++) {
+    const turn = turnOf(randomUUID());
+    await storage.admit({ userId: 'user-1', treeId: 'root' }, (scope) =>
+      scope.queue.push(turn),
+    );
+    console.log(`committed ${turn.streamId}`);
+  }
+  return storage.queueDatabase.transaction(async (transaction) => {
+    // Platform setup no storage operation exposes: PGlite writes its files with
+    // `fs.writeSync`, and this transaction holds the database, so the next write
+    // is the checkpoint's first. A line printed before the statement is read,
+    // and the process killed, before the checkpoint starts.
+    const { writeSync } = fs;
+    fs.writeSync = (...write: unknown[]) => {
+      fs.writeSync = writeSync;
+      // A write to a pipe is synchronous: the test reads it while the checkpoint goes on.
+      console.log('checkpoint');
+      return z.number().parse(Reflect.apply(writeSync, fs, write));
+    };
+    await transaction.query('CHECKPOINT');
+    return waitToBeKilled('checkpointed');
+  });
 }
 
 /** Prints `point`, then never resolves: the test SIGKILLs this process. */
