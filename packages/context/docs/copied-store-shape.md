@@ -7,10 +7,11 @@ their own verbs and SQL, and no code is shared.
 The copies are a decision of the design of #9065: "Every store copies its four
 parts": the class, `readonly engine: E`, a driver for each engine that
 `database.engine` picks, and `#run`. By the Rule of Three the third copy
-extracts instead. The backlog item #11590 holds the count and that open
-decision: move the frame into @zukhruf/database, or keep the copies. Until it is
-decided, mirror a fix in one of the copied parts in every copy, and name all the
-files in the commit.
+extracts instead. The backlog item #11590 held the count and that decision: move
+the frame into @zukhruf/database, or keep the copies. It was decided on
+2026-12-27, with the count at six stores: the copies stay, and no frame moves
+into @zukhruf/database. So mirror a fix in one of the copied parts in every
+copy, and name all the files in the commit.
 
 ## The source and the copies
 
