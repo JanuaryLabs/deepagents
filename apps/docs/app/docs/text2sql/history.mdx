@@ -10,7 +10,7 @@ store; `toSql()` does not persist conversation history.
 
 ## Choose a Store
 
-<Tabs groupId="history-type" items={['InMemoryContextStore', 'SqliteContextStore']}>
+<Tabs groupId="history-type" items={['InMemoryContextStore', 'ContextStore (SQLite)']}>
 <Tab value="InMemoryContextStore">
 Use in-memory storage for tests and short-lived processes:
 
@@ -62,19 +62,15 @@ const ai = agent({
 ```
 
 </Tab>
-<Tab value="SqliteContextStore">
+<Tab value="ContextStore (SQLite)">
 Use SQLite when you want persistence across server restarts:
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
-import {
-  ContextEngine,
-  SqliteContextStore,
-  agent,
-  user,
-} from '@deepagents/context';
+import { ContextEngine, ContextStore, agent, user } from '@deepagents/context';
 import { createBashTool, npm } from '@deepagents/sandbox';
 import { createDockerSandbox } from '@deepagents/sandbox/docker';
 import { createSqlCommandHooks, instructions } from '@deepagents/text2sql';
@@ -82,9 +78,7 @@ import { createSqlCommandHooks, instructions } from '@deepagents/text2sql';
 const model = groq('openai/gpt-oss-20b');
 
 const db = open('./text2sql-history.sqlite');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const backend = await createDockerSandbox({
   installers: [npm('@deepagents/text2sql', { ensureRuntime: true })],
   env: {
@@ -179,4 +173,4 @@ See:
 1. **Share one store across requests** when you want continuity across server restarts.
 2. **Keep `chatId` stable inside a thread** so follow-up questions resolve prior turns.
 3. **Use a fresh `chatId` for a new task** instead of mixing unrelated analyses together.
-4. **Prefer `SqliteContextStore` in production** when process memory alone is not durable enough.
+4. **Prefer `ContextStore` over a `SqliteDatabase` in production** when process memory alone is not durable enough.

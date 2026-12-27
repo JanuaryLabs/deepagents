@@ -4,13 +4,13 @@ description: Step-by-step recipe for a streaming Text2SQL agent with a SQLite-ba
 ---
 
 Build a streaming Text2SQL chat agent with conversation history stored in
-SQLite. The query adapter connects to your data source; `SqliteContextStore`
+SQLite. The query adapter connects to your data source; `ContextStore`
 keeps the conversation in a separate database.
 
 ## 1. Install
 
 ```bash
-npm install @deepagents/context @deepagents/text2sql @ai-sdk/groq
+npm install @deepagents/context @deepagents/text2sql @ai-sdk/groq @zukhruf/database @zukhruf/sqlite-open
 ```
 
 Add the driver or connection helper for the database you want to query:
@@ -28,20 +28,19 @@ npm install @zukhruf/sqlite-open      # Connection helper for node:sqlite
 ## 2. Open the SQLite context store
 
 The context store saves conversation messages and usage in a single `.db`
-file. When given a path, `SqliteContextStore` opens it through
-`@zukhruf/sqlite-open`, enabling write-ahead logging (WAL) and a five-second
-busy timeout, then applies its schema. Non-message fragments such as indexed
-schema and instructions must be added to each new `ContextEngine` instance.
+file. `open()` of `@zukhruf/sqlite-open` opens it with write-ahead logging
+(WAL) and a five-second busy timeout. `ContextStore` makes its tables before
+its first statement. Non-message fragments such as indexed schema and
+instructions must be added to each new `ContextEngine` instance.
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
-import { SqliteContextStore } from '@deepagents/context';
+import { ContextStore } from '@deepagents/context';
 
 const db = open('./agent.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 ```
 
 ## 3. Create the SQL adapter
@@ -337,9 +336,7 @@ again.
 
 ```typescript
 const db = open('./agent.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const context = new ContextEngine({
   store,
   chatId: 'chat-123',

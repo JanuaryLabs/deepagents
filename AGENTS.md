@@ -94,7 +94,7 @@ A domain-agnostic context management system for formatting context fragments int
 **Key Features:**
 
 - **Multi-format Rendering** - XML, Markdown, TOML renderers for different LLM prompt styles
-- **Context Store** - Persistent storage with SQLite and in-memory adapters
+- **Context Store** - Persistent storage in one `ContextStore` class over a SQLite, Postgres or SQL Server database that the host builds
 - **Skills Module** - Anthropic-style progressive disclosure with skills fragment
 - **Token Estimation** - Estimate token usage across different models
 - **Graph Visualization** - Visualize context graphs with branching and checkpoints
