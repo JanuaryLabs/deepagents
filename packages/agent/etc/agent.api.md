@@ -38,12 +38,15 @@ import type { MessageDeliveryMode } from '@deepagents/team';
 import { PgBoss } from 'pg-boss';
 import { PGlite } from '@electric-sql/pglite';
 import type { Pool } from 'pg';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
 import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { SandboxContext } from '@deepagents/sandbox';
 import type { SandboxEnvironment } from '@deepagents/sandbox';
 import { SessionRead } from '@deepagents/sessions';
+import type { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { StoppableSandboxEnvironment } from '@deepagents/sandbox';
+import type { StoreCall } from '@deepagents/context';
 import { StreamChangeSource } from '@deepagents/context';
 import { StreamManager } from '@deepagents/context';
 import { StreamPart } from '@deepagents/context';
@@ -85,11 +88,20 @@ export class AdmissionScopeError extends Error {
     readonly name = "AdmissionScopeError";
 }
 
+// Warning: (ae-forgotten-export) The symbol "Engine" needs to be exported by the entry point index.d.ts
+//
 // @public
-export abstract class AdmittedMessageStore {
-    abstract digestOf(turnId: string): Promise<string | undefined>;
-    abstract forget(chatId: string): Promise<void>;
-    abstract record(turnId: string, chatId: string, digest: string): Promise<void>;
+export class AdmittedMessageStore<E extends Engine = Engine> {
+    // Warning: (ae-forgotten-export) The symbol "Engines" needs to be exported by the entry point index.d.ts
+    constructor(database: Engines[E] & {
+        readonly engine: E;
+    });
+    bind(this: AdmittedMessageStore<'postgres'>, transaction: PostgresDatabaseTransaction): AdmittedMessageStore<'postgres'>;
+    digestOf(turnId: string, options?: StoreCall): Promise<string | undefined>;
+    readonly engine: E;
+    forget(chatId: string, options?: StoreCall): Promise<void>;
+    provision(options?: StoreCall): Promise<void>;
+    record(turnId: string, chatId: string, digest: string, options?: StoreCall): Promise<void>;
 }
 
 // @public
@@ -655,10 +667,16 @@ export interface SandboxUse {
 }
 
 // @public
-export abstract class SandboxUseStore {
-    abstract forget(chatId: string): Promise<void>;
-    abstract lastUse(chatId: string): Promise<SandboxUse | undefined>;
-    abstract record(chatId: string, turnId: string | null): Promise<number>;
+export class SandboxUseStore<E extends Engine = Engine> {
+    constructor(database: Engines[E] & {
+        readonly engine: E;
+    });
+    bind(this: SandboxUseStore<'postgres'>, transaction: PostgresDatabaseTransaction): SandboxUseStore<'postgres'>;
+    readonly engine: E;
+    forget(chatId: string, options?: StoreCall): Promise<void>;
+    lastUse(chatId: string, options?: StoreCall): Promise<SandboxUse | undefined>;
+    provision(options?: StoreCall): Promise<void>;
+    record(chatId: string, turnId: string | null, options?: StoreCall): Promise<number>;
 }
 
 // @public

@@ -1,12 +1,18 @@
+import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert/strict';
 
-import { type StreamChunkData, StreamStore } from '@deepagents/context';
+import {
+  type StoreCall,
+  type StreamChunkData,
+  StreamStore,
+} from '@deepagents/context';
 
 const sqlite = new Sqlite();
 const postgres = new Postgres({ environment: process.env });
@@ -203,3 +209,141 @@ void describe.each(engines, (engine) =>
     });
   }),
 );
+
+describe('StreamStore on Postgres', () => {
+  const verbs: readonly {
+    readonly name: string;
+    readonly call: (store: StreamStore, options: StoreCall) => Promise<unknown>;
+  }[] = [
+    {
+      name: 'createStream',
+      call: (store, options) =>
+        store.createStream(
+          {
+            id: 'late',
+            status: 'queued',
+            createdAt: 1,
+            startedAt: null,
+            finishedAt: null,
+            cancelRequestedAt: null,
+            error: null,
+          },
+          options,
+        ),
+    },
+    {
+      name: 'register',
+      call: (store, options) => store.register('late', options),
+    },
+    {
+      name: 'getStream',
+      call: (store, options) => store.getStream('ended', options),
+    },
+    {
+      name: 'getStreamStatus',
+      call: (store, options) => store.getStreamStatus('ended', options),
+    },
+    {
+      name: 'listStreamIds',
+      call: (store, options) => store.listStreamIds(options),
+    },
+    {
+      name: 'listRunningStreamIds',
+      call: (store, options) => store.listRunningStreamIds(options),
+    },
+    {
+      name: 'updateStream',
+      call: (store, options) =>
+        store.updateStream(
+          'queued',
+          () => ({ status: 'running', startedAt: 5 }),
+          options,
+        ),
+    },
+    {
+      name: 'updateStreamStatus',
+      call: (store, options) =>
+        store.updateStreamStatus('queued', 'running', options),
+    },
+    {
+      name: 'appendChunks',
+      call: (store, options) =>
+        store.appendChunks([chunk('queued', 0, { type: 'start' })], options),
+    },
+    {
+      name: 'appendChunks of an error, which ends the stream,',
+      call: (store, options) =>
+        store.appendChunks(
+          [chunk('queued', 0, { type: 'error', errorText: 'late' })],
+          options,
+        ),
+    },
+    {
+      name: 'getChunks',
+      call: (store, options) =>
+        store.getChunks('ended', undefined, undefined, options),
+    },
+    {
+      name: 'deleteStream',
+      call: (store, options) => store.deleteStream('ended', options),
+    },
+    {
+      name: 'reopenStream',
+      call: (store, options) => store.reopenStream('ended', options),
+    },
+  ];
+  void it.each(verbs, ({ name, call }) =>
+    it(`${name} that waits for a lock of its tables rejects with the reason of its signal, ends on the server and changes nothing`, async (t) => {
+      await using server = await postgres.database();
+      const pool = server.pool();
+      const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'public',
+      });
+      const store = new StreamStore(database);
+      await store.register('queued');
+      await store.register('ended');
+      await store.appendChunks([chunk('ended', 0, { type: 'start' })]);
+      await store.updateStreamStatus('ended', 'completed');
+      const stored = async () => ({
+        ids: await store.listStreamIds(),
+        queued: await store.getStream('queued'),
+        ended: await store.getStream('ended'),
+        chunks: [
+          await store.getChunks('queued'),
+          await store.getChunks('ended'),
+        ],
+      });
+      const before = await stored();
+      const waiting = async () => {
+        const { rows } = await pool.query<{ waiting: number }>(
+          `SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        return rows[0]?.waiting;
+      };
+      const controller = new AbortController();
+      const reason = new Error('the caller went away');
+
+      await database.transaction(async (tx) => {
+        await tx.queryable.query(
+          'LOCK TABLE public.streams, public.stream_chunks IN ACCESS EXCLUSIVE MODE',
+          [],
+        );
+        const late = call(store, { signal: controller.signal });
+        const refused = assert.rejects(untilAborted(late, t.signal), reason);
+        await waitFor(async () => assert.equal(await waiting(), 1), {
+          signal: t.signal,
+          interval: 25,
+        });
+        controller.abort(reason);
+        await refused;
+        await waitFor(async () => assert.equal(await waiting(), 0), {
+          signal: t.signal,
+          interval: 25,
+        });
+      });
+
+      assert.deepEqual(await stored(), before);
+    }),
+  );
+});

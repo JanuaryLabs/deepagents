@@ -16,6 +16,7 @@ export * from './runtime/conversation-status/pg-boss-change-source.ts';
 export type * from './runtime/conversation-status/projector.ts';
 export * from './sandbox/define.ts';
 export type * from './sandbox/sandbox-idle-wake.ts';
+export type * from './sandbox-uses/sandbox-use.ts';
 export * from './sandbox-uses/store.ts';
 export * from './storage/agent-storage.ts';
 export * from './storage/embedded-agent-storage.ts';

@@ -193,11 +193,37 @@ test('a directory of 7.122.3: install rejects and writes nothing until the ledge
       ELSE '@deepagents/context/store' END
     WHERE owner = '@deepagents/agent/embedded-agent-storage'`);
   await EmbeddedAgentStorage.install({ directory: directory.path });
+  const installed = schema.all();
   await using storage = await EmbeddedAgentStorage.open({
     directory: directory.path,
   });
 
   assert.deepStrictEqual(refused, before);
+  // No table of the release was rebuilt: each row has its text and its root page.
+  assert.deepStrictEqual(
+    {
+      kept: installed.slice(0, before.schema.length),
+      made: installed
+        .slice(before.schema.length)
+        .map(({ name, sql }) => ({ name, sql })),
+    },
+    {
+      kept: before.schema,
+      made: [
+        {
+          name: 'zukhruf_sandbox_uses',
+          // The published 7.129.0 made the table with the same text: with
+          // another token in it the table of its files is stale.
+          sql: `CREATE TABLE zukhruf_sandbox_uses (
+    chat_id TEXT PRIMARY KEY,
+    turn_id TEXT,
+    used_at INTEGER NOT NULL
+  )`,
+        },
+        { name: 'sqlite_autoindex_zukhruf_sandbox_uses_1', sql: null },
+      ],
+    },
+  );
   assert.deepStrictEqual(
     {
       messages: (await storage.store.getMessages('child')).map(

@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 
+import { AdmittedMessageStore, PostgresAgentStorage } from '@deepagents/agent';
 import { DeletedConversationStore } from '@deepagents/sessions';
 import { MailboxStore, createInterAgentCommunication } from '@deepagents/team';
 
@@ -14,11 +15,11 @@ const testPostgres = new Postgres({ environment: process.env });
 
 /** What a provision that writes would change: the ledger with its times, and the file of each table. */
 async function schemaState(pool: Pool) {
-  const ledger = await pool.query(
+  const ledger = await pool.query<Record<string, unknown>>(
     `SELECT kind, name, checksum, owner, applied_at
        FROM zukhruf.zukhruf_schema_drift ORDER BY kind, name`,
   );
-  const files = await pool.query(
+  const files = await pool.query<Record<string, unknown>>(
     `SELECT relname, relfilenode FROM pg_class
       WHERE relnamespace = 'zukhruf'::regnamespace AND relkind IN ('r', 'i')
       ORDER BY relname`,
@@ -26,14 +27,12 @@ async function schemaState(pool: Pool) {
   return { ledger: ledger.rows, files: files.rows };
 }
 
-// The dump is of @deepagents/agent 7.122.3, which made the tables of every
-// store. @deepagents/context has it, and its live-schema test proves the
-// stores of that package, which cannot import these two.
-void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
-  test(`two mailboxes and two stores of tombstones that provision at once on a schema of 7.122.3 with migrate ${String(migrate)} write nothing and run on its tables`, async () => {
-    await using server = await testPostgres.database();
-    const pool = server.pool({ max: 4 });
-    await pool.query(
+/** A database with the dump of @deepagents/agent 7.122.3, which @deepagents/context has. */
+async function liveDatabase() {
+  const server = await testPostgres.database();
+  await server
+    .pool()
+    .query(
       await readFile(
         join(
           import.meta.dirname,
@@ -42,6 +41,16 @@ void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
         'utf8',
       ),
     );
+  return server;
+}
+
+// The release made the tables of every store but the sandbox uses. The
+// live-schema test of @deepagents/context proves the stores of that package,
+// which cannot import these.
+void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
+  test(`two mailboxes, two stores of tombstones and two of admitted digests that provision at once on a schema of 7.122.3 with migrate ${String(migrate)} write nothing and run on its tables`, async () => {
+    await using server = await liveDatabase();
+    const pool = server.pool({ max: 4 });
     const before = await schemaState(pool);
     const [first, second] = [1, 2].map(() => {
       const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
@@ -51,13 +60,15 @@ void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
       return {
         mailbox: new MailboxStore(database),
         tombstones: new DeletedConversationStore(database),
+        digests: new AdmittedMessageStore(database),
       };
     });
 
     await Promise.all(
-      [first, second].flatMap(({ mailbox, tombstones }) => [
+      [first, second].flatMap(({ mailbox, tombstones, digests }) => [
         mailbox.provision(),
         tombstones.provision(),
+        digests.provision(),
       ]),
     );
 
@@ -71,13 +82,53 @@ void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
     });
     await first.mailbox.enqueue(mail);
     await first.tombstones.add('gone', 1);
+    await first.digests.record('turn-1', 'old-chat', 'digest-1');
     assert.deepEqual(
       {
         mail: await second.mailbox.drain(recipient),
         gone: await second.tombstones.has('gone'),
         kept: await second.tombstones.has('old-chat'),
+        digest: await second.digests.digestOf('turn-1'),
       },
-      { mail: [mail], gone: true, kept: false },
+      { mail: [mail], gone: true, kept: false, digest: 'digest-1' },
     );
   }),
 );
+
+test('two installs at once on a schema of 7.122.3 make the table of the sandbox uses, which it lacks, and change nothing else, and a later install writes nothing', async () => {
+  await using server = await liveDatabase();
+  const pool = server.pool({ max: 4 });
+  const before = await schemaState(pool);
+  const install = () =>
+    PostgresAgentStorage.install({ pool, schema: 'zukhruf' });
+  const isNew = (name: unknown) =>
+    String(name).includes('zukhruf_sandbox_uses');
+
+  await Promise.all([install(), install()]);
+
+  const after = await schemaState(pool);
+  assert.deepEqual(
+    {
+      ledger: after.ledger.filter(({ name }) => !isNew(name)),
+      files: after.files.filter(({ relname }) => !isNew(relname)),
+      made: after.ledger
+        .filter(({ name }) => isNew(name))
+        .map(({ name, checksum, owner }) => ({ name, checksum, owner })),
+    },
+    {
+      ...before,
+      made: [
+        {
+          name: 'zukhruf.zukhruf_sandbox_uses',
+          // The published 7.129.0 made the same row: with another checksum the
+          // table of its hosts is stale. The dump pins those of the other tables.
+          checksum:
+            '28b1cab28496c9ddadccf3e99e10fa67e848b16c1a086f369ba4d6c90e843c71',
+          owner: '@deepagents/agent/sandbox-uses',
+        },
+      ],
+    },
+  );
+  await install();
+  assert.deepEqual(await schemaState(pool), after);
+});

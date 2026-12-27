@@ -1,3 +1,4 @@
+import { untilAborted } from '@zukhruf/async';
 import {
   PostgresDatabase,
   PostgresDatabaseTransaction,
@@ -114,6 +115,52 @@ test("a mailbox bound to a transaction of a database on another schema stores ma
       afterRollback: { one: [], two: [] },
       afterCommit: { one: ['admitted'], two: [] },
     },
+  );
+});
+
+test("a mailbox bound to a transaction of a database on another schema holds the lock of the recipient in the mailbox's own schema: an unbound verb of that mailbox waits, and a mailbox on the transaction's schema does not", async (t) => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
+  const one = await openPostgresMailbox({ pool, schema: 'one' });
+  const two = await openPostgresMailbox({ pool, schema: 'two' });
+  const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'two',
+  });
+  const waiting = async () => {
+    const { rows } = await pool.query<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    return rows[0]?.waiting;
+  };
+  const events: string[] = [];
+  const drain = async () => {
+    const drained = await one.drain(researcher);
+    events.push('drained');
+    return drained.map(({ content }) => content);
+  };
+
+  const { drained, whileHeld } = await database.transaction(async (tx) => {
+    await one.bind(tx).enqueue(mail('admitted'));
+    const drained = drain();
+    await waitFor(
+      async () => assert.ok(events.length > 0 || (await waiting()) === 1),
+      { signal: t.signal, interval: 25 },
+    );
+    const whileHeld = [...events];
+    if (whileHeld.length === 0) {
+      await untilAborted(two.enqueue(mail('elsewhere')), t.signal);
+    }
+    return { drained: { value: drained }, whileHeld };
+  });
+
+  assert.deepStrictEqual(
+    {
+      whileHeld,
+      one: await drained.value,
+      two: (await two.drain(researcher)).map(({ content }) => content),
+    },
+    { whileHeld: [], one: ['admitted'], two: ['elsewhere'] },
   );
 });
 

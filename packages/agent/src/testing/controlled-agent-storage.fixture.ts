@@ -9,7 +9,6 @@ import {
   AgentStorage,
   type AgentTree,
   type SandboxIdleWake,
-  type SandboxUse,
   SandboxUseStore,
   type SettleQueue,
   type TurnQueue,
@@ -52,51 +51,16 @@ class UnusedSandboxIdleWakes extends WakeScheduler<SandboxIdleWake> {
   }
 }
 
-class MemoryAdmittedMessages extends AdmittedMessageStore {
-  readonly #digests = new Map<string, { chatId: string; digest: string }>();
-
-  override async digestOf(turnId: string): Promise<string | undefined> {
-    return this.#digests.get(turnId)?.digest;
-  }
-
-  override async record(
-    turnId: string,
-    chatId: string,
-    digest: string,
-  ): Promise<void> {
-    this.#digests.set(turnId, { chatId, digest });
-  }
-
-  override async forget(chatId: string): Promise<void> {
-    for (const [turnId, admitted] of this.#digests) {
-      if (admitted.chatId === chatId) this.#digests.delete(turnId);
-    }
-  }
-}
-
-/** Holds no use: only an idle stop records one, and this storage arms none. */
-class UnusedSandboxUses extends SandboxUseStore {
-  override async lastUse(): Promise<SandboxUse | undefined> {
-    return undefined;
-  }
-
-  override async record(): Promise<number> {
-    throw new Error('this storage never records a use of a sandbox');
-  }
-
-  override async forget(): Promise<void> {}
-}
-
 /** The digests live beside the stream rows they are written with, so storages over one stream store share them, as storages on one database do. */
 const admittedMessagesByStreams = new WeakMap<
   StreamStore,
-  MemoryAdmittedMessages
+  AdmittedMessageStore
 >();
 
-function admittedMessagesBeside(streams: StreamStore): MemoryAdmittedMessages {
+function admittedMessagesBeside(streams: StreamStore): AdmittedMessageStore {
   let admitted = admittedMessagesByStreams.get(streams);
   if (!admitted) {
-    admitted = new MemoryAdmittedMessages();
+    admitted = new AdmittedMessageStore(new SqliteDatabase(open(':memory:')));
     admittedMessagesByStreams.set(streams, admitted);
   }
   return admitted;
@@ -117,8 +81,10 @@ export class ControlledAgentStorage extends AgentStorage {
   readonly deletedConversations = new DeletedConversationStore(
     new SqliteDatabase(open(':memory:')),
   );
-  readonly #sandboxUses = new UnusedSandboxUses();
-  readonly #admittedMessages: MemoryAdmittedMessages;
+  readonly #sandboxUses = new SandboxUseStore(
+    new SqliteDatabase(open(':memory:')),
+  );
+  readonly #admittedMessages: AdmittedMessageStore;
   readonly settleQueues: ControlledSettleQueues;
   readonly #trees = new Mutex(new MemoryStore());
 

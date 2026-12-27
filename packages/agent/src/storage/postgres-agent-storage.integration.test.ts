@@ -419,7 +419,7 @@ test('an admission refuses an idle wake and a settle intent while one of its sto
   );
 });
 
-test('mail, a turn activity and a tombstone that an admission writes are gone when its work throws, and stored when it resolves', async () => {
+test('mail, a turn activity, a tombstone, a digest and a sandbox use that an admission writes are gone when its work throws, and stored when it resolves', async () => {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
@@ -430,7 +430,7 @@ test('mail, a turn activity and a tombstone that an admission writes are gone wh
   });
   const tree = { userId: 'user-1', treeId: 'root' };
   const recipient = { chatId: 'child', userId: 'user-1' };
-  const write = async (scope: AdmissionScope) => {
+  const write = async (scope: AdmissionScope, turnId: string) => {
     await scope.mailboxStore.enqueue(
       createInterAgentCommunication({
         author: { chatId: 'root', userId: 'user-1' },
@@ -438,34 +438,50 @@ test('mail, a turn activity and a tombstone that an admission writes are gone wh
         content: 'admitted',
       }),
     );
-    await scope.mailboxStore.beginTurn(recipient, 'turn/child#1');
+    await scope.mailboxStore.beginTurn(recipient, turnId);
     await scope.deletedConversations.add('gone', 1);
+    await scope.admittedMessages.record(turnId, 'child', 'digest-1');
+    await scope.sandboxUses.record('child', turnId);
   };
-  const stored = async () => ({
-    turn: await storage.mailboxStore.endTurn(recipient, 'turn/child#1'),
+  const stored = async (turnId: string) => ({
+    turn: await storage.mailboxStore.endTurn(recipient, turnId),
     gone: await storage.deletedConversations.has('gone'),
+    ...(await storage.admit(tree, async (scope) => ({
+      digest: await scope.admittedMessages.digestOf(turnId),
+      usedAfter: (await scope.sandboxUses.lastUse('child'))?.turnId,
+    }))),
   });
 
   await assert.rejects(
     storage.admit(tree, async (scope) => {
-      await write(scope);
+      await write(scope, 'turn/child#refused');
       throw new Error('admission refused');
     }),
     /admission refused/,
   );
-  const refused = await stored();
-  await storage.admit(tree, write);
+  const refused = await stored('turn/child#refused');
+  await storage.admit(tree, (scope) => write(scope, 'turn/child#admitted'));
 
   assert.deepStrictEqual(
-    { refused, admitted: await stored() },
+    { refused, admitted: await stored('turn/child#admitted') },
     {
-      refused: { turn: { hasPending: false, turnEnded: false }, gone: false },
-      admitted: { turn: { hasPending: true, turnEnded: true }, gone: true },
+      refused: {
+        turn: { hasPending: false, turnEnded: false },
+        gone: false,
+        digest: undefined,
+        usedAfter: undefined,
+      },
+      admitted: {
+        turn: { hasPending: true, turnEnded: true },
+        gone: true,
+        digest: 'digest-1',
+        usedAfter: 'turn/child#admitted',
+      },
     },
   );
 });
 
-test('an admission refuses mail and a tombstone while one of its store calls still runs an inner transaction, and stores neither', async (t) => {
+test('an admission refuses mail, a tombstone, a digest and a sandbox use while one of its store calls still runs an inner transaction, and stores none of them', async (t) => {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
@@ -509,6 +525,11 @@ test('an admission refuses mail and a tombstone while one of its store calls sti
         ),
       ),
       record('tombstone', scope.deletedConversations.add('gone', 1)),
+      record(
+        'digest',
+        scope.admittedMessages.record('turn/child#1', 'child', 'digest-1'),
+      ),
+      record('use', scope.sandboxUses.record('child', 'turn/child#1')),
     ];
     try {
       await waitFor(
@@ -535,12 +556,26 @@ test('an admission refuses mail and a tombstone while one of its store calls sti
       title: (await storage.store.getChat('root'))?.title,
       mail: await storage.mailboxStore.hasPending(recipient),
       gone: await storage.deletedConversations.has('gone'),
+      ...(await storage.admit(
+        { userId: 'user-1', treeId: 'root' },
+        async (scope) => ({
+          digest: await scope.admittedMessages.digestOf('turn/child#1'),
+          use: await scope.sandboxUses.lastUse('child'),
+        }),
+      )),
     },
     {
-      outcomes: { mail: refusal, tombstone: refusal },
+      outcomes: {
+        mail: refusal,
+        tombstone: refusal,
+        digest: refusal,
+        use: refusal,
+      },
       title: 'new',
       mail: false,
       gone: false,
+      digest: undefined,
+      use: undefined,
     },
   );
 });

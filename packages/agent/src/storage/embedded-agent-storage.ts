@@ -18,7 +18,7 @@ import {
 } from '@deepagents/sessions';
 import { MailboxStore } from '@deepagents/team';
 
-import { SqliteAdmittedMessageStore } from '../admitted-messages/sqlite.store.ts';
+import { AdmittedMessageStore } from '../admitted-messages/store.ts';
 import {
   openSettleQueue,
   settleQueueName,
@@ -31,7 +31,7 @@ import { PgBossWakeScheduler } from '../queue/pg-boss.wake-scheduler.ts';
 import type { SettleQueue } from '../queue/settle-intent.ts';
 import type { TurnQueue } from '../queue/turn-queue.ts';
 import type { WakeScheduler } from '../queue/wake-scheduler.ts';
-import { SqliteSandboxUseStore } from '../sandbox-uses/sqlite.store.ts';
+import { SandboxUseStore } from '../sandbox-uses/store.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
 import {
   type AdmissionScope,
@@ -189,13 +189,9 @@ export class EmbeddedAgentStorage
     await new StreamStore(stores).provision();
     await new MailboxStore(stores).provision();
     await new DeletedConversationStore(stores).provision();
-    for (const declaration of [
-      SqliteAdmittedMessageStore.declaration,
-      SqliteSandboxUseStore.declaration,
-      TurnOutbox.declaration,
-    ]) {
-      declaration.apply(database, { rows: 'keep' });
-    }
+    await new AdmittedMessageStore(stores).provision();
+    await new SandboxUseStore(stores).provision();
+    TurnOutbox.declaration.apply(database, { rows: 'keep' });
   }
 
   /**
@@ -225,8 +221,10 @@ export class EmbeddedAgentStorage
     await mailboxStore.provision();
     const deletedConversations = new DeletedConversationStore(stores);
     await deletedConversations.provision();
-    const admittedMessages = new SqliteAdmittedMessageStore(database);
-    const sandboxUses = new SqliteSandboxUseStore(database);
+    const admittedMessages = new AdmittedMessageStore(stores);
+    await admittedMessages.provision();
+    const sandboxUses = new SandboxUseStore(stores);
+    await sandboxUses.provision();
     const outbox = new TurnOutbox(database);
     const queueDatabase = resources.adopt(
       new PGlite(join(options.directory, 'zukhruf.queue')),

@@ -15,7 +15,7 @@ import {
 import { DeletedConversationStore } from '@deepagents/sessions';
 import { MailboxStore } from '@deepagents/team';
 
-import { PostgresAdmittedMessageStore } from '../admitted-messages/postgres.store.ts';
+import { AdmittedMessageStore } from '../admitted-messages/store.ts';
 import {
   openSettleQueue,
   settleQueueName,
@@ -26,7 +26,7 @@ import {
 } from '../queue/pg-boss.turn-queue.ts';
 import { PgBossWakeScheduler } from '../queue/pg-boss.wake-scheduler.ts';
 import type { SettleQueue } from '../queue/settle-intent.ts';
-import { PostgresSandboxUseStore } from '../sandbox-uses/postgres.store.ts';
+import { SandboxUseStore } from '../sandbox-uses/store.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
 import {
   type AdmissionScope,
@@ -108,8 +108,8 @@ export class PostgresAgentStorage
   readonly #database: PostgresDatabase;
   readonly #boss: PgBoss;
   readonly #streamStore: StreamStore<'postgres'>;
-  readonly #admittedMessages: PostgresAdmittedMessageStore;
-  readonly #sandboxUses: PostgresSandboxUseStore;
+  readonly #admittedMessages: AdmittedMessageStore<'postgres'>;
+  readonly #sandboxUses: SandboxUseStore<'postgres'>;
   readonly #ownedChangeSource: PostgresNotifyChangeSource | undefined;
 
   private constructor(parts: {
@@ -122,8 +122,8 @@ export class PostgresAgentStorage
     mailboxStore: MailboxStore<'postgres'>;
     sandboxIdleWakes: PgBossWakeScheduler<SandboxIdleWake>;
     deletedConversations: DeletedConversationStore<'postgres'>;
-    admittedMessages: PostgresAdmittedMessageStore;
-    sandboxUses: PostgresSandboxUseStore;
+    admittedMessages: AdmittedMessageStore<'postgres'>;
+    sandboxUses: SandboxUseStore<'postgres'>;
     ownedChangeSource: PostgresNotifyChangeSource | undefined;
   }) {
     super();
@@ -151,19 +151,16 @@ export class PostgresAgentStorage
   static async install(
     options: Pick<PostgresAgentStorageOptions, 'pool' | 'schema'>,
   ): Promise<void> {
-    const schema = options.schema ?? 'public';
-    const queryable = new NodePostgresQueryable(options.pool);
-    const database = new PostgresDatabase(queryable, { schema });
+    const database = new PostgresDatabase(
+      new NodePostgresQueryable(options.pool),
+      { schema: options.schema ?? 'public' },
+    );
     await new ContextStore(database).provision();
     await new StreamStore(database).provision();
     await new MailboxStore(database).provision();
     await new DeletedConversationStore(database).provision();
-    for (const declaration of [
-      PostgresAdmittedMessageStore.declaration(schema),
-      PostgresSandboxUseStore.declaration(schema),
-    ]) {
-      await declaration.apply(queryable, { rows: 'keep' });
-    }
+    await new AdmittedMessageStore(database).provision();
+    await new SandboxUseStore(database).provision();
   }
 
   /**
@@ -175,7 +172,6 @@ export class PostgresAgentStorage
     options: PostgresAgentStorageOptions,
   ): Promise<PostgresAgentStorage> {
     const { pool, boss } = options;
-    const schema = options.schema ?? 'public';
     const [poolIdentity, bossIdentity] = await Promise.all([
       databaseIdentity(pool.query(DATABASE_IDENTITY_SQL)),
       databaseIdentity(boss.getDb().executeSql(DATABASE_IDENTITY_SQL)),
@@ -187,7 +183,7 @@ export class PostgresAgentStorage
       throw new AgentStorageDatabaseMismatchError(poolIdentity, bossIdentity);
     }
     const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
-      schema,
+      schema: options.schema ?? 'public',
       migrate: false,
     });
     const store = new ContextStore(database);
@@ -198,11 +194,10 @@ export class PostgresAgentStorage
     await mailboxStore.provision();
     const deletedConversations = new DeletedConversationStore(database);
     await deletedConversations.provision();
-    const admittedMessages = await PostgresAdmittedMessageStore.open({
-      pool,
-      schema,
-    });
-    const sandboxUses = await PostgresSandboxUseStore.open({ pool, schema });
+    const admittedMessages = new AdmittedMessageStore(database);
+    await admittedMessages.provision();
+    const sandboxUses = new SandboxUseStore(database);
+    await sandboxUses.provision();
     const queue = await PgBossTurnQueue.create(boss, options.queue);
     const sandboxIdleWakes = new PgBossWakeScheduler<SandboxIdleWake>(boss, {
       queue: `${queue.queue}-sandbox-idle`,

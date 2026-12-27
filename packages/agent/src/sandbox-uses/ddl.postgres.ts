@@ -1,19 +1,24 @@
-import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { quoteIdentifier } from '@zukhruf/sql/postgres';
 
-/** The table of last uses in `schema`, with the ledger of schema-drift in the same schema. */
-export function declaration(schema: string): PostgresDeclaration {
-  return new PostgresDeclaration(
-    [
-      `CREATE SCHEMA "${schema}"`,
-      `CREATE TABLE "${schema}".zukhruf_sandbox_uses (
+/**
+ * The schema and table of last uses. The text is frozen: the ledger of
+ * @zukhruf/schema-drift holds a checksum of each statement, so another quote
+ * or space makes a live table stale, and its rows are copied.
+ */
+export function declaration(schema: string): {
+  readonly name: string;
+  readonly statements: readonly string[];
+} {
+  const at = quoteIdentifier(schema);
+  return {
+    name: '@deepagents/agent/sandbox-uses',
+    statements: [
+      `CREATE SCHEMA ${at}`,
+      `CREATE TABLE ${at}.zukhruf_sandbox_uses (
   chat_id TEXT PRIMARY KEY,
   turn_id TEXT,
   used_at BIGINT NOT NULL
 )`,
     ],
-    {
-      name: '@deepagents/agent/sandbox-uses',
-      ledgerSchema: schema,
-    },
-  );
+  };
 }
