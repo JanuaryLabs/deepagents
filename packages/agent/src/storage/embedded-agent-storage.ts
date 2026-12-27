@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { FileLock } from '@zukhruf/fs';
 import { open } from '@zukhruf/sqlite-open';
 import { mkdir } from 'node:fs/promises';
@@ -6,9 +7,8 @@ import { join } from 'node:path';
 import { PgBoss, fromPglite } from 'pg-boss';
 
 import {
-  type ContextStore,
+  ContextStore,
   PollingChangeSource,
-  SqliteContextStore,
   SqliteStreamStore,
   StreamManager,
 } from '@deepagents/context';
@@ -168,8 +168,8 @@ export class EmbeddedAgentStorage
 
   /**
    * Makes `zukhruf.sqlite` in `directory` store the tables of every store the
-   * storage opens, keeping their rows, and builds the context store's search
-   * index again. The host runs it before `open`, at deploy or at start.
+   * storage opens, keeping their rows. The host runs it before `open`, at
+   * deploy or at start.
    * Rejects, and writes nothing, on a file that a release of
    * `@deepagents/agent` up to 7.125.3 made, while its ledger still names one
    * owner for every table: the README has the SQL step.
@@ -185,8 +185,8 @@ export class EmbeddedAgentStorage
     const database = resources.use(
       open(join(options.directory, 'zukhruf.sqlite')),
     );
+    await new ContextStore(new SqliteDatabase(database)).provision();
     for (const declaration of [
-      SqliteContextStore.declaration,
       SqliteStreamStore.declaration,
       SqliteMailboxStore.declaration,
       SqliteDeletedConversationStore.declaration,
@@ -196,7 +196,6 @@ export class EmbeddedAgentStorage
     ]) {
       declaration.apply(database, { rows: 'keep' });
     }
-    SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   }
 
   /**
@@ -217,7 +216,10 @@ export class EmbeddedAgentStorage
     );
     // Each store checks its tables here, before pg-boss starts.
     const gate = new SqliteAdmissionGate(database);
-    const store = new SqliteContextStore(database);
+    const store = new ContextStore(
+      new SqliteDatabase(database, { migrate: false }),
+    );
+    await store.provision();
     const streamStore = new SqliteStreamStore(database);
     const mailboxStore = new SqliteMailboxStore(database);
     const deletedConversations = new SqliteDeletedConversationStore(database);

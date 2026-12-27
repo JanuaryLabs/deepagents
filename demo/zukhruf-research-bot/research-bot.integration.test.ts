@@ -1,4 +1,6 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { Command, ExitError } from '@zukhruf/process';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { type UIMessage, isReasoningUIPart, isTextUIPart } from 'ai';
 import assert from 'node:assert/strict';
@@ -8,7 +10,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { z } from 'zod';
 
-import { PostgresContextStore } from '@deepagents/context';
+import { ContextStore } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import { PostgresMailboxStore } from '@deepagents/team';
 
@@ -55,7 +57,11 @@ async function served(signal: AbortSignal) {
     });
     resources.defer(() => pool.end());
     const mailbox = await PostgresMailboxStore.open({ pool });
-    const chats = await PostgresContextStore.open({ pool });
+    const chats = new ContextStore(
+      new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'public',
+      }),
+    );
     const moved = resources.move();
     return {
       origin,
@@ -108,7 +114,7 @@ async function chat(origin: string, chatId: string) {
  * Each line a team child reasoned in its chat, as the mirror holds it; the
  * person's `GET /session/:chatId` reads root chats only.
  */
-async function reasoned(store: PostgresContextStore, chatId: string) {
+async function reasoned(store: ContextStore<'postgres'>, chatId: string) {
   return (await store.getMessages(chatId)).flatMap(({ data }) =>
     z
       .custom<UIMessage>()

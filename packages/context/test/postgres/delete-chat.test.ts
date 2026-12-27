@@ -1,27 +1,10 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import {
-  ContextEngine,
-  PostgresContextStore,
-  PostgresStoreDatabase,
-  type PostgresStoreOptions,
-  user,
-} from '@deepagents/context';
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withPostgresContextTables(
-  options: PostgresStoreOptions,
-): Promise<PostgresStoreOptions> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresContextStore.declaration(database.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
-  );
-  return options;
-}
+import { ContextEngine, ContextStore, user } from '@deepagents/context';
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -30,9 +13,9 @@ describe('Delete Chat', () => {
     it('should not affect other chats when deleting one', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: container.pool(),
+      const store = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+          schema: 'public',
         }),
       );
       const engine1 = new ContextEngine({
@@ -63,9 +46,9 @@ describe('Delete Chat', () => {
     it('should handle chatId with special characters', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: container.pool(),
+      const store = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+          schema: 'public',
         }),
       );
       const specialIds = [
@@ -99,9 +82,9 @@ describe('Delete Chat', () => {
     it('should handle very long chatId', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: container.pool(),
+      const store = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+          schema: 'public',
         }),
       );
       const longChatId = 'c'.repeat(200);
@@ -120,9 +103,9 @@ describe('Delete Chat', () => {
     it('should handle concurrent deletion of different chats', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: container.pool(),
+      const store = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+          schema: 'public',
         }),
       );
       for (let i = 0; i < 10; i++) {
@@ -147,9 +130,9 @@ describe('Delete Chat', () => {
     it('should not affect concurrent reads of other chats', async () => {
       await using container = await testPostgres.database();
 
-      const store = await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: container.pool(),
+      const store = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+          schema: 'public',
         }),
       );
       for (let i = 0; i < 5; i++) {

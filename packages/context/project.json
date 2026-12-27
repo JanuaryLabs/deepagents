@@ -11,7 +11,6 @@
       "options": {
         "additionalEntryPoints": [
           "packages/context/src/browser.ts",
-          "packages/context/src/lib/store/sqlserver/index.ts",
           "packages/context/src/lib/tracing/index.ts",
           "packages/context/src/lib/telemetry/index.ts",
           "packages/context/src/lib/telemetry/file/index.ts"

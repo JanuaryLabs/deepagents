@@ -19,6 +19,7 @@
     "@deepagents/eve": "*",
     "@deepagents/sandbox": "*",
     "@deepagents/sessions": "*",
+    "@zukhruf/database": "^0.8.823",
     "@zukhruf/mutex": "^0.8.823",
     "@zukhruf/shutdown": "0.8.823",
     "@zukhruf/sql": "^0.8.823",

@@ -1,4 +1,6 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import {
   type UIMessage,
@@ -17,7 +19,7 @@ import { test } from 'node:test';
 import type pg from 'pg';
 import { z } from 'zod';
 
-import { PostgresContextStore } from '@deepagents/context';
+import { ContextStore } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import type { SessionMirror } from '@deepagents/eve/mirror';
 import {
@@ -360,7 +362,11 @@ test('POST /session/:sessionId creates, retries and continues one session as its
   );
 
   const info = await app.client.info();
-  const store = await PostgresContextStore.open({ pool: app.pool });
+  const store = new ContextStore(
+    new PostgresDatabase(new NodePostgresQueryable(app.pool), {
+      schema: 'public',
+    }),
+  );
   const conversation = { chatId: sessionId, userId: 'grace' };
   const thread = AgentThread.fromMetadata(
     conversation,

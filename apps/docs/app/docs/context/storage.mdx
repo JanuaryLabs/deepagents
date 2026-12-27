@@ -7,33 +7,31 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
 The storage system persists conversation history using a graph-based model. Messages are stored as nodes in a DAG (directed acyclic graph), with branches and checkpoints as pointers.
 
-## Built-in stores
+## One store, three engines
+
+`ContextStore` takes a database of `@zukhruf/database` that you build:
+`SqliteDatabase`, `PostgresDatabase` or `SqlServerDatabase`. Its constructor
+runs no query. Before its first statement the store makes its tables in the
+database and keeps their rows. Build the database with `migrate: false` when
+your process may not make tables: the store then only checks them and rejects
+with `SchemaDriftError`, which names each missing or stale object, and your
+deploy step calls `await store.provision()` on a database that may.
+
+The connection stays yours: the store never closes it.
 
 <Tabs groupId="context-store" items={['SQLite', 'PostgreSQL', 'SQL Server', 'In-Memory']}>
 <Tab value="SQLite">
 
 File-based persistence using the built-in `node:sqlite` module in Node.js 24.9.0 or later.
 
-`SqliteContextStore` takes a `DatabaseSync` you open. `open()` of
-`@zukhruf/sqlite-open` enables write-ahead logging (WAL) and a five-second busy
-timeout; the store preserves the journal mode and busy timeout of the
-connection you give it, and never closes it.
-
-The store declares its tables in two declarations: `declaration`, a
-`SqliteDeclaration` of `@zukhruf/schema-drift`, and `searchDeclaration`, which
-wraps one with the same `check` and `apply`. Your code applies them before it
-constructs the store, at deploy or at start; the constructor only checks the
-database and runs no DDL:
-
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
-import { ContextEngine, SqliteContextStore } from '@deepagents/context';
+import { ContextEngine, ContextStore } from '@deepagents/context';
 
 const db = open('./chat.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',
@@ -44,30 +42,23 @@ const context = new ContextEngine({
 **Requirements:**
 
 - Node.js 24.9.0 or later (uses `node:sqlite` and its prepared statement cache)
-- `npm install @zukhruf/sqlite-open`
+- `npm install @zukhruf/database @zukhruf/sqlite-open`
 
 **Features:**
 
-- `declaration` holds the chats, messages, branches, and checkpoints tables.
-  Applying it with `rows: 'keep'` brings an older database to the declared
-  shape and keeps its rows.
 - FTS5 full-text search
 - Single file, easy to back up
 
-When the database lacks a declared table, or stores an older shape of one,
-`new SqliteContextStore(db)` throws `SchemaDriftError`, which names each
-missing or stale object. Apply the declarations, then construct the store
-again.
+`open()` of `@zukhruf/sqlite-open` enables write-ahead logging (WAL) and a
+five-second busy timeout. The store sets no `PRAGMA` on your connection.
 
-`searchDeclaration` holds the `messages_fts` virtual table and
+The search tables are `messages_fts`, a virtual table, and
 `messages_fts_rowids`, which maps each message to the rowid of its
 `messages_fts` row so the store updates and deletes a search row by rowid. A
-virtual table cannot keep its rows, so it is applied with `rows: 'replace'`:
-when a declared shape changes, applying it recreates that table empty.
-Stored messages remain available through history APIs, but the store does not
-automatically repopulate the search tables from those messages. Applying it
-also keeps only the newest `messages_fts` row of each message and gives each
-search row an older release wrote its `messages_fts_rowids` entry.
+virtual table cannot keep its rows: when a release changes the shape of the
+search tables, they start empty, and the messages stay. In a file of a release
+before `messages_fts_rowids`, the first provision gives each search row its
+rowid entry and keeps the newest row of each message.
 
 </Tab>
 <Tab value="PostgreSQL">
@@ -75,23 +66,19 @@ search row an older release wrote its `messages_fts_rowids` entry.
 Production-ready persistence with PostgreSQL.
 
 ```typescript
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pg from 'pg';
 
-import { ContextEngine, PostgresContextStore } from '@deepagents/context';
+import { ContextEngine, ContextStore } from '@deepagents/context';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-
-// At deploy or at start: make the schema store the declared tables.
-await PostgresContextStore.declaration().apply(
-  new NodePostgresQueryable(pool),
-  { rows: 'keep' },
-);
-
-const store = await PostgresContextStore.open({ pool });
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
 
 const context = new ContextEngine({
-  store,
+  store: new ContextStore(database),
   chatId: 'chat-001',
   userId: 'user-001',
 });
@@ -102,7 +89,7 @@ await pool.end();
 
 **Requirements:**
 
-- `npm install pg`
+- `npm install @zukhruf/database @zukhruf/sql pg`
 - PostgreSQL 12+
 
 **Features:**
@@ -110,42 +97,39 @@ await pool.end();
 - Connection pooling via `pg.Pool`
 - Full-text search with `tsvector`
 - JSONB metadata support
-- Schema isolation with `schema` option (defaults to `'public'`)
+- Schema isolation: the store's tables are in the schema of its database
 - Production-grade performance
 
-### Schema option
+### Schema
 
-Scope all tables under a specific PostgreSQL schema for multi-tenant isolation:
+A database names the PostgreSQL schema of its stores. Build one for each tenant to isolate them:
 
 ```typescript
-await PostgresContextStore.declaration('tenant_one').apply(
-  new NodePostgresQueryable(pool),
-  { rows: 'keep' },
+const store = new ContextStore(
+  new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'tenant_one',
+  }),
 );
-const store = await PostgresContextStore.open({ pool, schema: 'tenant_one' });
 ```
 
-Applying the declaration creates the schema if it does not exist and qualifies all table and index names with the schema prefix.
+The store makes the schema if it does not exist, with its tables, their indexes
+and the ledger of `@zukhruf/schema-drift`. An older schema is brought to the
+shape of the release and keeps its chats, messages, branches and checkpoints.
 
-### Applying the declaration and opening the store
+### Write with other stores in one transaction
 
-`PostgresContextStore.declaration(schema)` is a `PostgresDeclaration` of
-`@zukhruf/schema-drift`: the schema, its tables and indexes, and the ledger of
-`@zukhruf/schema-drift` in the same schema. Your code applies it when it
-chooses, at deploy or at start, with a role that may create in the schema.
-`apply` runs in one transaction, and `rows: 'keep'` brings an older schema to
-the declared shape and keeps its chats, messages, branches, and checkpoints.
+Provision the store first: a provision needs a connection of its own. Then bind
+the store to the transaction:
 
-`PostgresContextStore.open()` only checks the schema and runs no DDL. When an
-object is missing or stale, it rejects with `SchemaDriftError`, which names
-each one.
-
-### The pool is the host's
-
-The store takes only a `pg.Pool` you create, borrows it, and never ends it, so
-several stores can share one pool and your shutdown ends it once. It never
-creates a pool of its own, which also means a pool from another copy of `pg`
-(a linked workspace, a test harness's pool) is used as is.
+```typescript
+await store.provision();
+await database.transaction(async (transaction) => {
+  await store.bind(transaction).createChat({ id: 'chat-1', userId: 'user-1' });
+  await transaction.queryable.query('INSERT INTO invoices (chat) VALUES ($1)', [
+    'chat-1',
+  ]);
+});
+```
 
 </Tab>
 <Tab value="SQL Server">
@@ -153,10 +137,10 @@ creates a pool of its own, which also means a pool from another copy of `pg`
 Enterprise persistence with Microsoft SQL Server.
 
 ```typescript
+import { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
 
-import { ContextEngine } from '@deepagents/context';
-import { SqlServerContextStore } from '@deepagents/context/sqlserver';
+import { ContextEngine, ContextStore } from '@deepagents/context';
 
 await using dataSource = new MssqlDataSource({
   server: 'localhost',
@@ -168,12 +152,9 @@ await using dataSource = new MssqlDataSource({
   },
 });
 
-// At deploy or at start: make the schema store the declared tables.
-await SqlServerContextStore.declaration().apply(dataSource, {
-  rows: 'keep',
-});
-
-const store = await SqlServerContextStore.open({ queryable: dataSource });
+const store = new ContextStore(
+  new SqlServerDatabase(dataSource, { schema: 'dbo' }),
+);
 
 const context = new ContextEngine({
   store,
@@ -184,31 +165,20 @@ const context = new ContextEngine({
 
 **Requirements:**
 
-- `npm install @zukhruf/sql mssql`: `mssql` is an optional peer that only the
-  SQL Server store needs; `@zukhruf/sql` loads it at the first query
+- `npm install @zukhruf/database @zukhruf/sql mssql`: `@zukhruf/sql` loads
+  `mssql` at the first query
 - SQL Server 2025 or Azure SQL
+- Full-Text Search: without it the first statement fails with SQL Server's
+  error 7609
 
 **Features:**
 
 - Runs on the host's `MssqlDataSource`, which owns the connection pool
-- Full-text search (when FTS is installed)
-- Falls back to LIKE search if FTS unavailable
+- Full-text search with `CONTAINSTABLE`
 - Enterprise integration
 
-`SqlServerContextStore.declaration(schema)` (default `'dbo'`) is a
-`SqlServerDeclaration` of `@zukhruf/schema-drift`: the schema, its tables and
-indexes, and the ledger. Your code applies it through a `MssqlDataSource` of
-`@zukhruf/sql/mssql` (or another `SqlServerQueryable`), the same one it
-passes to `open({ queryable })`. The host owns that data source and disposes of
-it; the store has no `close()`.
-
-`SqlServerContextStore.open()` checks the declared objects and rejects with
-`SchemaDriftError` when one is missing or stale. A declaration cannot hold the
-full-text catalog and index of `messages_fts`, so `open()` still creates them
-when they are missing. It holds a schema-specific application lock while it
-does: the lock uses one pooled connection, and the full-text DDL runs through
-other connections because it cannot run inside a user transaction. The lock is
-released when the open succeeds or fails.
+The host owns the data source and disposes of it. The store makes the schema,
+its tables and indexes, and the full-text catalog and index of `messages_fts`.
 
 </Tab>
 <Tab value="In-Memory">
@@ -254,12 +224,6 @@ All stores use the same graph-based schema. Select your database to see the exac
 ```sql
 -- Context Store DDL for SQLite
 -- This schema implements a DAG-based message history with branching and checkpoints.
-
--- Performance PRAGMAs (session-level, run on each connection)
-PRAGMA synchronous = NORMAL;
-PRAGMA cache_size = -64000;
-PRAGMA temp_store = MEMORY;
-PRAGMA mmap_size = 268435456;
 
 -- Chats table
 -- createdAt/updatedAt: DEFAULT for insert, inline SET for updates
@@ -353,7 +317,7 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 </Tab>
 <Tab value="PostgreSQL">
 
-All table and index names are qualified with the configured schema (defaults to `public`). The example below uses `public` as the schema:
+All table and index names are qualified with the configured schema. The example below uses `public` as the schema:
 
 ```sql
 CREATE SCHEMA "public";
@@ -436,7 +400,7 @@ CREATE INDEX "idx_messages_fts_chatId" ON "public"."messages_fts"(chatId);
 </Tab>
 <Tab value="SQL Server">
 
-All table and index names are qualified with the configured schema (defaults to `dbo`). The example below uses `dbo` as the schema:
+All table and index names are qualified with the configured schema. The example below uses `dbo` as the schema:
 
 <pre>
   <code className="language-sql">{`CREATE SCHEMA [dbo];
@@ -516,21 +480,12 @@ CREATE TABLE [dbo].[messages_fts] (
 
 CREATE INDEX [idx_dbo_messages_fts_chatId] ON [dbo].[messages_fts]${''}(chatId);
 
-GO
+CREATE FULLTEXT CATALOG [dbo_context_store_catalog];
 
-IF SERVERPROPERTY('IsFullTextInstalled') = 1
-BEGIN
-  IF NOT EXISTS (SELECT * FROM sys.fulltext_catalogs WHERE name = 'dbo_context_store_catalog')
-    CREATE FULLTEXT CATALOG [dbo_context_store_catalog];
-
-  IF NOT EXISTS (SELECT * FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID('[dbo].[messages_fts]'))
-  BEGIN
-    CREATE FULLTEXT INDEX ON [dbo].[messages_fts]${''}(content)
-      KEY INDEX [PK_dbo_messages_fts]
-      ON [dbo_context_store_catalog]
-      WITH STOPLIST = SYSTEM;
-  END;
-END;`}</code>
+CREATE FULLTEXT INDEX ON [dbo].[messages_fts]${''}(content)
+  KEY INDEX [PK_dbo_messages_fts]
+  ON [dbo_context_store_catalog]
+  WITH STOPLIST = SYSTEM;`}</code>
 </pre>
 
 </Tab>
@@ -670,7 +625,17 @@ context.set(hint('Be concise')); // ❌ Memory only
 
 ## Store API
 
-All stores implement the `ContextStore` abstract class. These methods are used internally by `ContextEngine`, but you can call them directly for advanced use cases.
+These methods are used internally by `ContextEngine`, but you can call them directly for advanced use cases. Each one takes a `signal` last, in its options:
+
+```typescript
+const chat = await store.getChat('chat-001', { signal: request.signal });
+```
+
+Every method that needs an existing chat (`updateChat`, `getMessages`,
+`addMessage`, `addMessages`, `createBranch` and `createCheckpoint`) rejects a
+missing chat with `ChatNotFoundError`, whose `chatId` names it and whose `code`
+is `DEEPAGENTS_CONTEXT_CHAT_NOT_FOUND`, so callers catch the class (or, across
+two copies of the package, the code) instead of reading the chat first.
 
 ### Chat operations
 
@@ -757,15 +722,14 @@ const graph = await store.getGraph('chat-001');
 
 ### Multi-tenant setup
 
-One database, multiple users. You can isolate tenants with the `schema` option:
+One database, multiple users. You can isolate tenants with a schema for each:
 
 ```typescript
-const schema = `tenant_${tenantId}`;
-await PostgresContextStore.declaration(schema).apply(
-  new NodePostgresQueryable(pool), // the host's pg.Pool
-  { rows: 'keep' },
+const store = new ContextStore(
+  new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: `tenant_${tenantId}`,
+  }),
 );
-const store = await PostgresContextStore.open({ pool, schema });
 
 const context = new ContextEngine({
   store,
@@ -780,9 +744,9 @@ const chats = await store.listChats({ userId });
 Or use a single schema with user-scoped chat IDs:
 
 ```typescript
-const store = await PostgresContextStore.open({
-  pool, // the host's pg.Pool, its 'public' schema applied
-});
+const store = new ContextStore(
+  new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
+);
 
 const context = new ContextEngine({
   store,
@@ -796,17 +760,16 @@ const context = new ContextEngine({
 Isolate conversations by user:
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { mkdirSync } from 'node:fs';
 
-import { SqliteContextStore } from '@deepagents/context';
+import { ContextStore } from '@deepagents/context';
 
 function getStoreForUser(userId: string) {
   mkdirSync(`./var/users/${userId}`, { recursive: true });
   const db = open(`./var/users/${userId}/context.db`);
-  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-  return new SqliteContextStore(db);
+  return new ContextStore(new SqliteDatabase(db));
 }
 
 const store = getStoreForUser('user-123');
@@ -833,39 +796,8 @@ const activeChats = await store.listChats({
 });
 ```
 
-## Custom store implementation
-
-Implement `ContextStore` for other databases. The abstract class defines all required methods:
-
-```typescript
-import { ContextStore } from '@deepagents/context';
-
-class RedisContextStore extends ContextStore {
-  // Implement all abstract methods:
-  // createChat, upsertChat, getChat, updateChat, listChats, deleteChat
-  // addMessage, getMessage, getMessageChain, hasChildren, getMessages
-  // setMessageParent
-  // createBranch, getBranch, getActiveBranch, setActiveBranch, updateBranchHead, listBranches
-  // createCheckpoint, getCheckpoint, listCheckpoints, deleteCheckpoint
-  // searchMessages, getGraph
-}
-```
-
-`addMessages` has a default implementation that calls `addMessage` sequentially.
-Override it if your store supports transactional batch writes. See
-[Persistence](/docs/context/architecture-persistence) for the full interface and
-the concurrency requirements of `updateChat` and `updateBranchHead`.
-Every method that needs an existing chat (`updateChat`, `getMessages`,
-`addMessage`, `addMessages`, `createBranch` and `createCheckpoint`) rejects a
-missing chat with `ChatNotFoundError`, whose `chatId` names it and whose `code`
-is `DEEPAGENTS_CONTEXT_CHAT_NOT_FOUND`, so callers catch the class (or, across
-two copies of the package, the code) instead of reading the chat first.
-
-See the built-in implementations for reference:
-
-- `packages/context/src/lib/store/sqlite.store.ts`
-- `packages/context/src/lib/store/postgres.store.ts`
-- `packages/context/src/lib/store/sqlserver/sqlserver.store.ts`
+The key is a top-level key of the metadata, and the value matches one of the
+same type: `true` finds neither `1` nor `'true'`.
 
 ## Next steps
 

@@ -1,26 +1,12 @@
+import { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { ContextEngine, user } from '@deepagents/context';
-import {
-  SqlServerContextStore,
-  type SqlServerStoreOptions,
-} from '@deepagents/context/sqlserver';
+import { ContextEngine, ContextStore, user } from '@deepagents/context';
 
 import { waitForFtsReady } from '../../src/testing/wait-for-fts-ready.fixture.ts';
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withSqlServerContextTables(
-  options: SqlServerStoreOptions,
-): Promise<SqlServerStoreOptions> {
-  await SqlServerContextStore.declaration(options.schema).apply(
-    options.queryable,
-    { rows: 'keep' },
-  );
-  return options;
-}
 
 const testSqlServer = new SqlServer({
   environment: process.env,
@@ -38,10 +24,8 @@ describe('Full-Text Search', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       const engine1 = new ContextEngine({
         store,

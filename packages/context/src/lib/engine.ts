@@ -48,6 +48,7 @@ import {
   defaultResolvers,
 } from './resolvers/index.ts';
 import { SavePipeline, type SaveResult } from './save/save-pipeline.ts';
+import type { ContextStore } from './store/context-store.ts';
 import { InMemoryContextStore } from './store/memory.store.ts';
 import {
   type BranchData,
@@ -55,7 +56,6 @@ import {
   type ChatUpdater,
   type CheckpointData,
   type CheckpointInfo,
-  ContextStore,
   type GraphData,
   type MessageData,
   type StoredChatData,

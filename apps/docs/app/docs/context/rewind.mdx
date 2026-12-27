@@ -22,12 +22,13 @@ After rewind('msg-2'):
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { generateText } from 'ai';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   XmlRenderer,
   assistant,
   role,
@@ -35,9 +36,7 @@ import {
 } from '@deepagents/context';
 
 const db = open('./chat.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',

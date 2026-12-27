@@ -1,53 +1,15 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
+import { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
-import type { DatabaseSync } from 'node:sqlite';
 
-import {
-  type ContextStore,
-  PostgresContextStore,
-  PostgresStoreDatabase,
-  type PostgresStoreOptions,
-  SqliteContextStore,
-} from '@deepagents/context';
-import {
-  SqlServerContextStore,
-  type SqlServerStoreOptions,
-} from '@deepagents/context/sqlserver';
+import { ContextStore } from '@deepagents/context';
 
 import { waitForFtsReady } from '../../src/testing/wait-for-fts-ready.fixture.ts';
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withPostgresContextTables(
-  options: PostgresStoreOptions,
-): Promise<PostgresStoreOptions> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresContextStore.declaration(database.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
-  );
-  return options;
-}
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withSqlServerContextTables(
-  options: SqlServerStoreOptions,
-): Promise<SqlServerStoreOptions> {
-  await SqlServerContextStore.declaration(options.schema).apply(
-    options.queryable,
-    { rows: 'keep' },
-  );
-  return options;
-}
-
-/** Applies the context store's declarations, as a host does before it opens the store. */
-function withContextTables(db: DatabaseSync): DatabaseSync {
-  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-  return db;
-}
 
 /** A context store over a fresh database; disposal closes the store, then drops the database. */
 export interface OpenStore extends AsyncDisposable {
@@ -84,7 +46,7 @@ export const storeCases: readonly StoreCase[] = [
     async open() {
       const database = await sqlite.database();
       return {
-        store: new SqliteContextStore(withContextTables(database.connection)),
+        store: new ContextStore(new SqliteDatabase(database.connection)),
         searchable: async () => {},
         [Symbol.asyncDispose]: () => database.cleanup(),
       };
@@ -97,9 +59,9 @@ export const storeCases: readonly StoreCase[] = [
     async open() {
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await postgres.database());
-      const store = await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: database.pool(),
+      const store = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(database.pool()), {
+          schema: 'public',
         }),
       );
       const owned = stack.move();
@@ -118,10 +80,8 @@ export const storeCases: readonly StoreCase[] = [
       await using stack = new AsyncDisposableStack();
       const database = stack.use(await sqlServer.database());
       const dataSource = stack.use(new MssqlDataSource(database.config));
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       const owned = stack.move();
       return {

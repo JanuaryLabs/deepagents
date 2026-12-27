@@ -71,7 +71,7 @@ SELECT * FROM chain
 ORDER BY depth DESC
 ```
 
-**Source:** `packages/context/src/lib/store/sqlite.store.ts:417-426`
+**Source:** `getMessageChain` in `packages/context/src/lib/store/drivers/sqlite-context-driver.ts`
 
 ### Depth Limit Protection
 
@@ -93,7 +93,7 @@ async addMessage(message: MessageData): Promise<void> {
 }
 ```
 
-**Source:** `packages/context/src/lib/store/sqlite.store.ts:346-348`
+**Source:** `refuseOwnParent` in `packages/context/src/lib/store/context-store.ts`
 
 ### Chronological Ordering
 
@@ -163,7 +163,7 @@ async setActiveBranch(chatId: string, branchId: string): Promise<void> {
 }
 ```
 
-**Source:** `packages/context/src/lib/store/sqlite.store.ts:550-559`
+**Source:** `setActiveBranch` in `packages/context/src/lib/store/drivers/sqlite-context-driver.ts`
 
 ### Branch Operations Diagram
 
@@ -222,7 +222,7 @@ ON CONFLICT(chatId, name) DO UPDATE SET
   createdAt = excluded.createdAt
 ```
 
-**Source:** `packages/context/src/lib/store/ddl.sqlite.ts:70` and `packages/context/src/lib/store/sqlite.store.ts:669-673`
+**Source:** `packages/context/src/lib/store/ddl.sqlite.ts` and `createCheckpoint` in `packages/context/src/lib/store/drivers/sqlite-context-driver.ts`
 
 ### Checkpoint vs Branch
 

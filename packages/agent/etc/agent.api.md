@@ -38,7 +38,6 @@ import type { MessageDeliveryMode } from '@deepagents/team';
 import { PgBoss } from 'pg-boss';
 import { PGlite } from '@electric-sql/pglite';
 import type { Pool } from 'pg';
-import { PostgresContextStore } from '@deepagents/context';
 import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 import { PostgresMailboxStore } from '@deepagents/team';
@@ -620,7 +619,7 @@ export class PostgresAgentStorage extends AgentStorage implements AsyncDisposabl
     // (undocumented)
     settleQueue(followUp: string): Promise<SettleQueue>;
     // (undocumented)
-    readonly store: PostgresContextStore;
+    readonly store: ContextStore<'postgres'>;
     // (undocumented)
     readonly streams: StreamManager;
 }

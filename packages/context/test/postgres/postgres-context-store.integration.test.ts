@@ -1,29 +1,16 @@
-import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import pg from 'pg';
 
-import {
-  PostgresContextStore,
-  PostgresStoreDatabase,
-  type PostgresStoreOptions,
-} from '@deepagents/context';
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withPostgresContextTables(
-  options: PostgresStoreOptions,
-): Promise<PostgresStoreOptions> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresContextStore.declaration(database.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
-  );
-  return options;
-}
+import { ContextStore } from '@deepagents/context';
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -43,8 +30,10 @@ describe('PostgreSQL ContextStore Integration', () => {
       });
       await blocker.connect();
       try {
-        const store = await PostgresContextStore.open(
-          await withPostgresContextTables({ pool }),
+        const store = new ContextStore(
+          new PostgresDatabase(new NodePostgresQueryable(pool), {
+            schema: 'public',
+          }),
         );
         await store.createChat({ id: 'chat-tx', userId: 'user-1' });
         await blocker.query('BEGIN');
@@ -84,24 +73,24 @@ describe('PostgreSQL ContextStore Integration', () => {
     it('opens an existing schema while other stores open it at the same time', async () => {
       await using container = await testPostgres.database();
       const schema = `open_${randomUUID().replaceAll('-', '_')}`;
-      await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: container.pool(),
+      await new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
           schema,
         }),
-      );
+      ).provision();
 
-      // Each opener applies the declaration first, as every host process does
-      // at start, so six at once make the overlap of their applies dependable.
+      // Each store has a database of its own, as every host process does, so
+      // six at once make the overlap of their provisions dependable.
       const results = await Promise.allSettled(
-        Array.from({ length: 6 }, async () =>
-          PostgresContextStore.open(
-            await withPostgresContextTables({
-              pool: container.pool(),
+        Array.from({ length: 6 }, async () => {
+          const store = new ContextStore(
+            new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
               schema,
             }),
-          ),
-        ),
+          );
+          await store.provision();
+          return store;
+        }),
       );
       const stores = results.flatMap((result) =>
         result.status === 'fulfilled' ? [result.value] : [],
@@ -119,50 +108,64 @@ describe('PostgreSQL ContextStore Integration', () => {
       );
     });
 
-    it('keeps the messages of tables that keep message data as jsonb when the declaration is applied', async () => {
+    it('keeps the rows of a schema that keeps message data as jsonb, and the foreign keys to its messages, when the store provisions', async () => {
       await using container = await testPostgres.database();
       const pool = container.pool();
-      const database = new PostgresStoreDatabase(pool);
-      const current = PostgresContextStore.declaration(database.schema);
-      const jsonbDeclaration = new PostgresDeclaration(
-        current.statements.map((statement) =>
-          statement.replace(/data JSONB? NOT NULL/, 'data JSONB NOT NULL'),
+      await pool.query(
+        await readFile(
+          join(
+            import.meta.dirname,
+            '../../src/testing/jsonb-messages-7.109.0.fixture.sql',
+          ),
+          'utf8',
         ),
-        { name: '@deepagents/context/store', ledgerSchema: database.schema },
-      );
-      await jsonbDeclaration.apply(new NodePostgresQueryable(pool), {
-        rows: 'keep',
-      });
-      await pool.query(
-        `INSERT INTO "${database.schema}"."chats" (id, userId) VALUES ($1, $2)`,
-        ['chat-jsonb', 'user-1'],
-      );
-      await pool.query(
-        `INSERT INTO "${database.schema}"."messages" (id, chatId, parentId, name, type, data, createdAt)
-         VALUES ($1, $2, NULL, $3, $4, $5, $6)`,
-        [
-          'msg-jsonb',
-          'chat-jsonb',
-          'user',
-          'message',
-          JSON.stringify({ text: 'kept' }),
-          1,
-        ],
       );
 
-      await current.apply(new NodePostgresQueryable(pool), { rows: 'keep' });
-      const after = await PostgresContextStore.open({ pool });
+      const after = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(pool), {
+          schema: 'zukhruf',
+        }),
+      );
 
       assert.deepStrictEqual((await after.getMessage('msg-jsonb'))?.data, {
         text: 'kept',
       });
       const { rows } = await pool.query<{ data_type: string }>(
         `SELECT data_type FROM information_schema.columns
-          WHERE table_schema = $1 AND table_name = 'messages'
+          WHERE table_schema = 'zukhruf' AND table_name = 'messages'
             AND column_name = 'data'`,
-        [database.schema],
       );
       assert.deepStrictEqual(rows, [{ data_type: 'json' }]);
+      assert.deepStrictEqual(
+        {
+          branchHead: (await after.getActiveBranch('chat-jsonb'))
+            ?.headMessageId,
+          checkpoint: (await after.getCheckpoint('chat-jsonb', 'start'))
+            ?.messageId,
+          found: (await after.searchMessages('chat-jsonb', 'kept')).map(
+            (hit) => hit.message.id,
+          ),
+        },
+        {
+          branchHead: 'msg-jsonb',
+          checkpoint: 'msg-jsonb',
+          found: ['msg-jsonb'],
+        },
+      );
+      const { rows: referring } = await pool.query<{ table: string }>(
+        `SELECT conrelid::regclass::text AS table FROM pg_constraint
+          WHERE contype = 'f' AND confrelid = 'zukhruf.messages'::regclass
+          ORDER BY 1`,
+      );
+      assert.deepStrictEqual(
+        referring.map(({ table }) => table),
+        [
+          'zukhruf.branches',
+          'zukhruf.checkpoints',
+          'zukhruf.messages',
+          'zukhruf.messages_fts',
+        ],
+      );
     });
 
     it('creates a new schema while other stores create it at the same time', async () => {
@@ -170,14 +173,15 @@ describe('PostgreSQL ContextStore Integration', () => {
       const schema = `open_${randomUUID().replaceAll('-', '_')}`;
 
       const results = await Promise.allSettled(
-        Array.from({ length: 3 }, async () =>
-          PostgresContextStore.open(
-            await withPostgresContextTables({
-              pool: container.pool(),
+        Array.from({ length: 3 }, async () => {
+          const store = new ContextStore(
+            new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
               schema,
             }),
-          ),
-        ),
+          );
+          await store.provision();
+          return store;
+        }),
       );
       const stores = results.flatMap((result) =>
         result.status === 'fulfilled' ? [result.value] : [],
@@ -201,17 +205,20 @@ describe('PostgreSQL ContextStore Integration', () => {
     it('serializes concurrent chat updaters from independent stores', async () => {
       await using container = await testPostgres.database();
 
-      const first = await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: container.pool(),
+      const first = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+          schema: 'public',
         }),
       );
-      const second = await PostgresContextStore.open(
-        await withPostgresContextTables({
-          pool: container.pool(),
+      const second = new ContextStore(
+        new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+          schema: 'public',
         }),
       );
       await first.createChat({ id: 'chat-cas', userId: 'user-1' });
+      // Else `second` makes its tables inside the race and reads after the
+      // update of `first` has committed.
+      await second.provision();
       await Promise.all([
         first.updateChat('chat-cas', (chat) => ({
           metadata: { ...chat.metadata, firstKey: 'first' },
@@ -227,6 +234,61 @@ describe('PostgreSQL ContextStore Integration', () => {
     });
   });
 
+  describe('Signal', () => {
+    it('ends a verb that waits for a lock, and the server keeps no statement of it', async (t) => {
+      await using container = await testPostgres.database();
+      const store = new ContextStore(
+        new PostgresDatabase(
+          new NodePostgresQueryable(
+            container.pool({ application_name: 'store-under-test' }),
+          ),
+          { schema: 'public' },
+        ),
+      );
+      await store.createChat({ id: 'chat-1', userId: 'user-1' });
+      const blocker = new pg.Client({
+        connectionString: container.connectionString,
+      });
+      await blocker.connect();
+      // Not the blocker: pg_stat_activity stays the same inside a transaction.
+      const monitor = container.pool();
+      const connections = async (condition: string) => {
+        const { rows } = await monitor.query(
+          `SELECT pid FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND application_name = 'store-under-test'
+              AND ${condition}`,
+        );
+        return rows.length;
+      };
+      const waiting = () => connections(`wait_event_type = 'Lock'`);
+      const busy = () => connections(`state <> 'idle'`);
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query(
+          `SELECT 1 FROM chats WHERE id = 'chat-1' FOR UPDATE`,
+        );
+        const controller = new AbortController();
+        const update = store.updateChat('chat-1', () => ({ title: 'late' }), {
+          signal: controller.signal,
+        });
+        await waitFor(async () => assert.strictEqual(await waiting(), 1), {
+          signal: t.signal,
+        });
+        const reason = new Error('the caller went away');
+        controller.abort(reason);
+
+        await assert.rejects(untilAborted(update, t.signal), reason);
+        await waitFor(async () => assert.strictEqual(await busy(), 0), {
+          signal: t.signal,
+        });
+      } finally {
+        await blocker.end();
+      }
+      assert.strictEqual((await store.getChat('chat-1'))?.title, undefined);
+    });
+  });
+
   // ==========================================================================
   // PostgreSQL-Specific Tests
   // ==========================================================================
@@ -236,9 +298,9 @@ describe('PostgreSQL ContextStore Integration', () => {
       it('should filter by string metadata value', async () => {
         await using container = await testPostgres.database();
 
-        const store = await PostgresContextStore.open(
-          await withPostgresContextTables({
-            pool: container.pool(),
+        const store = new ContextStore(
+          new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+            schema: 'public',
           }),
         );
         await store.createChat({
@@ -265,9 +327,9 @@ describe('PostgreSQL ContextStore Integration', () => {
       it('should filter by boolean metadata value', async () => {
         await using container = await testPostgres.database();
 
-        const store = await PostgresContextStore.open(
-          await withPostgresContextTables({
-            pool: container.pool(),
+        const store = new ContextStore(
+          new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+            schema: 'public',
           }),
         );
         await store.createChat({
@@ -302,9 +364,9 @@ describe('PostgreSQL ContextStore Integration', () => {
       it('should filter by number metadata value', async () => {
         await using container = await testPostgres.database();
 
-        const store = await PostgresContextStore.open(
-          await withPostgresContextTables({
-            pool: container.pool(),
+        const store = new ContextStore(
+          new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+            schema: 'public',
           }),
         );
         await store.createChat({

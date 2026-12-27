@@ -1,27 +1,12 @@
-import type { Rows } from '@zukhruf/schema-drift';
-import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
-import { transaction } from '@zukhruf/sqlite-transaction';
-import type { DatabaseSync } from 'node:sqlite';
-
 // Context store schema for SQLite: a DAG of messages with branches and
 // checkpoints. SQLite stores the text of each CREATE and
 // @zukhruf/schema-drift compares its tokens, so a change after an object name
-// makes the object stale until the host applies the declaration again.
+// makes the object of a live file stale.
 
-// Session-level PRAGMAs, run on each connection the store is given.
-export const SETUP = `
-PRAGMA synchronous = NORMAL;
-PRAGMA cache_size = -64000;
-PRAGMA temp_store = MEMORY;
-PRAGMA mmap_size = 268435456;
-`;
-
-/**
- * The tables and indexes of the store. The host applies it with rows 'keep'
- * before the first store opens.
- */
-export const declaration = new SqliteDeclaration(
-  [
+/** The tables and indexes of the store. Their rows are kept. */
+export const declaration = {
+  name: '@deepagents/context/store',
+  statements: [
     // createdAt/updatedAt: DEFAULT for insert, inline SET for updates
     `CREATE TABLE chats (
   id TEXT PRIMARY KEY,
@@ -85,13 +70,12 @@ export const declaration = new SqliteDeclaration(
     // scans every chat's checkpoints
     `CREATE INDEX idx_checkpoints_messageId ON checkpoints(messageId)`,
   ],
-  { name: '@deepagents/context/store' },
-);
+};
 
 /**
  * The FTS5 table for full-text search over message content. The store fills it
- * when it inserts a message, so it is derived data: a virtual table cannot keep
- * its rows, so the host applies this declaration with rows 'replace'.
+ * when it inserts a message, so it is derived data, and a virtual table cannot
+ * keep its rows: it is provisioned with rows 'replace'.
  * messageId/chatId/name are UNINDEXED (stored but not searchable, used for
  * filtering/joining). Only 'content' is indexed for full-text search.
  *
@@ -99,8 +83,9 @@ export const declaration = new SqliteDeclaration(
  * scans every row of every chat. messages_fts_rowids keeps the rowid of each
  * message's row, so writing a message costs the same in a file of any size.
  */
-const searchTables = new SqliteDeclaration(
-  [
+export const searchDeclaration = {
+  name: '@deepagents/context/store-search',
+  statements: [
     `CREATE TABLE messages_fts_rowids (
   messageId TEXT PRIMARY KEY,
   ftsRowid INTEGER NOT NULL
@@ -113,32 +98,16 @@ const searchTables = new SqliteDeclaration(
   tokenize='porter unicode61'
 )`,
   ],
-  { name: '@deepagents/context/store-search' },
-);
+};
 
 /**
- * The search tables, and the rowid of each search row that a release before
- * messages_fts_rowids wrote. Two writers of one message could each leave a
- * row under the old DELETE-then-INSERT, so the newest row of a message stays
- * and the others go.
+ * The rowid of each search row that a release before messages_fts_rowids
+ * wrote. Two writers of one message could each leave a row under the old
+ * DELETE-then-INSERT, so the newest row of a message stays and the others go.
  */
-export const searchDeclaration = {
-  check(database: DatabaseSync): void {
-    searchTables.check(database);
-  },
-  apply(database: DatabaseSync, options: { readonly rows: Rows }): void {
-    searchTables.apply(database, options);
-    transaction(
-      database,
-      () => {
-        database.exec(`
+export const SEARCH_BACKFILL = `
 DELETE FROM messages_fts
   WHERE rowid NOT IN (SELECT max(rowid) FROM messages_fts GROUP BY messageId);
 INSERT OR IGNORE INTO messages_fts_rowids (messageId, ftsRowid)
   SELECT messageId, rowid FROM messages_fts;
-`);
-      },
-      { mode: 'immediate' },
-    );
-  },
-};
+`;

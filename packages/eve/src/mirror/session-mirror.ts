@@ -18,7 +18,7 @@ import { z } from 'zod';
 
 import {
   type ChatInfo,
-  PostgresContextStore,
+  ContextStore,
   PostgresStoreDatabase,
   isRecord,
 } from '@deepagents/context';
@@ -217,7 +217,7 @@ interface FollowPause {
 export class SessionMirror implements AsyncDisposable {
   readonly #pool: pg.Pool;
   readonly #client: Client;
-  readonly #store: PostgresContextStore;
+  readonly #store: ContextStore<'postgres'>;
   readonly #tombstones: PostgresDeletedConversationStore;
   readonly #database: PostgresStoreDatabase;
   readonly #mutex: Mutex;
@@ -227,7 +227,7 @@ export class SessionMirror implements AsyncDisposable {
   private constructor(parts: {
     readonly pool: pg.Pool;
     readonly client: Client;
-    readonly store: PostgresContextStore;
+    readonly store: ContextStore<'postgres'>;
     readonly tombstones: PostgresDeletedConversationStore;
     readonly database: PostgresStoreDatabase;
     readonly mutex: Mutex;
@@ -244,9 +244,9 @@ export class SessionMirror implements AsyncDisposable {
 
   /**
    * The mirror's tables in `schema`. The host applies it with `rows: 'keep'`,
-   * with `PostgresContextStore.declaration` and
-   * `PostgresDeletedConversationStore.declaration` of the same schema, before
-   * the mirror opens. The leader lock needs no step: its store makes its
+   * with `PostgresDeletedConversationStore.declaration` of the same schema, and
+   * calls `provision()` of a `ContextStore` on that schema, before the mirror
+   * opens. The leader lock needs no step: its store makes its
    * sequence in the schema at its first operation, so the pool's role needs
    * `CREATE` on the schema.
    */
@@ -266,13 +266,17 @@ export class SessionMirror implements AsyncDisposable {
     const database = new PostgresStoreDatabase(pool, options.schema);
     const { schema } = database;
     await database.check(declaration(schema));
-    const store = await PostgresContextStore.open({ pool, schema });
+    const queryable = new NodePostgresQueryable(pool);
+    const store = new ContextStore(
+      new PostgresDatabase(queryable, { schema, migrate: false }),
+    );
+    await store.provision();
     const tombstones = await PostgresDeletedConversationStore.open({
       pool,
       schema,
     });
     const lock = new PostgresStore(
-      new PostgresDatabase(new NodePostgresQueryable(pool), { schema }),
+      new PostgresDatabase(queryable, { schema }),
       { heartbeatInterval: 5_000, clock: globalThis },
     );
     return new SessionMirror({
@@ -1419,7 +1423,7 @@ export class SessionMirror implements AsyncDisposable {
   /** Registers a child under its parent, with the same retention check, and opens its chat as a member of the parent's tree. */
   async #open(
     db: PostgresStoreDatabase,
-    store: PostgresContextStore,
+    store: ContextStore<'postgres'>,
     parent: ConversationId,
     treeId: string,
     opened: {
@@ -1675,7 +1679,7 @@ function agentThread(
  * turn is there to keep, so the mark waits for one.
  */
 async function dropExchange(
-  store: PostgresContextStore,
+  store: ContextStore<'postgres'>,
   conversation: ConversationId,
   sessionId: string,
   turnId: string,
@@ -1747,7 +1751,7 @@ function statusFacts(
 
 /** A subagent's progress, as the old engine's projector reports a child's; `lastTurn` is absent before its first turn. */
 async function childProgress(
-  store: PostgresContextStore,
+  store: ContextStore<'postgres'>,
   conversation: ConversationId,
   status: ConversationStatus,
   lastTurn: SessionTurnStatus | undefined,

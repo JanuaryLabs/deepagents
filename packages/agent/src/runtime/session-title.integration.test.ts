@@ -1,6 +1,7 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -20,9 +21,8 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import {
-  type ContextStore,
+  ContextStore,
   InMemoryContextStore,
-  SqliteContextStore,
   SqliteStreamStore,
 } from '@deepagents/context';
 import { SqliteMailboxStore } from '@deepagents/team';
@@ -637,8 +637,6 @@ test('setSessionTitle stores the trimmed title, and refuses an empty title and a
 
 test('setSessionTitle rejects with the store failure itself when the store fails, not as a missing session', async () => {
   const database = open(':memory:');
-  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   const runtime = new AgentRuntime(
     defineAgent({
       name: 'clerk',
@@ -648,7 +646,7 @@ test('setSessionTitle rejects with the store failure itself when the store fails
     }),
   );
   await using host = await runtime.initialize(
-    stackOver(new SqliteContextStore(database)),
+    stackOver(new ContextStore(new SqliteDatabase(database))),
   );
   await host.work();
   const conversation = { chatId: 'renamed', userId: 'owner' };

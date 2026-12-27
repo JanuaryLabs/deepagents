@@ -5,6 +5,8 @@ import type {
 import { PGlite } from '@electric-sql/pglite';
 import { createClock } from '@sinonjs/fake-timers';
 import { Latch, untilAborted } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
@@ -44,10 +46,8 @@ import {
 } from '@deepagents/agent/conversation-scheduling';
 import {
   type ChatUpdater,
-  type ContextStore,
+  ContextStore,
   InMemoryContextStore,
-  PostgresContextStore,
-  SqliteContextStore,
   SqliteStreamStore,
   type StoredChatData,
   isRecord,
@@ -2646,11 +2646,7 @@ test('a dynamic wake remains usable across a context-store restart', async (t) =
   );
   const databasePath = join(directory.path, 'context.sqlite');
   const firstDatabase = open(databasePath);
-  SqliteContextStore.declaration.apply(firstDatabase, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(firstDatabase, {
-    rows: 'replace',
-  });
-  const firstStore = new SqliteContextStore(firstDatabase);
+  const firstStore = new ContextStore(new SqliteDatabase(firstDatabase));
   await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([
@@ -2697,7 +2693,7 @@ test('a dynamic wake remains usable across a context-store restart', async (t) =
   const restartedStack2 = defineStack(async () => ({
     storage: new ControlledAgentStorage({
       ...h,
-      store: new SqliteContextStore(secondDatabase),
+      store: new ContextStore(new SqliteDatabase(secondDatabase)),
     }),
     clock: globalThis,
     bindings: wakes.bindings('UTC'),
@@ -2717,11 +2713,7 @@ test('a cron wake remains usable across a context-store restart', async (t) => {
   );
   const databasePath = join(directory.path, 'context.sqlite');
   const firstDatabase = open(databasePath);
-  SqliteContextStore.declaration.apply(firstDatabase, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(firstDatabase, {
-    rows: 'replace',
-  });
-  const firstStore = new SqliteContextStore(firstDatabase);
+  const firstStore = new ContextStore(new SqliteDatabase(firstDatabase));
   await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([
@@ -2755,7 +2747,9 @@ test('a cron wake remains usable across a context-store restart', async (t) => {
   firstDatabase.close();
 
   using restartedDatabase = open(databasePath);
-  const restartedStore = new SqliteContextStore(restartedDatabase);
+  const restartedStore = new ContextStore(
+    new SqliteDatabase(restartedDatabase),
+  );
   const restartedSetup = new AgentRuntime(declaration);
   const restartedStack3 = defineStack(async () => ({
     storage: new ControlledAgentStorage({
@@ -2923,16 +2917,16 @@ test('a duplicate delivery that claims after the first one dispatched keeps the 
 test('duplicate wake delivery across runtimes advances PostgreSQL state once', async (t) => {
   await using container = await testPostgres.database();
 
-  await PostgresContextStore.declaration().apply(
-    new NodePostgresQueryable(container.pool()),
-    { rows: 'keep' },
+  const firstStore = new ContextStore(
+    new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+      schema: 'public',
+    }),
   );
-  const firstStore = await PostgresContextStore.open({
-    pool: container.pool(),
-  });
-  const secondStore = await PostgresContextStore.open({
-    pool: container.pool(),
-  });
+  const secondStore = new ContextStore(
+    new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+      schema: 'public',
+    }),
+  );
   await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   using h = disposableHarness(firstStore);
   const commands = new Map<string, { name: string; input: unknown }>([

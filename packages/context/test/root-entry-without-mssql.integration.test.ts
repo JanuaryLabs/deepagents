@@ -35,15 +35,11 @@ describe('@deepagents/context on a host without mssql', () => {
     await importWithoutMssql('@deepagents/context', t.signal);
   });
 
-  it('loads the ./sqlserver entry', async (t) => {
-    await importWithoutMssql('@deepagents/context/sqlserver', t.signal);
-  });
-
-  // The control: without it, the tests above would pass if the preload were
+  // The control: without it, the test above would pass if the preload were
   // not active. That @zukhruf/sql loads mssql only at a data source's first
   // query is @zukhruf/sql's own claim, tested in zukhruf
   // packages/sql/src/mssql/driver-load.test.ts.
-  it('the child cannot resolve mssql, so the entries above loaded without it', async (t) => {
+  it('the child cannot resolve mssql, so the entry above loaded without it', async (t) => {
     await assert.rejects(importWithoutMssql('mssql', t.signal), {
       stderr: /Error: Cannot find package 'mssql' imported from /,
     });

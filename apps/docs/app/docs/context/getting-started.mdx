@@ -133,9 +133,7 @@ Messages marked with `persist: true` are saved when you call `save()`. The `user
 ```typescript
 // Session 1
 const db = open('./conversation.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const context = new ContextEngine({ store });
 
 context.set(user('Hello!'));
@@ -143,9 +141,9 @@ context.set(user('Hello!'));
 context.set(assistantText('Hi there! How can I help?'));
 await context.save(); // Persists both messages
 
-// Session 2 (new process, same database, its tables already applied)
+// Session 2 (new process, same database)
 const db2 = open('./conversation.db');
-const store2 = new SqliteContextStore(db2);
+const store2 = new ContextStore(new SqliteDatabase(db2));
 const context2 = new ContextEngine({ store: store2 });
 
 const { messages } = await context2.resolve();

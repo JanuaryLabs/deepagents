@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -18,7 +19,7 @@ import {
   defineSandbox,
   defineStack,
 } from '@deepagents/agent';
-import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, SqliteStreamStore } from '@deepagents/context';
 import { codex } from '@deepagents/providers/codex';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import { SqliteMailboxStore } from '@deepagents/team';
@@ -32,14 +33,6 @@ import { userTurn } from '../testing/user-turn.fixture.ts';
 function installed(declaration: SqliteDeclaration): DatabaseSync {
   const database = open(':memory:');
   declaration.apply(database, { rows: 'keep' });
-  return database;
-}
-
-/** A database in memory that stores the context store's tables and search index, applied as a host applies them. */
-function installedContext(): DatabaseSync {
-  const database = open(':memory:');
-  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   return database;
 }
 
@@ -242,7 +235,9 @@ test('Zukhruf executes a host tool and persists history across queued turns', as
     );
     return {
       storage: new ControlledAgentStorage({
-        store: new SqliteContextStore(resources.use(installedContext())),
+        store: new ContextStore(
+          new SqliteDatabase(resources.use(open(':memory:'))),
+        ),
         streams: streamsFor(streamStore),
         queue,
         mailboxStore: new SqliteMailboxStore(

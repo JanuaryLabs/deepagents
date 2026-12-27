@@ -8,7 +8,11 @@ import type { AgentSandbox } from '@deepagents/sandbox';
 import type { InferUIMessageChunk } from 'ai';
 import { isRecord } from '@ai-sdk/provider-utils';
 import { LanguageModelUsage } from 'ai';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import { PrepareStepFunction } from 'ai';
+import type { SqliteDatabase } from '@zukhruf/database/sqlite';
+import type { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { Tool } from 'ai';
 import type { UIDataTypes } from 'ai';
 import { UIMessage } from 'ai';
@@ -230,35 +234,6 @@ export abstract class ContextRenderer {
     // (undocumented)
     protected sanitizeFragment(fragment: ContextFragment, seen: WeakSet<object>): ContextFragment | null;
     protected sanitizeFragments(fragments: ContextFragment[]): ContextFragment[];
-}
-
-// @public
-export abstract class ContextStore {
-    abstract addMessage(message: MessageData): Promise<void>;
-    addMessages(messages: MessageData[]): Promise<void>;
-    abstract createBranch(branch: BranchData): Promise<void>;
-    abstract createChat(chat: ChatData): Promise<StoredChatData>;
-    abstract createCheckpoint(checkpoint: CheckpointData): Promise<void>;
-    abstract deleteChat(chatId: string, options?: DeleteChatOptions): Promise<boolean>;
-    abstract deleteCheckpoint(chatId: string, name: string): Promise<void>;
-    abstract getActiveBranch(chatId: string): Promise<BranchData | undefined>;
-    abstract getBranch(chatId: string, name: string): Promise<BranchData | undefined>;
-    abstract getChat(chatId: string): Promise<StoredChatData | undefined>;
-    abstract getCheckpoint(chatId: string, name: string): Promise<CheckpointData | undefined>;
-    abstract getGraph(chatId: string): Promise<GraphData>;
-    abstract getMessage(messageId: string): Promise<MessageData | undefined>;
-    abstract getMessageChain(headId: string): Promise<MessageData[]>;
-    abstract getMessages(chatId: string): Promise<MessageData[]>;
-    abstract hasChildren(messageId: string): Promise<boolean>;
-    abstract listBranches(chatId: string): Promise<BranchInfo[]>;
-    abstract listChats(options?: ListChatsOptions): Promise<ChatInfo[]>;
-    abstract listCheckpoints(chatId: string): Promise<CheckpointInfo[]>;
-    abstract searchMessages(chatId: string, query: string, options?: SearchOptions): Promise<SearchResult[]>;
-    abstract setActiveBranch(chatId: string, branchId: string): Promise<void>;
-    abstract setMessageParent(messageId: string, parentId: string | null): Promise<void>;
-    abstract updateBranchHead(branchId: string, messageId: string | null, expectedHeadMessageId: string | null): Promise<boolean>;
-    abstract updateChat(chatId: string, update: ChatUpdater): Promise<StoredChatData>;
-    abstract upsertChat(chat: ChatData): Promise<StoredChatData>;
 }
 
 // @public

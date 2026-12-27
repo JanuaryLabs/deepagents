@@ -562,12 +562,24 @@ const runningViaConvenienceMethod = await store.listRunningStreamIds();
 store.close();
 ```
 
-Each store declares its tables as a declaration of `@zukhruf/schema-drift`
-(`SqliteStreamStore.declaration`, `SqliteContextStore.declaration` and
-`.searchDeclaration`, `PostgresContextStore.declaration(schema)`, ...). Your
-code applies it when it chooses, at deploy or at start; a store's constructor
-or `open()` only checks the database and throws `SchemaDriftError` when a table
-is missing or stale.
+`ContextStore` takes a database of `@zukhruf/database` that you build
+(`SqliteDatabase`, `PostgresDatabase` or `SqlServerDatabase`), and makes its
+tables before its first statement:
+
+```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
+import { open } from '@zukhruf/sqlite-open';
+
+import { ContextStore } from '@deepagents/context';
+
+const store = new ContextStore(new SqliteDatabase(open('./chat.db')));
+```
+
+A stream store declares its tables as a declaration of `@zukhruf/schema-drift`
+(`SqliteStreamStore.declaration`, `PostgresStreamStore.declaration(schema)`).
+Your code applies it when it chooses, at deploy or at start; the constructor or
+`open()` only checks the database and throws `SchemaDriftError` when a table is
+missing or stale.
 
 For full API details and patterns, see:
 `apps/docs/app/docs/context/stream-persistence.mdx`

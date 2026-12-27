@@ -2,7 +2,7 @@ import { type ToolUIPart, type UIMessage, isToolUIPart } from 'ai';
 import type { SessionStreamEvent } from 'eve/client';
 import { z } from 'zod';
 
-import type { PostgresContextStore } from '@deepagents/context';
+import type { ContextStore } from '@deepagents/context';
 import {
   AgentThread,
   AgentTurnId,
@@ -39,7 +39,7 @@ export function turnRequestId(sessionId: string, turnId: string): string {
  * for a line that was projected before the delivery's uploads were recorded.
  */
 export async function attachUploads(
-  store: PostgresContextStore,
+  store: ContextStore<'postgres'>,
   sessionId: string,
   consumed: { readonly turnId: string; readonly deliveryId: string },
   uploads: unknown,
@@ -77,7 +77,7 @@ export type AdmittedUploads = (deliveryId: string) => Promise<unknown>;
  * tool parts. Writes happen at `flush`.
  */
 export class LineProjection {
-  readonly #store: PostgresContextStore;
+  readonly #store: ContextStore<'postgres'>;
   readonly #conversation: ConversationId;
   readonly #sessionId: string;
   readonly #uploads: AdmittedUploads;
@@ -85,7 +85,7 @@ export class LineProjection {
   readonly #created: string[] = [];
 
   constructor(
-    store: PostgresContextStore,
+    store: ContextStore<'postgres'>,
     conversation: ConversationId,
     sessionId: string,
     uploads: AdmittedUploads,

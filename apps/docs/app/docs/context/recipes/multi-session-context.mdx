@@ -7,16 +7,17 @@ This recipe shows patterns for maintaining conversation context across sessions,
 
 ## Basic Session Persistence
 
-Use `SqliteContextStore` to persist conversations:
+Use `ContextStore` to persist conversations:
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { generateText } from 'ai';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   assistant,
   hint,
   role,
@@ -28,9 +29,7 @@ class ChatSession {
 
   constructor(sessionId: string) {
     const db = open(`./data/sessions/${sessionId}.db`);
-    SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-    const store = new SqliteContextStore(db);
+    const store = new ContextStore(new SqliteDatabase(db));
 
     this.context = new ContextEngine({ store }).set(
       role('You are a helpful assistant with memory of our conversation.'),
@@ -76,6 +75,7 @@ await sameSession.chat('What is my name?');
 Organize storage by user ID:
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { mkdir } from 'fs/promises';
 
@@ -87,14 +87,12 @@ class UserConversation {
     return new UserConversation(userId);
   }
 
-  private store: SqliteContextStore;
+  private store: ContextStore;
   private context: ContextEngine;
 
   private constructor(userId: string) {
     const db = open(`./data/users/${userId}/context.db`);
-    SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-    this.store = new SqliteContextStore(db);
+    this.store = new ContextStore(new SqliteDatabase(db));
     this.context = new ContextEngine({ store: this.store }).set(
       role('You are a helpful assistant.'),
     );
@@ -146,9 +144,7 @@ class ConversationManager {
 
   getConversation(conversationId: string): ContextEngine {
     const db = open(`${this.dataDir}/${conversationId}.db`);
-    SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-    const store = new SqliteContextStore(db);
+    const store = new ContextStore(new SqliteDatabase(db));
 
     return new ContextEngine({ store }).set(
       role('You are a helpful assistant.'),
@@ -250,9 +246,7 @@ class ManagedChatSession {
 
   constructor(sessionId: string) {
     const db = open(`./data/${sessionId}.db`);
-    SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-    const store = new SqliteContextStore(db);
+    const store = new ContextStore(new SqliteDatabase(db));
     this.context = new ContextEngine({ store }).set(
       role('You are a helpful assistant.'),
     );
@@ -291,14 +285,12 @@ Summarize old messages to manage context size:
 ```typescript
 class SummarizingSession {
   private context: ContextEngine;
-  private store: SqliteContextStore;
+  private store: ContextStore;
   private summaryThreshold = 20;
 
   constructor(sessionId: string) {
     const db = open(`./data/${sessionId}.db`);
-    SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-    this.store = new SqliteContextStore(db);
+    this.store = new ContextStore(new SqliteDatabase(db));
     this.context = new ContextEngine({ store: this.store }).set(
       role('You are a helpful assistant with conversation history.'),
     );
@@ -378,13 +370,11 @@ interface ConversationMetadata {
 
 class MetadataSession {
   private context: ContextEngine;
-  private store: SqliteContextStore;
+  private store: ContextStore;
 
   constructor(sessionId: string) {
     const db = open(`./data/${sessionId}.db`);
-    SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-    this.store = new SqliteContextStore(db);
+    this.store = new ContextStore(new SqliteDatabase(db));
     this.context = new ContextEngine({ store: this.store }).set(
       role('You are a helpful assistant.'),
     );

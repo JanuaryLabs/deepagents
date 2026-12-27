@@ -22,14 +22,16 @@ import { LanguageModelUsage } from 'ai';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { Output } from 'ai';
 import type { Pool } from 'pg';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
 import { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { PostgresParameter } from '@zukhruf/sql/postgres';
-import { PostgresRow } from '@zukhruf/sql/postgres';
+import type { PostgresParameter } from '@zukhruf/sql/postgres';
+import type { PostgresRow } from '@zukhruf/sql/postgres';
 import { PrepareStepFunction } from 'ai';
-import { Rows } from '@zukhruf/schema-drift';
 import type { SandboxTools } from '@deepagents/sandbox';
+import type { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import type { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { StopCondition } from 'ai';
 import { streamText } from 'ai';
 import { StreamTextResult } from 'ai';
@@ -509,33 +511,42 @@ export abstract class ContextRenderer {
     protected sanitizeFragments(fragments: ContextFragment[]): ContextFragment[];
 }
 
+// Warning: (ae-forgotten-export) The symbol "Engine" needs to be exported by the entry point index.d.ts
+//
 // @public
-export abstract class ContextStore {
-    abstract addMessage(message: MessageData): Promise<void>;
-    addMessages(messages: MessageData[]): Promise<void>;
-    abstract createBranch(branch: BranchData): Promise<void>;
-    abstract createChat(chat: ChatData): Promise<StoredChatData>;
-    abstract createCheckpoint(checkpoint: CheckpointData): Promise<void>;
-    abstract deleteChat(chatId: string, options?: DeleteChatOptions): Promise<boolean>;
-    abstract deleteCheckpoint(chatId: string, name: string): Promise<void>;
-    abstract getActiveBranch(chatId: string): Promise<BranchData | undefined>;
-    abstract getBranch(chatId: string, name: string): Promise<BranchData | undefined>;
-    abstract getChat(chatId: string): Promise<StoredChatData | undefined>;
-    abstract getCheckpoint(chatId: string, name: string): Promise<CheckpointData | undefined>;
-    abstract getGraph(chatId: string): Promise<GraphData>;
-    abstract getMessage(messageId: string): Promise<MessageData | undefined>;
-    abstract getMessageChain(headId: string): Promise<MessageData[]>;
-    abstract getMessages(chatId: string): Promise<MessageData[]>;
-    abstract hasChildren(messageId: string): Promise<boolean>;
-    abstract listBranches(chatId: string): Promise<BranchInfo[]>;
-    abstract listChats(options?: ListChatsOptions): Promise<ChatInfo[]>;
-    abstract listCheckpoints(chatId: string): Promise<CheckpointInfo[]>;
-    abstract searchMessages(chatId: string, query: string, options?: SearchOptions): Promise<SearchResult[]>;
-    abstract setActiveBranch(chatId: string, branchId: string): Promise<void>;
-    abstract setMessageParent(messageId: string, parentId: string | null): Promise<void>;
-    abstract updateBranchHead(branchId: string, messageId: string | null, expectedHeadMessageId: string | null): Promise<boolean>;
-    abstract updateChat(chatId: string, update: ChatUpdater): Promise<StoredChatData>;
-    abstract upsertChat(chat: ChatData): Promise<StoredChatData>;
+export class ContextStore<E extends Engine = Engine> {
+    // Warning: (ae-forgotten-export) The symbol "Engines" needs to be exported by the entry point index.d.ts
+    constructor(database: Engines[E] & {
+        readonly engine: E;
+    });
+    addMessage(message: MessageData, options?: StoreCall): Promise<void>;
+    addMessages(messages: MessageData[], options?: StoreCall): Promise<void>;
+    bind(this: ContextStore<'postgres'>, transaction: PostgresDatabaseTransaction): ContextStore<'postgres'>;
+    createBranch(branch: BranchData, options?: StoreCall): Promise<void>;
+    createChat(chat: ChatData, options?: StoreCall): Promise<StoredChatData>;
+    createCheckpoint(checkpoint: CheckpointData, options?: StoreCall): Promise<void>;
+    deleteChat(chatId: string, options?: DeleteChatOptions & StoreCall): Promise<boolean>;
+    deleteCheckpoint(chatId: string, name: string, options?: StoreCall): Promise<void>;
+    readonly engine: E;
+    getActiveBranch(chatId: string, options?: StoreCall): Promise<BranchData | undefined>;
+    getBranch(chatId: string, name: string, options?: StoreCall): Promise<BranchData | undefined>;
+    getChat(chatId: string, options?: StoreCall): Promise<StoredChatData | undefined>;
+    getCheckpoint(chatId: string, name: string, options?: StoreCall): Promise<CheckpointData | undefined>;
+    getGraph(chatId: string, options?: StoreCall): Promise<GraphData>;
+    getMessage(messageId: string, options?: StoreCall): Promise<MessageData | undefined>;
+    getMessageChain(headId: string, options?: StoreCall): Promise<MessageData[]>;
+    getMessages(chatId: string, options?: StoreCall): Promise<MessageData[]>;
+    hasChildren(messageId: string, options?: StoreCall): Promise<boolean>;
+    listBranches(chatId: string, options?: StoreCall): Promise<BranchInfo[]>;
+    listChats(options?: ListChatsOptions & StoreCall): Promise<ChatInfo[]>;
+    listCheckpoints(chatId: string, options?: StoreCall): Promise<CheckpointInfo[]>;
+    provision(options?: StoreCall): Promise<void>;
+    searchMessages(chatId: string, query: string, options?: SearchOptions & StoreCall): Promise<SearchResult[]>;
+    setActiveBranch(chatId: string, branchId: string, options?: StoreCall): Promise<void>;
+    setMessageParent(messageId: string, parentId: string | null, options?: StoreCall): Promise<void>;
+    updateBranchHead(branchId: string, messageId: string | null, expectedHeadMessageId: string | null, options?: StoreCall): Promise<boolean>;
+    updateChat(chatId: string, update: ChatUpdater, options?: StoreCall): Promise<StoredChatData>;
+    upsertChat(chat: ChatData, options?: StoreCall): Promise<StoredChatData>;
 }
 
 // @public
@@ -824,7 +835,7 @@ export function identity(input: {
 }): ContextFragment;
 
 // @public
-export class InMemoryContextStore extends SqliteContextStore {
+export class InMemoryContextStore extends ContextStore<'sqlite'> {
     constructor();
 }
 
@@ -1145,61 +1156,6 @@ export type PollingTelemetryEvent = {
     delayMs: number;
 };
 
-// @public
-export class PostgresContextStore extends ContextStore {
-    // (undocumented)
-    addMessage(message: MessageData): Promise<void>;
-    bind(tx: PostgresDatabaseTransaction): PostgresContextStore;
-    // (undocumented)
-    createBranch(branch: BranchData): Promise<void>;
-    // (undocumented)
-    createChat(chat: ChatData): Promise<StoredChatData>;
-    // (undocumented)
-    createCheckpoint(checkpoint: CheckpointData): Promise<void>;
-    static declaration(schema?: string): PostgresDeclaration;
-    // (undocumented)
-    deleteChat(chatId: string, options?: DeleteChatOptions): Promise<boolean>;
-    // (undocumented)
-    deleteCheckpoint(chatId: string, name: string): Promise<void>;
-    // (undocumented)
-    getActiveBranch(chatId: string): Promise<BranchData | undefined>;
-    // (undocumented)
-    getBranch(chatId: string, name: string): Promise<BranchData | undefined>;
-    // (undocumented)
-    getChat(chatId: string): Promise<StoredChatData | undefined>;
-    // (undocumented)
-    getCheckpoint(chatId: string, name: string): Promise<CheckpointData | undefined>;
-    // (undocumented)
-    getGraph(chatId: string): Promise<GraphData>;
-    // (undocumented)
-    getMessage(messageId: string): Promise<MessageData | undefined>;
-    // (undocumented)
-    getMessageChain(headId: string): Promise<MessageData[]>;
-    // (undocumented)
-    getMessages(chatId: string): Promise<MessageData[]>;
-    // (undocumented)
-    hasChildren(messageId: string): Promise<boolean>;
-    // (undocumented)
-    listBranches(chatId: string): Promise<BranchInfo[]>;
-    // (undocumented)
-    listChats(options?: ListChatsOptions): Promise<ChatInfo[]>;
-    // (undocumented)
-    listCheckpoints(chatId: string): Promise<CheckpointInfo[]>;
-    static open(options: PostgresStoreOptions): Promise<PostgresContextStore>;
-    // (undocumented)
-    searchMessages(chatId: string, query: string, options?: SearchOptions): Promise<SearchResult[]>;
-    // (undocumented)
-    setActiveBranch(chatId: string, branchId: string): Promise<void>;
-    // (undocumented)
-    setMessageParent(messageId: string, parentId: string | null): Promise<void>;
-    // (undocumented)
-    updateBranchHead(branchId: string, messageId: string | null, expectedHeadMessageId: string | null): Promise<boolean>;
-    // (undocumented)
-    updateChat(chatId: string, update: ChatUpdater): Promise<StoredChatData>;
-    // (undocumented)
-    upsertChat(chat: ChatData): Promise<StoredChatData>;
-}
-
 // @public (undocumented)
 export class PostgresNotifyChangeSource implements StreamChangeSource {
     // (undocumented)
@@ -1232,12 +1188,6 @@ export class PostgresStoreDatabase {
     readonly schema: string;
     table(name: string): string;
     transaction<T>(fn: (tx: PostgresDatabaseTransaction) => Promise<T>): Promise<T>;
-}
-
-// @public (undocumented)
-export interface PostgresStoreOptions {
-    pool: Pool;
-    schema?: string;
 }
 
 // @public (undocumented)
@@ -1624,68 +1574,6 @@ export function socraticPrompting(): ContextFragment[];
 // @public (undocumented)
 export function soul(): ContextFragment;
 
-// @public
-export class SqliteContextStore extends ContextStore {
-    constructor(db: DatabaseSync);
-    // (undocumented)
-    addMessage(message: MessageData): Promise<void>;
-    // (undocumented)
-    addMessages(messages: MessageData[]): Promise<void>;
-    // (undocumented)
-    createBranch(branch: BranchData): Promise<void>;
-    // (undocumented)
-    createChat(chat: ChatData): Promise<StoredChatData>;
-    // (undocumented)
-    createCheckpoint(checkpoint: CheckpointData): Promise<void>;
-    static readonly declaration: SqliteDeclaration;
-    // (undocumented)
-    deleteChat(chatId: string, options?: DeleteChatOptions): Promise<boolean>;
-    // (undocumented)
-    deleteCheckpoint(chatId: string, name: string): Promise<void>;
-    // (undocumented)
-    getActiveBranch(chatId: string): Promise<BranchData | undefined>;
-    // (undocumented)
-    getBranch(chatId: string, name: string): Promise<BranchData | undefined>;
-    // (undocumented)
-    getChat(chatId: string): Promise<StoredChatData | undefined>;
-    // (undocumented)
-    getCheckpoint(chatId: string, name: string): Promise<CheckpointData | undefined>;
-    // (undocumented)
-    getGraph(chatId: string): Promise<GraphData>;
-    // (undocumented)
-    getMessage(messageId: string): Promise<MessageData | undefined>;
-    // (undocumented)
-    getMessageChain(headId: string): Promise<MessageData[]>;
-    // (undocumented)
-    getMessages(chatId: string): Promise<MessageData[]>;
-    // (undocumented)
-    hasChildren(messageId: string): Promise<boolean>;
-    // (undocumented)
-    listBranches(chatId: string): Promise<BranchInfo[]>;
-    // (undocumented)
-    listChats(options?: ListChatsOptions): Promise<ChatInfo[]>;
-    // (undocumented)
-    listCheckpoints(chatId: string): Promise<CheckpointInfo[]>;
-    static readonly searchDeclaration: {
-        check(database: DatabaseSync): void;
-        apply(database: DatabaseSync, options: {
-            readonly rows: Rows;
-        }): void;
-    };
-    // (undocumented)
-    searchMessages(chatId: string, query: string, options?: SearchOptions): Promise<SearchResult[]>;
-    // (undocumented)
-    setActiveBranch(chatId: string, branchId: string): Promise<void>;
-    // (undocumented)
-    setMessageParent(messageId: string, parentId: string | null): Promise<void>;
-    // (undocumented)
-    updateBranchHead(branchId: string, messageId: string | null, expectedHeadMessageId: string | null): Promise<boolean>;
-    // (undocumented)
-    updateChat(chatId: string, update: ChatUpdater): Promise<StoredChatData>;
-    // (undocumented)
-    upsertChat(chat: ChatData): Promise<StoredChatData>;
-}
-
 // @public (undocumented)
 export class SqliteStreamStore extends StreamStore {
     constructor(db: DatabaseSync);
@@ -1719,6 +1607,12 @@ export class SqliteStreamStore extends StreamStore {
         stream: StreamData;
         created: boolean;
     }>;
+}
+
+// @public
+export interface StoreCall {
+    // (undocumented)
+    readonly signal?: AbortSignal;
 }
 
 // @public

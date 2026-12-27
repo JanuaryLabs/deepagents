@@ -1,4 +1,5 @@
 import { untilAborted } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { open } from '@zukhruf/sqlite-open';
 import { Sqlite } from '@zukhruf/testing/sqlite';
@@ -7,13 +8,12 @@ import assert from 'node:assert';
 import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   XmlRenderer,
   assistantText,
   isRecord,
@@ -24,13 +24,6 @@ import {
 import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
 
 const AT = Date.UTC(2026, 0, 1);
-
-/** Applies the context store's declarations, as a host does before it opens the store. */
-function withContextTables(db: DatabaseSync): DatabaseSync {
-  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-  return db;
-}
 
 const temporaryFiles = new TemporaryFiles();
 
@@ -168,9 +161,7 @@ function makeToolClarificationMessage(id: string) {
 describe('Sqlite ContextEngine Integration', () => {
   it('resolves an empty chat without hanging', async (t) => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-empty',
@@ -200,7 +191,7 @@ describe('Sqlite ContextEngine Integration', () => {
     await writeFile(database.path, '');
 
     using connection = open(database.path);
-    const store = new SqliteContextStore(withContextTables(connection));
+    const store = new ContextStore(new SqliteDatabase(connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-empty-file',
@@ -219,9 +210,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('does not hang with a dangling parent chain', async (t) => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-dangling',
@@ -261,9 +250,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('does not hang when the active branch row is missing', async (t) => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-branch-missing',
@@ -297,9 +284,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('does not hang when branch head points to a missing message', async (t) => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-missing-head',
@@ -336,9 +321,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('rejects self-referential messages (circular reference protection)', async (t) => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-tool-cycle',
@@ -383,7 +366,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
     const openAndResolve = async () => {
       using connection = open(database.path);
-      const store = new SqliteContextStore(withContextTables(connection));
+      const store = new ContextStore(new SqliteDatabase(connection));
       const engine = new ContextEngine({
         store,
         chatId: 'chat-corrupt',
@@ -405,7 +388,7 @@ describe('Sqlite ContextEngine Integration', () => {
     try {
       await withDiskImage('disk-image', 16, async (mountPath) => {
         const dbPath = path.join(mountPath, 'context.sqlite');
-        const store = new SqliteContextStore(withContextTables(open(dbPath)));
+        const store = new ContextStore(new SqliteDatabase(open(dbPath)));
         const engine = new ContextEngine({
           store,
           chatId: 'chat-disk-image',
@@ -457,9 +440,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('resolves a large chain without hanging', async (t) => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-large',
@@ -492,9 +473,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('creates new branch when saving message with existing ID (tool result scenario)', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-tool-result',
@@ -589,9 +568,7 @@ describe('Sqlite ContextEngine Integration', () => {
   it('persists reminder metadata and text parts across save/resolve roundtrip', async () => {
     await using database = await sqlite.database();
     const partMode = true;
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-reminder-roundtrip',
@@ -641,9 +618,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('save({ branch: false }) updates message in place without creating a branch', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-bf-1',
@@ -692,9 +667,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('save({ branch: false }) preserves original parentId (self-reference guard)', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-bf-2',
@@ -727,9 +700,7 @@ describe('Sqlite ContextEngine Integration', () => {
 
   it('save({ branch: false }) works across multiple incremental saves', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const engine = new ContextEngine({
       store,
       chatId: 'chat-bf-3',

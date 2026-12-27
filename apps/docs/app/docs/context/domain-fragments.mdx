@@ -410,11 +410,12 @@ policy({
 A real-world setup combining multiple domain fragment types with `ContextEngine`:
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   XmlRenderer,
   clarification,
   example,
@@ -431,9 +432,7 @@ import {
 } from '@deepagents/context';
 
 const db = open('./analytics.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',

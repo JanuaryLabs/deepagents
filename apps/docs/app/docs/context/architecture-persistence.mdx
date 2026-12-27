@@ -1,82 +1,75 @@
 ---
 title: Persistence
-description: ContextStore interface, database adapters, and schema design
+description: ContextStore, its SQL drivers, and schema design
 ---
 
-The persistence layer stores conversation graphs across SQLite, PostgreSQL, and
-SQL Server. Each adapter implements the `ContextStore` abstract class.
+The persistence layer stores conversation graphs in SQLite, PostgreSQL, and
+SQL Server. `ContextStore` is one class. It takes the database that the host
+built, and a private driver holds the SQL of that database's engine.
 
-## ContextStore abstract class
+## ContextStore
 
 ### Interface overview
 
-`ContextStore` groups its methods into six categories:
+`ContextStore` groups its methods into six categories. Each method also takes
+`{ signal }`, last or in its options, which the overview leaves out:
 
 ```typescript
-abstract class ContextStore {
+class ContextStore<E extends 'sqlite' | 'postgres' | 'sqlserver'> {
+  constructor(database: SqliteDatabase | PostgresDatabase | SqlServerDatabase);
+
+  // Makes the tables now; the first call of any method does it too
+  provision(): Promise<void>;
+  // The store inside one transaction; on a PostgresDatabase alone
+  bind(transaction: PostgresDatabaseTransaction): ContextStore<'postgres'>;
+
   // Chat operations
-  abstract createChat(chat: ChatData): Promise<StoredChatData>;
-  abstract upsertChat(chat: ChatData): Promise<StoredChatData>;
-  abstract getChat(chatId: string): Promise<StoredChatData | undefined>;
-  abstract updateChat(
-    chatId: string,
-    update: ChatUpdater,
-  ): Promise<StoredChatData>;
-  abstract listChats(options?: ListChatsOptions): Promise<ChatInfo[]>;
-  abstract deleteChat(
-    chatId: string,
-    options?: DeleteChatOptions,
-  ): Promise<boolean>;
+  createChat(chat: ChatData): Promise<StoredChatData>;
+  upsertChat(chat: ChatData): Promise<StoredChatData>;
+  getChat(chatId: string): Promise<StoredChatData | undefined>;
+  updateChat(chatId: string, update: ChatUpdater): Promise<StoredChatData>;
+  listChats(options?: ListChatsOptions): Promise<ChatInfo[]>;
+  deleteChat(chatId: string, options?: DeleteChatOptions): Promise<boolean>;
 
   // Message operations
-  abstract addMessage(message: MessageData): Promise<void>;
-  async addMessages(messages: MessageData[]): Promise<void> {
-    for (const message of messages) {
-      await this.addMessage(message);
-    }
-  }
-  abstract getMessage(messageId: string): Promise<MessageData | undefined>;
-  abstract getMessageChain(headId: string): Promise<MessageData[]>;
-  abstract getMessages(chatId: string): Promise<MessageData[]>;
-  abstract hasChildren(messageId: string): Promise<boolean>;
-  abstract setMessageParent(
-    messageId: string,
-    parentId: string | null,
-  ): Promise<void>;
+  addMessage(message: MessageData): Promise<void>;
+  addMessages(messages: MessageData[]): Promise<void>;
+  getMessage(messageId: string): Promise<MessageData | undefined>;
+  getMessageChain(headId: string): Promise<MessageData[]>;
+  getMessages(chatId: string): Promise<MessageData[]>;
+  hasChildren(messageId: string): Promise<boolean>;
+  setMessageParent(messageId: string, parentId: string | null): Promise<void>;
 
   // Branch operations
-  abstract createBranch(branch: BranchData): Promise<void>;
-  abstract getBranch(
-    chatId: string,
-    name: string,
-  ): Promise<BranchData | undefined>;
-  abstract getActiveBranch(chatId: string): Promise<BranchData | undefined>;
-  abstract setActiveBranch(chatId: string, branchId: string): Promise<void>;
-  abstract updateBranchHead(
+  createBranch(branch: BranchData): Promise<void>;
+  getBranch(chatId: string, name: string): Promise<BranchData | undefined>;
+  getActiveBranch(chatId: string): Promise<BranchData | undefined>;
+  setActiveBranch(chatId: string, branchId: string): Promise<void>;
+  updateBranchHead(
     branchId: string,
     messageId: string | null,
     expectedHeadMessageId: string | null,
   ): Promise<boolean>;
-  abstract listBranches(chatId: string): Promise<BranchInfo[]>;
+  listBranches(chatId: string): Promise<BranchInfo[]>;
 
   // Checkpoint operations
-  abstract createCheckpoint(checkpoint: CheckpointData): Promise<void>;
-  abstract getCheckpoint(
+  createCheckpoint(checkpoint: CheckpointData): Promise<void>;
+  getCheckpoint(
     chatId: string,
     name: string,
   ): Promise<CheckpointData | undefined>;
-  abstract listCheckpoints(chatId: string): Promise<CheckpointInfo[]>;
-  abstract deleteCheckpoint(chatId: string, name: string): Promise<void>;
+  listCheckpoints(chatId: string): Promise<CheckpointInfo[]>;
+  deleteCheckpoint(chatId: string, name: string): Promise<void>;
 
   // Search operations
-  abstract searchMessages(
+  searchMessages(
     chatId: string,
     query: string,
     options?: SearchOptions,
   ): Promise<SearchResult[]>;
 
   // Visualization operations
-  abstract getGraph(chatId: string): Promise<GraphData>;
+  getGraph(chatId: string): Promise<GraphData>;
 }
 ```
 
@@ -89,10 +82,10 @@ advancing it. It returns `true` on success and `false` if another writer changed
 the head. Re-read and reconcile after a conflict. The save pipeline uses
 `setMessageParent` to graft a competing turn onto the current head before retrying.
 
-The default `addMessages` calls `addMessage` sequentially. The SQLite adapter
-overrides it to persist each batch in a transaction.
+`addMessages` stores its whole batch in one transaction, or nothing of it.
+`addMessage` is a batch of one.
 
-**Source:** `packages/context/src/lib/store/store.ts` and
+**Source:** `packages/context/src/lib/store/context-store.ts` and
 `packages/context/src/lib/save/save-pipeline.ts`.
 
 ### Method categories
@@ -106,48 +99,27 @@ overrides it to persist each batch in a transaction.
 | Search        | 1       | Full-text search across messages                        |
 | Visualization | 1       | Export complete graph for debugging                     |
 
-## SQLite adapter
+### Provisioning
 
-The `SqliteContextStore` uses the built-in `node:sqlite` module in Node.js 24.9.0
-or later for local persistence.
+Before its first statement the store calls `provision` of its database with its
+declaration: the `CREATE` statements of its tables, under the name
+`@deepagents/context/store`. The database applies it with `@zukhruf/schema-drift`,
+which keeps the rows of each table, or only checks it when the host built it
+with `migrate: false`; a missing or stale object then rejects with
+`SchemaDriftError`. One provision serves every store of a database.
 
-### Initialization
+A bound store never provisions, because a provision inside a transaction would
+wait for a second connection. Whoever opens the transaction calls
+`await store.provision()` before it.
 
-The schema module exports two declarations, which the class exposes as statics.
-`declaration` is a `SqliteDeclaration` of `@zukhruf/schema-drift`.
-`searchDeclaration` is a `{ check, apply }` object that wraps a
-`SqliteDeclaration` of the search tables; its `apply` also gives each search row
-an older release wrote its `messages_fts_rowids` entry. The host applies both to
-the database it opened; the constructor only checks them, then runs the
-connection PRAGMAs.
+**Source:** `provision` of each driver in `packages/context/src/lib/store/drivers/`.
 
-```typescript
-import type { DatabaseSync, SQLTagStore } from 'node:sqlite';
+## SQLite driver
 
-import { SETUP, declaration, searchDeclaration } from './ddl.sqlite.ts';
-
-class SqliteContextStore extends ContextStore {
-  static readonly declaration = declaration;
-  static readonly searchDeclaration = searchDeclaration;
-
-  #db: DatabaseSync;
-  #sql: SQLTagStore;
-
-  constructor(db: DatabaseSync) {
-    super();
-    declaration.check(db);
-    searchDeclaration.check(db);
-    this.#db = db;
-    this.#db.exec(SETUP);
-    this.#sql = this.#db.createTagStore();
-  }
-}
-```
-
-`check` throws `SchemaDriftError` when a declared object is missing or stale,
-and runs no DDL.
-
-**Source:** `SqliteContextStore` in `packages/context/src/lib/store/sqlite.store.ts`.
+The driver runs on the `connection` of a `SqliteDatabase` through the built-in
+`node:sqlite` module in Node.js 24.9.0 or later. No method of it awaits, so the
+SQL of a call has run when the call returns, and a host can write inside a
+transaction of its connection.
 
 ### Statement caching
 
@@ -163,18 +135,17 @@ this.#sql.run`INSERT INTO messages_fts_rowids (messageId, ftsRowid)
 ```
 
 FTS5 finds a row fast only by its rowid; a `WHERE` on an `UNINDEXED` column
-scans every row of every chat. So `#insertMessage` looks up the message's FTS
+scans every row of every chat. So `#index` looks up the message's FTS
 rowid in `messages_fts_rowids`: when it finds one, it updates that `messages_fts`
 row by rowid; otherwise it inserts the row and records its rowid, as above.
 `deleteChat` deletes each message's search row by the rowid it removes from
-`messages_fts_rowids`. `addMessage` and `addMessages` run `#insertMessage` in a
-transaction.
+`messages_fts_rowids`.
 
 Repeated tagged queries reuse prepared statements. Dynamic SQL, including
 `searchMessages` queries with optional role filters, still uses `prepare()`
 directly.
 
-**Source:** `#insertMessage` and `searchMessages` in `packages/context/src/lib/store/sqlite.store.ts`.
+**Source:** `#index` and `searchMessages` in `packages/context/src/lib/store/drivers/sqlite-context-driver.ts`.
 
 ### Recursive CTE for message chain
 
@@ -192,13 +163,14 @@ SELECT * FROM chain
 ORDER BY depth DESC
 ```
 
-**Source:** `getMessageChain` in `packages/context/src/lib/store/sqlite.store.ts`.
+**Source:** `getMessageChain` in `packages/context/src/lib/store/drivers/sqlite-context-driver.ts`.
 
 ### Transaction handling
 
-Multi-step SQLite writes use `transaction` from `@zukhruf/sqlite-transaction` to commit on
-success and roll back on failure. For example, a message batch uses a deferred
-transaction:
+Every write of several statements uses `transaction` from
+`@zukhruf/sqlite-transaction` with `mode: 'immediate'`, which takes the write
+lock before the first read, so another process cannot write in between. Inside a
+transaction that the host has open it is a savepoint:
 
 ```typescript
 import { transaction } from '@zukhruf/sqlite-transaction';
@@ -207,77 +179,33 @@ transaction(
   this.#db,
   () => {
     for (const message of messages) {
-      this.#insertMessage(message);
+      this.#insert(message);
+      this.#index(message);
     }
   },
-  { mode: 'deferred' },
+  { mode: 'immediate' },
 );
 ```
 
-Read-modify-write operations such as `updateChat` use `mode: 'immediate'` to
-acquire the write lock before reading the current value.
+**Source:** `addMessages` and `#write` in `packages/context/src/lib/store/drivers/sqlite-context-driver.ts`.
 
-**Source:** `addMessages` and `updateChat` in `packages/context/src/lib/store/sqlite.store.ts`.
+## PostgreSQL driver
 
-## PostgreSQL adapter
-
-The `PostgresContextStore` uses the `pg` package for PostgreSQL persistence.
-
-### A borrowed pool
-
-The host creates the `pg.Pool` and passes it as `options.pool`; the store
-borrows it and never ends it. Open the store with
-`await PostgresContextStore.open(options)`; it checks the schema before
-returning and runs no DDL.
+The driver runs on the `queryable` of a `PostgresDatabase`, such as a
+`NodePostgresQueryable` of `@zukhruf/sql/pg` over the host's `pg.Pool`. The host
+ends the pool once every store that uses it is done.
 
 ```typescript
-import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-
-class PostgresContextStore extends ContextStore {
-  readonly #database: PostgresStoreDatabase;
-
-  private constructor(database: PostgresStoreDatabase) {
-    super();
-    this.#database = database;
-  }
-
-  static declaration(schema = 'public'): PostgresDeclaration {
-    return declaration(schema);
-  }
-
-  static async open(
-    options: PostgresStoreOptions,
-  ): Promise<PostgresContextStore> {
-    const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.check(declaration(database.schema));
-    return new PostgresContextStore(database);
-  }
-}
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
+const store = new ContextStore(database);
 ```
 
-The `schema` option scopes the store's tables and indexes to a PostgreSQL schema.
-It defaults to `'public'`.
-
-`PostgresContextStore.declaration(schema)` holds the schema, its tables and
-indexes, and the ledger of `@zukhruf/schema-drift` in the same schema. The host
-applies it, at deploy or at start, through a `NodePostgresQueryable` of
-`@zukhruf/sql/pg` on its pool:
-
-```typescript
-await PostgresContextStore.declaration(schema).apply(
-  new NodePostgresQueryable(pool),
-  { rows: 'keep' },
-);
-```
-
-`apply` runs in one transaction. `open` only reads the catalog, so it takes no
-lock, and it rejects with `SchemaDriftError` when an object is missing or stale.
 `messages_fts.content_vector` is a generated column, so a write of `content`
 keeps the search vector current without a trigger.
 
-The store has no `close()`: it owns no connection, so the host ends the pool once every store that borrows it is done.
-
-**Source:** `open` in `packages/context/src/lib/store/postgres.store.ts` and `declaration` in `packages/context/src/lib/store/ddl.postgres.ts`.
+**Source:** `packages/context/src/lib/store/drivers/postgres-context-driver.ts` and `packages/context/src/lib/store/ddl.postgres.ts`.
 
 ### JSONB for metadata
 
@@ -324,29 +252,12 @@ LIMIT $3
 
 ### Async transaction handling
 
-Multi-step PostgreSQL writes use `transaction` of `PostgresStoreDatabase`, which
-commits when the work resolves and rolls back when it rejects. For example,
-`setActiveBranch` runs two updates:
+A write of several statements is a transaction of the database, which commits
+when the work resolves and rolls back when it rejects. To run store calls in one
+transaction, provision the store, then bind it:
 
 ```typescript
-await this.#database.transaction(async (tx) => {
-  await tx.queryable.query(
-    `UPDATE ${this.#database.table('branches')} SET isActive = FALSE WHERE chatId = $1`,
-    [chatId],
-  );
-
-  await tx.queryable.query(
-    `UPDATE ${this.#database.table('branches')} SET isActive = TRUE WHERE id = $1`,
-    [branchId],
-  );
-});
-```
-
-To run store calls in one transaction, bind the store to it:
-
-```typescript
-const database = new PostgresStoreDatabase(pool, schema);
-
+await store.provision();
 await database.transaction(async (transaction) => {
   const bound = store.bind(transaction);
   await bound.createChat({ id: 'chat-1', userId: 'user-1' });
@@ -364,27 +275,16 @@ foreign key to `chats` refuses an `addMessage`, `createBranch` or
 `createCheckpoint`, the call rejects with `ChatNotFoundError`, whose `cause` is
 that `PostgresError`.
 
-**Source:** `transaction` in `packages/context/src/lib/store/postgres-store-database.ts` and `setActiveBranch` and `bind` in `packages/context/src/lib/store/postgres.store.ts`.
+**Source:** `bind` in `packages/context/src/lib/store/context-store.ts` and `inTransaction` in `packages/context/src/lib/store/postgres-guard.ts`.
 
-## SQL Server adapter
+## SQL Server driver
 
-The `SqlServerContextStore` of `@deepagents/context/sqlserver` runs its SQL on
-the host's `SqlServerQueryable` (a `MssqlDataSource` of
-`@zukhruf/sql/mssql`). Its search queries use full-text search when
-installed and `LIKE` otherwise.
+The driver runs on the `queryable` of a `SqlServerDatabase`, such as a
+`MssqlDataSource` of `@zukhruf/sql/mssql`. It searches with `CONTAINSTABLE`. The
+full-text catalog and index are part of its declaration, so a server without
+Full-Text Search refuses the provision with error 7609.
 
-### Graceful FTS degradation
-
-Each `searchMessages` call checks whether full-text search is installed:
-
-```sql
-SELECT CAST(SERVERPROPERTY('IsFullTextInstalled') AS INT) as ftsInstalled
-```
-
-If the result is `1`, the store searches with `CONTAINSTABLE`; otherwise it uses
-`LIKE`. Errors from the check or search propagate to the caller.
-
-**Source:** `searchMessages` in `packages/context/src/lib/store/sqlserver/sqlserver.store.ts`.
+**Source:** `packages/context/src/lib/store/drivers/sqlserver-context-driver.ts` and `packages/context/src/lib/store/ddl.sqlserver.ts`.
 
 ## Schema design
 
@@ -438,36 +338,25 @@ DELETE FROM chats WHERE id = ?
 ### Complete SQLite schema
 
 The schema module defines one `CREATE` statement per object in two
-declarations, and the host applies them. The main tables
-(`SqliteContextStore.declaration`) are applied with `rows: 'keep'` to preserve
-their rows during schema updates. The search tables
-(`SqliteContextStore.searchDeclaration`) are the `messages_fts` virtual table
-and `messages_fts_rowids`, which maps each message to the rowid of its
-`messages_fts` row. A virtual table cannot keep its rows, so they are applied
-with `rows: 'replace'`: a table whose schema changes is recreated empty.
-Stored messages remain available through history APIs, but the store does not
-automatically repopulate the search tables from them. After the tables, the
-search declaration's `apply` runs one immediate transaction: it keeps only the
-newest `messages_fts` row of each message and gives every `messages_fts` row
-without a `messages_fts_rowids` entry its entry. On each construction, the
-store checks both declarations and runs the connection PRAGMAs.
+declarations. The rows of the main tables are kept when a release changes their
+shape. The search tables are the `messages_fts` virtual table and
+`messages_fts_rowids`, which maps each message to the rowid of its
+`messages_fts` row. A virtual table cannot keep its rows, so a search table
+whose shape changes is made again empty: stored messages stay available through
+history APIs, but the store does not fill the search tables again from them.
+When a file has no `messages_fts_rowids` yet, the provision makes it, keeps the
+newest `messages_fts` row of each message and gives each row its entry, in one
+transaction.
 
 `node:sqlite` enables foreign keys by default, so the store does not set a
 foreign-key PRAGMA.
 
 The store takes a connection the host opened. `open` from
 `@zukhruf/sqlite-open` enables write-ahead logging (WAL) and a five-second busy
-timeout; in-memory databases use the same timeout without WAL. The store
-preserves the connection's journal mode and busy timeout; configure those when
-opening the connection.
+timeout; in-memory databases use the same timeout without WAL. The store sets no
+`PRAGMA`; configure the connection when you open it.
 
 ```sql
--- Performance PRAGMAs
-PRAGMA synchronous = NORMAL;
-PRAGMA cache_size = -64000;
-PRAGMA temp_store = MEMORY;
-PRAGMA mmap_size = 268435456;
-
 -- Chats table
 CREATE TABLE chats (
   id TEXT PRIMARY KEY,
@@ -547,7 +436,7 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 );
 ```
 
-**Source:** `packages/context/src/lib/store/ddl.sqlite.ts` and `packages/context/src/lib/store/sqlite.store.ts`.
+**Source:** `packages/context/src/lib/store/ddl.sqlite.ts` and `packages/context/src/lib/store/drivers/sqlite-context-driver.ts`.
 
 ### Index strategy
 
@@ -560,19 +449,16 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(
 | `idx_checkpoints_chatId`       | Fast checkpoint listing                   |
 | `idx_checkpoints_messageId`    | Foreign-key checks when deleting messages |
 
-## Adapter comparison
+## Engine comparison
 
-| Feature        | SQLite                                                   | PostgreSQL                                 | SQL Server                                 |
-| -------------- | -------------------------------------------------------- | ------------------------------------------ | ------------------------------------------ |
-| Use case       | Local/embedded                                           | Production                                 | Enterprise                                 |
-| FTS            | FTS5 (built-in)                                          | tsvector + GIN                             | Optional catalog                           |
-| JSON           | TEXT                                                     | JSON (messages), JSONB (chat metadata)     | NVARCHAR                                   |
-| Timestamps     | INTEGER                                                  | BIGINT                                     | BIGINT                                     |
-| Connection     | Single file                                              | Pool                                       | Pool                                       |
-| Schema support | N/A                                                      | `schema` option (default `public`)         | `schema` option (default `dbo`)            |
-| Schema         | `declaration` + `searchDeclaration`, applied by the host | `declaration(schema)`, applied by the host | `declaration(schema)`, applied by the host |
-| Opening        | Constructor (checks)                                     | `await open()` (checks)                    | `await open()` (checks)                    |
-| Dependency     | `node:sqlite`                                            | `pg`                                       | `@zukhruf/sql/sqlserver`                   |
+| Feature        | SQLite                           | PostgreSQL                                    | SQL Server                                      |
+| -------------- | -------------------------------- | --------------------------------------------- | ----------------------------------------------- |
+| Use case       | Local/embedded                   | Production                                    | Enterprise                                      |
+| FTS            | FTS5 (built-in)                  | tsvector + GIN                                | Full-Text Search                                |
+| JSON           | TEXT                             | JSON (messages), JSONB (chat metadata)        | NVARCHAR                                        |
+| Timestamps     | INTEGER                          | BIGINT                                        | BIGINT                                          |
+| Database       | `new SqliteDatabase(open(path))` | `new PostgresDatabase(queryable, { schema })` | `new SqlServerDatabase(dataSource, { schema })` |
+| Host's package | `@zukhruf/sqlite-open`           | `@zukhruf/sql/pg` and `pg`                    | `@zukhruf/sql/mssql` and `mssql`                |
 
 ## Next steps
 

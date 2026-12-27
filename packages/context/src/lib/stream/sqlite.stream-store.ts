@@ -42,7 +42,7 @@ const chunkRow = z.object({
  * The arguments of one tag-store call, for a write whose result nobody reads.
  * The tag store caches the statement and prepares it again when the host
  * reopens the database, which a StatementSync kept here would not survive.
- * The same function is in ../store/sqlite.store.ts.
+ * The same function is in ../store/drivers/sqlite-context-driver.ts.
  */
 function statement(
   strings: TemplateStringsArray,

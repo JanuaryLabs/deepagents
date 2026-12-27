@@ -1,19 +1,22 @@
-import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-
-import { assertSqlIdentifier } from '../sql-identifier.ts';
+import { quoteIdentifier } from '@zukhruf/sql/postgres';
 
 /**
- * The schema, tables and indexes of the Postgres context store, with the
- * ledger of @zukhruf/schema-drift in the same schema. The host applies it with
- * rows 'keep' before the first store opens. `messages_fts.content_vector` is a
- * generated column, so a write of `content` keeps the search vector current.
+ * The schema, tables and indexes of the context store. The text is frozen: the
+ * ledger of @zukhruf/schema-drift holds a checksum of each statement, so
+ * another quote or space makes a live table stale, and its rows are copied.
+ * `messages_fts.content_vector` is a generated column, so a write of `content`
+ * keeps the search vector current.
  */
-export function declaration(schema: string): PostgresDeclaration {
-  assertSqlIdentifier(schema, 'schema');
-  return new PostgresDeclaration(
-    [
-      `CREATE SCHEMA "${schema}"`,
-      `CREATE TABLE "${schema}"."chats" (
+export function declaration(schema: string): {
+  readonly name: string;
+  readonly statements: readonly string[];
+} {
+  const at = quoteIdentifier(schema);
+  return {
+    name: '@deepagents/context/store',
+    statements: [
+      `CREATE SCHEMA ${at}`,
+      `CREATE TABLE ${at}."chats" (
   id TEXT PRIMARY KEY,
   userId TEXT NOT NULL,
   title TEXT,
@@ -21,10 +24,10 @@ export function declaration(schema: string): PostgresDeclaration {
   createdAt BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
   updatedAt BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT
 )`,
-      `CREATE INDEX "idx_chats_updatedAt" ON "${schema}"."chats"(updatedAt)`,
-      `CREATE INDEX "idx_chats_userId" ON "${schema}"."chats"(userId)`,
-      `CREATE INDEX "idx_chats_metadata" ON "${schema}"."chats" USING GIN (metadata)`,
-      `CREATE TABLE "${schema}"."messages" (
+      `CREATE INDEX "idx_chats_updatedAt" ON ${at}."chats"(updatedAt)`,
+      `CREATE INDEX "idx_chats_userId" ON ${at}."chats"(userId)`,
+      `CREATE INDEX "idx_chats_metadata" ON ${at}."chats" USING GIN (metadata)`,
+      `CREATE TABLE ${at}."messages" (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   parentId TEXT,
@@ -32,46 +35,45 @@ export function declaration(schema: string): PostgresDeclaration {
   type TEXT,
   data JSON NOT NULL,
   createdAt BIGINT NOT NULL,
-  FOREIGN KEY (chatId) REFERENCES "${schema}"."chats"(id) ON DELETE CASCADE,
-  FOREIGN KEY (parentId) REFERENCES "${schema}"."messages"(id)
+  FOREIGN KEY (chatId) REFERENCES ${at}."chats"(id) ON DELETE CASCADE,
+  FOREIGN KEY (parentId) REFERENCES ${at}."messages"(id)
 )`,
-      `CREATE INDEX "idx_messages_chatId" ON "${schema}"."messages"(chatId)`,
-      `CREATE INDEX "idx_messages_parentId" ON "${schema}"."messages"(parentId)`,
-      `CREATE TABLE "${schema}"."branches" (
+      `CREATE INDEX "idx_messages_chatId" ON ${at}."messages"(chatId)`,
+      `CREATE INDEX "idx_messages_parentId" ON ${at}."messages"(parentId)`,
+      `CREATE TABLE ${at}."branches" (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   name TEXT NOT NULL,
   headMessageId TEXT,
   isActive BOOLEAN NOT NULL DEFAULT FALSE,
   createdAt BIGINT NOT NULL,
-  FOREIGN KEY (chatId) REFERENCES "${schema}"."chats"(id) ON DELETE CASCADE,
-  FOREIGN KEY (headMessageId) REFERENCES "${schema}"."messages"(id),
+  FOREIGN KEY (chatId) REFERENCES ${at}."chats"(id) ON DELETE CASCADE,
+  FOREIGN KEY (headMessageId) REFERENCES ${at}."messages"(id),
   UNIQUE(chatId, name)
 )`,
-      `CREATE INDEX "idx_branches_chatId" ON "${schema}"."branches"(chatId)`,
-      `CREATE INDEX "idx_branches_headMessageId" ON "${schema}"."branches"(headMessageId)`,
-      `CREATE TABLE "${schema}"."checkpoints" (
+      `CREATE INDEX "idx_branches_chatId" ON ${at}."branches"(chatId)`,
+      `CREATE INDEX "idx_branches_headMessageId" ON ${at}."branches"(headMessageId)`,
+      `CREATE TABLE ${at}."checkpoints" (
   id TEXT PRIMARY KEY,
   chatId TEXT NOT NULL,
   name TEXT NOT NULL,
   messageId TEXT NOT NULL,
   createdAt BIGINT NOT NULL,
-  FOREIGN KEY (chatId) REFERENCES "${schema}"."chats"(id) ON DELETE CASCADE,
-  FOREIGN KEY (messageId) REFERENCES "${schema}"."messages"(id),
+  FOREIGN KEY (chatId) REFERENCES ${at}."chats"(id) ON DELETE CASCADE,
+  FOREIGN KEY (messageId) REFERENCES ${at}."messages"(id),
   UNIQUE(chatId, name)
 )`,
-      `CREATE INDEX "idx_checkpoints_chatId" ON "${schema}"."checkpoints"(chatId)`,
-      `CREATE INDEX "idx_checkpoints_messageId" ON "${schema}"."checkpoints"(messageId)`,
-      `CREATE TABLE "${schema}"."messages_fts" (
-  messageId TEXT PRIMARY KEY REFERENCES "${schema}"."messages"(id) ON DELETE CASCADE,
+      `CREATE INDEX "idx_checkpoints_chatId" ON ${at}."checkpoints"(chatId)`,
+      `CREATE INDEX "idx_checkpoints_messageId" ON ${at}."checkpoints"(messageId)`,
+      `CREATE TABLE ${at}."messages_fts" (
+  messageId TEXT PRIMARY KEY REFERENCES ${at}."messages"(id) ON DELETE CASCADE,
   chatId TEXT NOT NULL,
   name TEXT NOT NULL,
   content TEXT NOT NULL,
   content_vector TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
 )`,
-      `CREATE INDEX "idx_messages_fts_vector" ON "${schema}"."messages_fts" USING GIN(content_vector)`,
-      `CREATE INDEX "idx_messages_fts_chatId" ON "${schema}"."messages_fts"(chatId)`,
+      `CREATE INDEX "idx_messages_fts_vector" ON ${at}."messages_fts" USING GIN(content_vector)`,
+      `CREATE INDEX "idx_messages_fts_chatId" ON ${at}."messages_fts"(chatId)`,
     ],
-    { name: '@deepagents/context/store', ledgerSchema: schema },
-  );
+  };
 }

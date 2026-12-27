@@ -1,5 +1,6 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -25,7 +26,7 @@ import {
   defineTool,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, SqliteStreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import type {
   ChildProgress,
@@ -142,11 +143,9 @@ test('child activity flows from worker operations through owner events and durab
   );
   const contextPath = join(directory.path, 'context.sqlite');
   using contextDb = open(contextPath);
-  SqliteContextStore.declaration.apply(contextDb, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(contextDb, { rows: 'replace' });
   using observerDb = open(contextPath);
-  const store = new SqliteContextStore(contextDb);
-  const observerStore = new SqliteContextStore(observerDb);
+  const store = new ContextStore(new SqliteDatabase(contextDb));
+  const observerStore = new ContextStore(new SqliteDatabase(observerDb));
   const streamStoreDatabase = installed(SqliteStreamStore.declaration);
   const streamStore = new SqliteStreamStore(streamStoreDatabase);
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
@@ -496,7 +495,7 @@ test('child activity flows from worker operations through owner events and durab
       ),
     );
     using freshDb = open(contextPath);
-    const freshStore = new SqliteContextStore(freshDb);
+    const freshStore = new ContextStore(new SqliteDatabase(freshDb));
     const freshRuntimeSetup = new AgentRuntime(root);
     const freshRuntimeStack = defineStack(async () => ({
       storage: new ControlledAgentStorage({

@@ -1,3 +1,5 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { TestClock } from '@zukhruf/testing/clock';
 import { type UIMessage, isTextUIPart } from 'ai';
@@ -7,7 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { getTestContext, test } from 'node:test';
 import pg from 'pg';
 
-import { PostgresContextStore, isRecord } from '@deepagents/context';
+import { ContextStore, isRecord } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
 import {
   type Outgoing,
@@ -311,8 +313,8 @@ test('the mirror feeds the status sequence the old engine gives for the same scr
     ],
   );
   assert.deepEqual(read.status, idle);
-  const chat = await (
-    await PostgresContextStore.open({ pool })
+  const chat = await new ContextStore(
+    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
   ).getChat(conversation.chatId);
   assert.equal(
     AgentThread.fromMetadata(conversation, chat?.metadata)?.preview,
@@ -766,7 +768,9 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
     { type: 'deleted', conversation: child },
     { type: 'deleted', conversation: root },
   ]);
-  const store = await PostgresContextStore.open({ pool });
+  const store = new ContextStore(
+    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
+  );
   const tombstones = await PostgresDeletedConversationStore.open({ pool });
   assert.equal(await store.getChat(root.chatId), undefined);
   assert.equal(await tombstones.has(root.chatId), true);
@@ -858,7 +862,9 @@ test('the mirror renames and archives a root registered before its first send, a
   await using mirror = await openMirror(pool, client);
   await using feed = recordedFeed(mirror);
   const { events } = feed;
-  const store = await PostgresContextStore.open({ pool });
+  const store = new ContextStore(
+    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
+  );
   const root = { chatId: 'early-chat', userId: 'heidi' };
   const { session } = await client.sessions.create();
   const registration = { sessionId: session.id, conversation: root, agentName };

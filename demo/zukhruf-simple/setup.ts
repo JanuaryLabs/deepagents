@@ -1,7 +1,8 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pg from 'pg';
 
-import { PostgresContextStore } from '@deepagents/context';
+import { ContextStore } from '@deepagents/context';
 import { SessionMirror } from '@deepagents/eve/mirror';
 import { regenerateMarksDeclaration } from '@deepagents/eve/regenerate';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
@@ -19,9 +20,11 @@ const pool = new pg.Pool({
 });
 try {
   const queryable = new NodePostgresQueryable(pool);
+  await new ContextStore(
+    new PostgresDatabase(queryable, { schema: 'public' }),
+  ).provision();
   for (const declaration of [
     SessionMirror.declaration(),
-    PostgresContextStore.declaration(),
     PostgresDeletedConversationStore.declaration(),
     regenerateMarksDeclaration(),
   ]) {

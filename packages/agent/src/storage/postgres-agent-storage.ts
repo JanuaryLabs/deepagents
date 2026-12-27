@@ -1,3 +1,4 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { PostgresParameter } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
@@ -5,7 +6,7 @@ import type { Db, PgBoss } from 'pg-boss';
 import { z } from 'zod';
 
 import {
-  PostgresContextStore,
+  ContextStore,
   PostgresNotifyChangeSource,
   PostgresStoreDatabase,
   PostgresStreamStore,
@@ -99,7 +100,7 @@ export class PostgresAgentStorage
   extends AgentStorage
   implements AsyncDisposable
 {
-  readonly store: PostgresContextStore;
+  readonly store: ContextStore<'postgres'>;
   readonly streams: StreamManager;
   readonly queue: PgBossTurnQueue;
   readonly mailboxStore: PostgresMailboxStore;
@@ -115,7 +116,7 @@ export class PostgresAgentStorage
   private constructor(parts: {
     database: PostgresStoreDatabase;
     boss: PgBoss;
-    store: PostgresContextStore;
+    store: ContextStore<'postgres'>;
     streamStore: PostgresStreamStore;
     streams: StreamManager;
     queue: PgBossTurnQueue;
@@ -153,8 +154,10 @@ export class PostgresAgentStorage
   ): Promise<void> {
     const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
     const queryable = new NodePostgresQueryable(options.pool);
+    await new ContextStore(
+      new PostgresDatabase(queryable, { schema }),
+    ).provision();
     for (const declaration of [
-      PostgresContextStore.declaration(schema),
       PostgresNotifyChangeSource.declaration(schema),
       PostgresMailboxStore.declaration(schema),
       PostgresDeletedConversationStore.declaration(schema),
@@ -185,7 +188,13 @@ export class PostgresAgentStorage
     ) {
       throw new AgentStorageDatabaseMismatchError(poolIdentity, bossIdentity);
     }
-    const store = await PostgresContextStore.open({ pool, schema });
+    const store = new ContextStore(
+      new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema,
+        migrate: false,
+      }),
+    );
+    await store.provision();
     const streamStore = await PostgresStreamStore.open({ pool, schema });
     const mailboxStore = await PostgresMailboxStore.open({ pool, schema });
     const deletedConversations = await PostgresDeletedConversationStore.open({

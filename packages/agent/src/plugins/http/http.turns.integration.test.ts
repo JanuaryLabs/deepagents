@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -20,7 +21,7 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, SqliteStreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -38,14 +39,6 @@ import { streamsFor } from '../../testing/streams-for.fixture.ts';
 function installed(declaration: SqliteDeclaration): DatabaseSync {
   const database = open(':memory:');
   declaration.apply(database, { rows: 'keep' });
-  return database;
-}
-
-/** A database in memory that stores the context store's tables and search index, applied as a host applies them. */
-function installedContext(): DatabaseSync {
-  const database = open(':memory:');
-  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   return database;
 }
 
@@ -95,7 +88,9 @@ async function storageParts(
     resources.use(installed(SqliteStreamStore.declaration)),
   );
   return {
-    store: new SqliteContextStore(resources.use(installedContext())),
+    store: new ContextStore(
+      new SqliteDatabase(resources.use(open(':memory:'))),
+    ),
     streams: streamsFor(streamStore),
     queue,
     mailboxStore: new SqliteMailboxStore(

@@ -1,39 +1,15 @@
 import {
   PostgresDatabase,
-  PostgresDatabaseTransaction,
+  type PostgresDatabaseTransaction,
 } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import {
-  type PostgresParameter,
-  type PostgresQueryable,
-  type PostgresRow,
-  PostgresTransactionAlreadyClosedError,
-} from '@zukhruf/sql/postgres';
+import type { PostgresParameter, PostgresRow } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { assertSqlIdentifier } from '../sql-identifier.ts';
-
-/**
- * The open transactions that run an inner one. Only the refusal of a second
- * inner transaction can go once the @zukhruf/sql release that refuses it
- * itself is installed (zukhruf #11395). The refusals of a plain query beside a
- * running inner one, and of a call after the work has ended (`over`), stay
- * until this class goes (step 5 of deepagents #9065).
- */
-const busy = new WeakSet<PostgresQueryable>();
-
-/** The transactions, inner ones too, whose work has ended: @zukhruf/sql refuses a call only some microtasks later, and one of an inner transaction only when the outer one ends. */
-const over = new WeakSet<PostgresQueryable>();
-
-function refuseBusy(queryable: PostgresQueryable): void {
-  if (busy.has(queryable)) {
-    throw new Error(
-      'PostgresStoreDatabase: another call on this transaction is still running; run its work in sequence',
-    );
-  }
-}
+import { type PostgresPlace, inTransaction, usable } from './postgres-guard.ts';
 
 /**
  * Where a Postgres store reads and writes: its schema on the host's pool, or
@@ -42,7 +18,7 @@ function refuseBusy(queryable: PostgresQueryable): void {
  */
 export class PostgresStoreDatabase {
   readonly schema: string;
-  readonly #at: PostgresDatabase | PostgresDatabaseTransaction;
+  readonly #at: PostgresPlace;
 
   constructor(db: Pool | PostgresDatabaseTransaction, schema = 'public') {
     assertSqlIdentifier(schema, 'schema');
@@ -51,19 +27,6 @@ export class PostgresStoreDatabase {
       'queryable' in db
         ? db
         : new PostgresDatabase(new NodePostgresQueryable(db), { schema });
-  }
-
-  /** Where the next call runs. Throws when its transaction is over or runs an inner one. */
-  #usable(): PostgresQueryable {
-    const { queryable } = this.#at;
-    if (over.has(queryable)) {
-      throw new PostgresTransactionAlreadyClosedError(
-        'PostgresStoreDatabase: the work of this transaction has ended',
-        undefined,
-      );
-    }
-    refuseBusy(queryable);
-    return queryable;
   }
 
   /** The same schema, read and written inside `tx`. */
@@ -78,14 +41,14 @@ export class PostgresStoreDatabase {
 
   /** Throws `SchemaDriftError` when an object of `declaration` is missing or stale; runs no DDL. */
   async check(declaration: PostgresDeclaration): Promise<void> {
-    await declaration.check(this.#usable());
+    await declaration.check(usable(this.#at));
   }
 
   async query(
     text: string,
     values: readonly PostgresParameter[] = [],
   ): Promise<readonly PostgresRow[]> {
-    return this.#usable().query(text, values);
+    return usable(this.#at).query(text, values);
   }
 
   async rows<Row extends z.ZodType>(
@@ -110,25 +73,6 @@ export class PostgresStoreDatabase {
   async transaction<T>(
     fn: (tx: PostgresDatabaseTransaction) => Promise<T>,
   ): Promise<T> {
-    const work = async (tx: PostgresDatabaseTransaction): Promise<T> => {
-      try {
-        const value = await fn(tx);
-        refuseBusy(tx.queryable);
-        return value;
-      } finally {
-        over.add(tx.queryable);
-      }
-    };
-    const at = this.#at;
-    if (at instanceof PostgresDatabase) return at.transaction(work);
-    const outer = this.#usable();
-    busy.add(outer);
-    try {
-      return await outer.transaction((inner) =>
-        work(new PostgresDatabaseTransaction(inner, { schema: this.schema })),
-      );
-    } finally {
-      busy.delete(outer);
-    }
+    return inTransaction(this.#at, fn);
   }
 }

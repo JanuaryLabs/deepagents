@@ -1,3 +1,4 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
@@ -7,25 +8,12 @@ import { test } from 'node:test';
 import pg from 'pg';
 
 import {
-  PostgresContextStore,
+  ContextStore,
   PostgresNotifyChangeSource,
   PostgresStoreDatabase,
-  type PostgresStoreOptions,
   PostgresStreamStore,
   type PostgresStreamStoreOptions,
 } from '@deepagents/context';
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withPostgresContextTables(
-  options: PostgresStoreOptions,
-): Promise<PostgresStoreOptions> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresContextStore.declaration(database.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
-  );
-  return options;
-}
 
 /** Applies the notify source's declaration, which holds the stream store's, as a host does before it opens them. */
 async function withNotifyTables(
@@ -77,8 +65,10 @@ test('the Postgres stores run on a host pool from another pg copy and leave it o
     acquiredFromHostPool++;
   });
   try {
-    const store = await PostgresContextStore.open(
-      await withPostgresContextTables({ pool }),
+    const store = new ContextStore(
+      new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'public',
+      }),
     );
     await store.createChat({ id: 'chat-1', userId: 'user-1' });
     const chat = await store.getChat('chat-1');

@@ -173,15 +173,11 @@ server-side store and put only an opaque reference in `meta`.
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { InMemoryFs } from 'just-bash';
 
-import {
-  ContextEngine,
-  SqliteContextStore,
-  agent,
-  role,
-} from '@deepagents/context';
+import { ContextEngine, ContextStore, agent, role } from '@deepagents/context';
 import { createBashTool } from '@deepagents/sandbox';
 import { createVirtualSandbox } from '@deepagents/sandbox/virtual';
 
@@ -189,9 +185,7 @@ const sandbox = await createBashTool({
   sandbox: await createVirtualSandbox({ fs: new InMemoryFs() }),
 });
 const db = open('./chat.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',
@@ -459,21 +453,20 @@ Returns type-safe structured data parsed against a Zod schema. Separate from `ag
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import z from 'zod';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   role,
   structuredOutput,
   user,
 } from '@deepagents/context';
 
 const db = open('./chat.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const context = new ContextEngine({
   store,
   chatId: 'extract-001',

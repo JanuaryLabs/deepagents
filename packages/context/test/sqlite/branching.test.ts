@@ -1,18 +1,11 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
-import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
-import { ContextEngine, SqliteContextStore, user } from '@deepagents/context';
+import { ContextEngine, ContextStore, user } from '@deepagents/context';
 
 const AT = Date.UTC(2026, 0, 1);
-
-/** Applies the context store's declarations, as a host does before it opens the store. */
-function withContextTables(db: DatabaseSync): DatabaseSync {
-  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-  return db;
-}
 
 const sqlite = new Sqlite();
 
@@ -20,9 +13,7 @@ describe('Branching', () => {
   describe('Rewind (Forking)', () => {
     it('should update engine branch name after rewind', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(
-        withContextTables(database.connection),
-      );
+      const store = new ContextStore(new SqliteDatabase(database.connection));
       const engine = new ContextEngine({
         userId: 'test-user',
         store,
@@ -56,9 +47,7 @@ describe('Branching', () => {
   describe('Active branch', () => {
     it('keeps the original branch active when activating another branch fails', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(
-        withContextTables(database.connection),
-      );
+      const store = new ContextStore(new SqliteDatabase(database.connection));
       await store.createChat({ id: 'chat-switch', userId: 'test-user' });
       await store.createBranch({
         id: 'branch-alt',

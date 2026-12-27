@@ -1,3 +1,4 @@
+import { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { waitFor } from '@zukhruf/testing/async';
@@ -6,28 +7,14 @@ import assert from 'node:assert';
 
 import {
   ContextEngine,
+  ContextStore,
   XmlRenderer,
   assistantText,
   user,
 } from '@deepagents/context';
-import {
-  SqlServerContextStore,
-  type SqlServerStoreOptions,
-} from '@deepagents/context/sqlserver';
 
 import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
 import { waitForFtsReady } from '../../src/testing/wait-for-fts-ready.fixture.ts';
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withSqlServerContextTables(
-  options: SqlServerStoreOptions,
-): Promise<SqlServerStoreOptions> {
-  await SqlServerContextStore.declaration(options.schema).apply(
-    options.queryable,
-    { rows: 'keep' },
-  );
-  return options;
-}
 
 const testSqlServer = new SqlServer({ environment: process.env });
 
@@ -39,10 +26,8 @@ describe('User Chat Management', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       const aliceChat1 = new ContextEngine({
         store,
@@ -87,10 +72,8 @@ describe('User Chat Management', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       const noChats = await store.listChats({
         userId: 'nonexistent-user-xyz',
@@ -104,10 +87,8 @@ describe('User Chat Management', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       const aliceEngine = new ContextEngine({
         store,
@@ -141,10 +122,8 @@ describe('User Chat Management', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       await new ContextEngine({
         store,
@@ -158,53 +137,51 @@ describe('User Chat Management', () => {
   });
 
   describe('Security & Data Integrity', () => {
-    it('should handle userId with special characters', async () => {
-      await using container = await testSqlServer.database();
-      await using dataSource = new MssqlDataSource(container.config);
+    void it.each(
+      [
+        { userId: 'user@example.com' },
+        { userId: 'user-with-dashes' },
+        { userId: 'user_with_underscores' },
+        { userId: 'user.with.dots' },
+        { userId: 'uuid-550e8400-e29b-41d4-a716-446655440000' },
+      ],
+      ({ userId }) =>
+        it(`should handle userId ${userId}`, async () => {
+          await using container = await testSqlServer.database();
+          await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
+          const store = new ContextStore(
+            new SqlServerDatabase(dataSource, { schema: 'dbo' }),
+          );
+
+          await store.upsertChat({ id: `special-chat-${userId}`, userId });
+          const chats = await store.listChats({ userId });
+          assert.strictEqual(chats.length, 1);
+          assert.strictEqual(chats[0].userId, userId);
         }),
-      );
-      const specialUserIds = [
-        'user@example.com',
-        'user-with-dashes',
-        'user_with_underscores',
-        'user.with.dots',
-        'uuid-550e8400-e29b-41d4-a716-446655440000',
-      ];
+    );
 
-      for (const userId of specialUserIds) {
-        await store.upsertChat({ id: `special-chat-${userId}`, userId });
-        const chats = await store.listChats({ userId });
-        assert.strictEqual(chats.length, 1, `Failed for userId: ${userId}`);
-        assert.strictEqual(chats[0].userId, userId);
-      }
-    });
+    void it.each(
+      [
+        { userId: '用户123' },
+        { userId: 'пользователь' },
+        { userId: 'المستخدم' },
+      ],
+      ({ userId }) =>
+        it(`should handle userId ${userId}`, async () => {
+          await using container = await testSqlServer.database();
+          await using dataSource = new MssqlDataSource(container.config);
 
-    it('should handle userId with unicode characters', async () => {
-      await using container = await testSqlServer.database();
-      await using dataSource = new MssqlDataSource(container.config);
+          const store = new ContextStore(
+            new SqlServerDatabase(dataSource, { schema: 'dbo' }),
+          );
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
+          await store.upsertChat({ id: `unicode-chat-${userId}`, userId });
+          const chats = await store.listChats({ userId });
+          assert.strictEqual(chats.length, 1);
+          assert.strictEqual(chats[0].userId, userId);
         }),
-      );
-      const unicodeUserIds = ['用户123', 'пользователь', 'المستخدم'];
-
-      for (const userId of unicodeUserIds) {
-        await store.upsertChat({ id: `unicode-chat-${userId}`, userId });
-        const chats = await store.listChats({ userId });
-        assert.strictEqual(
-          chats.length,
-          1,
-          `Failed for unicode userId: ${userId}`,
-        );
-        assert.strictEqual(chats[0].userId, userId);
-      }
-    });
+    );
   });
 
   describe('Edge Cases', () => {
@@ -212,10 +189,8 @@ describe('User Chat Management', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       const longUserId = 'u'.repeat(200);
 
@@ -230,10 +205,8 @@ describe('User Chat Management', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       for (let i = 0; i < 10; i++) {
         await store.upsertChat({
@@ -291,10 +264,8 @@ describe('User Chat Management', () => {
         await using container = await testSqlServer.database();
         await using dataSource = new MssqlDataSource(container.config);
 
-        const store = await SqlServerContextStore.open(
-          await withSqlServerContextTables({
-            queryable: dataSource,
-          }),
+        const store = new ContextStore(
+          new SqlServerDatabase(dataSource, { schema: 'dbo' }),
         );
         const createPromises = users.flatMap((owner, userIndex) =>
           Array.from({ length: 5 }, (_, i) =>
@@ -325,10 +296,8 @@ describe('Message Upsert', () => {
     await using container = await testSqlServer.database();
     await using dataSource = new MssqlDataSource(container.config);
 
-    const store = await SqlServerContextStore.open(
-      await withSqlServerContextTables({
-        queryable: dataSource,
-      }),
+    const store = new ContextStore(
+      new SqlServerDatabase(dataSource, { schema: 'dbo' }),
     );
     await store.upsertChat({ id: 'upsert-fts-chat', userId: 'user-1' });
 

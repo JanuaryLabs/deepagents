@@ -1,5 +1,6 @@
 import type { ContextFragment } from '../fragments.ts';
-import type { ContextStore, MessageData } from '../store/store.ts';
+import type { ContextStore } from '../store/context-store.ts';
+import type { MessageData } from '../store/store.ts';
 
 export interface SavePipelineEngine {
   readonly store: ContextStore;

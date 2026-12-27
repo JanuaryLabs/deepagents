@@ -1,22 +1,15 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
-import type { DatabaseSync } from 'node:sqlite';
 
 import {
   ContextEngine,
+  ContextStore,
   SearchQuerySyntaxError,
-  SqliteContextStore,
   reminder,
   user,
 } from '@deepagents/context';
-
-/** Applies the context store's declarations, as a host does before it opens the store. */
-function withContextTables(db: DatabaseSync): DatabaseSync {
-  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-  return db;
-}
 
 const sqlite = new Sqlite();
 
@@ -30,8 +23,8 @@ describe('Full-Text Search', () => {
       ([query, cause]) =>
         it(`throws SearchQuerySyntaxError with SQLite's error as the cause when the query ${query} is not valid FTS5 syntax`, async () => {
           await using database = await sqlite.database();
-          const store = new SqliteContextStore(
-            withContextTables(database.connection),
+          const store = new ContextStore(
+            new SqliteDatabase(database.connection),
           );
           const engine = new ContextEngine({
             store,
@@ -62,8 +55,8 @@ describe('Full-Text Search', () => {
       ([query, cause]) =>
         it(`throws SearchQuerySyntaxError with SQLite's error as the cause for the query ${query}, an unknown special query or a NEAR distance that is not an integer`, async () => {
           await using database = await sqlite.database();
-          const store = new SqliteContextStore(
-            withContextTables(database.connection),
+          const store = new ContextStore(
+            new SqliteDatabase(database.connection),
           );
           const engine = new ContextEngine({
             store,
@@ -87,9 +80,7 @@ describe('Full-Text Search', () => {
 
     it("keeps SQLite's own error when a search fails for a reason other than the query", async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(
-        withContextTables(database.connection),
-      );
+      const store = new ContextStore(new SqliteDatabase(database.connection));
       const engine = new ContextEngine({
         store,
         chatId: 'syntax-chat',
@@ -114,9 +105,7 @@ describe('Full-Text Search', () => {
 
     it('finds messages with a quoted phrase and with an AND query', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(
-        withContextTables(database.connection),
-      );
+      const store = new ContextStore(new SqliteDatabase(database.connection));
       const engine = new ContextEngine({
         store,
         chatId: 'syntax-chat',
@@ -139,9 +128,7 @@ describe('Full-Text Search', () => {
   describe('FTS Cleanup', () => {
     it('should not affect FTS entries of other chats', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(
-        withContextTables(database.connection),
-      );
+      const store = new ContextStore(new SqliteDatabase(database.connection));
       const engine1 = new ContextEngine({
         store,
         chatId: 'fts-chat-1',
@@ -169,9 +156,7 @@ describe('Full-Text Search', () => {
   describe('FTS Index Updates', () => {
     it('should update FTS index on upsert', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(
-        withContextTables(database.connection),
-      );
+      const store = new ContextStore(new SqliteDatabase(database.connection));
       await store.upsertChat({ id: 'chat-1', userId: 'user-1' });
 
       await store.addMessage({
@@ -208,9 +193,7 @@ describe('Full-Text Search', () => {
   describe('Reminder Searchability', () => {
     it('indexes reminder text in FTS', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteContextStore(
-        withContextTables(database.connection),
-      );
+      const store = new ContextStore(new SqliteDatabase(database.connection));
       const engine = new ContextEngine({
         store,
         chatId: 'fts-reminder-chat',

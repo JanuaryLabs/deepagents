@@ -1,10 +1,11 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
 
-import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, SqliteStreamStore } from '@deepagents/context';
 
 const sqlite = new Sqlite();
 
@@ -106,7 +107,7 @@ const userMessage =
 const assistantMessage =
   '{"role":"assistant","parts":[{"type":"text","text":"The northern harbour sells ferry tickets for less."}]}';
 
-describe('SqliteContextStore on an existing file', () => {
+describe('ContextStore on an existing SQLite file', () => {
   it('keeps the chats, messages and search hits of a file the previous release wrote', async () => {
     await using database = await sqlite.database();
     // The rows below are what the 7.1.4 store wrote for createChat,
@@ -130,9 +131,7 @@ describe('SqliteContextStore on an existing file', () => {
     database.connection.close();
 
     using connection = open(database.path);
-    SqliteContextStore.declaration.apply(connection, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
-    const store = new SqliteContextStore(connection);
+    const store = new ContextStore(new SqliteDatabase(connection));
 
     const chat = await store.getChat('chat-1');
     assert.strictEqual(chat?.title, 'Trip planning');
@@ -155,7 +154,7 @@ describe('SqliteContextStore on an existing file', () => {
     ]);
   });
 
-  it('gives each search row the previous release wrote its rowid entry on install, so a rewrite and a delete find it', async () => {
+  it('gives each search row the previous release wrote its rowid entry when it provisions, so a rewrite and a delete find it', async () => {
     await using database = await sqlite.database();
     database.connection.exec(PREVIOUS_RELEASE_CONTEXT_DDL);
     // Two writers of msg-1 could each leave a row under the previous release's
@@ -174,10 +173,10 @@ describe('SqliteContextStore on an existing file', () => {
     database.connection.close();
 
     using connection = open(database.path);
-    SqliteContextStore.declaration.apply(connection, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
-    SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
-    const store = new SqliteContextStore(connection);
+    const store = new ContextStore(new SqliteDatabase(connection));
+    await store.provision();
+    // The next process that opens the file finds the rowids there.
+    await new ContextStore(new SqliteDatabase(connection)).provision();
 
     assert.deepStrictEqual(
       connection
@@ -234,7 +233,7 @@ describe('SqliteContextStore on an existing file', () => {
   it('adds a column a table lacks and keeps its rows', async () => {
     await using database = await sqlite.database();
     // No release made a chats table without metadata. The short table is
-    // written by hand, to see the host's apply bring a table up to its
+    // written by hand, to see the provision bring a table up to its
     // declaration.
     database.connection.exec(`
       CREATE TABLE chats (
@@ -262,9 +261,7 @@ describe('SqliteContextStore on an existing file', () => {
     database.connection.close();
 
     using connection = open(database.path);
-    SqliteContextStore.declaration.apply(connection, { rows: 'keep' });
-    SqliteContextStore.searchDeclaration.apply(connection, { rows: 'replace' });
-    const store = new SqliteContextStore(connection);
+    const store = new ContextStore(new SqliteDatabase(connection));
     await store.createChat({
       id: 'new-chat',
       userId: 'user-1',

@@ -4,25 +4,18 @@
  * Measures key operations before/after optimization.
  * Run with: node --test --no-warnings  packages/context/test/sqlite/benchmark.test.ts
  */
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { Sqlite } from '@zukhruf/testing/sqlite';
-import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   XmlRenderer,
   user,
 } from '@deepagents/context';
 
 import { buildSandbox } from '../../src/testing/build-sandbox.fixture.ts';
-
-/** Applies the context store's declarations, as a host does before it opens the store. */
-function withContextTables(db: DatabaseSync): DatabaseSync {
-  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-  return db;
-}
 
 const sqlite = new Sqlite();
 
@@ -39,9 +32,7 @@ function makeUserMessage(id: string, text: string) {
 describe('SQLite Performance Benchmark', () => {
   it('benchmark: addMessage throughput (1000 messages)', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const chatId = 'bench-add';
     const engine = new ContextEngine({ store, chatId, userId: 'u1' });
 
@@ -66,9 +57,7 @@ describe('SQLite Performance Benchmark', () => {
 
   it('benchmark: getMessageChain (5000 messages)', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const chatId = 'bench-chain';
     const engine = new ContextEngine({ store, chatId, userId: 'u1' });
 
@@ -97,9 +86,7 @@ describe('SQLite Performance Benchmark', () => {
 
   it('benchmark: listBranches with multiple branches', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const chatId = 'bench-branches';
     const engine = new ContextEngine({ store, chatId, userId: 'u1' });
 
@@ -135,9 +122,7 @@ describe('SQLite Performance Benchmark', () => {
 
   it('benchmark: getActiveBranch (1000 calls)', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     const chatId = 'bench-active';
     await store.upsertChat({ id: chatId, userId: 'u1' });
 
@@ -158,9 +143,7 @@ describe('SQLite Performance Benchmark', () => {
 
   it('benchmark: listChats with userId filter (100 chats)', async () => {
     await using database = await sqlite.database();
-    const store = new SqliteContextStore(
-      withContextTables(database.connection),
-    );
+    const store = new ContextStore(new SqliteDatabase(database.connection));
     // Create 100 chats for user-1 and 100 for user-2
     for (let i = 0; i < 100; i++) {
       await store.createChat({ id: `chat-u1-${i}`, userId: 'user-1' });

@@ -1,28 +1,16 @@
 import { untilAborted } from '@zukhruf/async';
+import { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
+import { waitFor } from '@zukhruf/testing/async';
 import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 
-import {
-  SqlServerContextStore,
-  type SqlServerStoreOptions,
-} from '@deepagents/context/sqlserver';
+import { ContextStore } from '@deepagents/context';
 
 import { waitForFtsReady } from '../../src/testing/wait-for-fts-ready.fixture.ts';
 
 const AT = Date.UTC(2026, 0, 1);
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withSqlServerContextTables(
-  options: SqlServerStoreOptions,
-): Promise<SqlServerStoreOptions> {
-  await SqlServerContextStore.declaration(options.schema).apply(
-    options.queryable,
-    { rows: 'keep' },
-  );
-  return options;
-}
 
 const testSqlServer = new SqlServer({ environment: process.env });
 
@@ -41,17 +29,10 @@ describe('SQL Server ContextStore Integration', () => {
     it('serializes concurrent chat updaters from independent stores', async () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
+      const database = new SqlServerDatabase(dataSource, { schema: 'dbo' });
 
-      const first = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
-      );
-      const second = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
-      );
+      const first = new ContextStore(database);
+      const second = new ContextStore(database);
       await first.createChat({ id: 'chat-cas', userId: 'user-1' });
       await Promise.all([
         first.updateChat('chat-cas', (chat) => ({
@@ -68,6 +49,51 @@ describe('SQL Server ContextStore Integration', () => {
     });
   });
 
+  describe('Signal', () => {
+    it('ends a verb that waits for a lock, and the server keeps no request of it', async (t) => {
+      await using container = await testSqlServer.database();
+      await using dataSource = new MssqlDataSource(container.config);
+      await using others = new MssqlDataSource(container.config);
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
+      );
+      await store.createChat({ id: 'chat-1', userId: 'user-1' });
+
+      await others.transaction(async (holder) => {
+        const [{ session }] = await holder.query(
+          `SELECT @@SPID AS session FROM [dbo].[chats] WITH (UPDLOCK, HOLDLOCK)
+            WHERE id = 'chat-1'`,
+          {},
+        );
+        // On another connection of the pool than the holder's.
+        const waiting = async () => {
+          const requests = await others.query(
+            `SELECT session_id FROM sys.dm_exec_requests
+              WHERE blocking_session_id = ${String(session)}`,
+            {},
+          );
+          return requests.length;
+        };
+        const controller = new AbortController();
+        const update = store.updateChat('chat-1', () => ({ title: 'late' }), {
+          signal: controller.signal,
+        });
+        await waitFor(async () => assert.strictEqual(await waiting(), 1), {
+          signal: t.signal,
+        });
+        const reason = new Error('the caller went away');
+        controller.abort(reason);
+
+        await assert.rejects(untilAborted(update, t.signal), reason);
+        await waitFor(async () => assert.strictEqual(await waiting(), 0), {
+          signal: t.signal,
+        });
+      });
+
+      assert.strictEqual((await store.getChat('chat-1'))?.title, undefined);
+    });
+  });
+
   // ==========================================================================
   // Search Operations (CONTAINSTABLE)
   // ==========================================================================
@@ -77,10 +103,8 @@ describe('SQL Server ContextStore Integration', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       await store.createChat({ id: 'chat-rank', userId: 'user-1' });
 
@@ -116,10 +140,8 @@ describe('SQL Server ContextStore Integration', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'dbo' }),
       );
       await store.createChat({ id: 'chat-snippet', userId: 'user-1' });
 
@@ -149,13 +171,10 @@ describe('SQL Server ContextStore Integration', () => {
     it('should allow two store instances to share the same data source', async () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
+      const database = new SqlServerDatabase(dataSource, { schema: 'dbo' });
 
-      const store1 = await SqlServerContextStore.open(
-        await withSqlServerContextTables({ queryable: dataSource }),
-      );
-      const store2 = await SqlServerContextStore.open(
-        await withSqlServerContextTables({ queryable: dataSource }),
-      );
+      const store1 = new ContextStore(database);
+      const store2 = new ContextStore(database);
 
       await store1.createChat({
         id: 'chat-shared-1',
@@ -177,11 +196,8 @@ describe('SQL Server ContextStore Integration', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-          schema: 'custom_schema',
-        }),
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'custom_schema' }),
       );
       await store.createChat({
         id: 'chat-custom-schema',
@@ -209,17 +225,11 @@ describe('SQL Server ContextStore Integration', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      const storeA = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-          schema: 'schema_a',
-        }),
+      const storeA = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'schema_a' }),
       );
-      const storeB = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-          schema: 'schema_b',
-        }),
+      const storeB = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'schema_b' }),
       );
 
       await storeA.createChat({
@@ -247,12 +257,9 @@ describe('SQL Server ContextStore Integration', () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
 
-      await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-          schema: 'ddl_created_schema',
-        }),
-      );
+      await new ContextStore(
+        new SqlServerDatabase(dataSource, { schema: 'ddl_created_schema' }),
+      ).provision();
       assert.deepStrictEqual(
         await dataSource.query(
           `SELECT name FROM sys.schemas WHERE name = 'ddl_created_schema'`,
@@ -265,19 +272,14 @@ describe('SQL Server ContextStore Integration', () => {
     it('should handle idempotent initialization', async () => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
+      const schema = 'idempotent_schema';
 
-      await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-          schema: 'idempotent_schema',
-        }),
-      );
-      // A second host applies the declaration again over the existing objects.
-      const store = await SqlServerContextStore.open(
-        await withSqlServerContextTables({
-          queryable: dataSource,
-          schema: 'idempotent_schema',
-        }),
+      await new ContextStore(
+        new SqlServerDatabase(dataSource, { schema }),
+      ).provision();
+      // A second host provisions again over the existing objects.
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema }),
       );
       const chat = await store.createChat({ id: 'c1', userId: 'u1' });
       assert.strictEqual(chat.id, 'c1');
@@ -289,14 +291,13 @@ describe('SQL Server ContextStore Integration', () => {
       const schema = `open_${crypto.randomUUID().replaceAll('-', '_')}`;
 
       const results = await Promise.allSettled(
-        Array.from({ length: 3 }, async () =>
-          SqlServerContextStore.open(
-            await withSqlServerContextTables({
-              queryable: dataSource,
-              schema,
-            }),
-          ),
-        ),
+        Array.from({ length: 3 }, async () => {
+          const store = new ContextStore(
+            new SqlServerDatabase(dataSource, { schema }),
+          );
+          await store.provision();
+          return store;
+        }),
       );
       const stores = results.flatMap((result) =>
         result.status === 'fulfilled' ? [result.value] : [],
@@ -311,33 +312,30 @@ describe('SQL Server ContextStore Integration', () => {
       assert.strictEqual((await stores[2].getChat('chat-new'))?.id, 'chat-new');
     });
 
-    it('lets the next store open after an apply fails on a caller-owned data source', async (t) => {
+    it('provisions again after a provision failed', async (t) => {
       await using container = await testSqlServer.database();
       await using dataSource = new MssqlDataSource(container.config);
       const schema = `open_${crypto.randomUUID().replaceAll('-', '_')}`;
       // Platform setup: a view where the declaration creates a table makes
-      // the apply fail partway; no store operation can produce that state.
+      // the provision fail partway; no store operation can produce that state.
       await dataSource.query(`CREATE SCHEMA [${schema}]`, {});
       await dataSource.query(
         `CREATE VIEW [${schema}].[chats] AS SELECT 1 AS id`,
         {},
       );
+      const store = new ContextStore(
+        new SqlServerDatabase(dataSource, { schema }),
+      );
       await assert.rejects(
-        withSqlServerContextTables({ queryable: dataSource, schema }),
+        store.getChat('chat-after'),
         /already an object named 'chats'/,
       );
       await dataSource.query(`DROP VIEW [${schema}].[chats]`, {});
 
-      const store = await untilAborted(
-        SqlServerContextStore.open(
-          await withSqlServerContextTables({
-            queryable: dataSource,
-            schema,
-          }),
-        ),
+      await untilAborted(
+        store.createChat({ id: 'chat-after', userId: 'user-1' }),
         t.signal,
       );
-      await store.createChat({ id: 'chat-after', userId: 'user-1' });
       assert.strictEqual((await store.getChat('chat-after'))?.id, 'chat-after');
     });
   });

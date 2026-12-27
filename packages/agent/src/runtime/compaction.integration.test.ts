@@ -3,6 +3,7 @@ import type {
   LanguageModelV4StreamResult,
   LanguageModelV4Usage,
 } from '@ai-sdk/provider';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { test } from '@zukhruf/parameterized-test';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -40,7 +41,7 @@ import {
   tokensExceed,
 } from '@deepagents/compaction';
 import {
-  SqliteContextStore,
+  ContextStore,
   SqliteStreamStore,
   isRecord,
   role,
@@ -57,14 +58,6 @@ import { userTurn } from '../testing/user-turn.fixture.ts';
 function installed(declaration: SqliteDeclaration): DatabaseSync {
   const database = open(':memory:');
   declaration.apply(database, { rows: 'keep' });
-  return database;
-}
-
-/** A database in memory that stores the context store's tables and search index, applied as a host applies them. */
-function installedContext(): DatabaseSync {
-  const database = open(':memory:');
-  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
   return database;
 }
 
@@ -204,7 +197,9 @@ async function infrastructure(
   clock: { Date: { now(): number } },
 ) {
   const queue = new ControlledTurnQueue();
-  const store = new SqliteContextStore(resources.use(installedContext()));
+  const store = new ContextStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
+  );
   const streamStore = new SqliteStreamStore(
     resources.use(installed(SqliteStreamStore.declaration)),
   );

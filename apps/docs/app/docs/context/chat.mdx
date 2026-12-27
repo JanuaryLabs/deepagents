@@ -10,11 +10,12 @@ A chat is the top-level container for a conversation. It holds messages, branche
 Chats are created automatically when `ContextEngine` first initializes (on `save()` or `resolve()`). You provide a `chatId` and `userId`:
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   XmlRenderer,
   assistant,
   role,
@@ -22,9 +23,7 @@ import {
 } from '@deepagents/context';
 
 const db = open('./app.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 
 const context = new ContextEngine({
   store,
@@ -238,9 +237,7 @@ Each call to `trackUsage()` adds to the running total. Concurrent calls are safe
 
 ```typescript
 const db = open('./app.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 
 function getUserChats(userId: string) {
   return store.listChats({ userId, limit: 50 });
@@ -270,12 +267,13 @@ async function deleteUserChat(chatId: string, userId: string) {
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { generateText } from 'ai';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   XmlRenderer,
   assistant,
   role,
@@ -283,9 +281,7 @@ import {
 } from '@deepagents/context';
 
 const db = open('./chats.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 
 async function sendMessage(chatId: string, userId: string, text: string) {
   const context = new ContextEngine({ store, chatId, userId }).set(

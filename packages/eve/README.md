@@ -285,7 +285,7 @@ export interface SessionMirrorOptions {
 }
 
 export class SessionMirror implements AsyncDisposable {
-  /** The mirror's tables; the host applies it with `rows: 'keep'`, with `PostgresContextStore.declaration` and `PostgresDeletedConversationStore.declaration` of the same schema. The leader lock needs no step: its store makes its sequence in the schema at its first operation, so the pool's role needs `CREATE` on the schema. */
+  /** The mirror's tables; the host applies it with `rows: 'keep'`, with `PostgresDeletedConversationStore.declaration` of the same schema, and calls `provision()` of a `ContextStore` on that schema. The leader lock needs no step: its store makes its sequence in the schema at its first operation, so the pool's role needs `CREATE` on the schema. */
   static declaration(schema?: string): PostgresDeclaration;
   /** Checks the schema (no DDL) and opens the mirror, its chat store and its tombstones on the pool, in that order. Disposal stops `run` and every subscription; the pool stays open. */
   static open(options: SessionMirrorOptions): Promise<SessionMirror>;

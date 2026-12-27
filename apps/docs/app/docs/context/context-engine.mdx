@@ -12,14 +12,13 @@ For a deep-dive into internals, see [Architecture](/docs/context/architecture-co
 Every engine requires a store, chatId, and userId:
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
-import { ContextEngine, SqliteContextStore } from '@deepagents/context';
+import { ContextEngine, ContextStore } from '@deepagents/context';
 
 const db = open('./context.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-const store = new SqliteContextStore(db);
+const store = new ContextStore(new SqliteDatabase(db));
 const context = new ContextEngine({
   store,
   chatId: 'chat-001',
@@ -360,12 +359,13 @@ await fs.writeFile('debug.json', JSON.stringify(snapshot, null, 2));
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { generateText } from 'ai';
 
 import {
   ContextEngine,
-  SqliteContextStore,
+  ContextStore,
   XmlRenderer,
   assistant,
   hint,
@@ -375,9 +375,7 @@ import {
 
 async function chat(userMessage: string) {
   const db = open('./chat.db');
-  SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
-  const store = new SqliteContextStore(db);
+  const store = new ContextStore(new SqliteDatabase(db));
   const context = new ContextEngine({
     store,
     chatId: 'chat-001',

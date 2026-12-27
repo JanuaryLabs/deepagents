@@ -1,6 +1,7 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { simulateReadableStream } from 'ai';
@@ -23,7 +24,7 @@ import {
   conversationScheduling,
   conversationSchedulingCapabilities,
 } from '@deepagents/agent/conversation-scheduling';
-import { SqliteContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, SqliteStreamStore } from '@deepagents/context';
 import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
@@ -136,9 +137,7 @@ test('one runtime neither discovers nor consumes another runtime cron', async (t
   boss.on('error', () => {});
   await boss.start();
   const database = open(':memory:');
-  SqliteContextStore.declaration.apply(database, { rows: 'keep' });
-  SqliteContextStore.searchDeclaration.apply(database, { rows: 'replace' });
-  const store = new SqliteContextStore(database);
+  const store = new ContextStore(new SqliteDatabase(database));
   const schedulerA = new RecordedWakeScheduler(boss, { queue: 'wakes-a' });
   const schedulerB = new RecordedWakeScheduler(boss, { queue: 'wakes-b' });
   await schedulerA.initialize();

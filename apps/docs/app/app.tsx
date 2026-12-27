@@ -118,16 +118,20 @@ await toSql({
 // For multi-turn streaming chat, build the agent yourself with
 // agent + chat from @deepagents/context — see /docs/text2sql.`,
 
-  context: `import { open } from '@zukhruf/sqlite-open';
-import { ContextEngine, role, user, XmlRenderer } from '@deepagents/context';
-import { SqliteContextStore } from '@deepagents/context';
+  context: `import { SqliteDatabase } from '@zukhruf/database/sqlite';
+import { open } from '@zukhruf/sqlite-open';
+import {
+  ContextEngine,
+  ContextStore,
+  role,
+  user,
+  XmlRenderer,
+} from '@deepagents/context';
 
-const db = open('./chat.db');
-SqliteContextStore.declaration.apply(db, { rows: 'keep' });
-SqliteContextStore.searchDeclaration.apply(db, { rows: 'replace' });
+const database = new SqliteDatabase(open('./chat.db'));
 
 const context = new ContextEngine({
-  store: new SqliteContextStore(db),
+  store: new ContextStore(database),
   chatId: 'session-1',
   userId: 'user-1',
 });
