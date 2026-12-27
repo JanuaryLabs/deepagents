@@ -1,5 +1,9 @@
 import { waitFor } from '@zukhruf/testing/async';
-import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
+import {
+  Postgres,
+  type PostgresDatabase,
+  postgresPool,
+} from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
@@ -134,6 +138,76 @@ test('open refuses a PgBoss on another database than the pool, naming both datab
       boss: await currentDatabase(bossDatabase.pool()),
     },
   );
+});
+
+test('a worker whose role may not insert into the queue table of pg-boss opens the storage and a settle queue that a deploy step made, and admits a turn, a settle intent and an idle wake', async () => {
+  await using resources = new AsyncDisposableStack();
+  const database = resources.use(await testPostgres.database());
+  const admin = database.pool();
+  const deployBoss = await startedBoss(resources, database);
+  await PostgresAgentStorage.install({ pool: admin });
+  {
+    await using deployed = await PostgresAgentStorage.open({
+      pool: admin,
+      boss: deployBoss,
+    });
+    await deployed.settleQueue('follow-up');
+  }
+  const role = `worker_${crypto.randomUUID().replaceAll('-', '_')}`;
+  await admin.query(`
+    CREATE ROLE "${role}" LOGIN PASSWORD 'worker';
+    GRANT USAGE ON SCHEMA public, pgboss TO "${role}";
+    GRANT SELECT, INSERT, UPDATE, DELETE
+      ON ALL TABLES IN SCHEMA public, pgboss TO "${role}";
+    REVOKE INSERT ON pgboss.queue FROM "${role}";
+  `);
+  resources.defer(async () => {
+    await admin.query(`DROP OWNED BY "${role}"; DROP ROLE "${role}";`);
+  });
+  const url = new URL(database.connectionString);
+  url.username = role;
+  url.password = 'worker';
+  const connectionString = url.toString();
+  const { pool } = resources.use(postgresPool({ connectionString }));
+  // With its cron on, pg-boss creates a queue of its own at every start.
+  const boss = new PgBoss({ connectionString, schedule: false });
+  boss.on('error', () => {});
+  await boss.start();
+  resources.defer(() => boss.stop({ graceful: false }));
+  const conversation = { chatId: 'root', userId: 'user-1' };
+  const turnId = 'turn/root#1';
+  const intentId = crypto.randomUUID();
+  const wake = idleWake('root');
+
+  await using storage = await PostgresAgentStorage.open({ pool, boss });
+  await storage.settleQueue('follow-up');
+  await storage.admit({ userId: 'user-1', treeId: 'root' }, async (scope) => {
+    await scope.queue.push({
+      kind: 'mailbox',
+      streamId: turnId,
+      ...conversation,
+    });
+    await scope.settleIntents.record('follow-up', intentId, {
+      conversation,
+      turnId,
+    });
+    await scope.sandboxIdleWakes.schedule(wake);
+  });
+
+  const jobIds = async (queue: string) =>
+    (await deployBoss.findJobs(queue)).map((job) => job.id);
+  assert.deepStrictEqual(
+    {
+      turn: await storage.queue.getTurnActivity(conversation),
+      intents: await jobIds('zukhruf-turns-settle-follow-up'),
+      wakes: await jobIds('zukhruf-turns-sandbox-idle'),
+    },
+    { turn: 'queued', intents: [intentId], wakes: [wake.id] },
+  );
+  await assert.rejects(boss.createQueue('zukhruf-turns-sandbox-idle'), {
+    code: '42501',
+    message: 'permission denied for table queue',
+  });
 });
 
 test('an admission whose work throws leaves none of its chat, stream, mail and turn; one that resolves commits all four', async () => {

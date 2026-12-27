@@ -331,9 +331,15 @@ pg-boss v12 (all semantics live-verified):
 - **Schema is explicit for custom database adapters** — pg-boss does not expose the configured
   schema through its custom-adapter interface. Callers using `fromPglite` or another custom adapter
   must pass the same `schema` to `PgBossTurnQueue`; the built-in database path is read directly.
-  `initialize()` validates the queue catalog/table without creating transient probe queues, and it
-  creates only a queue that is missing, so preprovisioned least-privilege deployments do not need
-  catalog-write permission at startup.
+  `initialize()` validates the queue catalog/table without creating transient probe queues.
+- **A queue that exists needs no catalog write** — the turn queue, its dead-letter queue, a
+  `PgBossWakeScheduler` queue and a settle queue open through `ensureQueue`
+  (`queue/pg-boss.ensure-queue.ts`): it calls `createQueue` only for a queue that is missing, and
+  afterwards pg-boss holds the queue's metadata. A role with no `INSERT` on `pgboss.queue` can
+  therefore open a `PostgresAgentStorage` and its settle queues after another role made them; a
+  queue that is still missing, such as that of a new follow-up, rejects with 42501. The PgBoss of
+  that role needs `schedule: false`, because pg-boss's cron creates a queue of its own at every
+  start. `ScheduledTasks.initialize()` calls `createQueue` at every start, so it needs the `INSERT`.
 - **The start is `initialize()`** — the constructor checks the schema option against the PgBoss and
   reaches no database; pg-boss checks the other options when it takes them. Concurrent calls share
   one start, and one after a failure tries again. Every verb waits for the start but `bind(db)`,

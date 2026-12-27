@@ -383,6 +383,51 @@ test('PgBossWakeScheduler preserves deduplication, retry, cancellation, and rest
   }
 });
 
+test('a wake scheduled through a bound scheduler, on a queue that another process made after this PgBoss started, runs on the transaction client alone, so a one-client pool completes', async () => {
+  await using resources = new AsyncDisposableStack();
+  const database = resources.use(await testPostgres.database());
+  // The transaction holds the one connection: a read of the queue's metadata
+  // inside it waits for that connection, and times out.
+  const pool = database.pool({ max: 1, connectionTimeoutMillis: 5_000 });
+  const boss = new PgBoss({
+    db: { executeSql: (text, values) => pool.query(text, values) },
+    schedule: false,
+  });
+  boss.on('error', () => {});
+  await boss.start();
+  resources.defer(() => boss.stop({ graceful: false }));
+  const peerBoss = new PgBoss({
+    connectionString: database.connectionString,
+    schedule: false,
+  });
+  peerBoss.on('error', () => {});
+  await peerBoss.start();
+  resources.defer(() => peerBoss.stop({ graceful: false }));
+  const queue = 'wake-scheduler-of-a-peer';
+  await new PgBossWakeScheduler<{ value: string }>(peerBoss, {
+    queue,
+  }).initialize();
+  const scheduler = new PgBossWakeScheduler<{ value: string }>(boss, { queue });
+  const wake = dueWake('bound');
+
+  await scheduler.initialize();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await scheduler
+      .bind({ executeSql: (text, values) => client.query(text, values) })
+      .schedule(wake);
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+
+  assert.deepStrictEqual(
+    (await peerBoss.findJobs(queue)).map(({ id, data }) => ({ id, data })),
+    [{ id: wake.id, data: wake.data }],
+  );
+});
+
 test('PgBossWakeScheduler retries after a PostgreSQL worker dies mid-handler', async (t) => {
   await using container = await testPostgres.database();
 

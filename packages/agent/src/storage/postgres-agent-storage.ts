@@ -166,7 +166,8 @@ export class PostgresAgentStorage
   /**
    * Opens the storage: checks that the pool and PgBoss reach one database and
    * that `install` made the tables of this release (else `SchemaDriftError`),
-   * then creates the turn queue and the sandbox idle wake queue.
+   * then creates the turn queue and the sandbox idle wake queue when they are
+   * missing.
    */
   static async open(
     options: PostgresAgentStorageOptions,

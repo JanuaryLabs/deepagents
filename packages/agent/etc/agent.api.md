@@ -603,9 +603,7 @@ export class PgBossWakeScheduler<T extends object> extends WakeScheduler<T> {
 
 // @public (undocumented)
 export interface PgBossWakeSchedulerOptions {
-    // (undocumented)
     expireInSeconds?: number;
-    // (undocumented)
     heartbeatSeconds?: number;
     // (undocumented)
     pollingIntervalSeconds?: number;

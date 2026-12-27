@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { isRecord } from '@deepagents/context';
 
+import { ensureQueue } from './pg-boss.ensure-queue.ts';
 import {
   type ConsumeContext,
   type ConsumeOptions,
@@ -243,32 +244,18 @@ export class PgBossTurnQueue extends TurnQueue {
     const boss = this.#boss;
     const settings = this.#settings;
     const { deadLetterQueue } = settings;
-    // `createQueue` keeps a queue that exists, but it needs the permission to
-    // insert one, which a worker on queues that a deploy step made may not have.
-    let deadLetter = await boss.getQueue(deadLetterQueue);
-    if (!deadLetter) {
-      await boss.createQueue(deadLetterQueue);
-      deadLetter = await boss.getQueue(deadLetterQueue);
-    }
-    if (!deadLetter) {
-      throw new Error(`Queue "${deadLetterQueue}" was not initialized`);
-    }
-    let queue = await boss.getQueue(settings.queue);
-    if (!queue) {
-      await boss.createQueue(settings.queue, {
-        policy: 'key_strict_fifo',
-        retryLimit: 0,
-        expireInSeconds: settings.expireInSeconds,
-        heartbeatSeconds: settings.heartbeatSeconds,
-        deleteAfterSeconds: 0,
-        deadLetter: deadLetterQueue,
-      });
-      queue = await boss.getQueue(settings.queue);
-    }
-    if (queue?.expireInSeconds === undefined || queue.expireInSeconds === 0) {
+    const deadLetter = await ensureQueue(boss, deadLetterQueue);
+    const { table, expireInSeconds } = await ensureQueue(boss, settings.queue, {
+      policy: 'key_strict_fifo',
+      retryLimit: 0,
+      expireInSeconds: settings.expireInSeconds,
+      heartbeatSeconds: settings.heartbeatSeconds,
+      deleteAfterSeconds: 0,
+      deadLetter: deadLetterQueue,
+    });
+    if (expireInSeconds === undefined || expireInSeconds === 0) {
       throw new Error(`Queue "${settings.queue}" was not initialized`);
     }
-    const { table, expireInSeconds } = queue;
     try {
       const catalog = await boss.getDb().executeSql(
         `SELECT table_name AS "table"
@@ -295,10 +282,6 @@ export class PgBossTurnQueue extends TurnQueue {
         { cause },
       );
     }
-    // pg-boss looks up queue metadata on its own database before it honors a
-    // transaction's `db`; a cache miss inside `bind(db)` would wait for a
-    // pool connection the transaction may be holding. Fill the cache now.
-    await boss.findJobs(settings.queue, { id: uuidv7() });
     return {
       jobs: new PgBossTable(settings.schema, table),
       deadJobs: new PgBossTable(settings.schema, deadLetter.table),

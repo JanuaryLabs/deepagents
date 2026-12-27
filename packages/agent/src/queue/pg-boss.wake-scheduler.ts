@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Db, JobWithMetadata, PgBoss } from 'pg-boss';
 
+import { ensureQueue } from './pg-boss.ensure-queue.ts';
 import {
   type TransactionalWakeScheduler,
   type Wake,
@@ -18,7 +19,15 @@ export interface PgBossWakeSchedulerOptions {
   /** Stable queue shared only by replicas of one agent tree. */
   queue: string;
   pollingIntervalSeconds?: number;
+  /**
+   * Applies when this worker creates the queue; an existing queue keeps the
+   * value it was created with.
+   */
   expireInSeconds?: number;
+  /**
+   * Applies when this worker creates the queue; an existing queue keeps the
+   * value it was created with.
+   */
   heartbeatSeconds?: number;
 }
 
@@ -40,11 +49,7 @@ export class PgBossWakeScheduler<T extends object> extends WakeScheduler<T> {
   }
 
   async initialize(): Promise<void> {
-    // Creating the queue, also one that exists, reads it into pg-boss's
-    // metadata cache. pg-boss looks there, on its own database, before it
-    // honors a transaction's `db`; a miss inside a caller's transaction would
-    // wait for a pool connection that transaction may be holding.
-    await this.#boss.createQueue(this.#queue, {
+    await ensureQueue(this.#boss, this.#queue, {
       retryLimit: 20,
       retryDelay: 1,
       retryBackoff: true,
