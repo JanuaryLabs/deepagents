@@ -35,7 +35,7 @@ Checked on 2026-11-26 against `ai@7.0.183` ([vercel/ai@0411a13d](https://github.
 - `blocked`: upstream covers the concept but breaks a named rule. Keep ours. The rules are:
   - AGENTS.md "Force the deployment into the design";
   - the self-hosted deploy target;
-  - Postgres stores take only what the host built: a `pg.Pool`, or a `PostgresDatabase` of `@zukhruf/database` for `ContextStore` and `AccountStore`;
+  - Postgres stores take only what the host built: a `pg.Pool`, a `PostgresDatabase` of `@zukhruf/database` for `ContextStore`, `StreamStore` and `AccountStore`, or both for `PostgresNotifyChangeSource`;
   - the owner's 2026-11-26 decision against Vercel Workflow. Its only reason is no deploy on Vercel (owner, 2026-12-06); self-hosted eve and the self-hosted Workflow worlds meet it, so it blocks no row. The self-hosted probe ran (#7360 probe (2026-12-16), eve 1.16.0, two processes on a Postgres world built on a host `pg.Pool`): eve's durable core passed, so the engine rows are `covered`; regenerate, owned history and the events feed, and Codex's queue-only team answers stay ours on eve's seams, so those rows are `partial`. The owner made eve the target backbone: split the monolith along the engine cut first (#8732), and run two engines only while migrating.
 - `gap`: nothing upstream does it. Keep ours.
 - `domain`: not an AI SDK concern.

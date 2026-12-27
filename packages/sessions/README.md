@@ -153,7 +153,7 @@ The engine throws these today (`agent-runtime.ts`, `agent-control-plane.ts`, `ag
           └───────────────────────────────────────────────┘
 ```
 
-- Runtime: `@deepagents/context`, `@deepagents/elements` (the `elements` of `turnBodySchema`), `ai`, `zod`, `uuid`, `@zukhruf/async` (`WaitGroup` in `SessionTitles`), `@zukhruf/database` (a type), `@zukhruf/errors` (`ErrorScope`, the brand of the session errors), `@zukhruf/schema-drift`, `@ai-sdk/provider-utils` (a type), `pg` as an optional peer (a type).
+- Runtime: `@deepagents/context`, `@deepagents/elements` (the `elements` of `turnBodySchema`), `ai`, `zod`, `uuid`, `@zukhruf/async` (`WaitGroup` in `SessionTitles`), `@zukhruf/database` (`PostgresDatabase` in the Postgres tombstone store), `@zukhruf/errors` (`ErrorScope`, the brand of the session errors), `@zukhruf/schema-drift`, `@zukhruf/sql` (`NodePostgresQueryable` and `quoteIdentifier` in the same store), `@ai-sdk/provider-utils` (a type), `pg` as an optional peer (a type).
 - The direction rule: the engine imports this package; this package never imports `@deepagents/agent`, `@deepagents/team`, `@deepagents/providers`, or context's stream symbols (ADRs 0001, 0003).
 
 ## Decisions

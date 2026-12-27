@@ -1,5 +1,7 @@
 # PostgreSQL Stream Store Plan
 
+Status 2026-12-27: overtaken by deepagents #9065 step 5 (b4458aa3): `new StreamStore(database)` and `new PostgresNotifyChangeSource(database, { pool })` take the `PostgresDatabase` that the host built, and each makes the stream tables and their notify triggers before its first use; the text below is the record of the first build.
+
 ## Caveman Review
 
 `packages/context/src/lib/stream/stream-manager.ts:L51`: separation is correct: `StreamManager` composes `StreamStore` and `StreamChangeSource`. Keep notify out of `StreamStore`.
