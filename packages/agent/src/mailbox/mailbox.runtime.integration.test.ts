@@ -110,10 +110,11 @@ async function runtimeHarness(
   const mailboxStore = new MailboxStore(
     new SqliteDatabase(mailboxStoreDatabase),
   );
-  const turnQueue = await PgBossTurnQueue.create(boss, {
+  const turnQueue = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
+  await turnQueue.initialize();
   const runtimeQueue =
     options?.turnQueue?.(turnQueue, mailboxStore) ?? turnQueue;
   const streamStoreDatabase = open(':memory:');

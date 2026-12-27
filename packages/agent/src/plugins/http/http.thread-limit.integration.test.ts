@@ -86,10 +86,11 @@ test('POST /session answers 429 for an idle sub-agent while its tree has no free
   );
   boss.on('error', () => {});
   await boss.start();
-  const queue = await PgBossTurnQueue.create(boss, {
+  const queue = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
+  await queue.initialize();
   const scripted: LanguageModelV4StreamPart[][] = [];
   const releaseBlocked: PromiseWithResolvers<void> = Promise.withResolvers();
   const sandbox = defineSandbox(new VirtualSandboxEnvironment());

@@ -150,10 +150,11 @@ test('child activity flows from worker operations through owner events and durab
   boss.on('error', (error) => void errors.push(error));
   try {
     await boss.start();
-    const queue = await PgBossTurnQueue.create(boss, {
+    const queue = new PgBossTurnQueue(boss, {
       pollingIntervalSeconds: 0.5,
       schema: 'pgboss',
     });
+    await queue.initialize();
     const scripted: LanguageModelV4StreamPart[][] = [];
     const sandbox = defineSandbox(new VirtualSandboxEnvironment());
     const root = defineAgent({

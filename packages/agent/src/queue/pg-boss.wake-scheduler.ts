@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Db, JobWithMetadata, PgBoss } from 'pg-boss';
-import { v7 as uuidv7 } from 'uuid';
 
 import {
   type TransactionalWakeScheduler,
@@ -41,6 +40,10 @@ export class PgBossWakeScheduler<T extends object> extends WakeScheduler<T> {
   }
 
   async initialize(): Promise<void> {
+    // Creating the queue, also one that exists, reads it into pg-boss's
+    // metadata cache. pg-boss looks there, on its own database, before it
+    // honors a transaction's `db`; a miss inside a caller's transaction would
+    // wait for a pool connection that transaction may be holding.
     await this.#boss.createQueue(this.#queue, {
       retryLimit: 20,
       retryDelay: 1,
@@ -49,11 +52,6 @@ export class PgBossWakeScheduler<T extends object> extends WakeScheduler<T> {
       expireInSeconds: this.#expireInSeconds,
       heartbeatSeconds: this.#heartbeatSeconds,
     });
-    // pg-boss looks up queue metadata on its own database before it honors a
-    // transaction's `db`, and creating the queue drops what it had cached; a
-    // cache miss inside a caller's transaction would wait for a pool
-    // connection that transaction may be holding. Fill the cache now.
-    await this.#boss.findJobs(this.#queue, { id: uuidv7() });
   }
 
   /** Schedules wakes in the transaction `db` runs in. */

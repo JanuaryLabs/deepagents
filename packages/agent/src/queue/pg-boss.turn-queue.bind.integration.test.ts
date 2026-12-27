@@ -1,11 +1,16 @@
-import { PostgresDatabase } from '@zukhruf/database/postgres';
+import {
+  PostgresDatabase,
+  type PostgresDatabaseTransaction,
+} from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import type { PostgresParameter } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pool } from 'pg';
-import { PgBoss } from 'pg-boss';
+import { type Db, PgBoss } from 'pg-boss';
+import { z } from 'zod';
 
 import { PgBossTurnQueue, type TurnRef } from '@deepagents/agent';
 import { ContextStore } from '@deepagents/context';
@@ -35,6 +40,17 @@ function databaseOver(pool: Pool): PostgresDatabase {
   });
 }
 
+const bossParameters = z.custom<PostgresParameter[]>();
+
+/** pg-boss's `Db` over a transaction of the stores, as `PostgresAgentStorage.admit` makes it. */
+function bossDatabase(tx: PostgresDatabaseTransaction): Db {
+  return {
+    executeSql: async (text, values = []) => ({
+      rows: [...(await tx.queryable.query(text, bossParameters.parse(values)))],
+    }),
+  };
+}
+
 /** @zukhruf/sql refuses a call beside a running inner transaction. */
 const OVERLAP = {
   name: 'TypeError',
@@ -61,16 +77,17 @@ test('a turn pushed through a transaction that throws never reaches a worker, an
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
-  const queue = await PgBossTurnQueue.create(boss, {
+  const queue = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
   });
+  await queue.initialize();
   const refused = mailboxTurn('child', 1);
   const admitted = mailboxTurn('child', 2);
   const conversation = { chatId: 'child', userId: 'user-1' };
 
   await assert.rejects(
     databaseOver(pool).transaction(async (tx) => {
-      await queue.bind(tx).push(refused);
+      await queue.bind(bossDatabase(tx)).push(refused);
       throw new Error('admission refused');
     }),
     /admission refused/,
@@ -80,7 +97,7 @@ test('a turn pushed through a transaction that throws never reaches a worker, an
     current: await queue.getCurrentTurn(conversation),
   };
   await databaseOver(pool).transaction(async (tx) => {
-    await queue.bind(tx).push(admitted);
+    await queue.bind(bossDatabase(tx)).push(admitted);
   });
   const seen: TurnRef[] = [];
   {
@@ -113,11 +130,12 @@ test('a bound queue counts the turn its transaction pushed while other connectio
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
-  const queue = await PgBossTurnQueue.create(boss);
+  const queue = new PgBossTurnQueue(boss);
+  await queue.initialize();
   const conversation = { chatId: 'child', userId: 'user-1' };
 
   const inside = await databaseOver(pool).transaction(async (tx) => {
-    const bound = queue.bind(tx);
+    const bound = queue.bind(bossDatabase(tx));
     const before = await bound.getTurnActivity(conversation);
     await bound.push(mailboxTurn('child', 1));
     return {
@@ -144,13 +162,17 @@ test('a push through a bound queue is refused while an inner transaction of the 
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
-  const queue = await PgBossTurnQueue.create(boss);
+  const queue = new PgBossTurnQueue(boss);
+  await queue.initialize();
   const store = new ContextStore(databaseOver(pool));
   await store.provision();
 
   await databaseOver(pool).transaction(async (tx) => {
     const chat = store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
-    await assert.rejects(queue.bind(tx).push(mailboxTurn('child', 1)), OVERLAP);
+    await assert.rejects(
+      queue.bind(bossDatabase(tx)).push(mailboxTurn('child', 1)),
+      OVERLAP,
+    );
     await chat;
   });
 
@@ -179,13 +201,14 @@ test('mail and a wake turn admitted together run on the transaction client alone
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
-  const queue = await PgBossTurnQueue.create(boss, { schema: 'pgboss' });
+  const queue = new PgBossTurnQueue(boss, { schema: 'pgboss' });
+  await queue.initialize();
   const mailbox = await openPostgresMailbox({ pool });
   const child = { chatId: 'child', userId: 'user-1' };
 
   const inside = await databaseOver(pool).transaction(async (tx) => {
     const boundMailbox = mailbox.bind(tx);
-    const boundQueue = queue.bind(tx);
+    const boundQueue = queue.bind(bossDatabase(tx));
     await boundMailbox.enqueue({
       ...createInterAgentCommunication({
         author: { chatId: 'root', userId: 'user-1' },
@@ -213,5 +236,37 @@ test('mail and a wake turn admitted together run on the transaction client alone
       triggerPending: true,
       activity: 'queued',
     },
+  );
+});
+
+test('a turn pushed through a bound queue that another process made after this PgBoss started runs on the transaction client alone, so a one-client pool completes', async () => {
+  await using resources = new AsyncDisposableStack();
+  const database = resources.use(await testPostgres.database());
+  // The transaction holds the one connection: a read of the queue's metadata
+  // inside it waits for that connection, and times out.
+  const pool = database.pool({ max: 1, connectionTimeoutMillis: 5_000 });
+  const boss = new PgBoss({
+    db: { executeSql: (text, values) => pool.query(text, values) },
+  });
+  boss.on('error', () => {});
+  await boss.start();
+  resources.defer(() => boss.stop({ graceful: false }));
+  const peerBoss = new PgBoss({ connectionString: database.connectionString });
+  peerBoss.on('error', () => {});
+  await peerBoss.start();
+  resources.defer(() => peerBoss.stop({ graceful: false }));
+  const peer = new PgBossTurnQueue(peerBoss);
+  await peer.initialize();
+  const queue = new PgBossTurnQueue(boss, { schema: 'pgboss' });
+  const pushed = mailboxTurn('child', 1);
+
+  await queue.initialize();
+  await databaseOver(pool).transaction((tx) =>
+    queue.bind(bossDatabase(tx)).push(pushed),
+  );
+
+  assert.deepStrictEqual(
+    await peer.getCurrentTurn({ chatId: 'child', userId: 'user-1' }),
+    pushed,
   );
 });

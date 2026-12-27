@@ -17,7 +17,7 @@ import { MailboxStore } from '@deepagents/team';
 
 import { AdmittedMessageStore } from '../admitted-messages/store.ts';
 import {
-  openSettleQueue,
+  PgBossSettleQueue,
   settleQueueName,
 } from '../queue/pg-boss.settle-queue.ts';
 import {
@@ -198,7 +198,8 @@ export class PostgresAgentStorage
     await admittedMessages.provision();
     const sandboxUses = new SandboxUseStore(database);
     await sandboxUses.provision();
-    const queue = await PgBossTurnQueue.create(boss, options.queue);
+    const queue = new PgBossTurnQueue(boss, options.queue);
+    await queue.initialize();
     const sandboxIdleWakes = new PgBossWakeScheduler<SandboxIdleWake>(boss, {
       queue: `${queue.queue}-sandbox-idle`,
       pollingIntervalSeconds: 0.5,
@@ -226,11 +227,13 @@ export class PostgresAgentStorage
     });
   }
 
-  settleQueue(followUp: string): Promise<SettleQueue> {
-    return openSettleQueue(
+  async settleQueue(followUp: string): Promise<SettleQueue> {
+    const queue = new PgBossSettleQueue(
       this.#boss,
       settleQueueName(this.queue.queue, followUp),
     );
+    await queue.initialize();
+    return queue;
   }
 
   /** Runs `work` in one transaction under the tree's advisory lock; its settle intents and idle wakes are pg-boss jobs of that transaction. */
@@ -256,7 +259,7 @@ export class PostgresAgentStorage
         store: this.store.bind(tx),
         streams: this.#streamStore.bind(tx),
         mailboxStore: this.mailboxStore.bind(tx),
-        queue: this.queue.bind(tx),
+        queue: this.queue.bind(db),
         settleIntents: {
           record: async (followUp, id, intent) => {
             await this.#boss.send(

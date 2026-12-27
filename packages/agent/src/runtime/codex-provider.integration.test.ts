@@ -217,10 +217,11 @@ test('Zukhruf executes a host tool and persists history across queued turns', as
       throw error;
     });
     await boss.start();
-    const queue = await PgBossTurnQueue.create(boss, {
+    const queue = new PgBossTurnQueue(boss, {
       pollingIntervalSeconds: 0.5,
       schema: 'pgboss',
     });
+    await queue.initialize();
     const streamStore = new StreamStore(
       new SqliteDatabase(resources.use(open(':memory:'))),
     );

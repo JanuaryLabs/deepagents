@@ -20,7 +20,7 @@ import { MailboxStore } from '@deepagents/team';
 
 import { AdmittedMessageStore } from '../admitted-messages/store.ts';
 import {
-  openSettleQueue,
+  PgBossSettleQueue,
   settleQueueName,
 } from '../queue/pg-boss.settle-queue.ts';
 import {
@@ -240,11 +240,12 @@ export class EmbeddedAgentStorage
     boss.on('error', (error) => emitWarning(error, options.directory));
     await boss.start();
     resources.defer(() => boss.stop({ graceful: false }));
-    const turns = await PgBossTurnQueue.create(boss, {
+    const turns = new PgBossTurnQueue(boss, {
       pollingIntervalSeconds: 0.5,
       ...options.queue,
       schema: 'pgboss',
     });
+    await turns.initialize();
     const sandboxIdleQueue = `${turns.queue}-sandbox-idle`;
     const sandboxIdleWakes = new PgBossWakeScheduler<SandboxIdleWake>(boss, {
       queue: sandboxIdleQueue,
@@ -308,11 +309,13 @@ export class EmbeddedAgentStorage
     });
   }
 
-  settleQueue(followUp: string): Promise<SettleQueue> {
-    return openSettleQueue(
+  async settleQueue(followUp: string): Promise<SettleQueue> {
+    const queue = new PgBossSettleQueue(
       this.boss,
       settleQueueName(this.#turnQueue, followUp),
     );
+    await queue.initialize();
+    return queue;
   }
 
   /**

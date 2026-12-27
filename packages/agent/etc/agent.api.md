@@ -551,12 +551,12 @@ export interface PgBossConversationStatusChangeSourceOptions {
 
 // @public
 export class PgBossTurnQueue extends TurnQueue {
-    bind(tx: PostgresDatabaseTransaction): TransactionalTurnQueue;
+    constructor(boss: PgBoss, options?: PgBossTurnQueueOptions);
+    bind(db: Db): TransactionalTurnQueue;
     // (undocumented)
     cancel(streamId: string): Promise<void>;
     // (undocumented)
     consume(handler: (turn: TurnRef, context: ConsumeContext) => Promise<void>, options: ConsumeOptions): Promise<AsyncDisposable>;
-    static create(boss: PgBoss, options?: PgBossTurnQueueOptions): Promise<PgBossTurnQueue>;
     // (undocumented)
     get deadLetterQueue(): string;
     // (undocumented)
@@ -565,6 +565,7 @@ export class PgBossTurnQueue extends TurnQueue {
     getCurrentTurn(conversation: Pick<TurnRef, 'chatId' | 'userId'>): Promise<TurnRef | undefined>;
     // (undocumented)
     getTurnActivity(conversation: Pick<TurnRef, 'chatId' | 'userId'>): Promise<TurnActivity>;
+    initialize(): Promise<void>;
     isLost(streamId: string, queuedSince: number): Promise<boolean>;
     // (undocumented)
     push(turn: TurnRef): Promise<void>;
@@ -774,6 +775,15 @@ export abstract class TurnQueue {
     abstract push(turn: TurnRef): Promise<void>;
     // (undocumented)
     abstract resumeParked(chatId: string): Promise<void>;
+}
+
+// @public
+export class TurnQueueNotInitializedError extends Error {
+    constructor(queue: string);
+    // (undocumented)
+    readonly name = "TurnQueueNotInitializedError";
+    // (undocumented)
+    readonly queue: string;
 }
 
 // @public (undocumented)

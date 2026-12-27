@@ -1269,9 +1269,10 @@ suite('PgBossTurnQueue real PostgreSQL scheduler regressions', () => {
 
     try {
       await peerBoss.start();
-      const peerQueue = await PgBossTurnQueue.create(peerBoss, {
+      const peerQueue = new PgBossTurnQueue(peerBoss, {
         pollingIntervalSeconds: 0.5,
       });
+      await peerQueue.initialize();
 
       const chatIds = Array.from(
         { length: 8 },
@@ -1505,10 +1506,11 @@ async function postgresQueueHarness(
   resources.defer(() => boss.stop({ graceful: false }));
   boss.on('error', () => {});
   await boss.start();
-  const queue = await PgBossTurnQueue.create(boss, {
+  const queue = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     ...options.queue,
   });
+  await queue.initialize();
   const owned = resources.move();
   return {
     connectionString: database.connectionString,
@@ -1523,10 +1525,11 @@ async function pgliteQueueHarness(): Promise<TurnQueueHarness> {
   const boss = new PgBoss({ db: fromPglite(pglite), backend: 'pglite' });
   boss.on('error', () => {});
   await boss.start();
-  const queue = await PgBossTurnQueue.create(boss, {
+  const queue = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
+  await queue.initialize();
   return {
     queue,
     boss,
@@ -1542,10 +1545,11 @@ test('does not delete or overlap a turn claimed after the cancellation snapshot'
   const boss = new PgBoss({ db: fromPglite(pglite), backend: 'pglite' });
   boss.on('error', () => {});
   await boss.start();
-  const queue = await PgBossTurnQueue.create(boss, {
+  const queue = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
+  await queue.initialize();
 
   const first = ref('interrupt-claim-race', 1);
   const second = ref('interrupt-claim-race', 2);
@@ -1648,10 +1652,11 @@ test('delivers cancellation to a local handler registered after cancel returns',
   const boss = new PgBoss({ db: fromPglite(pglite), backend: 'pglite' });
   boss.on('error', () => {});
   await boss.start();
-  const queue = await PgBossTurnQueue.create(boss, {
+  const queue = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
+  await queue.initialize();
   const first = ref('late-registration', 1);
   const second = ref('late-registration', 2);
 
@@ -1743,16 +1748,18 @@ test('a worker keeps a cancel intent only as long as the existing queue lets a j
   const boss = new PgBoss({ db: fromPglite(pglite), backend: 'pglite' });
   boss.on('error', () => {});
   await boss.start();
-  const running = await PgBossTurnQueue.create(boss, {
+  const running = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
     expireInSeconds: 1,
   });
-  const cancelling = await PgBossTurnQueue.create(boss, {
+  await running.initialize();
+  const cancelling = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
     expireInSeconds: 3600,
   });
+  await cancelling.initialize();
   const cancelled = ref('stale-cancel-intent', 1);
   const started: PromiseWithResolvers<void> = Promise.withResolvers();
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -1829,10 +1836,11 @@ test('a consumer disposed while its claim is in flight hands the claimed turn to
   });
   boss.on('error', () => {});
   await boss.start();
-  const queue = await PgBossTurnQueue.create(boss, {
+  const queue = new PgBossTurnQueue(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
+  await queue.initialize();
   let disposedRuns = 0;
   let nextRuns = 0;
   let next: AsyncDisposable | undefined;
@@ -1874,10 +1882,10 @@ test('fails fast when a custom-adapter schema is omitted and accepts it explicit
   });
   decoyBoss.on('error', () => {});
   await decoyBoss.start();
-  await PgBossTurnQueue.create(decoyBoss, {
+  await new PgBossTurnQueue(decoyBoss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
-  });
+  }).initialize();
   await decoyBoss.stop({ graceful: false });
 
   const boss = new PgBoss({
@@ -1888,21 +1896,19 @@ test('fails fast when a custom-adapter schema is omitted and accepts it explicit
   boss.on('error', () => {});
   await boss.start();
   try {
-    await assert.rejects(
-      PgBossTurnQueue.create(boss, {
-        expireInSeconds: Number.POSITIVE_INFINITY,
-        pollingIntervalSeconds: 0.5,
-        schema,
-      }),
-      /expiration cannot exceed/,
-    );
+    const refused = new PgBossTurnQueue(boss, {
+      expireInSeconds: Number.POSITIVE_INFINITY,
+      pollingIntervalSeconds: 0.5,
+      schema,
+    });
+    await assert.rejects(refused.initialize(), /expiration cannot exceed/);
     assert.equal(
       await boss.getQueue('zukhruf-turns'),
       null,
       'a refused expiration never creates the turn queue',
     );
-    await assert.rejects(
-      PgBossTurnQueue.create(boss, { pollingIntervalSeconds: 0.5 }),
+    assert.throws(
+      () => new PgBossTurnQueue(boss, { pollingIntervalSeconds: 0.5 }),
       /pass the PgBoss schema in options\.schema/,
     );
 
@@ -1918,10 +1924,11 @@ test('fails fast when a custom-adapter schema is omitted and accepts it explicit
     );
     let queue: PgBossTurnQueue;
     try {
-      queue = await PgBossTurnQueue.create(boss, {
+      queue = new PgBossTurnQueue(boss, {
         pollingIntervalSeconds: 0.5,
         schema,
       });
+      await queue.initialize();
     } finally {
       recordCreatedQueues.mock.restore();
     }

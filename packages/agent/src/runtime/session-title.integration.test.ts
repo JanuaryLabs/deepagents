@@ -50,12 +50,14 @@ function stackOver(store: ContextStore) {
       throw error;
     });
     await boss.start();
+    const queue = new PgBossTurnQueue(boss, {
+      pollingIntervalSeconds: 0.5,
+      schema: 'pgboss',
+    });
+    await queue.initialize();
     return {
       storage: new ControlledAgentStorage({
-        queue: await PgBossTurnQueue.create(boss, {
-          pollingIntervalSeconds: 0.5,
-          schema: 'pgboss',
-        }),
+        queue,
         store,
         streams: streamsFor(
           new StreamStore(new SqliteDatabase(resources.use(open(':memory:')))),

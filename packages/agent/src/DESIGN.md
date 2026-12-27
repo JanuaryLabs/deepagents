@@ -325,14 +325,21 @@ User submissions, regeneration, client tool output, and approval responses all a
 
 ### pg-boss implementation _(Built — `queue/pg-boss.turn-queue.ts`)_
 
-`await PgBossTurnQueue.create(boss /* borrowed */, {queue?, schema?})` on pg-boss v12 (all
-semantics live-verified):
+`new PgBossTurnQueue(boss /* borrowed */, {queue?, schema?})`, then `await queue.initialize()`, on
+pg-boss v12 (all semantics live-verified):
 
 - **Schema is explicit for custom database adapters** — pg-boss does not expose the configured
   schema through its custom-adapter interface. Callers using `fromPglite` or another custom adapter
   must pass the same `schema` to `PgBossTurnQueue`; the built-in database path is read directly.
-  `create()` validates the queue catalog/table without creating transient probe queues, so
-  preprovisioned least-privilege deployments do not need catalog-write permission at startup.
+  `initialize()` validates the queue catalog/table without creating transient probe queues, and it
+  creates only a queue that is missing, so preprovisioned least-privilege deployments do not need
+  catalog-write permission at startup.
+- **The start is `initialize()`** — the constructor checks the schema option against the PgBoss and
+  reaches no database; pg-boss checks the other options when it takes them. Concurrent calls share
+  one start, and one after a failure tries again. Every verb waits for the start but `bind(db)`,
+  which takes pg-boss's `Db` over the caller's transaction and throws `TurnQueueNotInitializedError`
+  before it: pg-boss reads a queue's metadata on its own connection, and a pool may have none left
+  while the transaction holds one.
 - **`key_strict_fifo` policy + `singletonKey = chatId`** — per-chat serialization is structural:
   1 active per key, unlimited queued, strict push order, failed job blocks the key.
 - **Native per-key head selection** — pg-boss 12.29 considers one eligible head per key, so a

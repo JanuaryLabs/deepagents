@@ -46,7 +46,7 @@ const {
 } = parseArgs({ allowPositionals: true });
 const child = { chatId: 'child', userId: 'user-1' };
 
-function turnOf(chatId: string): TurnRef {
+function makeTurn(chatId: string): TurnRef {
   return {
     kind: 'message',
     streamId: `turn/${chatId}#1`,
@@ -73,7 +73,7 @@ interface OutboxedWork {
 const childTurn: OutboxedWork = {
   table: 'zukhruf_turn_outbox',
   queue: 'zukhruf-turns',
-  admit: (scope) => scope.queue.push(turnOf(child.chatId)),
+  admit: (scope) => scope.queue.push(makeTurn(child.chatId)),
 };
 const settleIntent: OutboxedWork = {
   table: 'zukhruf_settle_outbox',
@@ -193,13 +193,13 @@ async function checkpointAfterTurns(
   `);
   // A chat of its own for each turn, so no turn waits for one of an earlier process.
   for (let count = 0; count < 3; count++) {
-    const turn = turnOf(randomUUID());
+    const turn = makeTurn(randomUUID());
     await storage.queue.push(turn);
     console.log(`committed ${turn.streamId}`);
   }
   // The relay may still have to send these when the checkpoint starts.
   for (let count = 0; count < 3; count++) {
-    const turn = turnOf(randomUUID());
+    const turn = makeTurn(randomUUID());
     await storage.admit({ userId: 'user-1', treeId: 'root' }, (scope) =>
       scope.queue.push(turn),
     );

@@ -42,12 +42,14 @@ const stack = defineStack(async (resources) => {
   const store = new StreamStore(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
+  const queue = new PgBossTurnQueue(boss, {
+    pollingIntervalSeconds: 0.5,
+    schema: 'pgboss',
+  });
+  await queue.initialize();
   return {
     storage: new ControlledAgentStorage({
-      queue: await PgBossTurnQueue.create(boss, {
-        pollingIntervalSeconds: 0.5,
-        schema: 'pgboss',
-      }),
+      queue,
       store: new ContextStore(
         new SqliteDatabase(resources.use(open(':memory:'))),
       ),

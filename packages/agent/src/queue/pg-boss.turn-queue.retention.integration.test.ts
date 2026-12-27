@@ -39,9 +39,10 @@ describe('PgBossTurnQueue retention (postgres)', () => {
     boss.on('error', () => {});
     await boss.start();
     resources.defer(() => boss.stop({ graceful: false }));
-    const queue = await PgBossTurnQueue.create(boss, {
+    const queue = new PgBossTurnQueue(boss, {
       pollingIntervalSeconds: 0.5,
     });
+    await queue.initialize();
     const retentionSeconds = 6;
     await boss.updateQueue(queue.queue, { retentionSeconds });
 

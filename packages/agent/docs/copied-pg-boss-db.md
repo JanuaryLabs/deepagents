@@ -1,18 +1,20 @@
 # Copied: the pg-boss `Db` over a transaction of the stores
 
-pg-boss runs the statements of one call on the `Db` that the caller passes. Two
-places pass one over a `PostgresDatabaseTransaction` of @zukhruf/database, so
-that a job commits with the rows of the stores. Under the Rule of Three the two
-copies stay until a third place needs the code (backlog item #11489). Until
-then, mirror every fix in both copies and name both files in the commit.
+pg-boss runs the statements of one call on the `Db` that the caller passes. The
+storage passes one over a `PostgresDatabaseTransaction` of @zukhruf/database, so
+that a job commits with the rows of the stores, and gives it to
+`PgBossTurnQueue.bind` and `PgBossWakeScheduler.bind`. A test of the turn queue
+makes the same one. Under the Rule of Three the two copies stay until a third
+place needs the code (backlog item #11489). Until then, mirror every fix in both
+copies and name both files in the commit.
 
-| Code                         | Copies                                                                                                                             |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| pg-boss's `Db` over the port | `src/queue/pg-boss.turn-queue.ts` (`PgBossTurnQueue.bind`), `src/storage/postgres-agent-storage.ts` (`PostgresAgentStorage.admit`) |
+| Code                         | Copies                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| pg-boss's `Db` over the port | `src/storage/postgres-agent-storage.ts` (`PostgresAgentStorage.admit`), `src/queue/pg-boss.turn-queue.bind.integration.test.ts` (`bossDatabase`) |
 
 ## pg-boss's `Db` over the port
 
-- Same: the `bossParameters` schema with its comment, and the adapter:
+- Same: the `bossParameters` schema, and the adapter:
 
   ```ts
   const bossParameters = z.custom<PostgresParameter[]>();
@@ -29,6 +31,7 @@ then, mirror every fix in both copies and name both files in the commit.
   values of a statement as `unknown` and a result as mutable rows; the port
   takes typed parameters and gives readonly rows.
 
-- Differs: what runs on it. The queue sends turns and reads the activity of a
-  conversation; `admit` sends the settle intents and gives the `Db` to
-  `PgBossWakeScheduler.bind` for the sandbox idle wakes.
+- Differs: what runs on it. `admit` sends the settle intents and gives the `Db`
+  to the turn queue and to the sandbox idle wakes; the test gives it to the turn
+  queue alone. The copy that `PgBossTurnQueue.bind` had went when `bind` took
+  the `Db` of its caller (#9065).

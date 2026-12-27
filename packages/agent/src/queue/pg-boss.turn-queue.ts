@@ -1,5 +1,4 @@
-import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
-import type { PostgresParameter } from '@zukhruf/sql/postgres';
+import pMemoize from 'p-memoize';
 import type { Db, JobWithMetadata, PgBoss } from 'pg-boss';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
@@ -34,8 +33,18 @@ const queueCatalogRowSchema = z.object({ table: z.string() });
 
 const withdrawnRecoverySchema = z.object({ chatId: z.string() });
 
-/** pg-boss types the values of a statement as unknown; it writes them for pg, whose scalars and arrays the port takes. */
-const bossParameters = z.custom<PostgresParameter[]>();
+/** `bind` was called before the queue was open, so pg-boss may still have to read the queue's metadata on a connection of its own. */
+export class TurnQueueNotInitializedError extends Error {
+  override readonly name = 'TurnQueueNotInitializedError';
+  readonly queue: string;
+
+  constructor(queue: string) {
+    super(
+      `PgBossTurnQueue: bind was called before initialize resolved for the queue ${JSON.stringify(queue)}; await queue.initialize() before the transaction starts`,
+    );
+    this.queue = queue;
+  }
+}
 
 /** A settled turn's onSettled callback failed; the turn's job is released all the same. */
 class TurnSettleWarning extends Error {
@@ -80,6 +89,31 @@ interface OpenedQueue {
   readonly jobs: PgBossTable;
   readonly deadJobs: PgBossTable;
   readonly expireInSeconds: number;
+}
+
+/** A phase of the queue. Every other verb waits for the start; `bind` cannot, so each phase answers it. */
+interface TurnQueuePhase {
+  bind(view: TransactionalTurnQueue): TransactionalTurnQueue;
+}
+
+/** Before the queue is open, also after a start that failed. */
+class NotInitialized implements TurnQueuePhase {
+  readonly #queue: string;
+
+  constructor(queue: string) {
+    this.#queue = queue;
+  }
+
+  bind(): never {
+    throw new TurnQueueNotInitializedError(this.#queue);
+  }
+}
+
+/** Once the queue is open: pg-boss holds the queue's metadata, so a bound statement needs the caller's connection alone. */
+class Initialized implements TurnQueuePhase {
+  bind(view: TransactionalTurnQueue): TransactionalTurnQueue {
+    return view;
+  }
 }
 
 function queueSettings(
@@ -162,15 +196,20 @@ function byInterruptOrder(
  *   cancellation; this queue remains the scheduler-ordering authority.
  *
  * The `PgBoss` instance is borrowed: the caller `start()`s and `stop()`s it.
+ * The constructor reaches no database. `initialize` opens the queue, and every
+ * verb but `bind` waits for it, so its first call opens a queue that nobody
+ * initialized.
  */
 export class PgBossTurnQueue extends TurnQueue {
   readonly #boss: PgBoss;
-  readonly #queue: string;
-  readonly #deadLetterQueue: string;
-  readonly #jobs: PgBossTable;
-  readonly #deadJobs: PgBossTable;
-  readonly #cancelIntentTtlMs: number;
-  readonly #pollingIntervalSeconds: number;
+  readonly #settings: PgBossTurnQueueSettings;
+  #phase: TurnQueuePhase;
+  /** Concurrent callers share one start; a failed one runs again at the next call. */
+  readonly #open = pMemoize(async () => {
+    const opened = await this.#openQueue();
+    this.#phase = new Initialized();
+    return opened;
+  });
   readonly #active = new Map<string, Set<AbortController>>();
   /** Cancels that arrived before a local worker runs the turn; each expires on its own timer. */
   readonly #cancelIntents = new Map<
@@ -178,44 +217,34 @@ export class PgBossTurnQueue extends TurnQueue {
     { expiresAt: number; timer: ReturnType<typeof globalThis.setTimeout> }
   >();
 
-  private constructor(
-    boss: PgBoss,
-    settings: PgBossTurnQueueSettings,
-    opened: OpenedQueue,
-  ) {
+  /**
+   * Checks the schema option against the PgBoss; reaches no database. pg-boss
+   * checks the other options when it takes them.
+   */
+  constructor(boss: PgBoss, options: PgBossTurnQueueOptions = {}) {
     super();
     this.#boss = boss;
-    this.#queue = settings.queue;
-    this.#deadLetterQueue = settings.deadLetterQueue;
-    this.#jobs = opened.jobs;
-    this.#deadJobs = opened.deadJobs;
-    this.#cancelIntentTtlMs = opened.expireInSeconds * 1_000;
-    this.#pollingIntervalSeconds = settings.pollingIntervalSeconds;
+    this.#settings = queueSettings(boss, options);
+    this.#phase = new NotInitialized(this.#settings.queue);
   }
 
   /**
    * Opens the queue: creates the turn queue and its dead-letter queue when
-   * they are missing, and checks that the schema is the PgBoss schema.
+   * they are missing, and checks that the schema is the PgBoss schema. A call
+   * beside a running one shares it, one after a success does nothing, and one
+   * after a failure tries again.
    */
-  static async create(
-    boss: PgBoss,
-    options: PgBossTurnQueueOptions = {},
-  ): Promise<PgBossTurnQueue> {
-    const settings = queueSettings(boss, options);
-    const opened = await PgBossTurnQueue.#openQueue(boss, settings);
-    // pg-boss looks up queue metadata on its own database before it honors a
-    // transaction's `db`; a cache miss inside `bind(tx)` would wait for a
-    // pool connection the transaction may be holding. Fill the cache now.
-    await boss.findJobs(settings.queue, { id: uuidv7() });
-    return new PgBossTurnQueue(boss, settings, opened);
+  async initialize(): Promise<void> {
+    await this.#open();
   }
 
   /** Creates the queues when they are missing; returns the turn queue as stored. */
-  static async #openQueue(
-    boss: PgBoss,
-    settings: PgBossTurnQueueSettings,
-  ): Promise<OpenedQueue> {
+  async #openQueue(): Promise<OpenedQueue> {
+    const boss = this.#boss;
+    const settings = this.#settings;
     const { deadLetterQueue } = settings;
+    // `createQueue` keeps a queue that exists, but it needs the permission to
+    // insert one, which a worker on queues that a deploy step made may not have.
     let deadLetter = await boss.getQueue(deadLetterQueue);
     if (!deadLetter) {
       await boss.createQueue(deadLetterQueue);
@@ -266,6 +295,10 @@ export class PgBossTurnQueue extends TurnQueue {
         { cause },
       );
     }
+    // pg-boss looks up queue metadata on its own database before it honors a
+    // transaction's `db`; a cache miss inside `bind(db)` would wait for a
+    // pool connection the transaction may be holding. Fill the cache now.
+    await boss.findJobs(settings.queue, { id: uuidv7() });
     return {
       jobs: new PgBossTable(settings.schema, table),
       deadJobs: new PgBossTable(settings.schema, deadLetter.table),
@@ -274,41 +307,39 @@ export class PgBossTurnQueue extends TurnQueue {
   }
 
   get queue(): string {
-    return this.#queue;
+    return this.#settings.queue;
   }
 
   get deadLetterQueue(): string {
-    return this.#deadLetterQueue;
+    return this.#settings.deadLetterQueue;
   }
 
   /**
-   * A view whose `push` and `getTurnActivity` run inside `tx`: a pushed turn
-   * reaches workers only if `tx` commits, and activity counts what `tx` has
-   * pushed so far. @zukhruf/sql refuses both while an inner transaction of
-   * `tx` runs. `tx` must be on the database PgBoss uses.
+   * A view whose `push` and `getTurnActivity` run on `db`, the caller's
+   * transaction on the database PgBoss uses: a pushed turn reaches workers
+   * only if the transaction commits, and activity counts what it has pushed so
+   * far. Throws `TurnQueueNotInitializedError` before `initialize`, or the
+   * first call of another verb, has opened the queue: pg-boss would read the
+   * queue's metadata on a connection of its own, which the pool may not have
+   * while the transaction holds one.
    */
-  bind(tx: PostgresDatabaseTransaction): TransactionalTurnQueue {
-    const db: Db = {
-      executeSql: async (text, values = []) => ({
-        rows: [
-          ...(await tx.queryable.query(text, bossParameters.parse(values))),
-        ],
-      }),
-    };
-    return {
+  bind(db: Db): TransactionalTurnQueue {
+    return this.#phase.bind({
       push: (turn) => this.#push(turn, db),
       getTurnActivity: (conversation) =>
         this.#getTurnActivity(conversation, db),
-    };
+    });
   }
 
-  push(turn: TurnRef): Promise<void> {
-    return this.#push(turn, undefined);
+  async push(turn: TurnRef): Promise<void> {
+    await this.#open();
+    await this.#push(turn, undefined);
   }
 
-  override getTurnActivity(
+  override async getTurnActivity(
     conversation: Pick<TurnRef, 'chatId' | 'userId'>,
   ): Promise<TurnActivity> {
+    await this.#open();
     return this.#getTurnActivity(conversation, undefined);
   }
 
@@ -318,6 +349,7 @@ export class PgBossTurnQueue extends TurnQueue {
    * keep FIFO across timestamp ties.
    */
   async pushAs(id: string, turn: TurnRef): Promise<void> {
+    await this.#open();
     await this.#send(id, turn, undefined);
   }
 
@@ -333,7 +365,7 @@ export class PgBossTurnQueue extends TurnQueue {
 
   /** Whether pg-boss inserted the job: it skips an id it already holds. */
   async #send(id: string, turn: TurnRef, db: Db | undefined): Promise<boolean> {
-    const inserted = await this.#boss.send(this.#queue, turn, {
+    const inserted = await this.#boss.send(this.#settings.queue, turn, {
       id,
       singletonKey: turn.chatId,
       db,
@@ -345,7 +377,7 @@ export class PgBossTurnQueue extends TurnQueue {
     conversation: Pick<TurnRef, 'chatId' | 'userId'>,
     db: Db | undefined,
   ): Promise<TurnActivity> {
-    const jobs = await this.#boss.findJobs<TurnRef>(this.#queue, {
+    const jobs = await this.#boss.findJobs<TurnRef>(this.#settings.queue, {
       key: conversation.chatId,
       db,
     });
@@ -365,7 +397,8 @@ export class PgBossTurnQueue extends TurnQueue {
   override async getCurrentTurn(
     conversation: Pick<TurnRef, 'chatId' | 'userId'>,
   ): Promise<TurnRef | undefined> {
-    const jobs = await this.#boss.findJobs<TurnRef>(this.#queue, {
+    await this.#open();
+    const jobs = await this.#boss.findJobs<TurnRef>(this.#settings.queue, {
       key: conversation.chatId,
     });
     return jobs
@@ -380,10 +413,11 @@ export class PgBossTurnQueue extends TurnQueue {
   }
 
   override async cancel(streamId: string): Promise<void> {
-    this.#rememberCancelIntent(streamId);
+    const { jobs, expireInSeconds } = await this.#open();
+    this.#rememberCancelIntent(streamId, expireInSeconds * 1_000);
     this.#abortLocal(streamId);
     const queued = (
-      await this.#boss.findJobs<TurnRef>(this.#queue, {
+      await this.#boss.findJobs<TurnRef>(this.#settings.queue, {
         data: { streamId },
         queued: true,
       })
@@ -394,12 +428,12 @@ export class PgBossTurnQueue extends TurnQueue {
     // methods do not provide the state predicate needed to close that race.
     // Remote active handlers are stopped by the runtime's durable stream
     // cancellation; their normal handler exit performs commit-driven GC.
-    if (queued.length > 0) await this.#withdrawQueued(queued);
+    if (queued.length > 0) await this.#withdrawQueued(jobs, queued);
 
     // Close the inverse race too: a local worker can claim after the first
     // controller scan but before the state-conditional delete.
     this.#abortLocal(streamId);
-    const remaining = await this.#boss.findJobs<TurnRef>(this.#queue, {
+    const remaining = await this.#boss.findJobs<TurnRef>(this.#settings.queue, {
       data: { streamId },
     });
     if (!remaining.some((job) => job.state === 'active')) {
@@ -411,18 +445,19 @@ export class PgBossTurnQueue extends TurnQueue {
     handler: (turn: TurnRef, context: ConsumeContext) => Promise<void>,
     options: ConsumeOptions,
   ): Promise<AsyncDisposable> {
+    await this.#open();
     // pg-boss's offWork lets a fetch already in flight finish, so a turn can
     // be claimed after disposal. Such a turn goes back to the queue unrun.
     const disposal = new AbortController();
     const turnWorkerId = await this.#boss.work<TurnRef>(
-      this.#queue,
+      this.#settings.queue,
       {
         localConcurrency: options.concurrency ?? 1,
-        pollingIntervalSeconds: this.#pollingIntervalSeconds,
+        pollingIntervalSeconds: this.#settings.pollingIntervalSeconds,
       },
       async ([job]) => {
         if (disposal.signal.aborted) {
-          await this.#handBack(this.#queue, job.id);
+          await this.#handBack(this.#settings.queue, job.id);
           return;
         }
         const turnState = { parked: false };
@@ -440,7 +475,7 @@ export class PgBossTurnQueue extends TurnQueue {
             // clean no-op (probe-verified).
             park: async () => {
               turnState.parked = true;
-              await this.#boss.cancel(this.#queue, job.id);
+              await this.#boss.cancel(this.#settings.queue, job.id);
             },
           });
         } finally {
@@ -463,7 +498,7 @@ export class PgBossTurnQueue extends TurnQueue {
           if (job.data.kind === 'recovery') {
             await this.resumeParked(job.data.chatId);
           }
-          await this.#boss.deleteJob(this.#queue, job.id);
+          await this.#boss.deleteJob(this.#settings.queue, job.id);
           await this.#notifySettled(options, job.data);
         }
       },
@@ -473,7 +508,7 @@ export class PgBossTurnQueue extends TurnQueue {
       this.deadLetterQueue,
       {
         includeMetadata: true,
-        pollingIntervalSeconds: this.#pollingIntervalSeconds,
+        pollingIntervalSeconds: this.#settings.pollingIntervalSeconds,
       },
       async ([job]: JobWithMetadata<TurnRef>[]) => {
         if (disposal.signal.aborted) {
@@ -492,7 +527,7 @@ export class PgBossTurnQueue extends TurnQueue {
           // retry through this DLQ job, but it must never retain that key and
           // wedge every later turn in the conversation.
           if (job.sourceId !== null && job.sourceId !== '') {
-            await this.#boss.deleteJob(this.#queue, job.sourceId);
+            await this.#boss.deleteJob(this.#settings.queue, job.sourceId);
           }
         }
         // The settle runs outside the reconciliation's retry scope: pg-boss
@@ -505,7 +540,7 @@ export class PgBossTurnQueue extends TurnQueue {
     return {
       [Symbol.asyncDispose]: async () => {
         disposal.abort();
-        await this.#boss.offWork(this.#queue, {
+        await this.#boss.offWork(this.#settings.queue, {
           id: turnWorkerId,
           wait: true,
         });
@@ -518,12 +553,13 @@ export class PgBossTurnQueue extends TurnQueue {
   }
 
   async resumeParked(chatId: string): Promise<void> {
+    const { jobs: table } = await this.#open();
     // Revives every cancelled job for the chat. A revived USER-cancelled
     // turn is harmless — the consumer's terminal-stream check skips it —
     // so no parked-vs-cancelled bookkeeping is needed here. A queued recovery
     // runs first; its settlement calls this again while it owns the FIFO key,
     // and a cancel that withdraws it while queued calls this in its place.
-    const jobs = await this.#boss.findJobs<TurnRef>(this.#queue, {
+    const jobs = await this.#boss.findJobs<TurnRef>(this.#settings.queue, {
       key: chatId,
     });
     if (
@@ -537,7 +573,7 @@ export class PgBossTurnQueue extends TurnQueue {
       .filter((job) => job.state === 'cancelled')
       .map((job) => job.id);
     if (parked.length > 0) {
-      await this.#revive(parked);
+      await this.#revive(table, parked);
     }
   }
 
@@ -558,14 +594,17 @@ export class PgBossTurnQueue extends TurnQueue {
     streamId: string,
     queuedSince: number,
   ): Promise<boolean> {
-    const queue = await this.#boss.getQueue(this.#queue);
+    await this.#open();
+    const queue = await this.#boss.getQueue(this.#settings.queue);
     if (queue?.retentionSeconds === undefined) {
-      throw new Error(`Queue "${this.#queue}" has no retention window`);
+      throw new Error(
+        `Queue "${this.#settings.queue}" has no retention window`,
+      );
     }
     if (Date.now() - queuedSince < queue.retentionSeconds * 1_000) {
       return false;
     }
-    const turns = await this.#boss.findJobs(this.#queue, {
+    const turns = await this.#boss.findJobs(this.#settings.queue, {
       data: { streamId },
     });
     if (turns.length > 0) return false;
@@ -584,33 +623,34 @@ export class PgBossTurnQueue extends TurnQueue {
    * fetches it. The window is the job's own, `keep_until - start_after`, as
    * pg-boss `update` slides it.
    */
-  async #revive(ids: string[]): Promise<void> {
+  async #revive(table: PgBossTable, ids: string[]): Promise<void> {
     await this.#boss.getDb().executeSql(
-      `UPDATE ${this.#jobs.sql}
+      `UPDATE ${table.sql}
        SET completed_on = NULL,
            state = 'created',
            keep_until = now() + (keep_until - start_after)
        WHERE name = $1
          AND id = ANY($2::uuid[])
          AND state = 'cancelled'`,
-      [this.#queue, ids],
+      [this.#settings.queue, ids],
     );
   }
 
   override async forget(
     conversation: Pick<TurnRef, 'chatId' | 'userId'>,
   ): Promise<void> {
+    const { jobs, deadJobs } = await this.#open();
     const db = this.#boss.getDb();
     await db.executeSql(
-      `DELETE FROM ${this.#jobs.sql}
+      `DELETE FROM ${jobs.sql}
        WHERE name = $1
          AND singleton_key = $2
          AND data->>'userId' = $3
          AND state <> 'active'`,
-      [this.#queue, conversation.chatId, conversation.userId],
+      [this.#settings.queue, conversation.chatId, conversation.userId],
     );
     await db.executeSql(
-      `DELETE FROM ${this.#deadJobs.sql}
+      `DELETE FROM ${deadJobs.sql}
        WHERE name = $1
          AND data->>'chatId' = $2
          AND data->>'userId' = $3
@@ -625,15 +665,15 @@ export class PgBossTurnQueue extends TurnQueue {
     }
   }
 
-  #rememberCancelIntent(streamId: string): void {
+  #rememberCancelIntent(streamId: string, ttlMs: number): void {
     this.#forgetCancelIntent(streamId);
     const timer = globalThis.setTimeout(
       () => void this.#cancelIntents.delete(streamId),
-      this.#cancelIntentTtlMs,
+      ttlMs,
     );
     timer.unref();
     this.#cancelIntents.set(streamId, {
-      expiresAt: Date.now() + this.#cancelIntentTtlMs,
+      expiresAt: Date.now() + ttlMs,
       timer,
     });
   }
@@ -666,10 +706,10 @@ export class PgBossTurnQueue extends TurnQueue {
    * withdrawal releases them in its place. A recovery a worker claimed first
    * stays active and releases them when it settles.
    */
-  async #withdrawQueued(ids: string[]): Promise<void> {
+  async #withdrawQueued(table: PgBossTable, ids: string[]): Promise<void> {
     const withdrawn = await this.#boss.getDb().executeSql(
       `WITH withdrawn AS (
-         DELETE FROM ${this.#jobs.sql}
+         DELETE FROM ${table.sql}
          WHERE name = $1
            AND id = ANY($2::uuid[])
            AND state IN ('created', 'retry')
@@ -678,7 +718,7 @@ export class PgBossTurnQueue extends TurnQueue {
        SELECT DISTINCT data->>'chatId' AS "chatId"
        FROM withdrawn
        WHERE data->>'kind' = 'recovery'`,
-      [this.#queue, ids],
+      [this.#settings.queue, ids],
     );
     for (const row of withdrawn.rows) {
       await this.resumeParked(withdrawnRecoverySchema.parse(row).chatId);

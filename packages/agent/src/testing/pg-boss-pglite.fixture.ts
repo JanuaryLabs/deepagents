@@ -56,16 +56,18 @@ export class PglitePgBossDatabase implements AsyncDisposable {
     return this.start(options);
   }
 
-  /** The turn queue of `boss`, which polls every half second unless `options` says otherwise. */
-  turnQueue(
+  /** The turn queue of `boss`, initialized; it polls every half second unless `options` says otherwise. */
+  async turnQueue(
     boss: PgBoss,
     options: Omit<PgBossTurnQueueOptions, 'schema'> = {},
   ): Promise<PgBossTurnQueue> {
-    return PgBossTurnQueue.create(boss, {
+    const queue = new PgBossTurnQueue(boss, {
       pollingIntervalSeconds: 0.5,
       ...options,
       schema: SCHEMA,
     });
+    await queue.initialize();
+    return queue;
   }
 
   /** Runs `operation` in one transaction of this database. */

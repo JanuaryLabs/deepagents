@@ -9,19 +9,29 @@ export function settleQueueName(turnQueue: string, followUp: string): string {
 }
 
 /**
- * Opens the settle queue `queue`, creating it when missing, with the wake
- * queues' retries: 20, with backoff up to 60 s; a job that uses them all
- * stays `failed`.
+ * SettleQueue on pg-boss, with the wake queues' retries: 20, with backoff up
+ * to 60 s; a job that uses them all stays `failed`. `initialize` it before
+ * `consume`, and before an admission records an intent for it.
  */
-export async function openSettleQueue(
-  boss: PgBoss,
-  queue: string,
-): Promise<SettleQueue> {
-  const wakes = new PgBossWakeScheduler<SettleIntent>(boss, {
-    queue,
-    pollingIntervalSeconds: 0.5,
-  });
-  // Also fills pg-boss's cache of the queue, which an admission's send needs.
-  await wakes.initialize();
-  return { consume: (handler) => wakes.consume(({ data }) => handler(data)) };
+export class PgBossSettleQueue implements SettleQueue {
+  readonly #wakes: PgBossWakeScheduler<SettleIntent>;
+
+  /** Reaches no database. */
+  constructor(boss: PgBoss, queue: string) {
+    this.#wakes = new PgBossWakeScheduler<SettleIntent>(boss, {
+      queue,
+      pollingIntervalSeconds: 0.5,
+    });
+  }
+
+  /** Creates the queue when it is missing, and fills pg-boss's cache of it, which an admission's send needs. */
+  async initialize(): Promise<void> {
+    await this.#wakes.initialize();
+  }
+
+  consume(
+    handler: (intent: SettleIntent) => Promise<void>,
+  ): Promise<AsyncDisposable> {
+    return this.#wakes.consume(({ data }) => handler(data));
+  }
 }
