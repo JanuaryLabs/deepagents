@@ -402,7 +402,7 @@ test('an admission refuses an idle wake and a settle intent while one of its sto
   });
 
   const refusal =
-    'Error: PostgresStoreDatabase: another call on this transaction is still running; run its work in sequence';
+    'TypeError: An inner transaction of the transaction runs: wait for its end, or run the call on the transaction that its work gets.';
   assert.deepStrictEqual(
     {
       outcomes,
@@ -417,6 +417,71 @@ test('an admission refuses an idle wake and a settle intent while one of its sto
       intents: [],
     },
   );
+});
+
+test('single reads of every bound part of one admission, sent at once, all run', async () => {
+  await using resources = new AsyncDisposableStack();
+  const database = resources.use(await testPostgres.database());
+  const boss = await startedBoss(resources, database);
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using storage = await PostgresAgentStorage.open({
+    pool: database.pool(),
+    boss,
+    queue: { queue: 'tree' },
+  });
+
+  const read = await storage.admit(
+    { userId: 'user-1', treeId: 'root' },
+    async (scope) => {
+      const root = { chatId: 'root', userId: 'user-1' };
+      await admitChild(scope, 'root');
+      await scope.deletedConversations.add('gone', 1);
+      await scope.admittedMessages.record('turn/root#1', 'root', 'digest-1');
+      await scope.sandboxUses.record('root', 'turn/root#1');
+      const [
+        chat,
+        stream,
+        mail,
+        turn,
+        gone,
+        kept,
+        digest,
+        noDigest,
+        use,
+        noUse,
+      ] = await Promise.all([
+        scope.store.getChat('root'),
+        scope.streams.getStreamStatus('turn/root#1'),
+        scope.mailboxStore.hasPendingTriggerTurn(root),
+        scope.queue.getTurnActivity(root),
+        scope.deletedConversations.has('gone'),
+        scope.deletedConversations.has('root'),
+        scope.admittedMessages.digestOf('turn/root#1'),
+        scope.admittedMessages.digestOf('no-such-turn'),
+        scope.sandboxUses.lastUse('root'),
+        scope.sandboxUses.lastUse('no-such-chat'),
+      ]);
+      return {
+        chat: chat?.id,
+        stream,
+        mail,
+        turn,
+        deleted: [gone, kept],
+        digests: [digest, noDigest],
+        uses: [use?.turnId, noUse],
+      };
+    },
+  );
+
+  assert.deepStrictEqual(read, {
+    chat: 'root',
+    stream: 'queued',
+    mail: true,
+    turn: 'queued',
+    deleted: [true, false],
+    digests: ['digest-1', undefined],
+    uses: ['turn/root#1', undefined],
+  });
 });
 
 test('two storages on one database whose turn queues differ each keep their sandbox idle wakes on a queue named after their turn queue and deliver only their own', async (t) => {

@@ -2,7 +2,7 @@ import { validateTypes } from '@ai-sdk/provider-utils';
 import { uiMessageChunkSchema } from 'ai';
 import { z } from 'zod';
 
-import type { StreamPart, StreamStatus } from './stream-store.ts';
+import type { StreamPart, StreamStatus } from './stream-data.ts';
 
 /** The values the streams.status CHECK constraint allows. */
 export const streamStatus = z.enum([

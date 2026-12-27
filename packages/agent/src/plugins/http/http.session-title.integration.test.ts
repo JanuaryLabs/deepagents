@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -21,7 +22,7 @@ import { type HttpEnv, http } from '@deepagents/agent/http';
 import {
   type ContextStore,
   InMemoryContextStore,
-  SqliteStreamStore,
+  StreamStore,
 } from '@deepagents/context';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -77,9 +78,7 @@ function stack(store: ContextStore = new InMemoryContextStore()) {
         }),
         store,
         streams: streamsFor(
-          new SqliteStreamStore(
-            resources.use(installed(SqliteStreamStore.declaration)),
-          ),
+          new StreamStore(new SqliteDatabase(resources.use(open(':memory:')))),
         ),
         mailboxStore: new SqliteMailboxStore(
           resources.use(installed(SqliteMailboxStore.declaration)),

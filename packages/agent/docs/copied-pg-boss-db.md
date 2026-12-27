@@ -19,21 +19,15 @@ then, mirror every fix in both copies and name both files in the commit.
 
   const db: Db = {
     executeSql: async (text, values = []) => ({
-      rows: [...(await database.query(text, bossParameters.parse(values)))],
+      rows: [...(await tx.queryable.query(text, bossParameters.parse(values)))],
     }),
   };
   ```
 
-  `database` is a `PostgresStoreDatabase` bound to the transaction, so a
-  pg-boss statement is refused while an inner transaction of a bound store
-  runs, and after the transaction has ended. pg-boss types the values of a
-  statement as `unknown` and a result as mutable rows; the port takes typed
-  parameters and gives readonly rows.
-
-- Differs: how `database` is made. The queue has no schema of the stores, and
-  its statements name pg-boss's own tables, so `bind` makes a
-  `PostgresStoreDatabase` from the transaction alone. `admit` binds the one the
-  storage holds.
+  @zukhruf/sql refuses a pg-boss statement while an inner transaction of a
+  bound store runs, and after the transaction has ended. pg-boss types the
+  values of a statement as `unknown` and a result as mutable rows; the port
+  takes typed parameters and gives readonly rows.
 
 - Differs: what runs on it. The queue sends turns and reads the activity of a
   conversation; `admit` sends the settle intents and gives the `Db` to

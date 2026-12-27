@@ -8,10 +8,9 @@ import { z } from 'zod';
 import {
   ContextStore,
   PostgresNotifyChangeSource,
-  PostgresStoreDatabase,
-  PostgresStreamStore,
   type StreamChangeSource,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 import { PostgresDeletedConversationStore } from '@deepagents/sessions';
 import { PostgresMailboxStore } from '@deepagents/team';
@@ -106,18 +105,18 @@ export class PostgresAgentStorage
   readonly mailboxStore: PostgresMailboxStore;
   readonly sandboxIdleWakes: PgBossWakeScheduler<SandboxIdleWake>;
   readonly deletedConversations: PostgresDeletedConversationStore;
-  readonly #database: PostgresStoreDatabase;
+  readonly #database: PostgresDatabase;
   readonly #boss: PgBoss;
-  readonly #streamStore: PostgresStreamStore;
+  readonly #streamStore: StreamStore<'postgres'>;
   readonly #admittedMessages: PostgresAdmittedMessageStore;
   readonly #sandboxUses: PostgresSandboxUseStore;
   readonly #ownedChangeSource: PostgresNotifyChangeSource | undefined;
 
   private constructor(parts: {
-    database: PostgresStoreDatabase;
+    database: PostgresDatabase;
     boss: PgBoss;
     store: ContextStore<'postgres'>;
-    streamStore: PostgresStreamStore;
+    streamStore: StreamStore<'postgres'>;
     streams: StreamManager;
     queue: PgBossTurnQueue;
     mailboxStore: PostgresMailboxStore;
@@ -152,13 +151,12 @@ export class PostgresAgentStorage
   static async install(
     options: Pick<PostgresAgentStorageOptions, 'pool' | 'schema'>,
   ): Promise<void> {
-    const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
+    const schema = options.schema ?? 'public';
     const queryable = new NodePostgresQueryable(options.pool);
-    await new ContextStore(
-      new PostgresDatabase(queryable, { schema }),
-    ).provision();
+    const database = new PostgresDatabase(queryable, { schema });
+    await new ContextStore(database).provision();
+    await new StreamStore(database).provision();
     for (const declaration of [
-      PostgresNotifyChangeSource.declaration(schema),
       PostgresMailboxStore.declaration(schema),
       PostgresDeletedConversationStore.declaration(schema),
       PostgresAdmittedMessageStore.declaration(schema),
@@ -188,14 +186,14 @@ export class PostgresAgentStorage
     ) {
       throw new AgentStorageDatabaseMismatchError(poolIdentity, bossIdentity);
     }
-    const store = new ContextStore(
-      new PostgresDatabase(new NodePostgresQueryable(pool), {
-        schema,
-        migrate: false,
-      }),
-    );
+    const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+      schema,
+      migrate: false,
+    });
+    const store = new ContextStore(database);
     await store.provision();
-    const streamStore = await PostgresStreamStore.open({ pool, schema });
+    const streamStore = new StreamStore(database);
+    await streamStore.provision();
     const mailboxStore = await PostgresMailboxStore.open({ pool, schema });
     const deletedConversations = await PostgresDeletedConversationStore.open({
       pool,
@@ -215,14 +213,11 @@ export class PostgresAgentStorage
     let changeSource = options.changeSource;
     let ownedChangeSource: PostgresNotifyChangeSource | undefined;
     if (changeSource === undefined) {
-      ownedChangeSource = await PostgresNotifyChangeSource.open({
-        pool,
-        schema,
-      });
+      ownedChangeSource = new PostgresNotifyChangeSource(database, { pool });
       changeSource = ownedChangeSource;
     }
     return new PostgresAgentStorage({
-      database: new PostgresStoreDatabase(pool, schema),
+      database,
       boss,
       store,
       streamStore,
@@ -256,10 +251,11 @@ export class PostgresAgentStorage
           `zukhruf:agent-tree:${JSON.stringify([this.#database.schema, tree.userId, tree.treeId])}`,
         ],
       );
-      const database = this.#database.bind(tx);
       const db: Db = {
         executeSql: async (text, values = []) => ({
-          rows: [...(await database.query(text, bossParameters.parse(values)))],
+          rows: [
+            ...(await tx.queryable.query(text, bossParameters.parse(values))),
+          ],
         }),
       };
       return work({

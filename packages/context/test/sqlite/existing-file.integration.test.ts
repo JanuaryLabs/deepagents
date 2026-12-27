@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
 
-import { ContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, StreamStore } from '@deepagents/context';
 
 const sqlite = new Sqlite();
 
@@ -276,11 +276,11 @@ describe('ContextStore on an existing SQLite file', () => {
   });
 });
 
-describe('SqliteStreamStore on an existing file', () => {
+describe('StreamStore on an existing SQLite file', () => {
   it('adds a column a table lacks and keeps its rows', async () => {
     await using database = await sqlite.database();
     // No release made a streams table without cancelRequestedAt. The short
-    // table is written by hand, to see the host's apply bring a table up to
+    // table is written by hand, to see the provision bring a table up to
     // its declaration.
     database.connection.exec(`
       CREATE TABLE streams (
@@ -306,8 +306,7 @@ describe('SqliteStreamStore on an existing file', () => {
     database.connection.close();
 
     using connection = open(database.path);
-    SqliteStreamStore.declaration.apply(connection, { rows: 'keep' });
-    const store = new SqliteStreamStore(connection);
+    const store = new StreamStore(new SqliteDatabase(connection));
     await store.createStream({
       id: 'new-stream',
       status: 'running',

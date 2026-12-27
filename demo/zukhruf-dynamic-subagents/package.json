@@ -28,10 +28,10 @@
     "@deepagents/sandbox": "*",
     "@deepagents/sessions": "*",
     "@deepagents/team": "*",
-    "@zukhruf/database": "^0.8.825",
-    "@zukhruf/mutex": "^0.8.825",
-    "@zukhruf/shutdown": "0.8.825",
-    "@zukhruf/sql": "^0.8.825",
+    "@zukhruf/database": "^0.8.829",
+    "@zukhruf/mutex": "^0.8.829",
+    "@zukhruf/shutdown": "0.8.829",
+    "@zukhruf/sql": "^0.8.829",
     "eve": "1.16.0",
     "p-memoize": "^9.0.0",
     "pg": "^8.23.1"
@@ -40,9 +40,9 @@
     "@ai-sdk/provider": "^4.0.42",
     "@deepagents/eve-testing": "*",
     "@types/pg": "^8.23.1",
-    "@zukhruf/fs": "^0.8.825",
-    "@zukhruf/process": "^0.8.825",
-    "@zukhruf/testing": "^0.8.825",
+    "@zukhruf/fs": "^0.8.829",
+    "@zukhruf/process": "^0.8.829",
+    "@zukhruf/testing": "^0.8.829",
     "ai": "^7.1.8",
     "zod": "^4.6.7"
   }

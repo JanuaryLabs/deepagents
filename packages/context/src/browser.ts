@@ -35,6 +35,5 @@ export * from './lib/skills/fragments.ts';
 export type * from './lib/skills/types.ts';
 export * from './lib/soul/fragments.ts';
 export * from './lib/store/store.ts';
-export * from './lib/stream-buffer.ts';
-export * from './lib/stream/stream-store.ts';
+export * from './lib/stream/stream-data.ts';
 export * from './lib/visualize.ts';

@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { Latch, untilAborted } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -23,7 +24,7 @@ import {
 } from '@deepagents/agent';
 import {
   InMemoryContextStore,
-  SqliteStreamStore,
+  StreamStore,
   isRecord,
 } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
@@ -350,8 +351,8 @@ function listAgentsModel(capturedPrompts: unknown[]) {
 
 test('worker dispatches a child chat to the declaration named by its metadata', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -440,8 +441,8 @@ test('worker dispatches a child chat to the declaration named by its metadata', 
 
 test('a terminal duplicate cannot replace a newer latest turn', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -500,8 +501,8 @@ test('a terminal duplicate cannot replace a newer latest turn', async () => {
 
 test('spawn_agent queues an independent child turn and returns before it runs', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -596,8 +597,8 @@ test('spawn_agent queues an independent child turn and returns before it runs', 
 
 test('a completed child queues its final answer to the parent without waking it', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -697,12 +698,9 @@ async function pgBossQueue(resources: AsyncDisposableStack) {
 test('a child that gets mail inside its turn sends its parent the text of the whole turn, and the fallback only when the turn has no text', async (t) => {
   const store = new InMemoryContextStore();
   await using resources = new AsyncDisposableStack();
-  const streamStoreDatabase = resources.adopt(
-    installed(SqliteStreamStore.declaration),
-    (database) => {
-      database.close();
-    },
-  );
+  const streamStoreDatabase = resources.adopt(open(':memory:'), (database) => {
+    database.close();
+  });
   const mailboxStoreDatabase = resources.adopt(
     installed(SqliteMailboxStore.declaration),
     (database) => {
@@ -778,7 +776,9 @@ test('a child that gets mail inside its turn sends its parent the text of the wh
   const stack = defineStack(async () => ({
     storage: new ControlledAgentStorage({
       store,
-      streams: streamsFor(new SqliteStreamStore(streamStoreDatabase)),
+      streams: streamsFor(
+        new StreamStore(new SqliteDatabase(streamStoreDatabase)),
+      ),
       mailboxStore,
       queue,
     }),
@@ -837,7 +837,7 @@ test('a child that gets mail inside its turn sends its parent the text of the wh
 
 test('a child that pauses for an approval after mail split its turn sends its parent no final answer', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStoreDatabase = open(':memory:');
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -896,7 +896,9 @@ test('a child that pauses for an approval after mail split its turn sends its pa
   const stack = defineStack(async () => ({
     storage: new ControlledAgentStorage({
       store,
-      streams: streamsFor(new SqliteStreamStore(streamStoreDatabase)),
+      streams: streamsFor(
+        new StreamStore(new SqliteDatabase(streamStoreDatabase)),
+      ),
       mailboxStore,
       queue,
     }),
@@ -945,12 +947,9 @@ async function rootThatFollowsUp(
   >,
 ) {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = resources.adopt(
-    installed(SqliteStreamStore.declaration),
-    (database) => {
-      database.close();
-    },
-  );
+  const streamStoreDatabase = resources.adopt(open(':memory:'), (database) => {
+    database.close();
+  });
   const mailboxStoreDatabase = resources.adopt(
     installed(SqliteMailboxStore.declaration),
     (database) => {
@@ -998,7 +997,9 @@ async function rootThatFollowsUp(
     defineStack(async () => ({
       storage: new ControlledAgentStorage({
         store,
-        streams: streamsFor(new SqliteStreamStore(streamStoreDatabase)),
+        streams: streamsFor(
+          new StreamStore(new SqliteDatabase(streamStoreDatabase)),
+        ),
         mailboxStore,
         queue,
       }),
@@ -1159,8 +1160,8 @@ test('a child whose follow-up turn got mail before its first model call and paus
 
 test('an approval-paused child sends one final answer only after continuation', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -1287,8 +1288,8 @@ test('an approval-paused child sends one final answer only after continuation', 
 
 test('a failed approval continuation reports failure instead of remaining paused', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -1436,8 +1437,8 @@ test('a failed approval continuation reports failure instead of remaining paused
 
 test('a cancelled approval continuation clears the gate and revives parked turns', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -1546,8 +1547,8 @@ test('a cancelled approval continuation clears the gate and revives parked turns
 
 test('failed continuation preserves denied sibling semantics', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -1658,8 +1659,8 @@ test('failed continuation preserves denied sibling semantics', async () => {
 
 test('a terminal child completion survives a transient parent-mailbox failure', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(
     FailFirstMailboxEnqueueStore.declaration,
   );
@@ -1741,8 +1742,8 @@ test('a terminal child completion survives a transient parent-mailbox failure', 
 
 test('a stale orphan retry cannot clear or supersede a successor turn', async () => {
   const store = new DelayedStaleLatestTurnStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(
     FailTwiceMailboxEnqueueStore.declaration,
   );
@@ -1904,8 +1905,8 @@ test('a stale orphan retry cannot clear or supersede a successor turn', async ()
 
 test('terminal child recovery does not duplicate a completion committed before a crash', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(
     CommitThenFailFirstMailboxStore.declaration,
   );
@@ -1991,8 +1992,8 @@ test('terminal child recovery does not duplicate a completion committed before a
 
 test('a failed child asynchronously notifies its parent with the terminal status', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -2095,8 +2096,8 @@ test('a failed child asynchronously notifies its parent with the terminal status
 
 test('list_agents reports a child whose turn fails before setup completes', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(
     FailFirstMailboxBeginStore.declaration,
   );
@@ -2191,8 +2192,8 @@ test('list_agents reports a child whose turn fails before setup completes', asyn
 // (core/src/tools/handlers/multi_agents_tests.rs:2118, origin/main 045a11fe2).
 test('a child cancelled while running sends its parent no final answer', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -2300,8 +2301,8 @@ test('a child cancelled while running sends its parent no final answer', async (
 // Codex: an interrupted child never notifies its parent (see above).
 test('a child cancelled while queued sends its parent no final answer, though a worker that fetched its job before the cancel still delivers it', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -2387,8 +2388,8 @@ test('a child cancelled while queued sends its parent no final answer, though a 
 
 test('send_message resolves a canonical sibling path and queues mail without waking it', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -2508,8 +2509,8 @@ test('send_message resolves a canonical sibling path and queues mail without wak
 
 test('followup_task wakes a non-root target with a new task', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -2625,8 +2626,8 @@ test('followup_task wakes a non-root target with a new task', async () => {
 // nothing (core/src/tools/handlers/multi_agents_v2/interrupt_agent.rs).
 test('interrupt_agent cancels the oldest queued child turn, reports its prior status and sends no final answer', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -2745,8 +2746,8 @@ test('interrupt_agent cancels the oldest queued child turn, reports its prior st
 
 test('interrupt_agent aborts a running child across runtime instances without queue-local access and sends no final answer', async (t) => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queueState = new SharedTurnQueueState();
@@ -2880,8 +2881,8 @@ test('interrupt_agent aborts a running child across runtime instances without qu
 
 test('interrupt_agent rejects root and self targets', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -2966,8 +2967,8 @@ test('interrupt_agent rejects root and self targets', async () => {
 
 test('interrupt_agent leaves terminal and approval-paused children unchanged', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -3096,8 +3097,8 @@ test('interrupt_agent leaves terminal and approval-paused children unchanged', a
 
 test('wait_agent returns for pending caller mail without consuming it', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -3168,8 +3169,8 @@ test('wait_agent returns for pending caller mail without consuming it', async ()
 
 test('wait_agent is released by cross-runtime mail that reaches the next model step', async (t) => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queueState = new SharedTurnQueueState();
@@ -3262,8 +3263,8 @@ test('wait_agent is released by cross-runtime mail that reaches the next model s
 
 test('wait_agent reports a bounded timeout when no mail arrives', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -3318,8 +3319,8 @@ test('wait_agent reports a bounded timeout when no mail arrives', async () => {
 
 test('cancelling the caller aborts an active wait_agent call', async (t) => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(WaitObservedMailboxStore.declaration);
   const mailboxStore = new WaitObservedMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -3373,8 +3374,8 @@ test('cancelling the caller aborts an active wait_agent call', async (t) => {
 
 test('send_message crosses runtime instances and reaches an active recipient at its next model step', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queueState = new SharedTurnQueueState();
@@ -3525,8 +3526,8 @@ test('send_message crosses runtime instances and reaches an active recipient at 
 
 test('followup_task crosses runtime instances and wakes an idle recipient', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queueState = new SharedTurnQueueState();
@@ -3646,8 +3647,8 @@ test('followup_task crosses runtime instances and wakes an idle recipient', asyn
 
 test('followup_task stays behind an unstarted initial ask as a distinct later turn', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -3762,8 +3763,8 @@ test('followup_task stays behind an unstarted initial ask as a distinct later tu
 
 test('followup_task rejects the root agent without storing mail or scheduling a turn', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -3831,8 +3832,8 @@ test('followup_task rejects the root agent without storing mail or scheduling a 
 
 test('list_agents returns exact Codex items with canonical paths and current statuses', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -3930,8 +3931,8 @@ test('list_agents returns exact Codex items with canonical paths and current sta
 
 test('list_agents resolves a relative path prefix and returns only that subtree', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -4045,8 +4046,8 @@ test('list_agents resolves a relative path prefix and returns only that subtree'
 
 test('list_agents reports a completed child with its result', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -4144,8 +4145,8 @@ test('list_agents reports a completed child with its result', async () => {
 
 test('list_agents reports a completed child with a queued follow-up as running', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -4253,8 +4254,8 @@ test('list_agents reports a completed child with a queued follow-up as running',
 
 test('nested agents run independently, consume sibling mail, and remain visible from the root', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -4438,8 +4439,8 @@ test('nested agents run independently, consume sibling mail, and remain visible 
 
 test('spawn_agent is rejected with the Codex limit error while the tree has no free execution slot', async (t) => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queueState = new SharedTurnQueueState();
@@ -4574,8 +4575,8 @@ test('spawn_agent is rejected with the Codex limit error while the tree has no f
 
 test('followup_task is rejected with the Codex limit error while send_message still queues mail', async (t) => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queueState = new SharedTurnQueueState();
@@ -4721,8 +4722,8 @@ test('followup_task is rejected with the Codex limit error while send_message st
 
 test('a settled child frees its execution slot for the next spawn', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new OrphaningTurnQueue();
@@ -4816,8 +4817,8 @@ test('a settled child frees its execution slot for the next spawn', async () => 
 
 test('a host cannot start a sub-agent turn while the tree has no free execution slot', async (t) => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queueState = new SharedTurnQueueState();

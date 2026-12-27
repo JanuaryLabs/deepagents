@@ -23,7 +23,7 @@ import {
 import {
   ContextStore,
   InMemoryContextStore,
-  SqliteStreamStore,
+  StreamStore,
 } from '@deepagents/context';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -67,9 +67,7 @@ function stackOver(store: ContextStore) {
         }),
         store,
         streams: streamsFor(
-          new SqliteStreamStore(
-            resources.use(installed(SqliteStreamStore.declaration)),
-          ),
+          new StreamStore(new SqliteDatabase(resources.use(open(':memory:')))),
         ),
         mailboxStore: new SqliteMailboxStore(
           resources.use(installed(SqliteMailboxStore.declaration)),

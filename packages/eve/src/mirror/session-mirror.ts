@@ -8,6 +8,11 @@ import { Mutex, MutexElection } from '@zukhruf/mutex';
 import { PostgresStore } from '@zukhruf/mutex/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import {
+  type PostgresParameter,
+  type PostgresQueryable,
+  quoteIdentifier,
+} from '@zukhruf/sql/postgres';
 import { type UIMessage, isTextUIPart } from 'ai';
 import type { Client, SessionStreamEvent } from 'eve/client';
 import { once } from 'node:events';
@@ -16,12 +21,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type pg from 'pg';
 import { z } from 'zod';
 
-import {
-  type ChatInfo,
-  ContextStore,
-  PostgresStoreDatabase,
-  isRecord,
-} from '@deepagents/context';
+import { type ChatInfo, ContextStore, isRecord } from '@deepagents/context';
 import {
   type AgentHistoryItem,
   AgentThread,
@@ -219,7 +219,7 @@ export class SessionMirror implements AsyncDisposable {
   readonly #client: Client;
   readonly #store: ContextStore<'postgres'>;
   readonly #tombstones: PostgresDeletedConversationStore;
-  readonly #database: PostgresStoreDatabase;
+  readonly #database: PostgresDatabase;
   readonly #mutex: Mutex;
   readonly #channel: string;
   readonly #closing = new AbortController();
@@ -229,7 +229,7 @@ export class SessionMirror implements AsyncDisposable {
     readonly client: Client;
     readonly store: ContextStore<'postgres'>;
     readonly tombstones: PostgresDeletedConversationStore;
-    readonly database: PostgresStoreDatabase;
+    readonly database: PostgresDatabase;
     readonly mutex: Mutex;
   }) {
     const { pool, client, store, tombstones, database, mutex } = parts;
@@ -263,10 +263,10 @@ export class SessionMirror implements AsyncDisposable {
    */
   static async open(options: SessionMirrorOptions): Promise<SessionMirror> {
     const { pool, client } = options;
-    const database = new PostgresStoreDatabase(pool, options.schema);
-    const { schema } = database;
-    await database.check(declaration(schema));
+    const schema = options.schema ?? 'public';
     const queryable = new NodePostgresQueryable(pool);
+    const database = new PostgresDatabase(queryable, { schema });
+    await declaration(schema).check(queryable);
     const store = new ContextStore(
       new PostgresDatabase(queryable, { schema, migrate: false }),
     );
@@ -275,10 +275,10 @@ export class SessionMirror implements AsyncDisposable {
       pool,
       schema,
     });
-    const lock = new PostgresStore(
-      new PostgresDatabase(queryable, { schema }),
-      { heartbeatInterval: 5_000, clock: globalThis },
-    );
+    const lock = new PostgresStore(database, {
+      heartbeatInterval: 5_000,
+      clock: globalThis,
+    });
     return new SessionMirror({
       pool,
       client,
@@ -314,7 +314,7 @@ export class SessionMirror implements AsyncDisposable {
   }): Promise<void> {
     const { chatId, userId } = root.conversation;
     await this.refuseDeleted(root.conversation);
-    await refuseRetention(this.#database, root.sessionId);
+    await refuseRetention(this.#database.queryable, root.sessionId);
     await this.#database.transaction(async (tx) => {
       const store = this.#store.bind(tx);
       await store.upsertChat({ id: chatId, userId });
@@ -328,7 +328,7 @@ export class SessionMirror implements AsyncDisposable {
             }
           : undefined,
       );
-      await this.#database.bind(tx).query(
+      await tx.queryable.query(
         `INSERT INTO ${this.#table('sessions')}
            (session_id, chat_id, user_id, tree_id, parent_session_id, next_line, status, ended, epoch)
          VALUES ($1, $2, $3, $2, NULL, 0, NULL, false, 0)
@@ -359,12 +359,13 @@ export class SessionMirror implements AsyncDisposable {
     /** Codex `max_concurrent_threads_per_session` less the root. */
     readonly residentLimit: number;
   }): Promise<AgentThread> {
-    await refuseRetention(this.#database, child.sessionId);
+    await refuseRetention(this.#database.queryable, child.sessionId);
     return this.#database.transaction(async (tx) => {
-      const db = this.#database.bind(tx);
+      const db = tx.queryable;
       const store = this.#store.bind(tx);
       const parent = (
-        await db.rows(
+        await queryRows(
+          db,
           memberRow,
           `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
           [child.parentSessionId],
@@ -381,7 +382,8 @@ export class SessionMirror implements AsyncDisposable {
       );
       const conversation = { chatId: child.sessionId, userId: root.user_id };
       const registered = (
-        await db.rows(
+        await queryRows(
+          db,
           memberRow,
           `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
           [child.sessionId],
@@ -403,7 +405,8 @@ export class SessionMirror implements AsyncDisposable {
       );
       const path = parentThread.path.resolve(child.taskName);
       const occupied = (
-        await db.rows(
+        await queryRows(
+          db,
           z.object({ session_id: z.string() }),
           `SELECT session_id FROM ${this.#table('team_children')}
           WHERE tree_id = $1 AND path = $2`,
@@ -413,7 +416,8 @@ export class SessionMirror implements AsyncDisposable {
       if (occupied !== undefined) {
         throw new Error(`agent path "${path.toString()}" already exists`);
       }
-      const [{ resident }] = await db.rows(
+      const [{ resident }] = await queryRows(
+        db,
         z.object({ resident: z.number() }),
         `SELECT count(*)::int AS resident
            FROM ${this.#table('team_children')} child
@@ -457,7 +461,8 @@ export class SessionMirror implements AsyncDisposable {
    */
   async thread(sessionId: string): Promise<AgentThread> {
     const member = (
-      await this.#database.rows(
+      await queryRows(
+        this.#database.queryable,
         memberRow,
         `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')} WHERE session_id = $1`,
         [sessionId],
@@ -481,7 +486,7 @@ export class SessionMirror implements AsyncDisposable {
     });
     const members = [
       root,
-      ...(await this.#children(this.#database, root.tree_id)),
+      ...(await this.#children(this.#database.queryable, root.tree_id)),
     ];
     const threads: AgentThread[] = [];
     for (const member of members) {
@@ -511,7 +516,8 @@ export class SessionMirror implements AsyncDisposable {
       const chain = (await store.getMessages(conversation.chatId)).map(
         (message) => uiMessage.parse(message.data),
       );
-      const turns = await this.#database.bind(tx).rows(
+      const turns = await queryRows(
+        tx.queryable,
         turnRow,
         `SELECT agent_turn_id, status, error FROM ${this.#table('turns')}
           WHERE session_id = $1`,
@@ -550,7 +556,8 @@ export class SessionMirror implements AsyncDisposable {
     return this.#snapshot(async (tx) => {
       const session = await this.#member(conversation, tx);
       const latest = (
-        await this.#database.bind(tx).rows(
+        await queryRows(
+          tx.queryable,
           mirroredTurnRow,
           `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
           WHERE session_id = $1 ORDER BY line DESC LIMIT 1`,
@@ -584,7 +591,8 @@ export class SessionMirror implements AsyncDisposable {
   ): Promise<AdmittedMessage | undefined> {
     const session = await this.#member(conversation);
     const row = (
-      await this.#database.rows(
+      await queryRows(
+        this.#database.queryable,
         admittedRow,
         `SELECT digest, delivery_id, turn_id FROM ${this.#table('messages')}
         WHERE session_id = $1 AND message_id = $2`,
@@ -607,7 +615,7 @@ export class SessionMirror implements AsyncDisposable {
    */
   async admit(conversation: ConversationId, outgoing: Outgoing): Promise<void> {
     const session = await this.#member(conversation);
-    await this.#database.query(
+    await this.#database.queryable.query(
       `INSERT INTO ${this.#table('outbox')} (session_id, idempotency_key, content, from_line)
        VALUES ($1, $2, $3, $4)`,
       [
@@ -627,7 +635,8 @@ export class SessionMirror implements AsyncDisposable {
   async outgoing(conversation: ConversationId): Promise<Outgoing | undefined> {
     const session = await this.#member(conversation);
     const row = (
-      await this.#database.rows(
+      await queryRows(
+        this.#database.queryable,
         outgoingRow,
         `SELECT idempotency_key, content, from_line FROM ${this.#table('outbox')}
           WHERE session_id = $1`,
@@ -658,12 +667,13 @@ export class SessionMirror implements AsyncDisposable {
     deliveryId: string,
   ): Promise<void> {
     await this.#database.transaction(async (tx) => {
-      const db = this.#database.bind(tx);
+      const db = tx.queryable;
       // The registry row's lock takes turns with the leader's commit of this
       // session: either that commit finds the uploads, or this one finds its line.
       const { session_id: sessionId } = await this.#locked(conversation, tx);
       const open = (
-        await db.rows(
+        await queryRows(
+          db,
           outgoingRow,
           `DELETE FROM ${this.#table('outbox')}
             WHERE session_id = $1 AND idempotency_key = $2
@@ -689,7 +699,8 @@ export class SessionMirror implements AsyncDisposable {
       );
       if (uploads === null) return;
       const consumed = (
-        await db.rows(
+        await queryRows(
+          db,
           consumedRow,
           `SELECT event->'data'->>'turnId' AS turn_id FROM ${this.#table('lines')}
             WHERE session_id = $1 AND line >= $2
@@ -715,7 +726,7 @@ export class SessionMirror implements AsyncDisposable {
     turnId: string,
   ): Promise<void> {
     const session = await this.#member(conversation);
-    await this.#database.query(
+    await this.#database.queryable.query(
       `UPDATE ${this.#table('messages')} SET turn_id = $3
         WHERE session_id = $1 AND message_id = $2`,
       [session.session_id, messageId, turnId],
@@ -733,7 +744,8 @@ export class SessionMirror implements AsyncDisposable {
   ): Promise<MirroredTurn> {
     const session = await this.#member(conversation);
     const turn = (
-      await this.#database.rows(
+      await queryRows(
+        this.#database.queryable,
         mirroredTurnRow,
         `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
         WHERE session_id = $1 AND agent_turn_id = $2`,
@@ -757,7 +769,8 @@ export class SessionMirror implements AsyncDisposable {
     options: { readonly archived: boolean; readonly agentName: string },
   ): Promise<AgentHistoryItem[]> {
     return this.#snapshot(async (tx) => {
-      const roots = await this.#database.bind(tx).rows(
+      const roots = await queryRows(
+        tx.queryable,
         memberRow,
         `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
           WHERE user_id = $1 AND parent_session_id IS NULL`,
@@ -839,7 +852,7 @@ export class SessionMirror implements AsyncDisposable {
     const trimmed = title.trim();
     if (trimmed === '') throw new EmptySessionTitleError(conversation.chatId);
     await this.#database.transaction(async (tx) => {
-      const db = this.#database.bind(tx);
+      const db = tx.queryable;
       await this.#root(conversation, tx);
       await this.#store.bind(tx).updateChat(conversation.chatId, (chat) => {
         const thread = agentThread(conversation, chat.metadata);
@@ -876,11 +889,12 @@ export class SessionMirror implements AsyncDisposable {
    */
   async delete(conversation: ConversationId): Promise<void> {
     await this.#database.transaction(async (tx) => {
-      const db = this.#database.bind(tx);
+      const db = tx.queryable;
       const store = this.#store.bind(tx);
       const tombstones = this.#tombstones.bind(tx);
       const root = await this.#root(conversation, tx);
-      const members = await db.rows(
+      const members = await queryRows(
+        db,
         memberRow,
         `UPDATE ${this.#table('sessions')} SET ended = true
           WHERE tree_id = $1
@@ -925,12 +939,13 @@ export class SessionMirror implements AsyncDisposable {
    */
   async supersede(conversation: ConversationId, turnId: string): Promise<void> {
     await this.#database.transaction(async (tx) => {
-      const db = this.#database.bind(tx);
+      const db = tx.queryable;
       // The registry row's lock holds off the leader's commit of this
       // session, which reads the mark.
       const root = await this.#root(conversation, tx);
       const turn = (
-        await db.rows(
+        await queryRows(
+          db,
           mirroredTurnRow,
           `SELECT turn_id, agent_turn_id, line, status FROM ${this.#table('turns')}
           WHERE session_id = $1 AND turn_id = $2`,
@@ -1013,11 +1028,12 @@ export class SessionMirror implements AsyncDisposable {
     // Destroyed, not returned: a pooled connection must not keep listening.
     listening.defer(() => listener.release(true));
     try {
-      await listener.query(`LISTEN "${this.#channel}"`);
+      await listener.query(`LISTEN ${quoteIdentifier(this.#channel)}`);
       // Every transaction below the snapshot's xmin has ended, and every
       // later one gets a higher id: reading (xid, id) in order, only below
       // xmin, never skips a row that commits late.
-      const [start] = await this.#database.rows(
+      const [start] = await queryRows(
+        this.#database.queryable,
         xminRow,
         `SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS xid`,
       );
@@ -1048,7 +1064,8 @@ export class SessionMirror implements AsyncDisposable {
       let cursor = { xid: startXid, id: '0' };
       while (!stop.aborted) {
         wake = Promise.withResolvers();
-        const rows = await this.#database.rows(
+        const rows = await queryRows(
+          this.#database.queryable,
           feedRow,
           `SELECT id::text AS id, xid::text AS xid, event
              FROM ${this.#table('feed')}
@@ -1086,7 +1103,8 @@ export class SessionMirror implements AsyncDisposable {
     const pauses = new Map<string, FollowPause>();
     let refusal: RetentionNotDefaultError | undefined;
     while (!signal.aborted && refusal === undefined) {
-      const open = await this.#database.rows(
+      const open = await queryRows(
+        this.#database.queryable,
         openRow,
         `SELECT session_id, next_line FROM ${this.#table('sessions')} WHERE NOT ended`,
       );
@@ -1174,10 +1192,11 @@ export class SessionMirror implements AsyncDisposable {
     const last = line.at(-1);
     if (last === undefined) return;
     await this.#database.transaction(async (tx) => {
-      const db = this.#database.bind(tx);
+      const db = tx.queryable;
       const store = this.#store.bind(tx);
       const session = (
-        await db.rows(
+        await queryRows(
+          db,
           fencedRow,
           `UPDATE ${this.#table('sessions')} SET epoch = $2::numeric
           WHERE session_id = $1 AND epoch <= $2::numeric
@@ -1200,7 +1219,8 @@ export class SessionMirror implements AsyncDisposable {
         sessionId,
         async (deliveryId) => {
           const row = (
-            await db.rows(
+            await queryRows(
+              db,
               uploadsRow,
               `SELECT uploads FROM ${this.#table('messages')}
               WHERE session_id = $1 AND delivery_id = $2`,
@@ -1359,9 +1379,10 @@ export class SessionMirror implements AsyncDisposable {
     head: UIMessage | undefined,
   ): Promise<void> {
     if (settled.outcome === 'cancelled') return;
-    const db = this.#database.bind(tx);
+    const db = tx.queryable;
     const child = (
-      await db.rows(
+      await queryRows(
+        db,
         z.object({
           path: z.string(),
           chat_id: z.string(),
@@ -1417,12 +1438,12 @@ export class SessionMirror implements AsyncDisposable {
         },
       }),
     );
-    await notifyTeamMail(db, recipient);
+    await notifyTeamMail(tx, recipient);
   }
 
   /** Registers a child under its parent, with the same retention check, and opens its chat as a member of the parent's tree. */
   async #open(
-    db: PostgresStoreDatabase,
+    db: PostgresQueryable,
     store: ContextStore<'postgres'>,
     parent: ConversationId,
     treeId: string,
@@ -1470,11 +1491,12 @@ export class SessionMirror implements AsyncDisposable {
     conversation: ConversationId,
     tx?: PostgresDatabaseTransaction,
   ): Promise<MemberRow> {
-    const db = tx === undefined ? this.#database : this.#database.bind(tx);
+    const db = tx?.queryable ?? this.#database.queryable;
     const tombstones =
       tx === undefined ? this.#tombstones : this.#tombstones.bind(tx);
     const member = (
-      await db.rows(
+      await queryRows(
+        db,
         memberRow,
         `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
         WHERE chat_id = $1`,
@@ -1508,12 +1530,10 @@ export class SessionMirror implements AsyncDisposable {
     conversation: ConversationId,
     tx: PostgresDatabaseTransaction,
   ): Promise<MemberRow> {
-    await this.#database
-      .bind(tx)
-      .query(
-        `SELECT 1 FROM ${this.#table('sessions')} WHERE chat_id = $1 FOR UPDATE`,
-        [conversation.chatId],
-      );
+    await tx.queryable.query(
+      `SELECT 1 FROM ${this.#table('sessions')} WHERE chat_id = $1 FOR UPDATE`,
+      [conversation.chatId],
+    );
     return this.#member(conversation, tx);
   }
 
@@ -1530,8 +1550,9 @@ export class SessionMirror implements AsyncDisposable {
   }
 
   /** The tree's subagent sessions, in a stable order. */
-  #children(db: PostgresStoreDatabase, treeId: string): Promise<MemberRow[]> {
-    return db.rows(
+  #children(db: PostgresQueryable, treeId: string): Promise<MemberRow[]> {
+    return queryRows(
+      db,
       memberRow,
       `SELECT ${MEMBER_COLUMNS} FROM ${this.#table('sessions')}
         WHERE tree_id = $1 AND parent_session_id IS NOT NULL
@@ -1551,7 +1572,7 @@ export class SessionMirror implements AsyncDisposable {
     mark: (thread: AgentThread) => AgentThread | undefined,
   ): Promise<void> {
     await this.#database.transaction(async (tx) => {
-      const db = this.#database.bind(tx);
+      const db = tx.queryable;
       const store = this.#store.bind(tx);
       const root = await this.#root(conversation, tx);
       const members = [root, ...(await this.#children(db, root.tree_id))];
@@ -1576,7 +1597,7 @@ export class SessionMirror implements AsyncDisposable {
 
   /** Writes `events` to the feed in the caller's transaction, and wakes every subscriber when it commits. */
   async #feed(
-    db: PostgresStoreDatabase,
+    db: PostgresQueryable,
     events: readonly ConversationStatusEvent[],
   ): Promise<void> {
     for (const event of events) {
@@ -1593,13 +1614,14 @@ export class SessionMirror implements AsyncDisposable {
     chat: ChatInfo,
     root: MemberRow,
   ): Promise<AgentHistoryItem> {
-    const db = this.#database.bind(tx);
+    const db = tx.queryable;
     const thread = AgentThread.fromMetadata(
       { chatId: chat.id, userId: chat.userId },
       chat.metadata,
     );
     const members = await this.#children(db, root.tree_id);
-    const lastTurns = await db.rows(
+    const lastTurns = await queryRows(
+      db,
       lastTurnRow,
       `SELECT DISTINCT ON (session_id) session_id, status FROM ${this.#table('turns')}
         WHERE session_id = ANY($1::text[])
@@ -1646,7 +1668,7 @@ export class SessionMirror implements AsyncDisposable {
       | 'outbox'
       | 'feed',
   ): string {
-    return this.#database.table(`eve_mirror_${name}`);
+    return `${quoteIdentifier(this.#database.schema)}."eve_mirror_${name}"`;
   }
 }
 
@@ -1781,13 +1803,23 @@ async function childProgress(
   };
 }
 
+async function queryRows<Row extends z.ZodType>(
+  db: PostgresQueryable,
+  row: Row,
+  text: string,
+  values: readonly PostgresParameter[] = [],
+): Promise<z.output<Row>[]> {
+  return z.array(row).parse(await db.query(text, values));
+}
+
 /** Reads the run's `$retention` from the world's runs table (Open R8): absent or `"default"` keeps its data. */
 async function refuseRetention(
-  database: PostgresStoreDatabase,
+  db: PostgresQueryable,
   sessionId: string,
 ): Promise<void> {
   const run = (
-    await database.rows(
+    await queryRows(
+      db,
       retentionRow,
       `SELECT attributes->>'$retention' AS retention
        FROM workflow.workflow_runs WHERE id = $1`,

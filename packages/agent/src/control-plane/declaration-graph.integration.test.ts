@@ -1,3 +1,4 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -11,7 +12,7 @@ import {
   defineAgent,
   defineStack,
 } from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
@@ -28,8 +29,8 @@ function installed(declaration: SqliteDeclaration): DatabaseSync {
 
 /** In-memory adapters for runtimes that are initialized but never worked. */
 function adapters(resources: AsyncDisposableStack) {
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   resources.defer(() => streamStoreDatabase.close());
   return {
     store: new InMemoryContextStore(),

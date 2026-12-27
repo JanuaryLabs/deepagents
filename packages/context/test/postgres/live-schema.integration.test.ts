@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 
-import { ContextStore } from '@deepagents/context';
+import { ContextStore, StreamStore } from '@deepagents/context';
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -26,7 +26,7 @@ async function schemaState(pool: Pool) {
 }
 
 void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
-  test(`two stores that provision at once on a schema of 7.122.3 with migrate ${String(migrate)} write nothing and read its chat`, async () => {
+  test(`two context and two stream stores that provision at once on a schema of 7.122.3 with migrate ${String(migrate)} write nothing and read its chat and its stream`, async () => {
     await using server = await testPostgres.database();
     const pool = server.pool({ max: 4 });
     await pool.query(
@@ -39,29 +39,37 @@ void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
       ),
     );
     const before = await schemaState(pool);
-    const [first, second] = [1, 2].map(
-      () =>
-        new ContextStore(
-          new PostgresDatabase(new NodePostgresQueryable(pool), {
-            schema: 'zukhruf',
-            migrate,
-          }),
-        ),
-    );
+    const [first, second] = [1, 2].map(() => {
+      const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'zukhruf',
+        migrate,
+      });
+      return {
+        chats: new ContextStore(database),
+        streams: new StreamStore(database),
+      };
+    });
 
-    await Promise.all([first.provision(), second.provision()]);
+    await Promise.all(
+      [first, second].flatMap(({ chats, streams }) => [
+        chats.provision(),
+        streams.provision(),
+      ]),
+    );
 
     assert.equal(before.ledger.length, 32);
     assert.deepEqual(await schemaState(pool), before);
     assert.deepEqual(
       {
-        chat: (await first.getChat('old-chat'))?.title,
-        messages: (await second.getMessages('old-chat')).map(
+        chat: (await first.chats.getChat('old-chat'))?.title,
+        messages: (await second.chats.getMessages('old-chat')).map(
           ({ id, data }) => ({ id, data }),
         ),
-        found: (await first.searchMessages('old-chat', 'harbour')).map(
+        found: (await first.chats.searchMessages('old-chat', 'harbour')).map(
           (hit) => hit.message.id,
         ),
+        stream: await first.streams.getStream('old-stream'),
+        chunks: await second.streams.getChunks('old-stream'),
       },
       {
         chat: 'Ferry',
@@ -70,6 +78,23 @@ void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
           { id: 'old-2', data: { text: 'the northern one' } },
         ],
         found: ['old-1'],
+        stream: {
+          id: 'old-stream',
+          status: 'completed',
+          createdAt: 1767225600000,
+          startedAt: 1767225600000,
+          finishedAt: 1767225601000,
+          cancelRequestedAt: null,
+          error: null,
+        },
+        chunks: [
+          {
+            streamId: 'old-stream',
+            seq: 0,
+            data: { type: 'text-delta', id: 't', delta: 'hi' },
+            createdAt: 1767225600500,
+          },
+        ],
       },
     );
   }),

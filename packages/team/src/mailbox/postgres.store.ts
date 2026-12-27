@@ -1,13 +1,17 @@
-import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
+import {
+  PostgresDatabase,
+  type PostgresDatabaseTransaction,
+} from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import type {
-  PostgresParameter,
-  PostgresQueryable,
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import {
+  type PostgresParameter,
+  type PostgresQueryable,
+  quoteIdentifier,
 } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-import { PostgresStoreDatabase } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
 
 import { communicationSchema } from './communication-schema.ts';
@@ -41,11 +45,11 @@ export interface PostgresMailboxStoreOptions {
 
 /** PostgreSQL-backed mailbox that every worker on the database shares. */
 export class PostgresMailboxStore extends MailboxStore {
-  readonly #database: PostgresStoreDatabase;
+  readonly #at: PostgresDatabase | PostgresDatabaseTransaction;
 
-  private constructor(database: PostgresStoreDatabase) {
+  private constructor(at: PostgresDatabase | PostgresDatabaseTransaction) {
     super();
-    this.#database = database;
+    this.#at = at;
   }
 
   /** The tables of the store in `schema`; the host applies it with `rows: 'keep'` before the store opens. */
@@ -60,8 +64,11 @@ export class PostgresMailboxStore extends MailboxStore {
   static async open(
     options: PostgresMailboxStoreOptions,
   ): Promise<PostgresMailboxStore> {
-    const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.check(declaration(database.schema));
+    const database = new PostgresDatabase(
+      new NodePostgresQueryable(options.pool),
+      { schema: options.schema ?? 'public' },
+    );
+    await declaration(database.schema).check(database.queryable);
     return new PostgresMailboxStore(database);
   }
 
@@ -70,7 +77,11 @@ export class PostgresMailboxStore extends MailboxStore {
    * writes takes the recipient's lock, which is held until `tx` ends.
    */
   bind(tx: PostgresDatabaseTransaction): TransactionalMailboxStore {
-    return new PostgresMailboxStore(this.#database.bind(tx));
+    return new PostgresMailboxStore(tx);
+  }
+
+  #table(name: string): string {
+    return `${quoteIdentifier(this.#at.schema)}."${name}"`;
   }
 
   /**
@@ -82,11 +93,11 @@ export class PostgresMailboxStore extends MailboxStore {
     recipient: ConversationId,
     fn: (tx: PostgresQueryable) => Promise<T>,
   ): Promise<T> {
-    return this.#database.transaction(async ({ queryable }) => {
+    return this.#at.queryable.transaction(async (queryable) => {
       await queryable.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [
-          `zukhruf:mailbox:${JSON.stringify([this.#database.schema, recipient.chatId, recipient.userId])}`,
+          `zukhruf:mailbox:${JSON.stringify([this.#at.schema, recipient.chatId, recipient.userId])}`,
         ],
       );
       return fn(queryable);
@@ -99,7 +110,7 @@ export class PostgresMailboxStore extends MailboxStore {
   ): Promise<void> {
     await this.#forRecipient(recipient, (client) =>
       client.query(
-        `INSERT INTO ${this.#database.table('zukhruf_mailbox_activity')}
+        `INSERT INTO ${this.#table('zukhruf_mailbox_activity')}
            (recipient_chat_id, recipient_user_id, turn_id)
          VALUES ($1, $2, $3)
          ON CONFLICT (recipient_chat_id, recipient_user_id)
@@ -119,13 +130,13 @@ export class PostgresMailboxStore extends MailboxStore {
         (await this.#exists(
           client,
           `SELECT EXISTS (
-             SELECT 1 FROM ${this.#database.table('zukhruf_mailbox_consumed_terminal_ids')}
+             SELECT 1 FROM ${this.#table('zukhruf_mailbox_consumed_terminal_ids')}
               WHERE communication_id = $1)`,
           [communication.id],
         ));
       if (!consumedTerminal) {
         await client.query(
-          `INSERT INTO ${this.#database.table('zukhruf_mailbox_items')}
+          `INSERT INTO ${this.#table('zukhruf_mailbox_items')}
              (communication_id, recipient_chat_id, recipient_user_id, communication)
            VALUES ($1, $2, $3, $4::jsonb)
            ON CONFLICT (communication_id) DO NOTHING`,
@@ -147,7 +158,7 @@ export class PostgresMailboxStore extends MailboxStore {
   ): Promise<MailboxEndTurnResult> {
     return this.#forRecipient(recipient, async (client) => {
       const ended = await client.query(
-        `DELETE FROM ${this.#database.table('zukhruf_mailbox_activity')}
+        `DELETE FROM ${this.#table('zukhruf_mailbox_activity')}
           WHERE recipient_chat_id = $1
             AND recipient_user_id = $2
             AND turn_id = $3
@@ -168,7 +179,7 @@ export class PostgresMailboxStore extends MailboxStore {
         'zukhruf_mailbox_activity',
       ]) {
         await client.query(
-          `DELETE FROM ${this.#database.table(table)}
+          `DELETE FROM ${this.#table(table)}
             WHERE recipient_chat_id = $1 AND recipient_user_id = $2`,
           [recipient.chatId, recipient.userId],
         );
@@ -177,14 +188,14 @@ export class PostgresMailboxStore extends MailboxStore {
   }
 
   override hasPending(recipient: ConversationId): Promise<boolean> {
-    return this.#hasPending(this.#database, recipient);
+    return this.#hasPending(this.#at.queryable, recipient);
   }
 
   override hasPendingTriggerTurn(recipient: ConversationId): Promise<boolean> {
     return this.#exists(
-      this.#database,
+      this.#at.queryable,
       `SELECT EXISTS (
-         SELECT 1 FROM ${this.#database.table('zukhruf_mailbox_items')}
+         SELECT 1 FROM ${this.#table('zukhruf_mailbox_items')}
           WHERE recipient_chat_id = $1
             AND recipient_user_id = $2
             AND communication @> '{"triggerTurn": true}')`,
@@ -212,7 +223,7 @@ export class PostgresMailboxStore extends MailboxStore {
       const items = mailboxItemRowsSchema.parse(
         await client.query(
           `SELECT sequence, communication
-             FROM ${this.#database.table('zukhruf_mailbox_items')}
+             FROM ${this.#table('zukhruf_mailbox_items')}
             WHERE recipient_chat_id = $1
               AND recipient_user_id = $2
             ORDER BY sequence`,
@@ -228,7 +239,7 @@ export class PostgresMailboxStore extends MailboxStore {
       // Only terminal ids get durable tombstones: ordinary random-id mail
       // needs no permanent dedup state once it is consumed in FIFO order.
       await client.query(
-        `INSERT INTO ${this.#database.table('zukhruf_mailbox_consumed_terminal_ids')} (communication_id)
+        `INSERT INTO ${this.#table('zukhruf_mailbox_consumed_terminal_ids')} (communication_id)
          SELECT unnest($1::text[])
          ON CONFLICT (communication_id) DO NOTHING`,
         [
@@ -240,7 +251,7 @@ export class PostgresMailboxStore extends MailboxStore {
         ],
       );
       await client.query(
-        `DELETE FROM ${this.#database.table('zukhruf_mailbox_items')}
+        `DELETE FROM ${this.#table('zukhruf_mailbox_items')}
           WHERE sequence = ANY($1::bigint[])`,
         [consumed.map(({ sequence }) => sequence)],
       );
@@ -249,13 +260,13 @@ export class PostgresMailboxStore extends MailboxStore {
   }
 
   #hasPending(
-    queryable: Pick<PostgresStoreDatabase, 'query'>,
+    queryable: PostgresQueryable,
     recipient: ConversationId,
   ): Promise<boolean> {
     return this.#exists(
       queryable,
       `SELECT EXISTS (
-         SELECT 1 FROM ${this.#database.table('zukhruf_mailbox_items')}
+         SELECT 1 FROM ${this.#table('zukhruf_mailbox_items')}
           WHERE recipient_chat_id = $1 AND recipient_user_id = $2)`,
       [recipient.chatId, recipient.userId],
     );
@@ -268,14 +279,14 @@ export class PostgresMailboxStore extends MailboxStore {
     return this.#exists(
       client,
       `SELECT EXISTS (
-         SELECT 1 FROM ${this.#database.table('zukhruf_mailbox_activity')}
+         SELECT 1 FROM ${this.#table('zukhruf_mailbox_activity')}
           WHERE recipient_chat_id = $1 AND recipient_user_id = $2)`,
       [recipient.chatId, recipient.userId],
     );
   }
 
   async #exists(
-    queryable: Pick<PostgresStoreDatabase, 'query'>,
+    queryable: PostgresQueryable,
     sql: string,
     params: readonly PostgresParameter[],
   ): Promise<boolean> {

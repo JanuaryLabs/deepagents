@@ -119,7 +119,12 @@ wait for a second connection. Whoever opens the transaction calls
 The driver runs on the `connection` of a `SqliteDatabase` through the built-in
 `node:sqlite` module in Node.js 24.9.0 or later. No method of it awaits, so the
 SQL of a call has run when the call returns, and a host can write inside a
-transaction of its connection.
+transaction of its connection. Before a raw `BEGIN`, call `store.provision()`:
+the store does not see a `ROLLBACK` undo its tables, and does not make them
+again. `database.transaction` needs no such call. A raw transaction that writes
+starts with `BEGIN IMMEDIATE`: `updateChat` and `deleteChat` read before they
+write, so as the first call of a deferred `BEGIN` they do not wait for another
+writer, but fail at once with `database is locked`.
 
 ### Statement caching
 
@@ -267,7 +272,8 @@ await database.transaction(async (transaction) => {
 
 A bound call joins the transaction without a savepoint. A failed statement ends
 the whole transaction: `transaction` rejects and stores nothing, even when the
-work catches the error. Run bound calls in sequence and await each one.
+work catches the error. Await each bound call before the next one: `@zukhruf/sql`
+refuses a call beside a unit of several statements with a `TypeError`.
 
 An error that PostgreSQL sends is a `PostgresError` of `@zukhruf/sql/postgres`:
 `sqlState` holds its SQLSTATE and `cause` holds the error of `pg`. When the
@@ -275,7 +281,7 @@ foreign key to `chats` refuses an `addMessage`, `createBranch` or
 `createCheckpoint`, the call rejects with `ChatNotFoundError`, whose `cause` is
 that `PostgresError`.
 
-**Source:** `bind` in `packages/context/src/lib/store/context-store.ts` and `inTransaction` in `packages/context/src/lib/store/postgres-guard.ts`.
+**Source:** `bind` in `packages/context/src/lib/store/context-store.ts`.
 
 ## SQL Server driver
 

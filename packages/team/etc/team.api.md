@@ -13,7 +13,7 @@ import { Experimental_SandboxSession } from 'ai';
 import { FlexibleSchema } from 'ai';
 import { JSONObject } from '@ai-sdk/provider';
 import type { Pool } from 'pg';
-import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
+import { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { ProviderOptions } from '@ai-sdk/provider-utils';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';

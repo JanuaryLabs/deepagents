@@ -9,7 +9,7 @@ import { ContextStore } from '@deepagents/context';
 import type { DatabaseSync } from 'node:sqlite';
 import type { JSONSchema7 } from 'ai';
 import type { Pool } from 'pg';
-import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
+import { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';

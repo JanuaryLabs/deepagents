@@ -97,17 +97,8 @@ export class Admission {
     return resident < this.#residentLimit;
   }
 
-  /** Registers `streamId` as a queued stream, as `StreamManager.register` does. */
   async registerStream(streamId: string): Promise<void> {
-    await this.streams.upsertStream({
-      id: streamId,
-      status: 'queued',
-      createdAt: Date.now(),
-      startedAt: null,
-      finishedAt: null,
-      cancelRequestedAt: null,
-      error: null,
-    });
+    await this.streams.register(streamId);
   }
 
   /**

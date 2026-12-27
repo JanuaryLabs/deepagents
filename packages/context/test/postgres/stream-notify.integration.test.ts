@@ -1,5 +1,7 @@
 import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase as ZukhrufPostgresDatabase } from '@zukhruf/database/postgres';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
+import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
@@ -11,33 +13,19 @@ import pg from 'pg';
 
 import {
   PostgresNotifyChangeSource,
-  PostgresStoreDatabase,
-  PostgresStreamStore,
-  type PostgresStreamStoreOptions,
   type StreamChange,
   type StreamChunkData,
   type StreamData,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const AT = Date.UTC(2026, 0, 1);
 
-/** Applies the source's declaration, as a host does before it opens the store and the source. */
-async function withNotifyTables(
-  options: PostgresStreamStoreOptions,
-): Promise<PostgresStreamStoreOptions> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresNotifyChangeSource.declaration(database.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
-  );
-  return options;
-}
-
-/** What `PostgresNotifyChangeSource.create` of an earlier release ran at every open. */
-function earlierReleaseNotifyDDL(schema: string): string {
-  return `
-CREATE OR REPLACE FUNCTION "${schema}"."notify_stream_chunks_insert"()
+/** The notify functions and triggers of the earlier releases, where a host could choose the channel. */
+function earlierReleaseNotify(schema: string, channel: string): string[] {
+  return [
+    `CREATE FUNCTION "${schema}"."notify_stream_chunks_insert"()
 RETURNS TRIGGER AS $$
 DECLARE
   changed_stream_id TEXT;
@@ -46,7 +34,7 @@ BEGIN
     SELECT DISTINCT stream_id FROM new_rows
   LOOP
     PERFORM pg_notify(
-      'deepagents_stream_changes',
+      '${channel}',
       json_build_object(
         'schema', TG_TABLE_SCHEMA,
         'streamId', changed_stream_id,
@@ -56,20 +44,18 @@ BEGIN
   END LOOP;
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
-
-CREATE OR REPLACE TRIGGER "stream_chunks_notify_insert"
+$$ LANGUAGE plpgsql`,
+    `CREATE TRIGGER "stream_chunks_notify_insert"
 AFTER INSERT ON "${schema}"."stream_chunks"
 REFERENCING NEW TABLE AS new_rows
 FOR EACH STATEMENT
-EXECUTE FUNCTION "${schema}"."notify_stream_chunks_insert"();
-
-CREATE OR REPLACE FUNCTION "${schema}"."notify_stream_status_update"()
+EXECUTE FUNCTION "${schema}"."notify_stream_chunks_insert"()`,
+    `CREATE FUNCTION "${schema}"."notify_stream_status_update"()
 RETURNS TRIGGER AS $$
 BEGIN
   IF OLD.status IS DISTINCT FROM NEW.status THEN
     PERFORM pg_notify(
-      'deepagents_stream_changes',
+      '${channel}',
       json_build_object(
         'schema', TG_TABLE_SCHEMA,
         'streamId', NEW.id,
@@ -79,19 +65,98 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
-
-CREATE OR REPLACE TRIGGER "streams_notify_status_update"
+$$ LANGUAGE plpgsql`,
+    `CREATE TRIGGER "streams_notify_status_update"
 AFTER UPDATE OF status ON "${schema}"."streams"
 FOR EACH ROW
-EXECUTE FUNCTION "${schema}"."notify_stream_status_update"();
-`;
+EXECUTE FUNCTION "${schema}"."notify_stream_status_update"()`,
+  ];
+}
+
+/** What `PostgresNotifyChangeSource.create` of an earlier release ran at every open. */
+function earlierReleaseNotifyDDL(schema: string): string {
+  return earlierReleaseNotify(schema, 'deepagents_stream_changes')
+    .map((statement) => statement.replace('CREATE ', 'CREATE OR REPLACE '))
+    .join(';\n');
+}
+
+/** What the last release with a `channel` option declared for a host that chose `channel`. */
+function earlierReleaseDeclaration(
+  schema: string,
+  channel: string,
+): PostgresDeclaration {
+  return new PostgresDeclaration(
+    [
+      `CREATE SCHEMA "${schema}"`,
+      `CREATE TABLE "${schema}"."streams" (
+  id TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'queued'
+    CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
+  created_at BIGINT NOT NULL,
+  started_at BIGINT,
+  finished_at BIGINT,
+  cancel_requested_at BIGINT,
+  error TEXT
+)`,
+      `CREATE TABLE "${schema}"."stream_chunks" (
+  stream_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  data JSONB NOT NULL,
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (stream_id, seq),
+  FOREIGN KEY (stream_id) REFERENCES "${schema}"."streams"(id) ON DELETE CASCADE
+)`,
+      `CREATE INDEX "idx_streams_created_at_id"
+  ON "${schema}"."streams"(created_at, id)`,
+      `CREATE INDEX "idx_streams_status_created_at_id"
+  ON "${schema}"."streams"(status, created_at, id)`,
+      ...earlierReleaseNotify(schema, channel),
+    ],
+    { name: '@deepagents/context/stream', ledgerSchema: schema },
+  );
 }
 
 const POSTGRES_18 = { image: 'postgres:18-alpine' };
 
 const testPostgres = new Postgres({ ...POSTGRES_18, environment: process.env });
 const NO_CHANGE = Symbol('no-change');
+
+/**
+ * Leaves a schema that holds the stream tables and their ledger rows, but no
+ * notify function and no trigger, as a host of an earlier release that had
+ * applied the declaration of the store alone.
+ */
+async function withoutNotify(pool: pg.Pool, schema: string): Promise<void> {
+  await new StreamStore(
+    new ZukhrufPostgresDatabase(new NodePostgresQueryable(pool), { schema }),
+  ).provision();
+  await pool.query(`
+    DROP FUNCTION "${schema}"."notify_stream_chunks_insert"() CASCADE;
+    DROP FUNCTION "${schema}"."notify_stream_status_update"() CASCADE;
+    DELETE FROM "${schema}".zukhruf_schema_drift
+     WHERE kind IN ('function', 'trigger');
+  `);
+}
+
+async function notifyTriggers(pool: pg.Pool, schema: string) {
+  const { rows } = await pool.query<{ tgname: string }>(
+    `SELECT tgname FROM pg_trigger
+      WHERE tgrelid IN ($1::regclass, $2::regclass) AND NOT tgisinternal
+      ORDER BY tgname`,
+    [`"${schema}"."streams"`, `"${schema}"."stream_chunks"`],
+  );
+  return rows.map(({ tgname }) => tgname);
+}
+
+/** The file of each stream table: a table that a provision rebuilds gets another one. */
+async function tableFiles(pool: pg.Pool, schema: string) {
+  const { rows } = await pool.query<{ relname: string; relfilenode: number }>(
+    `SELECT relname, relfilenode FROM pg_class
+      WHERE oid IN ($1::regclass, $2::regclass) ORDER BY relname`,
+    [`"${schema}"."streams"`, `"${schema}"."stream_chunks"`],
+  );
+  return rows;
+}
 
 function testSchema(): string {
   return `stream_notify_${crypto.randomUUID().replaceAll('-', '_')}`;
@@ -132,7 +197,7 @@ function createChunk(
 
 async function withNotifySource<T>(
   fn: (
-    store: PostgresStreamStore,
+    store: StreamStore<'postgres'>,
     source: PostgresNotifyChangeSource,
     database: PostgresDatabase,
   ) => Promise<T>,
@@ -140,16 +205,17 @@ async function withNotifySource<T>(
   await using container = await testPostgres.database();
 
   const schema = testSchema();
-  const store = await PostgresStreamStore.open(
-    await withNotifyTables({
-      pool: container.pool(),
+  const store = new StreamStore(
+    new ZukhrufPostgresDatabase(new NodePostgresQueryable(container.pool()), {
       schema,
     }),
   );
-  const source = await PostgresNotifyChangeSource.open({
-    pool: container.pool(),
-    schema,
-  });
+  await store.provision();
+  const pool = container.pool();
+  const source = new PostgresNotifyChangeSource(
+    new ZukhrufPostgresDatabase(new NodePostgresQueryable(pool), { schema }),
+    { pool },
+  );
   try {
     return await fn(store, source, container);
   } finally {
@@ -171,26 +237,86 @@ async function expectNoChange(
 }
 
 describe('PostgreSQL Notify StreamChangeSource Integration', () => {
-  it('open refuses a schema that has only the stream store tables, naming each notify function and trigger, and makes none of them', async () => {
+  it('a store and a source on one empty database make the tables and triggers, and a reader that waits sees the next chunk', async (t) => {
+    await using container = await testPostgres.database();
+    const pool = container.pool();
+    const database = new ZukhrufPostgresDatabase(
+      new NodePostgresQueryable(pool),
+      { schema: testSchema() },
+    );
+    const store = new StreamStore(database);
+    const source = new PostgresNotifyChangeSource(database, { pool });
+    const reader = new StreamManager({ store, changeSource: source })
+      .watch('turn-1')
+      .getReader();
+    try {
+      await store.register('turn-1');
+      // The tick of the subscription alone can deliver the first chunk. The
+      // source never polls, so only a trigger wakes the reader for the second.
+      const first = reader.read();
+      await store.appendChunks([createChunk('turn-1', 0)]);
+      const firstRead = await untilAborted(first, t.signal);
+      const second = reader.read();
+      await store.appendChunks([createChunk('turn-1', 1)]);
+
+      assert.deepStrictEqual(
+        [firstRead, await untilAborted(second, t.signal)],
+        [
+          { value: textDeltaChunk(0), done: false },
+          { value: textDeltaChunk(1), done: false },
+        ],
+      );
+    } finally {
+      await reader.cancel();
+      await source.close();
+    }
+  });
+
+  it('a source that subscribes before any store ran makes the tables and triggers itself', async (t) => {
     await using container = await testPostgres.database();
     const schema = testSchema();
     const pool = container.pool();
-    await PostgresStreamStore.declaration(schema).apply(
-      new NodePostgresQueryable(pool),
-      {
-        rows: 'keep',
-      },
+    const source = new PostgresNotifyChangeSource(
+      new ZukhrufPostgresDatabase(new NodePostgresQueryable(pool), { schema }),
+      { pool },
+    );
+    const ac = new AbortController();
+    try {
+      const subscription = source.subscribe('turn-1', ac.signal);
+      await untilAborted(subscription[Symbol.asyncIterator]().next(), t.signal);
+
+      assert.deepStrictEqual(await notifyTriggers(pool, schema), [
+        'stream_chunks_notify_insert',
+        'streams_notify_status_update',
+      ]);
+    } finally {
+      ac.abort();
+      await source.close();
+    }
+  });
+
+  it('a source over a database that may not migrate refuses a schema that has only the stream tables, naming each notify function and trigger, and makes none of them', async () => {
+    await using container = await testPostgres.database();
+    const schema = testSchema();
+    const pool = container.pool();
+    await withoutNotify(pool, schema);
+    const source = new PostgresNotifyChangeSource(
+      new ZukhrufPostgresDatabase(new NodePostgresQueryable(pool), {
+        schema,
+        migrate: false,
+      }),
+      { pool },
     );
 
-    const failure = await PostgresNotifyChangeSource.open({
-      pool,
-      schema,
-    }).catch((error: unknown) => error);
-    const { rows: triggers } = await pool.query<{ tgname: string }>(
-      `SELECT tgname FROM pg_trigger
-       WHERE tgrelid IN ($1::regclass, $2::regclass) AND NOT tgisinternal`,
-      [`"${schema}"."streams"`, `"${schema}"."stream_chunks"`],
+    const subscription = source.subscribe(
+      'turn-1',
+      new AbortController().signal,
     );
+    const failure = await subscription[Symbol.asyncIterator]()
+      .next()
+      .catch((error: unknown) => error);
+    await source.close();
+    const triggers = await notifyTriggers(pool, schema);
 
     assert.ok(failure instanceof SchemaDriftError, inspect(failure));
     assert.deepStrictEqual(
@@ -223,40 +349,14 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     );
   });
 
-  it('open on another channel than the applied one refuses both notify functions as stale', async () => {
-    await using container = await testPostgres.database();
-    const schema = testSchema();
-    const pool = container.pool();
-    await withNotifyTables({ pool, schema });
-
-    const failure = await PostgresNotifyChangeSource.open({
-      pool,
-      schema,
-      channel: 'another_channel',
-    }).catch((error: unknown) => error);
-
-    assert.ok(failure instanceof SchemaDriftError, inspect(failure));
-    assert.deepStrictEqual(failure.objects, [
-      {
-        name: `${schema}.notify_stream_chunks_insert`,
-        kind: 'function',
-        drift: 'stale',
-      },
-      {
-        name: `${schema}.notify_stream_status_update`,
-        kind: 'function',
-        drift: 'stale',
-      },
-    ]);
-  });
-
-  it('opens with a role that may not create in the schema, and wakes its subscriber on a chunk', async (t) => {
+  it('a source over a database that may not migrate listens with a role that may not create in the schema, and wakes its subscriber on a chunk', async (t) => {
     await using container = await testPostgres.database();
     const schema = testSchema();
     const admin = container.pool();
-    const store = await PostgresStreamStore.open(
-      await withNotifyTables({ pool: admin, schema }),
+    const store = new StreamStore(
+      new ZukhrufPostgresDatabase(new NodePostgresQueryable(admin), { schema }),
     );
+    await store.provision();
     const role = `stream_reader_${crypto.randomUUID().replaceAll('-', '_')}`;
     await admin.query(`
       CREATE ROLE "${role}" LOGIN PASSWORD 'reader';
@@ -274,10 +374,13 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
         `SELECT has_schema_privilege($1, 'CREATE') AS may_create`,
         [schema],
       );
-      source = await PostgresNotifyChangeSource.open({
-        pool: readerPool,
-        schema,
-      });
+      source = new PostgresNotifyChangeSource(
+        new ZukhrufPostgresDatabase(new NodePostgresQueryable(readerPool), {
+          schema,
+          migrate: false,
+        }),
+        { pool: readerPool },
+      );
       const stream = createStream({ status: 'running', startedAt: AT });
       await store.createStream(stream);
       const subscription = source.subscribe(stream.id, ac.signal);
@@ -301,22 +404,19 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     }
   });
 
-  it('a schema whose notify triggers an earlier release made at open fits once the declaration is applied, and still wakes subscribers', async (t) => {
+  it('a schema whose notify triggers an earlier release made at open fits once the store has provisioned, and still wakes subscribers', async (t) => {
     await using container = await testPostgres.database();
     const schema = testSchema();
     const pool = container.pool();
-    await PostgresStreamStore.declaration(schema).apply(
+    const database = new ZukhrufPostgresDatabase(
       new NodePostgresQueryable(pool),
-      {
-        rows: 'keep',
-      },
+      { schema },
     );
+    await withoutNotify(pool, schema);
     await pool.query(earlierReleaseNotifyDDL(schema));
 
-    const store = await PostgresStreamStore.open(
-      await withNotifyTables({ pool, schema }),
-    );
-    const source = await PostgresNotifyChangeSource.open({ pool, schema });
+    const store = new StreamStore(database);
+    const source = new PostgresNotifyChangeSource(database, { pool });
     const ac = new AbortController();
     try {
       const stream = createStream({ status: 'running', startedAt: AT });
@@ -343,15 +443,136 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     }
   });
 
-  it('a second apply of the declaration keeps the notify triggers', async (t) => {
+  it('the first provision on a schema that has only the stream tables adds the notify triggers and keeps its stream', async () => {
     await using container = await testPostgres.database();
     const schema = testSchema();
     const pool = container.pool();
-    await withNotifyTables({ pool, schema });
-    const store = await PostgresStreamStore.open(
-      await withNotifyTables({ pool, schema }),
+    await withoutNotify(pool, schema);
+    await pool.query(
+      `INSERT INTO "${schema}"."streams" (id, status, created_at, started_at)
+       VALUES ('old-stream', 'running', $1, $1)`,
+      [AT],
     );
-    const source = await PostgresNotifyChangeSource.open({ pool, schema });
+    const before = await notifyTriggers(pool, schema);
+    const store = new StreamStore(
+      new ZukhrufPostgresDatabase(new NodePostgresQueryable(pool), { schema }),
+    );
+
+    await store.provision();
+
+    assert.deepStrictEqual(
+      {
+        before,
+        after: await notifyTriggers(pool, schema),
+        stream: await store.getStream('old-stream'),
+      },
+      {
+        before: [],
+        after: ['stream_chunks_notify_insert', 'streams_notify_status_update'],
+        stream: createStream({
+          id: 'old-stream',
+          status: 'running',
+          startedAt: AT,
+        }),
+      },
+    );
+  });
+
+  it('the first provision on a schema whose triggers notify another channel moves them to deepagents_stream_changes and keeps its tables, stream and chunk', async (t) => {
+    await using container = await testPostgres.database();
+    const schema = testSchema();
+    const pool = container.pool();
+    const queryable = new NodePostgresQueryable(pool);
+    await earlierReleaseDeclaration(schema, 'other_channel').apply(queryable, {
+      rows: 'keep',
+    });
+    const store = new StreamStore(
+      new ZukhrufPostgresDatabase(queryable, { schema }),
+    );
+    const received: { channel: string; payload: unknown }[] = [];
+    const listener = await pool.connect();
+    try {
+      listener.on('notification', ({ channel, payload = '' }) => {
+        received.push({ channel, payload: JSON.parse(payload) });
+      });
+      await listener.query(
+        'LISTEN other_channel; LISTEN deepagents_stream_changes;',
+      );
+      await pool.query(
+        `INSERT INTO "${schema}"."streams" (id, status, created_at, started_at)
+         VALUES ('old-stream', 'running', $1, $1)`,
+        [AT],
+      );
+      await pool.query(
+        `INSERT INTO "${schema}"."stream_chunks" (stream_id, seq, data, created_at)
+         VALUES ('old-stream', 0, $1, $2)`,
+        [textDeltaChunk(0), AT],
+      );
+      const files = await tableFiles(pool, schema);
+
+      await store.provision();
+      const stream = await store.getStream('old-stream');
+      await store.appendChunks([createChunk('old-stream', 1)]);
+      await store.updateStreamStatus('old-stream', 'completed');
+
+      const change = { schema, streamId: 'old-stream' };
+      await waitFor(
+        () =>
+          assert.deepStrictEqual(received, [
+            {
+              channel: 'other_channel',
+              payload: { ...change, kind: 'chunks' },
+            },
+            {
+              channel: 'deepagents_stream_changes',
+              payload: { ...change, kind: 'chunks' },
+            },
+            {
+              channel: 'deepagents_stream_changes',
+              payload: { ...change, kind: 'status' },
+            },
+          ]),
+        { signal: t.signal },
+      );
+      assert.deepStrictEqual(
+        {
+          files: await tableFiles(pool, schema),
+          triggers: await notifyTriggers(pool, schema),
+          stream,
+          chunks: await store.getChunks('old-stream'),
+        },
+        {
+          files,
+          triggers: [
+            'stream_chunks_notify_insert',
+            'streams_notify_status_update',
+          ],
+          stream: createStream({
+            id: 'old-stream',
+            status: 'running',
+            startedAt: AT,
+          }),
+          chunks: [createChunk('old-stream', 0), createChunk('old-stream', 1)],
+        },
+      );
+    } finally {
+      listener.release(true);
+    }
+  });
+
+  it('a second provision of the schema keeps the notify triggers', async (t) => {
+    await using container = await testPostgres.database();
+    const schema = testSchema();
+    const pool = container.pool();
+    const database = new ZukhrufPostgresDatabase(
+      new NodePostgresQueryable(pool),
+      { schema },
+    );
+    await new StreamStore(
+      new ZukhrufPostgresDatabase(new NodePostgresQueryable(pool), { schema }),
+    ).provision();
+    const store = new StreamStore(database);
+    const source = new PostgresNotifyChangeSource(database, { pool });
     const ac = new AbortController();
     try {
       const stream = createStream({ status: 'running', startedAt: AT });
@@ -372,44 +593,35 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     }
   });
 
-  it('opens on applied triggers while other sources open at the same time', async (t) => {
+  it('sources of three hosts that listen at the same time on an empty schema each wake their subscriber', async (t) => {
     await using container = await testPostgres.database();
     const schema = testSchema();
-    const store = await PostgresStreamStore.open(
-      await withNotifyTables({
-        pool: container.pool(),
-        schema,
-      }),
-    );
-    const results = await Promise.allSettled(
-      Array.from({ length: 3 }, () =>
-        PostgresNotifyChangeSource.open({
-          pool: container.pool(),
-          schema,
-        }),
-      ),
-    );
-    const sources = results.flatMap((result) =>
-      result.status === 'fulfilled' ? [result.value] : [],
-    );
+    const hosts = Array.from({ length: 3 }, () => {
+      const pool = container.pool();
+      const database = new ZukhrufPostgresDatabase(
+        new NodePostgresQueryable(pool),
+        { schema },
+      );
+      return {
+        store: new StreamStore(database),
+        source: new PostgresNotifyChangeSource(database, { pool }),
+      };
+    });
     const ac = new AbortController();
     try {
-      assert.deepStrictEqual(
-        results.map((result): unknown =>
-          result.status === 'fulfilled' ? 'opened' : result.reason,
-        ),
-        ['opened', 'opened', 'opened'],
-      );
-      const stream = createStream({ status: 'running', startedAt: AT });
-      await store.createStream(stream);
-      const iterators = sources.map((source) =>
-        source.subscribe(stream.id, ac.signal)[Symbol.asyncIterator](),
+      // Each host makes the tables inside its first subscription, so the
+      // three race for the schema.
+      const iterators = hosts.map(({ source }) =>
+        source.subscribe('turn-1', ac.signal)[Symbol.asyncIterator](),
       );
       await Promise.all(
         iterators.map((iterator) => untilAborted(iterator.next(), t.signal)),
       );
       const nextChunks = iterators.map((iterator) => iterator.next());
-      await store.appendChunks([createChunk(stream.id, 0)]);
+      await hosts[0].store.createStream(
+        createStream({ id: 'turn-1', status: 'running', startedAt: AT }),
+      );
+      await hosts[0].store.appendChunks([createChunk('turn-1', 0)]);
       assert.deepStrictEqual(
         await Promise.all(
           nextChunks.map((next) => untilAborted(next, t.signal)),
@@ -421,7 +633,7 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       );
     } finally {
       ac.abort();
-      await Promise.all(sources.map((source) => source.close()));
+      await Promise.all(hosts.map(({ source }) => source.close()));
     }
   });
 
@@ -469,16 +681,19 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       await store.createStream(other);
 
       const otherSchema = testSchema();
-      const otherStore = await PostgresStreamStore.open(
-        await withNotifyTables({
-          pool: database.pool(),
+      const otherStore = new StreamStore(
+        new ZukhrufPostgresDatabase(
+          new NodePostgresQueryable(database.pool()),
+          { schema: otherSchema },
+        ),
+      );
+      const pool = database.pool();
+      const otherSource = new PostgresNotifyChangeSource(
+        new ZukhrufPostgresDatabase(new NodePostgresQueryable(pool), {
           schema: otherSchema,
         }),
+        { pool },
       );
-      const otherSource = await PostgresNotifyChangeSource.open({
-        pool: database.pool(),
-        schema: otherSchema,
-      });
 
       const ac = new AbortController();
       const subscription = source.subscribe(watched.id, ac.signal);
@@ -545,8 +760,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
 
     const schema = testSchema();
     const pool = container.pool({ max: 1 });
-    await PostgresStreamStore.open(await withNotifyTables({ pool, schema }));
-    const source = await PostgresNotifyChangeSource.open({ pool, schema });
+    const database = new ZukhrufPostgresDatabase(
+      new NodePostgresQueryable(pool),
+      { schema },
+    );
+    await new StreamStore(database).provision();
+    const source = new PostgresNotifyChangeSource(database, { pool });
 
     const ac = new AbortController();
     const subscription = source.subscribe('stream-without-row', ac.signal);
@@ -587,8 +806,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
     await using container = await testPostgres.database();
     const schema = testSchema();
     const pool = container.pool();
-    await PostgresStreamStore.open(await withNotifyTables({ pool, schema }));
-    const source = await PostgresNotifyChangeSource.open({ pool, schema });
+    const database = new ZukhrufPostgresDatabase(
+      new NodePostgresQueryable(pool),
+      { schema },
+    );
+    await new StreamStore(database).provision();
+    const source = new PostgresNotifyChangeSource(database, { pool });
     const subscription = source.subscribe(
       'listening-at-close',
       new AbortController().signal,
@@ -611,8 +834,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
 
     const schema = testSchema();
     const pool = container.pool({ max: 1 });
-    await PostgresStreamStore.open(await withNotifyTables({ pool, schema }));
-    const source = await PostgresNotifyChangeSource.open({ pool, schema });
+    const database = new ZukhrufPostgresDatabase(
+      new NodePostgresQueryable(pool),
+      { schema },
+    );
+    await new StreamStore(database).provision();
+    const source = new PostgresNotifyChangeSource(database, { pool });
 
     const blocker = await pool.connect();
     let blockerReleased = false;
@@ -690,8 +917,12 @@ describe('PostgreSQL Notify StreamChangeSource Integration', () => {
       // Above one direct connect to the host of a remote engine.
       connectionTimeoutMillis: 2_000,
     });
-    await PostgresStreamStore.open(await withNotifyTables({ pool, schema }));
-    const source = await PostgresNotifyChangeSource.open({ pool, schema });
+    const database = new ZukhrufPostgresDatabase(
+      new NodePostgresQueryable(pool),
+      { schema },
+    );
+    await new StreamStore(database).provision();
+    const source = new PostgresNotifyChangeSource(database, { pool });
     // Holds the pool's only connection, so the LISTEN setup cannot connect.
     const blocker = await pool.connect();
     let blockerReleased = false;

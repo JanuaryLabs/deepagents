@@ -4,6 +4,7 @@ import type {
   LanguageModelV4StreamPart,
 } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { type UIMessage, isToolUIPart, simulateReadableStream } from 'ai';
@@ -20,7 +21,7 @@ import {
   defineStack,
   defineTool,
 } from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import type { ConversationStatusEvent } from '@deepagents/sessions';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -163,7 +164,6 @@ async function runtimeHost() {
     schema: 'pgboss',
   });
   const streamsDatabase = resources.use(open(':memory:'));
-  SqliteStreamStore.declaration.apply(streamsDatabase, { rows: 'keep' });
   const mailboxDatabase = resources.use(open(':memory:'));
   SqliteMailboxStore.declaration.apply(mailboxDatabase, { rows: 'keep' });
   const agent = new AgentRuntime({
@@ -190,7 +190,9 @@ async function runtimeHost() {
       defineStack(async () => ({
         storage: new ControlledAgentStorage({
           store: new InMemoryContextStore(),
-          streams: streamsFor(new SqliteStreamStore(streamsDatabase)),
+          streams: streamsFor(
+            new StreamStore(new SqliteDatabase(streamsDatabase)),
+          ),
           queue,
           mailboxStore: new SqliteMailboxStore(mailboxDatabase),
         }),

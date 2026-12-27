@@ -2,7 +2,7 @@ import { Backoff } from '@zukhruf/async';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import type { StreamChange, StreamChangeSource } from './change-source.ts';
-import type { StreamStatus } from './stream-store.ts';
+import type { StreamStatus } from './stream-data.ts';
 
 /** The onPoll observer failed; polling goes on. */
 class PollTelemetryWarning extends Error {

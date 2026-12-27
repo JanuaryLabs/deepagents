@@ -4,7 +4,7 @@ import type { Db, JobWithMetadata, PgBoss } from 'pg-boss';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
 
-import { PostgresStoreDatabase, isRecord } from '@deepagents/context';
+import { isRecord } from '@deepagents/context';
 
 import {
   type ConsumeContext,
@@ -284,14 +284,15 @@ export class PgBossTurnQueue extends TurnQueue {
   /**
    * A view whose `push` and `getTurnActivity` run inside `tx`: a pushed turn
    * reaches workers only if `tx` commits, and activity counts what `tx` has
-   * pushed so far. Both are refused, as a bound store's calls are, while an
-   * inner transaction of `tx` runs. `tx` must be on the database PgBoss uses.
+   * pushed so far. @zukhruf/sql refuses both while an inner transaction of
+   * `tx` runs. `tx` must be on the database PgBoss uses.
    */
   bind(tx: PostgresDatabaseTransaction): TransactionalTurnQueue {
-    const database = new PostgresStoreDatabase(tx);
     const db: Db = {
       executeSql: async (text, values = []) => ({
-        rows: [...(await database.query(text, bossParameters.parse(values)))],
+        rows: [
+          ...(await tx.queryable.query(text, bossParameters.parse(values))),
+        ],
       }),
     };
     return {

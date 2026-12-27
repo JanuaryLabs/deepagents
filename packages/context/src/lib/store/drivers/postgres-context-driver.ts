@@ -9,11 +9,7 @@ import { z } from 'zod';
 
 import { bigintColumn, jsonObject } from '../columns.ts';
 import { declaration } from '../ddl.postgres.ts';
-import {
-  type PostgresPlace,
-  inTransaction,
-  usable,
-} from '../postgres-guard.ts';
+import type { PostgresPlace } from '../postgres-place.ts';
 import type {
   BranchData,
   BranchInfo,
@@ -810,9 +806,7 @@ export class PostgresContextDriver implements ContextDriver {
     signal: Signal,
     work: (queryable: PostgresQueryable) => Promise<T>,
   ): Promise<T> {
-    return inTransaction(this.#at, ({ queryable }) => work(queryable), {
-      signal,
-    });
+    return this.#at.queryable.transaction(work, { signal });
   }
 
   async #query(
@@ -820,7 +814,7 @@ export class PostgresContextDriver implements ContextDriver {
     params: readonly PostgresParameter[],
     signal: Signal,
   ): Promise<readonly PostgresRow[]> {
-    return usable(this.#at).query(sql, params, { signal });
+    return this.#at.queryable.query(sql, params, { signal });
   }
 
   async #rows<Row extends z.ZodType>(

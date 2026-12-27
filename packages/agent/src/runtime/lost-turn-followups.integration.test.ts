@@ -4,6 +4,7 @@ import type {
 } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -33,7 +34,7 @@ import {
   defineStack,
   defineTool,
 } from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import type { ConversationStatus } from '@deepagents/sessions';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -154,8 +155,8 @@ async function harness(declaration: AgentDeclaration) {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
   });
-  const streamStore = new SqliteStreamStore(
-    resources.use(installed(SqliteStreamStore.declaration)),
+  const streamStore = new StreamStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const mailboxStore = new SqliteMailboxStore(
     resources.use(installed(SqliteMailboxStore.declaration)),

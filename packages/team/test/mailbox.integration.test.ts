@@ -7,7 +7,6 @@ import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
-import { PostgresStoreDatabase } from '@deepagents/context';
 import {
   type InterAgentCommunication,
   InterAgentCommunicationTypes,
@@ -23,8 +22,7 @@ const testPostgres = new Postgres({ environment: process.env });
 async function openPostgresMailbox(
   options: Parameters<typeof PostgresMailboxStore.open>[0],
 ) {
-  const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresMailboxStore.declaration(schema).apply(
+  await PostgresMailboxStore.declaration(options.schema).apply(
     new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );

@@ -1,9 +1,12 @@
-import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
+import {
+  PostgresDatabase,
+  type PostgresDatabaseTransaction,
+} from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import { quoteIdentifier } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-
-import { PostgresStoreDatabase } from '@deepagents/context';
 
 import { declaration } from './ddl.postgres.ts';
 import { AdmittedMessageStore } from './store.ts';
@@ -19,11 +22,13 @@ export interface PostgresAdmittedMessageStoreOptions {
 
 /** PostgreSQL digests of admitted messages, which every worker on the database shares. */
 export class PostgresAdmittedMessageStore extends AdmittedMessageStore {
-  readonly #database: PostgresStoreDatabase;
+  readonly #at: PostgresDatabase | PostgresDatabaseTransaction;
+  readonly #table: string;
 
-  private constructor(database: PostgresStoreDatabase) {
+  private constructor(at: PostgresDatabase | PostgresDatabaseTransaction) {
     super();
-    this.#database = database;
+    this.#at = at;
+    this.#table = `${quoteIdentifier(at.schema)}."zukhruf_admitted_messages"`;
   }
 
   /** The table of the store in `schema`; the host applies it with `rows: 'keep'` before the store opens. */
@@ -38,19 +43,22 @@ export class PostgresAdmittedMessageStore extends AdmittedMessageStore {
   static async open(
     options: PostgresAdmittedMessageStoreOptions,
   ): Promise<PostgresAdmittedMessageStore> {
-    const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.check(declaration(database.schema));
+    const database = new PostgresDatabase(
+      new NodePostgresQueryable(options.pool),
+      { schema: options.schema ?? 'public' },
+    );
+    await declaration(database.schema).check(database.queryable);
     return new PostgresAdmittedMessageStore(database);
   }
 
   /** A view of this store whose reads and writes run inside `tx`. */
   bind(tx: PostgresDatabaseTransaction): AdmittedMessageStore {
-    return new PostgresAdmittedMessageStore(this.#database.bind(tx));
+    return new PostgresAdmittedMessageStore(tx);
   }
 
   override async digestOf(turnId: string): Promise<string | undefined> {
-    const rows = await this.#database.query(
-      `SELECT digest FROM ${this.#database.table('zukhruf_admitted_messages')}
+    const rows = await this.#at.queryable.query(
+      `SELECT digest FROM ${this.#table}
         WHERE turn_id = $1`,
       [turnId],
     );
@@ -62,8 +70,8 @@ export class PostgresAdmittedMessageStore extends AdmittedMessageStore {
     chatId: string,
     digest: string,
   ): Promise<void> {
-    await this.#database.query(
-      `INSERT INTO ${this.#database.table('zukhruf_admitted_messages')}
+    await this.#at.queryable.query(
+      `INSERT INTO ${this.#table}
          (turn_id, chat_id, digest)
        VALUES ($1, $2, $3)`,
       [turnId, chatId, digest],
@@ -71,8 +79,8 @@ export class PostgresAdmittedMessageStore extends AdmittedMessageStore {
   }
 
   override async forget(chatId: string): Promise<void> {
-    await this.#database.query(
-      `DELETE FROM ${this.#database.table('zukhruf_admitted_messages')}
+    await this.#at.queryable.query(
+      `DELETE FROM ${this.#table}
         WHERE chat_id = $1`,
       [chatId],
     );

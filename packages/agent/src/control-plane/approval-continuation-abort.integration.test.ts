@@ -1,3 +1,4 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { type UIMessage, isToolUIPart } from 'ai';
@@ -14,7 +15,7 @@ import {
   defineStack,
   defineTool,
 } from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -40,8 +41,8 @@ async function answeredContinuation(hooks: {
   publish: (abortSignal: AbortSignal | undefined) => Promise<string>;
   turnStart?: () => Promise<void>;
 }) {
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();

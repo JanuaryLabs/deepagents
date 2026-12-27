@@ -5,6 +5,7 @@ import type {
 } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
@@ -60,7 +61,7 @@ import {
 } from '@deepagents/agent/schedules';
 import {
   InMemoryContextStore,
-  SqliteStreamStore,
+  StreamStore,
   fragment,
   once,
   reminder,
@@ -610,8 +611,8 @@ async function harness(
     schema: 'pgboss',
   });
   const runtimeQueue = options?.queueFactory?.(queue) ?? queue;
-  const streamStore = new SqliteStreamStore(
-    resources.use(installed(SqliteStreamStore.declaration)),
+  const streamStore = new StreamStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const streams = streamsFor(streamStore);
   const mailboxStore = new SqliteMailboxStore(
@@ -676,7 +677,7 @@ async function collectText(stream: ReadableStream<UIMessageChunk>) {
 }
 
 async function waitForStatus(
-  streamStore: SqliteStreamStore,
+  streamStore: StreamStore<'sqlite'>,
   id: string,
   accept: string[],
   signal: AbortSignal,

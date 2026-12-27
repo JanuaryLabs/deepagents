@@ -1,3 +1,4 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -10,7 +11,7 @@ import test from 'node:test';
 import { AgentRuntime, defineAgent, defineStack } from '@deepagents/agent';
 import {
   InMemoryContextStore,
-  SqliteStreamStore,
+  StreamStore,
   type StreamUpdater,
 } from '@deepagents/context';
 import {
@@ -34,7 +35,7 @@ function installed(declaration: SqliteDeclaration): DatabaseSync {
   return database;
 }
 
-class CancelAfterStatusReadStreamStore extends SqliteStreamStore {
+class CancelAfterStatusReadStreamStore extends StreamStore<'sqlite'> {
   readonly #armed: StreamUpdater[] = [];
 
   arm(): void {
@@ -75,8 +76,8 @@ class ConcurrentRootMetadataStore extends InMemoryContextStore {
 
 test("enqueue initializes root metadata beside the host's, and worker execution records the turn", async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -147,8 +148,8 @@ test("enqueue initializes root metadata beside the host's, and worker execution 
 
 test('an existing chat can only be used by its stored owner', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -210,8 +211,8 @@ test('an existing chat can only be used by its stored owner', async () => {
 
 test('caller turn ids are scoped to their owning conversation', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -254,8 +255,8 @@ test('caller turn ids are scoped to their owning conversation', async () => {
 
 test('explicit cancellation rejects a stream owned by another conversation', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -296,8 +297,8 @@ test('explicit cancellation rejects a stream owned by another conversation', asy
 
 test('reserved but malformed agent metadata fails closed at enqueue', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -350,8 +351,8 @@ test('reserved but malformed agent metadata fails closed at enqueue', async () =
 
 test('enqueue rejects an empty conversation before registering a stream', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -392,8 +393,8 @@ test('enqueue rejects an empty conversation before registering a stream', async 
 
 test('root initialization preserves a concurrent host metadata write', async () => {
   const store = new ConcurrentRootMetadataStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -454,8 +455,8 @@ test('root initialization preserves a concurrent host metadata write', async () 
 
 test('a child must point to the immediate ancestor of its canonical path', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -519,8 +520,8 @@ test('a child must point to the immediate ancestor of its canonical path', async
 
 test('host delivery rejects a recipient that does not own the stored chat', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -571,8 +572,8 @@ test('host delivery rejects a recipient that does not own the stored chat', asyn
 
 test('explicit cancellation rejects a conversation that does not own the stored chat', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -620,8 +621,8 @@ test('explicit cancellation rejects a conversation that does not own the stored 
 
 test('cancelling during sandbox setup prevents model sampling', async (t) => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -698,8 +699,10 @@ test('cancelling during sandbox setup prevents model sampling', async (t) => {
 
 test('cancellation that wins the execution claim prevents sandbox setup and model sampling', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new CancelAfterStatusReadStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new CancelAfterStatusReadStreamStore(
+    new SqliteDatabase(streamStoreDatabase),
+  );
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();
@@ -776,8 +779,8 @@ test('cancellation that wins the execution claim prevents sandbox setup and mode
 
 test('cancellation after execution claim aborts pending provider setup', async (t) => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ControlledTurnQueue();

@@ -1,4 +1,5 @@
 import { type LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -22,7 +23,7 @@ import {
   defineTool,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { AgentDirectory, type ConversationId } from '@deepagents/sessions';
 import {
   AgentThreadLimitError,
@@ -145,8 +146,8 @@ async function controlledHost(
   maxConcurrentThreadsPerSession: number,
 ) {
   const store = new InMemoryContextStore();
-  const streamStore = new SqliteStreamStore(
-    resources.use(installed(SqliteStreamStore.declaration)),
+  const streamStore = new StreamStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const mailboxStore = new SqliteMailboxStore(
     resources.use(installed(SqliteMailboxStore.declaration)),

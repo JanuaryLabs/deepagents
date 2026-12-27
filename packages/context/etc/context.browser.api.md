@@ -16,7 +16,6 @@ import type { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { Tool } from 'ai';
 import type { UIDataTypes } from 'ai';
 import { UIMessage } from 'ai';
-import type { UIMessageStreamWriter } from 'ai';
 
 // @public
 export function alias(term: string, meaning: string): ContextFragment;
@@ -503,40 +502,6 @@ export interface ParsedSkillMd {
 }
 
 // @public
-export type PersistedStreamWriter = Omit<UIMessageStreamWriter, 'write'> & {
-    write(part: StreamPart): Promise<void>;
-};
-
-// @public (undocumented)
-export interface PersistedWriter {
-    // (undocumented)
-    cleanup(): Promise<void>;
-    // (undocumented)
-    complete(): Promise<void>;
-    // (undocumented)
-    fail(error?: string): Promise<void>;
-    // (undocumented)
-    flush(): Promise<void>;
-    // (undocumented)
-    streamId: string;
-    // (undocumented)
-    writer: PersistedStreamWriter;
-}
-
-// @public
-export function persistedWriter(options: PersistedWriterOptions): Promise<PersistedWriter>;
-
-// @public (undocumented)
-export interface PersistedWriterOptions {
-    // (undocumented)
-    store: StreamStore;
-    // (undocumented)
-    streamId: string;
-    // (undocumented)
-    writer: UIMessageStreamWriter;
-}
-
-// @public
 export function persona(input: {
     name: string;
     role?: string;
@@ -854,38 +819,6 @@ export type StreamPart = InferUIMessageChunk<UIMessage<unknown, UIDataTypes, Rec
 
 // @public (undocumented)
 export type StreamStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
-
-// @public (undocumented)
-export abstract class StreamStore {
-    // (undocumented)
-    abstract appendChunks(chunks: StreamChunkData[]): Promise<void>;
-    // (undocumented)
-    abstract createStream(stream: StreamData): Promise<void>;
-    // (undocumented)
-    abstract deleteStream(streamId: string): Promise<void>;
-    // (undocumented)
-    abstract getChunks(streamId: string, fromSeq?: number, limit?: number): Promise<StreamChunkData[]>;
-    // (undocumented)
-    abstract getStream(streamId: string): Promise<StreamData | undefined>;
-    // (undocumented)
-    abstract getStreamStatus(streamId: string): Promise<StreamStatus | undefined>;
-    // (undocumented)
-    listRunningStreamIds(): Promise<string[]>;
-    // (undocumented)
-    abstract listStreamIds(options?: ListStreamIdsOptions): Promise<string[]>;
-    // (undocumented)
-    abstract reopenStream(streamId: string): Promise<StreamData>;
-    abstract updateStream(streamId: string, update: StreamUpdater): Promise<StreamUpdateResult>;
-    // (undocumented)
-    abstract updateStreamStatus(streamId: string, status: StreamStatus, options?: {
-        error?: string;
-    }): Promise<void>;
-    // (undocumented)
-    abstract upsertStream(stream: StreamData): Promise<{
-        stream: StreamData;
-        created: boolean;
-    }>;
-}
 
 // @public (undocumented)
 export type StreamUpdate = Partial<Omit<StreamData, 'id' | 'createdAt'>>;

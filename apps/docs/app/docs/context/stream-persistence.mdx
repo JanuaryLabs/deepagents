@@ -23,43 +23,38 @@ Stream status lifecycle:
 
 Four layers handle this:
 
-- **StreamStore** — abstract storage interface for streams and chunks
+- **StreamStore** — stores streams and chunks in SQLite or Postgres
 - **StreamChangeSource** — how `StreamManager` learns that chunks/status changed
 - **StreamManager** — high-level lifecycle: register, persist, watch, cancel, cleanup
 - **persistedWriter** — low-level writer wrapper that persists each chunk to the store before forwarding it
 
 ## StreamStore
 
-The abstract base class defining storage operations. `SqliteStreamStore` is the built-in implementation.
+Stores streams and their chunks in a database of `@zukhruf/database` that you build: a `SqliteDatabase` or a `PostgresDatabase`.
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
-import { SqliteStreamStore } from '@deepagents/context';
+import { StreamStore } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 
-// Close when your process shuts down
-store.close();
+// The connection is yours: close it when your process shuts down
+db.close();
 ```
 
-`SqliteStreamStore` takes a `DatabaseSync` you open. `open()` of
-`@zukhruf/sqlite-open` enables write-ahead logging (WAL) for file databases and
-a five-second busy timeout; the store preserves the supplied connection's
-journal mode and busy timeout. To share a connection with other stores, apply
-each store's declaration to it and pass it to each.
+`open()` of `@zukhruf/sqlite-open` enables write-ahead logging (WAL) for file
+databases and a five-second busy timeout; the store sets no `PRAGMA` of its own.
+To share a connection with other stores, pass them the same `SqliteDatabase`.
 
-The store declares its tables in `SqliteStreamStore.declaration`, a
-`SqliteDeclaration` of `@zukhruf/schema-drift`. Your code applies it before it
-constructs the store, at deploy or at start; the constructor only checks the
-database, runs no DDL, and throws `SchemaDriftError` when a declared table is
-missing or stale. `rows: 'keep'` brings an older database to the declared shape
-and keeps its streams and chunks.
-
-`store.close()` closes the connection. Call it only when all users of a shared
-connection have finished.
+The constructor runs no query. Before its first statement the store makes its
+tables, or brings those of an older release to the declared shape and keeps
+their streams and chunks. Call `store.provision()` to do it at deploy or at
+start. When the process may not make tables, build its database with
+`migrate: false`: the first verb then only checks the tables, and rejects with
+`SchemaDriftError` when one is missing or stale.
 
 ### StreamData
 
@@ -87,7 +82,7 @@ connection have finished.
 | Method                                        | Description                                                                                                                         |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `createStream(stream)`                        | Insert a new stream record                                                                                                          |
-| `upsertStream(stream)`                        | Insert or return existing stream. Returns `{ stream, created }`                                                                     |
+| `register(streamId)`                          | Insert a `queued` stream, or return the one that has the id. Returns `{ stream, created }`                                          |
 | `getStream(streamId)`                         | Fetch stream metadata, or `undefined` if not found                                                                                  |
 | `getStreamStatus(streamId)`                   | Fetch only the stream status, or `undefined` if not found                                                                           |
 | `listStreamIds(options?)`                     | List stream IDs by creation time, optionally filtered by `options.status` and a literal, case-sensitive `options.prefix`            |
@@ -99,33 +94,60 @@ connection have finished.
 | `deleteStream(streamId)`                      | Delete stream and all its chunks (cascading)                                                                                        |
 | `reopenStream(streamId)`                      | Atomically delete a terminal stream and re-create it as `queued`. Throws if the stream is not found or not in a terminal status     |
 
+Each method takes `{ signal }` as its last argument, or in its options, and
+rejects with the reason of the signal when it aborts.
+
 The `updateStream` callback is synchronous and must have no side effects.
 Return changed fields, or `undefined` to leave the stream unchanged. Concurrent
 updates to the same stream must observe one another's committed changes.
 
-### SqliteStreamStore.close()
+### Write with other stores in one transaction
 
-`SqliteStreamStore` exposes an explicit `close()` method to release the underlying SQLite connection and clear prepared statements. It is idempotent.
+On Postgres, provision the store first, then bind it to the transaction. Each
+call on the bound store commits or rolls back with it:
 
 ```typescript
+await store.provision();
+await database.transaction(async (transaction) => {
+  await store.bind(transaction).register('stream-abc');
+});
+```
+
+`@zukhruf/sql` refuses a call beside another one that runs as a unit of several
+statements, such as `updateStream`: await each call.
+
+On SQLite, call the store inside `database.transaction`, which needs no
+`provision()` before it. Before a raw `BEGIN`, call `store.provision()`: the
+store does not see a `ROLLBACK` undo its tables, and does not make them again. A
+raw transaction that writes starts with `BEGIN IMMEDIATE`: `updateStream` and
+`reopenStream` read before they write, so as the first call of a deferred
+`BEGIN` they do not wait for another writer, but fail at once with
+`database is locked`.
+
+### Shutdown
+
+The database is yours, so your code closes its connection after the last store
+that uses it.
+
+```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
   PollingChangeSource,
-  SqliteStreamStore,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 const changeSource = new PollingChangeSource({ reads: store });
 const manager = new StreamManager({ store, changeSource });
 
 // ... stream operations ...
 
 // app shutdown
-store.close();
+db.close();
 ```
 
 ## StreamManager
@@ -134,17 +156,17 @@ Orchestrates the full stream lifecycle.
 
 ```typescript
 import { Backoff } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
   PollingChangeSource,
-  SqliteStreamStore,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 const changeSource = new PollingChangeSource({
   reads: store,
   backoff: new Backoff({
@@ -167,36 +189,36 @@ Use `PollingChangeSource` for SQLite/local polling. For Postgres deployments
 that use LISTEN/NOTIFY, swap in `PostgresNotifyChangeSource`:
 
 ```typescript
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pg from 'pg';
 
 import {
   PostgresNotifyChangeSource,
-  PostgresStreamStore,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-// At deploy or at start: the stream tables with the notify triggers on them.
-await PostgresNotifyChangeSource.declaration().apply(
-  new NodePostgresQueryable(pool),
-  { rows: 'keep' },
-);
-const store = await PostgresStreamStore.open({ pool });
-const changeSource = await PostgresNotifyChangeSource.open({ pool });
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
+const store = new StreamStore(database);
+const changeSource = new PostgresNotifyChangeSource(database, { pool });
 
 const manager = new StreamManager({ store, changeSource });
 ```
 
-`PostgresNotifyChangeSource.declaration(schema?, channel?)` holds the
-statements of `PostgresStreamStore.declaration(schema?)` and adds the functions
-and triggers that notify the channel, so apply it in place of the stream
-store's, never beside it. Both `open` calls only check the schema: they throw
-`SchemaDriftError` when an object is missing or stale and run no DDL, so the
-role that opens them needs no CREATE right.
+The stream tables on Postgres have triggers that notify the channel
+`deepagents_stream_changes`. The source makes the tables and triggers itself
+before it first listens, as the store does before its first statement. For a
+role without the CREATE right, build the database with `migrate: false` and run
+`store.provision()` with another role at deploy.
 
-Both borrow your `pg.Pool` and never end it. `changeSource.close()` releases its
-LISTEN connection; end the pool yourself at shutdown.
+`pool` must be a pool of the same database as `database`: the source LISTENs on
+it. The source borrows one connection of it and never ends the pool.
+`changeSource.close()` releases that connection; end the pool yourself at
+shutdown.
 
 ### register(streamId)
 
@@ -267,17 +289,17 @@ If a stream is deleted while being watched, the watcher closes gracefully.
 Use `onWatchEvent` to observe `watch()` and cancellation behavior:
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
   PollingChangeSource,
-  SqliteStreamStore,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 const changeSource = new PollingChangeSource({ reads: store });
 
 const manager = new StreamManager({
@@ -304,13 +326,13 @@ Use `PollingChangeSource.onPoll` to tune poll cadence:
 
 ```typescript
 import { Backoff } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
-import { PollingChangeSource, SqliteStreamStore } from '@deepagents/context';
+import { PollingChangeSource, StreamStore } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 
 const changeSource = new PollingChangeSource({
   reads: store,
@@ -367,14 +389,14 @@ Throws if the stream does not exist or is not in a terminal status (`completed`,
 A lower-level API that wraps a `UIMessageStreamWriter` to intercept and persist chunks as they flow through. Use this when you need direct control over the writer inside `createUIMessageStream`.
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { createUIMessageStream } from 'ai';
 
-import { SqliteStreamStore, persistedWriter } from '@deepagents/context';
+import { StreamStore, persistedWriter } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 
 const uiStream = createUIMessageStream({
   execute: async ({ writer }) => {
@@ -432,18 +454,18 @@ Register the stream, start persisting on the server, and serve `watch()` to any 
 
 ```typescript
 import { groq } from '@ai-sdk/groq';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { streamText, toUIMessageStream } from 'ai';
 
 import {
   PollingChangeSource,
-  SqliteStreamStore,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 const changeSource = new PollingChangeSource({ reads: store });
 
 const manager = new StreamManager({
@@ -509,71 +531,6 @@ Each client replays from the beginning and tails until the stream reaches a term
 
 Terminal statuses (`completed`, `failed`, `cancelled`) cause `watch()` to close after draining remaining chunks. Call `reopen()` on any terminal stream to reset it for a new generation cycle.
 
-## Custom StreamStore
-
-Implement the abstract `StreamStore` class to back stream persistence with any database.
-
-```typescript
-import { StreamStore } from '@deepagents/context';
-import type {
-  ListStreamIdsOptions,
-  StreamChunkData,
-  StreamData,
-  StreamStatus,
-  StreamUpdateResult,
-  StreamUpdater,
-} from '@deepagents/context';
-
-class PostgresStreamStore extends StreamStore {
-  async createStream(stream: StreamData): Promise<void> {
-    /* ... */
-  }
-  async upsertStream(
-    stream: StreamData,
-  ): Promise<{ stream: StreamData; created: boolean }> {
-    /* ... */
-  }
-  async getStream(streamId: string): Promise<StreamData | undefined> {
-    /* ... */
-  }
-  async getStreamStatus(streamId: string): Promise<StreamStatus | undefined> {
-    /* ... */
-  }
-  async listStreamIds(options?: ListStreamIdsOptions): Promise<string[]> {
-    /* ... */
-  }
-  async updateStream(
-    streamId: string,
-    update: StreamUpdater,
-  ): Promise<StreamUpdateResult> {
-    /* ... */
-  }
-  async updateStreamStatus(
-    streamId: string,
-    status: StreamStatus,
-    options?: { error?: string },
-  ): Promise<void> {
-    /* ... */
-  }
-  async appendChunks(chunks: StreamChunkData[]): Promise<void> {
-    /* ... */
-  }
-  async getChunks(
-    streamId: string,
-    fromSeq?: number,
-    limit?: number,
-  ): Promise<StreamChunkData[]> {
-    /* ... */
-  }
-  async deleteStream(streamId: string): Promise<void> {
-    /* ... */
-  }
-  async reopenStream(streamId: string): Promise<StreamData> {
-    /* ... */
-  }
-}
-```
-
 ## Multi-turn conversation flow
 
 In a chat application, the agent may finish a turn by requesting user input — for example, asking the user to approve a SQL query before executing it. The stream completes, but the conversation continues. `reopen()` lets you reuse the same `streamId` for each turn without leaking old chunks.
@@ -597,17 +554,17 @@ Turn N: Same pattern...
 ### Server example
 
 ```typescript
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
   PollingChangeSource,
-  SqliteStreamStore,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 const changeSource = new PollingChangeSource({ reads: store });
 
 const manager = new StreamManager({
@@ -657,8 +614,8 @@ async function handleChatRequest(streamId: string, chatStream: ReadableStream) {
 - Treat `type: 'error'` chunks as terminal failure signals. Emit them only for unrecoverable stream failures.
 - Always call `cleanup()` after you no longer need a stream. Chunks accumulate and are not automatically garbage-collected.
 - Tune `PollingChangeSource.config` and `StreamManager.chunkPageSize` for your latency and DB-load budget. Lower intervals reduce latency but increase polling cost.
-- Use a shared `SqliteStreamStore` instance across your application to benefit from prepared statement caching.
-- Call `SqliteStreamStore.close()` during shutdown to release SQLite resources cleanly.
+- Use a shared `StreamStore` instance across your application to benefit from prepared statement caching.
+- Close the SQLite connection, or end the Postgres pool, during shutdown.
 
 ## Next steps
 

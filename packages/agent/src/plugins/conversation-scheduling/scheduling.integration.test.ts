@@ -48,8 +48,8 @@ import {
   type ChatUpdater,
   ContextStore,
   InMemoryContextStore,
-  SqliteStreamStore,
   type StoredChatData,
+  StreamStore,
   isRecord,
 } from '@deepagents/context';
 import {
@@ -544,8 +544,8 @@ function functionToolNames(tools: unknown): string[] {
 }
 
 function disposableHarness(store: ContextStore = new InMemoryContextStore()) {
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const streams = streamsFor(streamStore);

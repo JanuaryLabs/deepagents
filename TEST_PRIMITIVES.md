@@ -42,21 +42,19 @@ await waitFor(() => assert.equal(messages.length, 2), { signal: t.signal });
 last error of the check as its `cause`.
 
 `retryUntilReady` from `@zukhruf/testing/async` is for readiness where no test
-context exists, such as applying a store's declaration while its server starts. It retries a
+context exists, such as making a store's tables while its server starts. It retries a
 probe on p-retry's options; the `tests/no-assert-in-retry-until-ready` lint
 rule refuses a probe that polls an assertion, which belongs in `waitFor`:
 
 ```ts
-const queryable = new NodePostgresQueryable(pool);
-await retryUntilReady(
-  () =>
-    PostgresStreamStore.declaration(schema).apply(queryable, { rows: 'keep' }),
-  {
-    retries: 9,
-    minTimeout: 100,
-    shouldRetry: ({ error }) => isTransientPostgresStartupError(error),
-  },
-);
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema,
+});
+await retryUntilReady(() => new StreamStore(database).provision(), {
+  retries: 9,
+  minTimeout: 100,
+  shouldRetry: ({ error }) => isTransientPostgresStartupError(error),
+});
 ```
 
 Declare resources after their disposable parent so reverse-order cleanup closes

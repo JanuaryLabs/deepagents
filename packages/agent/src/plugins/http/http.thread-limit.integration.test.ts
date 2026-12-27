@@ -22,7 +22,7 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import { ContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, StreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import { SqliteMailboxStore, Team } from '@deepagents/team';
 
@@ -140,8 +140,8 @@ test('POST /session answers 429 for an idle sub-agent while its tree has no free
             new SqliteDatabase(resources.use(open(':memory:'))),
           ),
           streams: streamsFor(
-            new SqliteStreamStore(
-              resources.use(installed(SqliteStreamStore.declaration)),
+            new StreamStore(
+              new SqliteDatabase(resources.use(open(':memory:'))),
             ),
           ),
           queue,

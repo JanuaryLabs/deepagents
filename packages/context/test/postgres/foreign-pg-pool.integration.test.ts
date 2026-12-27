@@ -1,3 +1,4 @@
+import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
@@ -10,22 +11,8 @@ import pg from 'pg';
 import {
   ContextStore,
   PostgresNotifyChangeSource,
-  PostgresStoreDatabase,
-  PostgresStreamStore,
-  type PostgresStreamStoreOptions,
+  StreamStore,
 } from '@deepagents/context';
-
-/** Applies the notify source's declaration, which holds the stream store's, as a host does before it opens them. */
-async function withNotifyTables(
-  options: PostgresStreamStoreOptions,
-): Promise<PostgresStreamStoreOptions> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresNotifyChangeSource.declaration(database.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
-  );
-  return options;
-}
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -57,7 +44,7 @@ function poolFromAnotherPgCopy(connectionString: string): pg.Pool {
   return new secondCopy.Pool({ connectionString });
 }
 
-test('the Postgres stores run on a host pool from another pg copy and leave it open', async () => {
+test('the Postgres stores run on a host pool from another pg copy and leave it open', async (t) => {
   await using database = await testPostgres.database();
   const pool = poolFromAnotherPgCopy(database.connectionString);
   let acquiredFromHostPool = 0;
@@ -65,18 +52,18 @@ test('the Postgres stores run on a host pool from another pg copy and leave it o
     acquiredFromHostPool++;
   });
   try {
-    const store = new ContextStore(
-      new PostgresDatabase(new NodePostgresQueryable(pool), {
-        schema: 'public',
-      }),
+    const storeDatabase = new PostgresDatabase(
+      new NodePostgresQueryable(pool),
+      { schema: 'public' },
     );
+    const store = new ContextStore(storeDatabase);
     await store.createChat({ id: 'chat-1', userId: 'user-1' });
     const chat = await store.getChat('chat-1');
-    const streams = await PostgresStreamStore.open(
-      await withNotifyTables({ pool }),
-    );
+    const streams = new StreamStore(storeDatabase);
     const missing = await streams.getStreamStatus('no-such-stream');
-    const changes = await PostgresNotifyChangeSource.open({ pool });
+    const changes = new PostgresNotifyChangeSource(storeDatabase, { pool });
+    const subscription = changes.subscribe('no-such-stream', t.signal);
+    await untilAborted(subscription[Symbol.asyncIterator]().next(), t.signal);
     await changes.close();
     const acquiredByStores = acquiredFromHostPool;
 

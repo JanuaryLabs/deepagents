@@ -1,4 +1,5 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
@@ -35,7 +36,7 @@ import {
   type UploadReceipt,
   uploadsHttp,
 } from '@deepagents/agent/uploads/http';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import {
   type SandboxContext,
   type SandboxEnvironment,
@@ -217,8 +218,8 @@ async function harness(
 ) {
   const resources = new AsyncDisposableStack();
   const environment = new VirtualSandboxEnvironment();
-  const streamStore = new SqliteStreamStore(
-    resources.use(installed(SqliteStreamStore.declaration)),
+  const streamStore = new StreamStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const mailboxStore = new SqliteMailboxStore(
     resources.use(installed(SqliteMailboxStore.declaration)),

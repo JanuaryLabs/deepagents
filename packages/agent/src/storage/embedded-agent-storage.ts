@@ -9,8 +9,8 @@ import { PgBoss, fromPglite } from 'pg-boss';
 import {
   ContextStore,
   PollingChangeSource,
-  SqliteStreamStore,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 import {
   type DeletedConversations,
@@ -185,9 +185,10 @@ export class EmbeddedAgentStorage
     const database = resources.use(
       open(join(options.directory, 'zukhruf.sqlite')),
     );
-    await new ContextStore(new SqliteDatabase(database)).provision();
+    const stores = new SqliteDatabase(database);
+    await new ContextStore(stores).provision();
+    await new StreamStore(stores).provision();
     for (const declaration of [
-      SqliteStreamStore.declaration,
       SqliteMailboxStore.declaration,
       SqliteDeletedConversationStore.declaration,
       SqliteAdmittedMessageStore.declaration,
@@ -216,11 +217,11 @@ export class EmbeddedAgentStorage
     );
     // Each store checks its tables here, before pg-boss starts.
     const gate = new SqliteAdmissionGate(database);
-    const store = new ContextStore(
-      new SqliteDatabase(database, { migrate: false }),
-    );
+    const stores = new SqliteDatabase(database, { migrate: false });
+    const store = new ContextStore(stores);
     await store.provision();
-    const streamStore = new SqliteStreamStore(database);
+    const streamStore = new StreamStore(stores);
+    await streamStore.provision();
     const mailboxStore = new SqliteMailboxStore(database);
     const deletedConversations = new SqliteDeletedConversationStore(database);
     const admittedMessages = new SqliteAdmittedMessageStore(database);

@@ -1,9 +1,12 @@
-import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
+import {
+  PostgresDatabase,
+  type PostgresDatabaseTransaction,
+} from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import { quoteIdentifier } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-
-import { PostgresStoreDatabase } from '@deepagents/context';
 
 import { declaration } from './ddl.postgres.ts';
 import { DeletedConversationStore } from './store.ts';
@@ -19,11 +22,13 @@ export interface PostgresDeletedConversationStoreOptions {
 
 /** PostgreSQL tombstones of deleted chats, which every worker on the database shares. */
 export class PostgresDeletedConversationStore extends DeletedConversationStore {
-  readonly #database: PostgresStoreDatabase;
+  readonly #at: PostgresDatabase | PostgresDatabaseTransaction;
+  readonly #table: string;
 
-  private constructor(database: PostgresStoreDatabase) {
+  private constructor(at: PostgresDatabase | PostgresDatabaseTransaction) {
     super();
-    this.#database = database;
+    this.#at = at;
+    this.#table = `${quoteIdentifier(at.schema)}."zukhruf_deleted_conversations"`;
   }
 
   /** The table of the store in `schema`; the host applies it with `rows: 'keep'` before the store opens. */
@@ -38,20 +43,23 @@ export class PostgresDeletedConversationStore extends DeletedConversationStore {
   static async open(
     options: PostgresDeletedConversationStoreOptions,
   ): Promise<PostgresDeletedConversationStore> {
-    const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.check(declaration(database.schema));
+    const database = new PostgresDatabase(
+      new NodePostgresQueryable(options.pool),
+      { schema: options.schema ?? 'public' },
+    );
+    await declaration(database.schema).check(database.queryable);
     return new PostgresDeletedConversationStore(database);
   }
 
   /** A view of this store whose reads and writes run inside `tx`. */
   bind(tx: PostgresDatabaseTransaction): DeletedConversationStore {
-    return new PostgresDeletedConversationStore(this.#database.bind(tx));
+    return new PostgresDeletedConversationStore(tx);
   }
 
   override async has(chatId: string): Promise<boolean> {
-    const rows = await this.#database.query(
+    const rows = await this.#at.queryable.query(
       `SELECT EXISTS (
-         SELECT 1 FROM ${this.#database.table('zukhruf_deleted_conversations')}
+         SELECT 1 FROM ${this.#table}
           WHERE chat_id = $1)`,
       [chatId],
     );
@@ -59,8 +67,8 @@ export class PostgresDeletedConversationStore extends DeletedConversationStore {
   }
 
   override async add(chatId: string, deletedAt: number): Promise<void> {
-    await this.#database.query(
-      `INSERT INTO ${this.#database.table('zukhruf_deleted_conversations')}
+    await this.#at.queryable.query(
+      `INSERT INTO ${this.#table}
          (chat_id, deleted_at)
        VALUES ($1, $2)
        ON CONFLICT (chat_id) DO NOTHING`,

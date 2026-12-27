@@ -21,7 +21,7 @@ import { identity, reminder, term, user } from '@deepagents/context/browser';
 ```
 
 `@deepagents/context/browser` intentionally excludes server-only modules
-like store implementations and filesystem-based skill loading.
+like the stores, `persistedWriter` and filesystem-based skill loading.
 
 ## Sandbox
 
@@ -518,23 +518,23 @@ across two copies of the package, by `code`.
 
 The package includes durable stream persistence utilities:
 
-- `SqliteStreamStore` (SQLite-backed stream storage)
+- `StreamStore` (stream storage in SQLite or Postgres)
 - `StreamManager` (register, persist, watch, cancel, reopen, cleanup)
 - `persistedWriter` (low-level writer wrapper)
 
 ```typescript
 import { Backoff } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
   PollingChangeSource,
-  SqliteStreamStore,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const db = open('./streams.db');
-SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-const store = new SqliteStreamStore(db);
+const store = new StreamStore(new SqliteDatabase(db));
 const changeSource = new PollingChangeSource({
   reads: store,
   backoff: new Backoff({
@@ -558,8 +558,8 @@ const runningViaConvenienceMethod = await store.listRunningStreamIds();
 // Streams auto-fail if a persisted chunk has type: 'error'
 // (the stream's `error` field is populated from `errorText`).
 
-// Shutdown cleanup (idempotent)
-store.close();
+// Shutdown: the connection is yours
+db.close();
 ```
 
 `ContextStore` takes a database of `@zukhruf/database` that you build
@@ -575,11 +575,11 @@ import { ContextStore } from '@deepagents/context';
 const store = new ContextStore(new SqliteDatabase(open('./chat.db')));
 ```
 
-A stream store declares its tables as a declaration of `@zukhruf/schema-drift`
-(`SqliteStreamStore.declaration`, `PostgresStreamStore.declaration(schema)`).
-Your code applies it when it chooses, at deploy or at start; the constructor or
-`open()` only checks the database and throws `SchemaDriftError` when a table is
-missing or stale.
+`StreamStore` takes a `SqliteDatabase` or a `PostgresDatabase` and does the
+same. On Postgres, `new PostgresNotifyChangeSource(database, { pool })` wakes its
+readers; `pool` must be a pool of the same database as `database`, as the source
+LISTENs on it. Build the database with `migrate: false` to only check the tables: a
+verb then rejects with `SchemaDriftError` when one is missing or stale.
 
 For full API details and patterns, see:
 `apps/docs/app/docs/context/stream-persistence.mdx`

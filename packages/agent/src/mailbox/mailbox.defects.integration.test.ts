@@ -1,3 +1,4 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { type UIMessage, isToolUIPart } from 'ai';
@@ -17,7 +18,7 @@ import {
 import {
   InMemoryContextStore,
   type MessageData,
-  SqliteStreamStore,
+  StreamStore,
 } from '@deepagents/context';
 import {
   MessageDeliveryModes,
@@ -125,8 +126,8 @@ async function runtimeHarness(options?: {
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore =
     options?.mailboxStore ?? new SqliteMailboxStore(mailboxStoreDatabase);
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const queue = options?.queue ?? new ControlledTurnQueue();
   const runtimeSetup = new AgentRuntime({
     ...declaration(options?.model ?? textModel()),
@@ -322,8 +323,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const contextStore = new InMemoryContextStore();
     const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
     const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
-    const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-    const streamStore = new SqliteStreamStore(streamStoreDatabase);
+    const streamStoreDatabase = open(':memory:');
+    const streamStore = new StreamStore(
+      new SqliteDatabase(streamStoreDatabase),
+    );
     const queue = new ControlledTurnQueue();
     const runtimeOptions = {
       store: contextStore,
@@ -392,8 +395,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const contextStore = new InMemoryContextStore();
     const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
     const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
-    const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-    const streamStore = new SqliteStreamStore(streamStoreDatabase);
+    const streamStoreDatabase = open(':memory:');
+    const streamStore = new StreamStore(
+      new SqliteDatabase(streamStoreDatabase),
+    );
     const queue = new ControlledTurnQueue();
     const runtimeOptions = {
       store: contextStore,
@@ -445,8 +450,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
     const contextStore = new InMemoryContextStore();
     const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
     const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
-    const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-    const streamStore = new SqliteStreamStore(streamStoreDatabase);
+    const streamStoreDatabase = open(':memory:');
+    const streamStore = new StreamStore(
+      new SqliteDatabase(streamStoreDatabase),
+    );
     const queue = new ControlledTurnQueue();
     const runtimeOptions = {
       store: contextStore,

@@ -40,12 +40,7 @@ import {
   messagesExceed,
   tokensExceed,
 } from '@deepagents/compaction';
-import {
-  ContextStore,
-  SqliteStreamStore,
-  isRecord,
-  role,
-} from '@deepagents/context';
+import { ContextStore, StreamStore, isRecord, role } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -200,8 +195,8 @@ async function infrastructure(
   const store = new ContextStore(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
-  const streamStore = new SqliteStreamStore(
-    resources.use(installed(SqliteStreamStore.declaration)),
+  const streamStore = new StreamStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const streams = streamsFor(streamStore);
   const mailboxStore = new SqliteMailboxStore(

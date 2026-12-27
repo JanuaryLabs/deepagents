@@ -1,3 +1,6 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import { quoteIdentifier } from '@zukhruf/sql/postgres';
 import { type UIMessage, isTextUIPart } from 'ai';
 import type { Channel } from 'eve/channels';
 import type { SessionSendOptions } from 'eve/sessions';
@@ -5,7 +8,6 @@ import type { ToolContext } from 'eve/tools';
 import { once } from 'node:events';
 import type pg from 'pg';
 
-import { PostgresStoreDatabase } from '@deepagents/context';
 import type { AgentThread } from '@deepagents/sessions';
 import {
   type AgentActor,
@@ -51,7 +53,10 @@ export interface EveTeamControlOptions {
  */
 export function eveTeamControl(options: EveTeamControlOptions): TeamControl {
   const { mirror, mailbox, tool } = options;
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
+  const database = new PostgresDatabase(
+    new NodePostgresQueryable(options.pool),
+    { schema: options.schema ?? 'public' },
+  );
   const send = (
     target: TeamChannelTarget,
     message: string,
@@ -118,7 +123,7 @@ export function eveTeamControl(options: EveTeamControlOptions): TeamControl {
     } else {
       await database.transaction(async (tx) => {
         await mailbox.bind(tx).enqueue(communication);
-        await notifyTeamMail(database.bind(tx), target.conversation);
+        await notifyTeamMail(tx, target.conversation);
       });
     }
     return { target: target.path.toString() };
@@ -247,7 +252,7 @@ export function eveTeamControl(options: EveTeamControlOptions): TeamControl {
       });
       // LISTEN before the read (race 2): mail that commits after the read
       // notifies this connection, so the wait never sleeps past it.
-      await listener.query(`LISTEN "${channel}"`);
+      await listener.query(`LISTEN ${quoteIdentifier(channel)}`);
       if (await mailbox.hasPending(recipient)) return true;
       const timeout = AbortSignal.timeout(timeoutMs);
       const stop =

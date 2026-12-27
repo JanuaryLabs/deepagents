@@ -1,3 +1,4 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { simulateReadableStream } from 'ai';
@@ -12,7 +13,7 @@ import {
   defineAgent,
   defineStack,
 } from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
@@ -56,8 +57,8 @@ function agentPath(metadata: Record<string, unknown> | undefined) {
 
 test('concurrent identical spawn_agent calls reserve one canonical child path', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ChildFaultTurnQueue();
@@ -156,8 +157,8 @@ test('concurrent identical spawn_agent calls reserve one canonical child path', 
 
 test('spawn_agent retries an enqueue gap but does not restart a completed child path', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const queue = new ChildFaultTurnQueue();

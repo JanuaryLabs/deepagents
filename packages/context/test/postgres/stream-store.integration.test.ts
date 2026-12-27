@@ -1,4 +1,5 @@
 import { Backoff, untilAborted } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import {
   PostgresConnectionClosedError,
@@ -14,27 +15,13 @@ import type pg from 'pg';
 
 import {
   PollingChangeSource,
-  PostgresStoreDatabase,
-  PostgresStreamStore,
-  type PostgresStreamStoreOptions,
   type StreamChunkData,
   type StreamData,
   StreamManager,
+  StreamStore,
 } from '@deepagents/context';
 
 const AT = Date.UTC(2026, 0, 1);
-
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withPostgresStreamTables(
-  options: PostgresStreamStoreOptions,
-): Promise<PostgresStreamStoreOptions> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresStreamStore.declaration(database.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
-  );
-  return options;
-}
 
 const POSTGRES_18 = { image: 'postgres:18-alpine' };
 
@@ -79,7 +66,7 @@ function createChunk(
 }
 
 async function withStore<T>(
-  fn: (store: PostgresStreamStore) => Promise<T>,
+  fn: (store: StreamStore<'postgres'>) => Promise<T>,
 ): Promise<T> {
   await using container = await testPostgres.database();
 
@@ -91,12 +78,15 @@ async function withStore<T>(
 function openStoreWithRetry(
   pool: pg.Pool,
   schema: string,
-): Promise<PostgresStreamStore> {
+): Promise<StreamStore<'postgres'>> {
   return retryUntilReady(
-    async () =>
-      PostgresStreamStore.open(
-        await withPostgresStreamTables({ pool, schema }),
-      ),
+    async () => {
+      const store = new StreamStore(
+        new PostgresDatabase(new NodePostgresQueryable(pool), { schema }),
+      );
+      await store.provision();
+      return store;
+    },
     {
       retries: 9,
       minTimeout: 100,
@@ -120,14 +110,15 @@ describe('PostgreSQL StreamStore Integration', () => {
     const schema = testSchema();
 
     const results = await Promise.allSettled(
-      Array.from({ length: 3 }, async () =>
-        PostgresStreamStore.open(
-          await withPostgresStreamTables({
-            pool: container.pool(),
+      Array.from({ length: 3 }, async () => {
+        const store = new StreamStore(
+          new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
             schema,
           }),
-        ),
-      ),
+        );
+        await store.provision();
+        return store;
+      }),
     );
     const stores = results.flatMap((result) =>
       result.status === 'fulfilled' ? [result.value] : [],
@@ -143,7 +134,7 @@ describe('PostgreSQL StreamStore Integration', () => {
     assert.deepStrictEqual(await stores[2].getStream(stream.id), stream);
   });
 
-  it('should create, upsert, retrieve, update, and list streams', async () =>
+  it('should create, register, retrieve, update, and list streams', async () =>
     await withStore(async (store) => {
       const stream = createStream({
         id: 'stream-a',
@@ -153,15 +144,12 @@ describe('PostgreSQL StreamStore Integration', () => {
       await store.createStream(stream);
       assert.deepStrictEqual(await store.getStream(stream.id), stream);
 
-      const existing = await store.upsertStream({
-        ...stream,
-        status: 'running',
-        createdAt: 200,
+      assert.deepStrictEqual(await store.register(stream.id), {
+        stream,
+        created: false,
       });
-      assert.strictEqual(existing.created, false);
-      assert.deepStrictEqual(existing.stream, stream);
 
-      const inserted = await store.upsertStream(
+      await store.createStream(
         createStream({
           id: 'stream-b',
           status: 'running',
@@ -169,7 +157,6 @@ describe('PostgreSQL StreamStore Integration', () => {
           startedAt: 60,
         }),
       );
-      assert.strictEqual(inserted.created, true);
 
       assert.deepStrictEqual(await store.listStreamIds(), [
         'stream-b',

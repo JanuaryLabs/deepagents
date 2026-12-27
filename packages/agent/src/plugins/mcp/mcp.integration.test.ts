@@ -1,5 +1,6 @@
 import { type MCPClient, createMCPClient } from '@ai-sdk/mcp';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TcpEndpoint } from '@zukhruf/net';
 import { HttpServer } from '@zukhruf/net/http';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
@@ -21,7 +22,7 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { mcp } from '@deepagents/agent/mcp';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -40,8 +41,8 @@ function installed(declaration: SqliteDeclaration): DatabaseSync {
 
 /** In-memory adapters whose turn queue refuses work; a runtime that works turns replaces it. */
 function adapters(resources: AsyncDisposableStack) {
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   resources.defer(() => streamStoreDatabase.close());
   return {
     store: new InMemoryContextStore(),

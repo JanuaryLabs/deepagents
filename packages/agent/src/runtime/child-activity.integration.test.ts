@@ -26,7 +26,7 @@ import {
   defineTool,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import { ContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, StreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import type {
   ChildProgress,
@@ -146,8 +146,8 @@ test('child activity flows from worker operations through owner events and durab
   using observerDb = open(contextPath);
   const store = new ContextStore(new SqliteDatabase(contextDb));
   const observerStore = new ContextStore(new SqliteDatabase(observerDb));
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
   const streams = streamsFor(streamStore);

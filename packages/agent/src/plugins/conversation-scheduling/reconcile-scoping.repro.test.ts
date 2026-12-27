@@ -24,7 +24,7 @@ import {
   conversationScheduling,
   conversationSchedulingCapabilities,
 } from '@deepagents/agent/conversation-scheduling';
-import { ContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, StreamStore } from '@deepagents/context';
 import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
@@ -145,10 +145,14 @@ test('one runtime neither discovers nor consumes another runtime cron', async (t
   const deliveriesOfB = boss.getSpy('wakes-b');
   const queueA = new ControlledTurnQueue();
   const queueB = new ControlledTurnQueue();
-  const streamStoreADatabase = installed(SqliteStreamStore.declaration);
-  const streamStoreA = new SqliteStreamStore(streamStoreADatabase);
-  const streamStoreBDatabase = installed(SqliteStreamStore.declaration);
-  const streamStoreB = new SqliteStreamStore(streamStoreBDatabase);
+  const streamStoreADatabase = open(':memory:');
+  const streamStoreA = new StreamStore(
+    new SqliteDatabase(streamStoreADatabase),
+  );
+  const streamStoreBDatabase = open(':memory:');
+  const streamStoreB = new StreamStore(
+    new SqliteDatabase(streamStoreBDatabase),
+  );
   const mailboxStoreADatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStoreA = new SqliteMailboxStore(mailboxStoreADatabase);
   const mailboxStoreBDatabase = installed(SqliteMailboxStore.declaration);

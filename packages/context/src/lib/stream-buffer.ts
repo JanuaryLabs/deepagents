@@ -2,9 +2,9 @@ import type { UIMessageStreamWriter } from 'ai';
 
 import {
   type StreamChunkData,
-  type StreamStore,
   collectStreamFailures,
-} from './stream/stream-store.ts';
+} from './stream/stream-data.ts';
+import type { StreamStore } from './stream/stream-store.ts';
 import type { StreamPart } from './stream/types.ts';
 
 /**

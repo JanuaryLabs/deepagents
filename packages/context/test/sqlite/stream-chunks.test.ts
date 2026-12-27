@@ -1,4 +1,5 @@
 import { Backoff, Latch, untilAborted } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -13,13 +14,11 @@ import {
 } from 'ai';
 import assert from 'node:assert';
 import { once } from 'node:events';
-import type { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 
 import {
   PollingChangeSource,
   type PollingTelemetryEvent,
-  SqliteStreamStore,
   type StreamChange,
   type StreamChangeSource,
   type StreamChunkData,
@@ -32,12 +31,6 @@ import {
 } from '@deepagents/context';
 
 const AT = Date.UTC(2026, 0, 1);
-
-/** Applies the stream store's declaration, as a host does before it opens the store. */
-function withStreamTables(db: DatabaseSync): DatabaseSync {
-  SqliteStreamStore.declaration.apply(db, { rows: 'keep' });
-  return db;
-}
 
 const sqlite = new Sqlite();
 const streamHarness = new StreamHarness();
@@ -75,7 +68,7 @@ function createChunk(
   };
 }
 
-class FlakyFlushStore extends SqliteStreamStore {
+class FlakyFlushStore extends StreamStore<'sqlite'> {
   readonly #appendFaults = [new Error('flush failed once')];
 
   override async appendChunks(chunks: StreamChunkData[]): Promise<void> {
@@ -85,7 +78,7 @@ class FlakyFlushStore extends SqliteStreamStore {
   }
 }
 
-class HeldAppendStore extends SqliteStreamStore {
+class HeldAppendStore extends StreamStore<'sqlite'> {
   readonly batches: number[][] = [];
   readonly #entered: Latch[] = [];
   readonly #released: Latch<Error | undefined>[] = [];
@@ -213,7 +206,7 @@ class YieldThenFailChangeSource implements StreamChangeSource {
   }
 }
 
-class FailNextStreamReadStore extends SqliteStreamStore {
+class FailNextStreamReadStore extends StreamStore<'sqlite'> {
   readonly #readFaults: Error[] = [];
 
   failNextStreamRead(): void {
@@ -234,7 +227,7 @@ class FailNextStreamReadStore extends SqliteStreamStore {
  * before the write, has read the new status: a network store answers the writer
  * late while other connections already read the row.
  */
-class LateStatusWriteAckStore extends SqliteStreamStore {
+class LateStatusWriteAckStore extends StreamStore<'sqlite'> {
   override async updateStreamStatus(
     streamId: string,
     status: StreamStatus,
@@ -256,7 +249,7 @@ class LateStatusWriteAckStore extends SqliteStreamStore {
 }
 
 /** Holds every status read until released; a released read reads the row then. */
-class HeldStatusReadStore extends SqliteStreamStore {
+class HeldStatusReadStore extends StreamStore<'sqlite'> {
   readonly #readHeld = new Latch();
   readonly #released = new Latch();
 
@@ -325,9 +318,7 @@ describe('Stream Chunks', () => {
   describe('createStream / getStream', () => {
     it('should create and retrieve a stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -343,9 +334,7 @@ describe('Stream Chunks', () => {
 
     it('should return undefined for non-existent stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const result = await store.getStream('non-existent');
       assert.strictEqual(result, undefined);
     });
@@ -354,9 +343,7 @@ describe('Stream Chunks', () => {
   describe('listStreamIds', () => {
     it('returns stream IDs filtered by status', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       await store.createStream(
         createStream({
           id: 'stream-queued',
@@ -385,9 +372,7 @@ describe('Stream Chunks', () => {
 
     it('returns all stream IDs when no filter is provided', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       await store.createStream(
         createStream({
           id: 'stream-a',
@@ -409,9 +394,7 @@ describe('Stream Chunks', () => {
 
     it('returns only the stream IDs that start with a literal prefix', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       for (const [createdAt, id, status] of [
         [1, 'turn:a_b%:2', 'running'],
         [2, 'turn:a_b%:1', 'completed'],
@@ -443,9 +426,7 @@ describe('Stream Chunks', () => {
 
     it('provides listRunningStreamIds as a store instance method', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       await store.createStream(
         createStream({
           id: 'stream-running',
@@ -469,10 +450,10 @@ describe('Stream Chunks', () => {
   describe('Schema indexes', () => {
     it('creates indexes required for ordered stream listing queries', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
-      store.close();
+      await new StreamStore(
+        new SqliteDatabase(database.connection),
+      ).provision();
+      database.connection.close();
 
       using db = open(database.path, { readOnly: true });
 
@@ -494,7 +475,7 @@ describe('Stream Chunks', () => {
   describe('Regression guards', () => {
     it('flushes custom progress data while the producer is still running', async (t) => {
       using database = open(':memory:');
-      const store = new SqliteStreamStore(withStreamTables(database));
+      const store = new StreamStore(new SqliteDatabase(database));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -527,7 +508,7 @@ describe('Stream Chunks', () => {
 
     it('delivers each chunk to a watcher before the producer sends the next', async (t) => {
       using database = open(':memory:');
-      const store = new SqliteStreamStore(withStreamTables(database));
+      const store = new StreamStore(new SqliteDatabase(database));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -560,7 +541,8 @@ describe('Stream Chunks', () => {
     });
 
     it('appends chunks that arrive during an in-flight append as the next batch', async (t) => {
-      const store = new HeldAppendStore(withStreamTables(open(':memory:')));
+      const database = open(':memory:');
+      const store = new HeldAppendStore(new SqliteDatabase(database));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -603,12 +585,13 @@ describe('Stream Chunks', () => {
         store.release(0);
         store.release(1);
         await persisted.catch(() => undefined);
-        store.close();
+        database.close();
       }
     });
 
     it('resolves a write only once the batch holding its chunk commits', async (t) => {
-      const store = new HeldAppendStore(withStreamTables(open(':memory:')));
+      const database = open(':memory:');
+      const store = new HeldAppendStore(new SqliteDatabase(database));
       const stream = createStream({ status: 'running', startedAt: AT });
       await store.createStream(stream);
       const parts = [0, 1, 2, 3].map((seq) => textDeltaChunk(seq));
@@ -661,12 +644,13 @@ describe('Stream Chunks', () => {
         store.release(0);
         store.release(1);
         producerDone.resolve();
-        store.close();
+        database.close();
       }
     });
 
     it('should fail the stream and reject persist when an append fails', async () => {
-      const store = new FlakyFlushStore(withStreamTables(open(':memory:')));
+      const database = open(':memory:');
+      const store = new FlakyFlushStore(new SqliteDatabase(database));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -689,12 +673,13 @@ describe('Stream Chunks', () => {
         assert.strictEqual(stream?.status, 'failed');
         assert.strictEqual(stream.error, 'flush failed once');
       } finally {
-        store.close();
+        database.close();
       }
     });
 
     it('should reject when the append in flight at cancellation fails', async (t) => {
-      const store = new HeldAppendStore(withStreamTables(open(':memory:')));
+      const database = open(':memory:');
+      const store = new HeldAppendStore(new SqliteDatabase(database));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -715,12 +700,13 @@ describe('Stream Chunks', () => {
       } finally {
         store.release(0);
         await persisted.catch(() => undefined);
-        store.close();
+        database.close();
       }
     });
 
     it('should reject when aborted flush fails during persist', async (t) => {
-      const store = new FlakyFlushStore(withStreamTables(open(':memory:')));
+      const database = open(':memory:');
+      const store = new FlakyFlushStore(new SqliteDatabase(database));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -751,7 +737,7 @@ describe('Stream Chunks', () => {
 
       const persistPromise = streams.persist(source, streamId);
       await using cleanup = new AsyncDisposableStack();
-      cleanup.defer(() => store.close());
+      cleanup.defer(() => database.close());
       cleanup.defer(async () => {
         await persistPromise.catch(() => undefined);
       });
@@ -775,9 +761,7 @@ describe('Stream Chunks', () => {
 
     it('should record a stream that ended by abort as cancelled', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -795,85 +779,48 @@ describe('Stream Chunks', () => {
 
       assert.strictEqual(await store.getStreamStatus(streamId), 'cancelled');
     });
-
-    it('should expose explicit close() for sqlite stream store lifecycle', () => {
-      const store = new SqliteStreamStore(withStreamTables(open(':memory:')));
-      assert.strictEqual(typeof store.close, 'function');
-      store.close();
-      store.close();
-    });
   });
 
-  describe('upsertStream', () => {
+  describe('register', () => {
     it('should create a new stream and return created: true', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
-      const stream = createStream();
-      const result = await store.upsertStream(stream);
+      const store = new StreamStore(new SqliteDatabase(database.connection));
+      const result = await store.register('stream-1');
 
-      assert.strictEqual(result.created, true);
-      assert.strictEqual(result.stream.id, stream.id);
-      assert.strictEqual(result.stream.status, 'queued');
-      assert.strictEqual(result.stream.createdAt, stream.createdAt);
+      assert.deepStrictEqual(result, {
+        created: true,
+        stream: createStream({
+          id: 'stream-1',
+          createdAt: result.stream.createdAt,
+        }),
+      });
+      assert.deepStrictEqual(await store.getStream('stream-1'), result.stream);
     });
 
     it('should return existing stream unchanged with created: false on conflict', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
-      const first = await store.upsertStream(stream);
-      assert.strictEqual(first.created, true);
+      await store.createStream(stream);
 
       await store.updateStreamStatus(stream.id, 'running');
 
-      const second = await store.upsertStream({
-        ...stream,
-        createdAt: Date.now() + 1000,
-      });
+      const second = await store.register(stream.id);
 
       assert.strictEqual(second.created, false);
       assert.strictEqual(second.stream.status, 'running');
       assert.strictEqual(second.stream.createdAt, stream.createdAt);
     });
 
-    it('should not overwrite existing stream data with conflicting input', async () => {
-      await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
-      const original = createStream();
-      await store.upsertStream(original);
-
-      const conflicting = {
-        ...original,
-        status: 'running' as const,
-        createdAt: Date.now() + 9999,
-      };
-      const result = await store.upsertStream(conflicting);
-
-      assert.strictEqual(result.created, false);
-      assert.strictEqual(result.stream.status, 'queued');
-      assert.strictEqual(result.stream.createdAt, original.createdAt);
-    });
-
     it('should preserve completed stream with finishedAt on conflict', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
-      await store.upsertStream(stream);
+      await store.createStream(stream);
       await store.updateStreamStatus(stream.id, 'running');
       await store.updateStreamStatus(stream.id, 'completed');
 
-      const result = await store.upsertStream({
-        ...stream,
-        createdAt: Date.now() + 1000,
-      });
+      const result = await store.register(stream.id);
 
       assert.strictEqual(result.created, false);
       assert.strictEqual(result.stream.status, 'completed');
@@ -882,20 +829,15 @@ describe('Stream Chunks', () => {
 
     it('should preserve failed stream with error field on conflict', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
-      await store.upsertStream(stream);
+      await store.createStream(stream);
       await store.updateStreamStatus(stream.id, 'running');
       await store.updateStreamStatus(stream.id, 'failed', {
         error: 'something broke',
       });
 
-      const result = await store.upsertStream({
-        ...stream,
-        createdAt: Date.now() + 1000,
-      });
+      const result = await store.register(stream.id);
 
       assert.strictEqual(result.created, false);
       assert.strictEqual(result.stream.status, 'failed');
@@ -905,17 +847,12 @@ describe('Stream Chunks', () => {
 
     it('should preserve cancelled stream with cancelRequestedAt on conflict', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
-      await store.upsertStream(stream);
+      await store.createStream(stream);
       await store.updateStreamStatus(stream.id, 'cancelled');
 
-      const result = await store.upsertStream({
-        ...stream,
-        createdAt: Date.now() + 1000,
-      });
+      const result = await store.register(stream.id);
 
       assert.strictEqual(result.created, false);
       assert.strictEqual(result.stream.status, 'cancelled');
@@ -923,19 +860,14 @@ describe('Stream Chunks', () => {
       assert.ok((result.stream.finishedAt ?? 0) > 0);
     });
 
-    it('should treat deleted stream as fresh insert on re-upsert', async () => {
+    it('should store a new stream for the id of a deleted one', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
-      await store.upsertStream(stream);
+      await store.createStream(stream);
       await store.deleteStream(stream.id);
 
-      const result = await store.upsertStream({
-        ...stream,
-        createdAt: Date.now() + 5000,
-      });
+      const result = await store.register(stream.id);
 
       assert.strictEqual(result.created, true);
       assert.strictEqual(result.stream.status, 'queued');
@@ -943,11 +875,9 @@ describe('Stream Chunks', () => {
 
     it('should not disturb existing chunks on conflict', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
-      await store.upsertStream(stream);
+      await store.createStream(stream);
       await store.updateStreamStatus(stream.id, 'running');
 
       const chunks = [
@@ -957,10 +887,7 @@ describe('Stream Chunks', () => {
       ];
       await store.appendChunks(chunks);
 
-      await store.upsertStream({
-        ...stream,
-        createdAt: Date.now() + 1000,
-      });
+      await store.register(stream.id);
 
       const retrieved = await store.getChunks(stream.id);
       assert.strictEqual(retrieved.length, 3);
@@ -973,9 +900,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.register() idempotency', () => {
     it('should return created: true on first call', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const manager = makeManager(store);
       const streamId = crypto.randomUUID();
       const result = await manager.register(streamId);
@@ -986,9 +911,7 @@ describe('Stream Chunks', () => {
 
     it('should return created: false on duplicate call', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const manager = makeManager(store);
       const streamId = crypto.randomUUID();
       await manager.register(streamId);
@@ -998,9 +921,7 @@ describe('Stream Chunks', () => {
 
     it('should not overwrite status of existing stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const manager = makeManager(store);
       const streamId = crypto.randomUUID();
       await manager.register(streamId);
@@ -1012,9 +933,7 @@ describe('Stream Chunks', () => {
 
     it('should not reset completed stream to queued', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const manager = makeManager(store);
       const streamId = crypto.randomUUID();
       await manager.register(streamId);
@@ -1029,9 +948,7 @@ describe('Stream Chunks', () => {
 
     it('should not reset failed stream to queued', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const manager = makeManager(store);
       const streamId = crypto.randomUUID();
       await manager.register(streamId);
@@ -1048,9 +965,7 @@ describe('Stream Chunks', () => {
 
     it('should not reset cancelled stream to queued', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const manager = makeManager(store);
       const streamId = crypto.randomUUID();
       await manager.register(streamId);
@@ -1066,9 +981,7 @@ describe('Stream Chunks', () => {
   describe('updateStreamStatus', () => {
     it('should transition to running and set startedAt', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1083,9 +996,7 @@ describe('Stream Chunks', () => {
 
     it('should transition to completed and set finishedAt', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream({
         status: 'running',
         startedAt: AT,
@@ -1102,9 +1013,7 @@ describe('Stream Chunks', () => {
 
     it('should transition to failed with error message', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream({
         status: 'running',
         startedAt: AT,
@@ -1124,9 +1033,7 @@ describe('Stream Chunks', () => {
 
     it('should transition to cancelled and set both cancelRequestedAt and finishedAt', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream({
         status: 'running',
         startedAt: AT,
@@ -1146,15 +1053,13 @@ describe('Stream Chunks', () => {
   describe('updateStream', () => {
     it('allows exactly one caller to transition a queued stream', async () => {
       await using database = await sqlite.database();
-      const first = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const first = new StreamStore(new SqliteDatabase(database.connection));
       using secondConnection = open(database.path);
-      const second = new SqliteStreamStore(withStreamTables(secondConnection));
+      const second = new StreamStore(new SqliteDatabase(secondConnection));
       const stream = createStream();
 
       await first.createStream(stream);
-      const transition = (store: SqliteStreamStore) =>
+      const transition = (store: StreamStore<'sqlite'>) =>
         store.updateStream(stream.id, ({ status }) =>
           status === 'queued'
             ? { status: 'running', startedAt: AT }
@@ -1172,9 +1077,7 @@ describe('Stream Chunks', () => {
 
     it("rejects with SQLite's busy error when another process holds the write lock past the busy timeout", async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
       // The caller owns this connection; a short timeout keeps the wait brief.
@@ -1191,7 +1094,7 @@ describe('Stream Chunks', () => {
       await using database = await sqlite.database();
       // The caller's connection sets the wait: open() gives it 5 s.
       using connection = open(database.path);
-      const store = new SqliteStreamStore(withStreamTables(connection));
+      const store = new StreamStore(new SqliteDatabase(connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1210,9 +1113,7 @@ describe('Stream Chunks', () => {
   describe('appendChunks / getChunks', () => {
     it('should append and retrieve chunks in order', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1229,7 +1130,7 @@ describe('Stream Chunks', () => {
 
     it("rejects with SQLite's disk-full error when the database runs out of space mid-append", async () => {
       using connection = open(':memory:');
-      const store = new SqliteStreamStore(withStreamTables(connection));
+      const store = new StreamStore(new SqliteDatabase(connection));
       const stream = createStream();
       await store.createStream(stream);
       // Capping the page count stands in for a full disk: SQLite ends the
@@ -1250,9 +1151,7 @@ describe('Stream Chunks', () => {
 
     it('should retrieve chunks from a given sequence', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1268,9 +1167,7 @@ describe('Stream Chunks', () => {
 
     it('should respect limit parameter', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1286,9 +1183,7 @@ describe('Stream Chunks', () => {
 
     it('should preserve chunk data through serialization', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1305,9 +1200,7 @@ describe('Stream Chunks', () => {
 
     it('should return empty array for stream with no chunks', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1319,9 +1212,7 @@ describe('Stream Chunks', () => {
   describe('appendChunks (batch)', () => {
     it('should append multiple chunks in a single batch', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1338,17 +1229,13 @@ describe('Stream Chunks', () => {
 
     it('should handle empty batch', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       await store.appendChunks([]);
     });
 
     it('should atomically append chunks and fail a stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream({
         status: 'running',
         startedAt: AT,
@@ -1375,9 +1262,7 @@ describe('Stream Chunks', () => {
 
     it('should not fail a stream for tool error chunks', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream({
         status: 'running',
         startedAt: AT,
@@ -1414,9 +1299,7 @@ describe('Stream Chunks', () => {
 
     it('should reject missing-stream error chunks without storing chunks', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       await assert.rejects(
         () =>
           store.appendChunks([
@@ -1433,9 +1316,7 @@ describe('Stream Chunks', () => {
 
     it('should roll back failed status when atomic append fails', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream({
         status: 'running',
         startedAt: AT,
@@ -1464,9 +1345,7 @@ describe('Stream Chunks', () => {
   describe('deleteStream', () => {
     it('should delete stream and cascade to chunks', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1485,9 +1364,7 @@ describe('Stream Chunks', () => {
 
     it('should not affect other streams when deleting one', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream1 = createStream();
       const stream2 = createStream();
       await store.createStream(stream1);
@@ -1509,9 +1386,7 @@ describe('Stream Chunks', () => {
   describe('Full lifecycle', () => {
     it('should handle queued → running → append → complete → cleanup flow', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const stream = createStream();
       await store.createStream(stream);
 
@@ -1635,9 +1510,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.register', () => {
     it('should create a queued stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -1652,9 +1525,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.listStreamIds', () => {
     it('returns IDs with status filtering and ordering', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       await store.createStream(
         createStream({
@@ -1696,9 +1567,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.watch()', () => {
     it('should throw when stream does not exist', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const readable = streams.watch('non-existent');
@@ -1714,9 +1583,7 @@ describe('Stream Chunks', () => {
     // an error chunk, completed streams must not.
     it('should replay all chunks from a completed stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -1740,9 +1607,7 @@ describe('Stream Chunks', () => {
 
     it('should catchup then live-tail until stream completes', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -1770,9 +1635,7 @@ describe('Stream Chunks', () => {
 
     it('should emit error chunk before close on terminal failed status', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -1808,9 +1671,7 @@ describe('Stream Chunks', () => {
 
     it('should emit fallback error chunk when failed stream has no error message', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -1832,9 +1693,7 @@ describe('Stream Chunks', () => {
 
     it('should emit error chunk for late-attached watcher on already-failed stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -1861,9 +1720,7 @@ describe('Stream Chunks', () => {
     // error chunk (only 'failed' status emits).
     it('should close when stream is cancelled', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -1888,9 +1745,7 @@ describe('Stream Chunks', () => {
 
     it('should watch a queued stream that transitions to running then completed', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({ status: 'queued' });
@@ -1913,9 +1768,7 @@ describe('Stream Chunks', () => {
 
     it('should close gracefully when stream is deleted during watch', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const stream = createStream({
         status: 'running',
@@ -1941,12 +1794,12 @@ describe('Stream Chunks', () => {
 
     it('should support live tailing across separate sqlite connections', async () => {
       await using database = await sqlite.database();
-      const writerStore = new SqliteStreamStore(
-        withStreamTables(database.connection),
+      const writerStore = new StreamStore(
+        new SqliteDatabase(database.connection),
       );
       using secondConnection = open(database.path);
-      const watcherStore = new SqliteStreamStore(
-        withStreamTables(secondConnection),
+      const watcherStore = new StreamStore(
+        new SqliteDatabase(secondConnection),
       );
 
       const streams = makeManager(watcherStore);
@@ -1972,9 +1825,7 @@ describe('Stream Chunks', () => {
 
     it('should keep adaptive delays within configured bounds', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const pollEvents: PollingTelemetryEvent[] = [];
       const streams = makeManager(store, {
         backoff: new Backoff({
@@ -2025,9 +1876,7 @@ describe('Stream Chunks', () => {
 
     it('should reset adaptive delays on queued→running transition', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const pollEvents: PollingTelemetryEvent[] = [];
       const streams = makeManager(store, {
         backoff: new Backoff({
@@ -2091,9 +1940,7 @@ describe('Stream Chunks', () => {
 
     it('should page chunk reads and preserve ordering for large completed streams', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const watchEvents: StreamWatchTelemetryEvent[] = [];
       const streams = makeManager(store, {
         backoff: new Backoff({
@@ -2144,9 +1991,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.watch() detach is passive', () => {
     it('should NOT change stream status when reader detaches', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -2174,9 +2019,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.cancel()', () => {
     it('should set stream status to cancelled', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -2195,9 +2038,7 @@ describe('Stream Chunks', () => {
 
     it('should cause watcher to close after cancel', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
 
       const stream = createStream({
@@ -2225,9 +2066,7 @@ describe('Stream Chunks', () => {
 
     it('should not let completion overwrite a cancellation that committed first', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const watcherSleeping: PromiseWithResolvers<void> =
         Promise.withResolvers();
       const streams = makeManager(store, {
@@ -2281,9 +2120,7 @@ describe('Stream Chunks', () => {
   describe('Failure-mode coverage', () => {
     it('should continue watch loop when onWatchEvent callback throws', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store, {
         onWatchEvent: () => {
           throw new Error('telemetry exploded');
@@ -2307,9 +2144,7 @@ describe('Stream Chunks', () => {
 
     it('should await source cleanup when reader cancels watch', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const slowSource = new TestChangeSource();
       const cleanupHeld = new Latch();
       slowSource.cleanupHeld = cleanupHeld;
@@ -2352,9 +2187,7 @@ describe('Stream Chunks', () => {
 
     it('should run source cleanup when iterator throws mid-stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const faultySource = new TestChangeSource();
       faultySource.throwAfterFirstYield = true;
       const streams = new StreamManager({
@@ -2381,9 +2214,7 @@ describe('Stream Chunks', () => {
 
     it('should not mask persist success when cancel watcher source throws', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const faultySource = new TestChangeSource();
       faultySource.throwOnSubscribe = true;
       const streams = new StreamManager({
@@ -2416,9 +2247,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.persist() source settlement', () => {
     it('resolves only after a cancelled source has finished cancelling', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2455,7 +2284,9 @@ describe('Stream Chunks', () => {
 
     it('rejects only after the source cancelled by a store failure has finished cancelling', async (t) => {
       await using database = await sqlite.database();
-      const store = new FlakyFlushStore(withStreamTables(database.connection));
+      const store = new FlakyFlushStore(
+        new SqliteDatabase(database.connection),
+      );
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2492,9 +2323,7 @@ describe('Stream Chunks', () => {
 
     it('fails the stream with the error of a source that errors, and rejects with it', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2533,9 +2362,7 @@ describe('Stream Chunks', () => {
 
     it('cancels the stream of a source that sends an abort chunk and then errors with an AbortError, and resolves', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2575,9 +2402,7 @@ describe('Stream Chunks', () => {
 
     it('cancels the stream of a source that errors with an AbortError without an abort chunk, and resolves', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2616,9 +2441,7 @@ describe('Stream Chunks', () => {
 
     it('fails the stream of a source whose error only says aborted, such as a store transaction error, and rejects with it', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2653,7 +2476,8 @@ describe('Stream Chunks', () => {
     });
 
     it('fails the stream of a source that errors with an AbortError when its chunks then fail to store, and rejects with the store error', async (t) => {
-      const store = new HeldAppendStore(withStreamTables(open(':memory:')));
+      const database = open(':memory:');
+      const store = new HeldAppendStore(new SqliteDatabase(database));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2706,7 +2530,7 @@ describe('Stream Chunks', () => {
       } finally {
         store.release(0);
         await persisted;
-        store.close();
+        database.close();
       }
     });
   });
@@ -2714,9 +2538,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.persist() onCancelDetected', () => {
     it('should invoke onCancelDetected exactly once when cancelled', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2755,9 +2577,7 @@ describe('Stream Chunks', () => {
 
     it('should recover after a transient source failure and detect remote cancellation', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const changeSource = new FailFirstThenPollingChangeSource(store);
       const workerStreams = new StreamManager({ store, changeSource });
       const controllingStreams = makeManager(store);
@@ -2785,9 +2605,8 @@ describe('Stream Chunks', () => {
     });
 
     it('should abort persistence when cancellation telemetry cannot read the stream', async (t) => {
-      const store = new FailNextStreamReadStore(
-        withStreamTables(open(':memory:')),
-      );
+      const database = open(':memory:');
+      const store = new FailNextStreamReadStore(new SqliteDatabase(database));
       try {
         const streams = makeManager(store);
         const streamId = crypto.randomUUID();
@@ -2822,15 +2641,13 @@ describe('Stream Chunks', () => {
         assert.deepStrictEqual(detections, [{ streamId, latencyMs: null }]);
         assert.strictEqual(await store.getStreamStatus(streamId), 'cancelled');
       } finally {
-        store.close();
+        database.close();
       }
     });
 
     it('should back off repeated cancellation-source failures and stop retrying on disposal', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const changeSource = new AlwaysFailingChangeSource();
       const streams = new StreamManager({ store, changeSource });
       const streamId = crypto.randomUUID();
@@ -2862,9 +2679,7 @@ describe('Stream Chunks', () => {
 
     it('should preserve reconnect backoff when a failing source yields its initial tick', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const changeSource = new YieldThenFailChangeSource();
       const streams = new StreamManager({ store, changeSource });
       const streamId = crypto.randomUUID();
@@ -2882,9 +2697,7 @@ describe('Stream Chunks', () => {
 
     it('should not fail persist when onCancelDetected throws', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2918,9 +2731,7 @@ describe('Stream Chunks', () => {
 
     it('should work unchanged when no onCancelDetected is provided', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -2953,7 +2764,7 @@ describe('Stream Chunks', () => {
     it('does not report a cancel for a source that ends by an abort chunk when nobody cancelled', async (t) => {
       await using database = await sqlite.database();
       const store = new LateStatusWriteAckStore(
-        withStreamTables(database.connection),
+        new SqliteDatabase(database.connection),
       );
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
@@ -2981,7 +2792,7 @@ describe('Stream Chunks', () => {
     it('does not report a cancel for a source that errors with an AbortError when nobody cancelled', async (t) => {
       await using database = await sqlite.database();
       const store = new LateStatusWriteAckStore(
-        withStreamTables(database.connection),
+        new SqliteDatabase(database.connection),
       );
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
@@ -3010,9 +2821,7 @@ describe('Stream Chunks', () => {
 
     it('reports a cancel requested by another writer while the source runs exactly once', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const workerStreams = makeManager(store);
       const controllingStreams = makeManager(store);
       const streamId = crypto.randomUUID();
@@ -3039,11 +2848,9 @@ describe('Stream Chunks', () => {
     it('does not report a cancel that lands after the source has ended, and the cancel wins over the terminal write of persist', async (t) => {
       await using database = await sqlite.database();
       const store = new HeldStatusReadStore(
-        withStreamTables(database.connection),
+        new SqliteDatabase(database.connection),
       );
-      const observer = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const observer = new StreamStore(new SqliteDatabase(database.connection));
       const workerStreams = makeManager(store);
       const controllingStreams = makeManager(observer);
       const streamId = crypto.randomUUID();
@@ -3079,9 +2886,7 @@ describe('Stream Chunks', () => {
 
     it('reports a stream deleted while the source runs as a cancel once, and resolves once the host aborts its source', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const workerStreams = makeManager(store);
       const controllingStreams = makeManager(store);
       const streamId = crypto.randomUUID();
@@ -3124,9 +2929,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.persist() error chunks', () => {
     it('should fail the stream when a top-level error chunk is persisted', async (t) => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -3167,9 +2970,7 @@ describe('Stream Chunks', () => {
 
     it('should not fail the stream for tool error chunks', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -3226,9 +3027,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.persist() terminal state guard', () => {
     it('should return early without changing status when stream is cancelled', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const stream = createStream({
         status: 'cancelled',
@@ -3253,9 +3052,7 @@ describe('Stream Chunks', () => {
 
     it('should return early without changing status when stream is completed', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const stream = createStream({
         status: 'completed',
@@ -3279,9 +3076,7 @@ describe('Stream Chunks', () => {
 
     it('should return early without changing status when stream is failed', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const stream = createStream({
         status: 'failed',
@@ -3307,9 +3102,7 @@ describe('Stream Chunks', () => {
 
     it('should not wait for full cancel polling interval when stream finishes quickly', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store, {
         backoff: new Backoff({
           initial: 600_000,
@@ -3337,9 +3130,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.cleanup', () => {
     it('should delete stream and all chunks', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
       await streams.register(streamId);
@@ -3359,9 +3150,7 @@ describe('Stream Chunks', () => {
   describe('StreamManager.reopen()', () => {
     it('should reopen a completed stream as queued with no old chunks', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
 
@@ -3387,9 +3176,7 @@ describe('Stream Chunks', () => {
 
     it('should reopen a failed stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
 
@@ -3412,9 +3199,7 @@ describe('Stream Chunks', () => {
 
     it('should reopen a cancelled stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
 
@@ -3430,9 +3215,7 @@ describe('Stream Chunks', () => {
 
     it('should throw when trying to reopen a running stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
 
@@ -3451,9 +3234,7 @@ describe('Stream Chunks', () => {
 
     it('should throw when trying to reopen a queued stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
 
@@ -3467,9 +3248,7 @@ describe('Stream Chunks', () => {
 
     it('should throw for a non-existent stream', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
 
@@ -3481,9 +3260,7 @@ describe('Stream Chunks', () => {
 
     it('should throw on double reopen (second call sees queued status)', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
 
@@ -3501,9 +3278,7 @@ describe('Stream Chunks', () => {
 
     it('should allow persist() after reopen()', async () => {
       await using database = await sqlite.database();
-      const store = new SqliteStreamStore(
-        withStreamTables(database.connection),
-      );
+      const store = new StreamStore(new SqliteDatabase(database.connection));
       const streams = makeManager(store);
       const streamId = crypto.randomUUID();
 

@@ -7,7 +7,6 @@
 import type { AgentSandbox } from '@deepagents/sandbox';
 import { Backoff } from '@zukhruf/async';
 import type { Context } from '@ai-sdk/provider-utils';
-import type { DatabaseSync } from 'node:sqlite';
 import type { EmptyObject } from 'type-fest';
 import { FlexibleSchema } from 'ai';
 import { generateText } from 'ai';
@@ -23,14 +22,10 @@ import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { Output } from 'ai';
 import type { Pool } from 'pg';
 import type { PostgresDatabase } from '@zukhruf/database/postgres';
-import { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
-import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import type { PostgresParameter } from '@zukhruf/sql/postgres';
-import type { PostgresRow } from '@zukhruf/sql/postgres';
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import { PrepareStepFunction } from 'ai';
 import type { SandboxTools } from '@deepagents/sandbox';
 import type { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import type { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { StopCondition } from 'ai';
 import { streamText } from 'ai';
@@ -49,7 +44,6 @@ import { UIMessageStreamOptions } from 'ai';
 import { UIMessageStreamWriter } from 'ai';
 import { UITools } from 'ai';
 import { withHostOnlyToolMetadata } from '@deepagents/sandbox';
-import { z } from 'zod';
 
 // @public (undocumented)
 export function addUsage(accumulated: LanguageModelUsage, incoming: LanguageModelUsage): LanguageModelUsage;
@@ -1156,79 +1150,18 @@ export type PollingTelemetryEvent = {
     delayMs: number;
 };
 
-// @public (undocumented)
+// @public
 export class PostgresNotifyChangeSource implements StreamChangeSource {
+    constructor(database: PostgresDatabase, options: PostgresNotifyChangeSourceOptions);
     // (undocumented)
     close(): Promise<void>;
-    static declaration(schema?: string, channel?: string): PostgresDeclaration;
-    static open(options: PostgresNotifyChangeSourceOptions): Promise<PostgresNotifyChangeSource>;
     // (undocumented)
     subscribe(streamId: string, signal: AbortSignal): AsyncIterable<StreamChange>;
 }
 
 // @public (undocumented)
 export interface PostgresNotifyChangeSourceOptions {
-    // (undocumented)
-    channel?: string;
-    pool: Pool;
-    // (undocumented)
-    schema?: string;
-}
-
-// @public
-export class PostgresStoreDatabase {
-    constructor(db: Pool | PostgresDatabaseTransaction, schema?: string);
-    bind(tx: PostgresDatabaseTransaction): PostgresStoreDatabase;
-    check(declaration: PostgresDeclaration): Promise<void>;
-    // (undocumented)
-    query(text: string, values?: readonly PostgresParameter[]): Promise<readonly PostgresRow[]>;
-    // (undocumented)
-    rows<Row extends z.ZodType>(row: Row, text: string, values?: readonly PostgresParameter[]): Promise<z.output<Row>[]>;
-    // (undocumented)
-    readonly schema: string;
-    table(name: string): string;
-    transaction<T>(fn: (tx: PostgresDatabaseTransaction) => Promise<T>): Promise<T>;
-}
-
-// @public (undocumented)
-export class PostgresStreamStore extends StreamStore {
-    // (undocumented)
-    appendChunks(chunks: StreamChunkData[]): Promise<void>;
-    bind(tx: PostgresDatabaseTransaction): PostgresStreamStore;
-    // (undocumented)
-    createStream(stream: StreamData): Promise<void>;
-    static declaration(schema?: string): PostgresDeclaration;
-    // (undocumented)
-    deleteStream(streamId: string): Promise<void>;
-    // (undocumented)
-    getChunks(streamId: string, fromSeq?: number, limit?: number): Promise<StreamChunkData[]>;
-    // (undocumented)
-    getStream(streamId: string): Promise<StreamData | undefined>;
-    // (undocumented)
-    getStreamStatus(streamId: string): Promise<StreamStatus | undefined>;
-    // (undocumented)
-    listStreamIds(options?: ListStreamIdsOptions): Promise<string[]>;
-    static open(options: PostgresStreamStoreOptions): Promise<PostgresStreamStore>;
-    // (undocumented)
-    reopenStream(streamId: string): Promise<StreamData>;
-    // (undocumented)
-    updateStream(streamId: string, update: StreamUpdater): Promise<StreamUpdateResult>;
-    // (undocumented)
-    updateStreamStatus(streamId: string, status: StreamStatus, options?: {
-        error?: string;
-    }): Promise<void>;
-    // (undocumented)
-    upsertStream(stream: StreamData): Promise<{
-        stream: StreamData;
-        created: boolean;
-    }>;
-}
-
-// @public (undocumented)
-export interface PostgresStreamStoreOptions {
-    pool: Pool;
-    // (undocumented)
-    schema?: string;
+    readonly pool: Pool;
 }
 
 // @public
@@ -1574,41 +1507,6 @@ export function socraticPrompting(): ContextFragment[];
 // @public (undocumented)
 export function soul(): ContextFragment;
 
-// @public (undocumented)
-export class SqliteStreamStore extends StreamStore {
-    constructor(db: DatabaseSync);
-    // (undocumented)
-    appendChunks(chunks: StreamChunkData[]): Promise<void>;
-    // (undocumented)
-    close(): void;
-    // (undocumented)
-    createStream(stream: StreamData): Promise<void>;
-    static readonly declaration: SqliteDeclaration;
-    // (undocumented)
-    deleteStream(streamId: string): Promise<void>;
-    // (undocumented)
-    getChunks(streamId: string, fromSeq?: number, limit?: number): Promise<StreamChunkData[]>;
-    // (undocumented)
-    getStream(streamId: string): Promise<StreamData | undefined>;
-    // (undocumented)
-    getStreamStatus(streamId: string): Promise<StreamStatus | undefined>;
-    // (undocumented)
-    listStreamIds(options?: ListStreamIdsOptions): Promise<string[]>;
-    // (undocumented)
-    reopenStream(streamId: string): Promise<StreamData>;
-    // (undocumented)
-    updateStream(streamId: string, update: StreamUpdater): Promise<StreamUpdateResult>;
-    // (undocumented)
-    updateStreamStatus(streamId: string, status: StreamStatus, options?: {
-        error?: string;
-    }): Promise<void>;
-    // (undocumented)
-    upsertStream(stream: StreamData): Promise<{
-        stream: StreamData;
-        created: boolean;
-    }>;
-}
-
 // @public
 export interface StoreCall {
     // (undocumented)
@@ -1733,36 +1631,37 @@ export type StreamPart = InferUIMessageChunk<UIMessage<unknown, UIDataTypes, Rec
 // @public (undocumented)
 export type StreamStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
-// @public (undocumented)
-export abstract class StreamStore {
+// Warning: (ae-forgotten-export) The symbol "StreamEngine" needs to be exported by the entry point index.d.ts
+//
+// @public
+export class StreamStore<E extends StreamEngine = StreamEngine> {
+    constructor(database: Engines[E] & {
+        readonly engine: E;
+    });
+    appendChunks(chunks: StreamChunkData[], options?: StoreCall): Promise<void>;
+    bind(this: StreamStore<'postgres'>, transaction: PostgresDatabaseTransaction): StreamStore<'postgres'>;
     // (undocumented)
-    abstract appendChunks(chunks: StreamChunkData[]): Promise<void>;
+    createStream(stream: StreamData, options?: StoreCall): Promise<void>;
+    deleteStream(streamId: string, options?: StoreCall): Promise<void>;
+    readonly engine: E;
+    getChunks(streamId: string, fromSeq?: number, limit?: number, options?: StoreCall): Promise<StreamChunkData[]>;
     // (undocumented)
-    abstract createStream(stream: StreamData): Promise<void>;
+    getStream(streamId: string, options?: StoreCall): Promise<StreamData | undefined>;
     // (undocumented)
-    abstract deleteStream(streamId: string): Promise<void>;
+    getStreamStatus(streamId: string, options?: StoreCall): Promise<StreamStatus | undefined>;
     // (undocumented)
-    abstract getChunks(streamId: string, fromSeq?: number, limit?: number): Promise<StreamChunkData[]>;
-    // (undocumented)
-    abstract getStream(streamId: string): Promise<StreamData | undefined>;
-    // (undocumented)
-    abstract getStreamStatus(streamId: string): Promise<StreamStatus | undefined>;
-    // (undocumented)
-    listRunningStreamIds(): Promise<string[]>;
-    // (undocumented)
-    abstract listStreamIds(options?: ListStreamIdsOptions): Promise<string[]>;
-    // (undocumented)
-    abstract reopenStream(streamId: string): Promise<StreamData>;
-    abstract updateStream(streamId: string, update: StreamUpdater): Promise<StreamUpdateResult>;
-    // (undocumented)
-    abstract updateStreamStatus(streamId: string, status: StreamStatus, options?: {
-        error?: string;
-    }): Promise<void>;
-    // (undocumented)
-    abstract upsertStream(stream: StreamData): Promise<{
+    listRunningStreamIds(options?: StoreCall): Promise<string[]>;
+    listStreamIds(options?: ListStreamIdsOptions & StoreCall): Promise<string[]>;
+    provision(options?: StoreCall): Promise<void>;
+    register(streamId: string, options?: StoreCall): Promise<{
         stream: StreamData;
         created: boolean;
     }>;
+    reopenStream(streamId: string, options?: StoreCall): Promise<StreamData>;
+    updateStream(streamId: string, update: StreamUpdater, options?: StoreCall): Promise<StreamUpdateResult>;
+    updateStreamStatus(streamId: string, status: StreamStatus, options?: {
+        error?: string;
+    } & StoreCall): Promise<void>;
 }
 
 // @public (undocumented)

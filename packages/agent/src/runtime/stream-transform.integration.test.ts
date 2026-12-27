@@ -22,7 +22,7 @@ import {
   defineStack,
   defineTool,
 } from '@deepagents/agent';
-import { ContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, StreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -48,8 +48,8 @@ const stack = defineStack(async (resources) => {
     throw error;
   });
   await boss.start();
-  const store = new SqliteStreamStore(
-    resources.use(installed(SqliteStreamStore.declaration)),
+  const store = new StreamStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   return {
     storage: new ControlledAgentStorage({

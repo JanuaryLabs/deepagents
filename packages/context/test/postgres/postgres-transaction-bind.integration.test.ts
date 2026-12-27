@@ -1,4 +1,7 @@
-import { PostgresDatabase } from '@zukhruf/database/postgres';
+import {
+  PostgresDatabase,
+  PostgresDatabaseTransaction,
+} from '@zukhruf/database/postgres';
 import { test } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import {
@@ -9,26 +12,26 @@ import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Pool } from 'pg';
 
 import {
   ChatNotFoundError,
   ContextStore,
-  PostgresStoreDatabase,
-  PostgresStreamStore,
-  type PostgresStreamStoreOptions,
+  StreamStore,
 } from '@deepagents/context';
 
-/** Applies the store's declaration, as a host does before it opens the store. */
-async function withPostgresStreamTables(
-  options: PostgresStreamStoreOptions,
-): Promise<PostgresStreamStoreOptions> {
-  const database = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresStreamStore.declaration(database.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
-  );
-  return options;
+function databaseOver(pool: Pool): PostgresDatabase {
+  return new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
 }
+
+/** @zukhruf/sql refuses a call beside a running inner transaction. */
+const OVERLAP = {
+  name: 'TypeError',
+  message:
+    'An inner transaction of the transaction runs: wait for its end, or run the call on the transaction that its work gets.',
+};
 
 const testPostgres = new Postgres({ environment: process.env });
 
@@ -45,16 +48,16 @@ const stream = (id: string) => ({
 test('writes through bound stores are gone when the transaction throws', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
-  );
+  const storeDatabase = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
+  const store = new ContextStore(storeDatabase);
   await store.provision();
-  const streams = await PostgresStreamStore.open(
-    await withPostgresStreamTables({ pool }),
-  );
+  const streams = new StreamStore(storeDatabase);
+  await streams.provision();
 
   await assert.rejects(
-    new PostgresStoreDatabase(pool).transaction(async (tx) => {
+    databaseOver(pool).transaction(async (tx) => {
       await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
       await streams.bind(tx).createStream(stream('stream-1'));
       await streams.bind(tx).appendChunks([
@@ -83,35 +86,29 @@ test('writes through bound stores are gone when the transaction throws', async (
 test('writes through bound stores are visible once the transaction commits', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
-  );
+  const storeDatabase = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
+  const store = new ContextStore(storeDatabase);
   await store.provision();
-  const streams = await PostgresStreamStore.open(
-    await withPostgresStreamTables({ pool }),
-  );
+  const streams = new StreamStore(storeDatabase);
+  await streams.provision();
 
-  const update = await new PostgresStoreDatabase(pool).transaction(
-    async (tx) => {
-      await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
-      await streams.bind(tx).createStream(stream('stream-1'));
-      return streams
-        .bind(tx)
-        .updateStream('stream-1', () => ({ status: 'running', startedAt: 3 }));
-    },
-  );
+  const update = await databaseOver(pool).transaction(async (tx) => {
+    await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
+    await streams.bind(tx).createStream(stream('stream-1'));
+    return streams
+      .bind(tx)
+      .updateStream('stream-1', () => ({ status: 'running', startedAt: 3 }));
+  });
 
   const otherConnection = database.pool();
-  const reader = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(otherConnection), {
-      schema: 'public',
-    }),
+  const storeDatabase2 = new PostgresDatabase(
+    new NodePostgresQueryable(otherConnection),
+    { schema: 'public' },
   );
-  const streamReader = await PostgresStreamStore.open(
-    await withPostgresStreamTables({
-      pool: otherConnection,
-    }),
-  );
+  const reader = new ContextStore(storeDatabase2);
+  const streamReader = new StreamStore(storeDatabase2);
   const running = { ...stream('stream-1'), status: 'running', startedAt: 3 };
   assert.deepStrictEqual(
     {
@@ -136,14 +133,14 @@ test('a transaction whose work swallows a failed statement rejects with that fai
     new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
   );
   await store.provision();
-  const database = new PostgresStoreDatabase(pool);
+  const database = databaseOver(pool);
 
   const missing = /relation "no_such_table" does not exist/;
   await assert.rejects(
     database.transaction(async (tx) => {
       await store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
       await assert.rejects(
-        database.bind(tx).query('SELECT * FROM no_such_table'),
+        tx.queryable.query('SELECT * FROM no_such_table', []),
         missing,
       );
     }),
@@ -162,7 +159,7 @@ test('a bound store method whose statement fails ends the whole transaction, als
   await store.provision();
 
   await assert.rejects(
-    new PostgresStoreDatabase(pool).transaction(async (tx) => {
+    databaseOver(pool).transaction(async (tx) => {
       const bound = store.bind(tx);
       await bound.createChat({ id: 'chat-1', userId: 'user-1' });
       await assert.rejects(
@@ -179,15 +176,15 @@ test('a bound store method whose statement fails ends the whole transaction, als
 test('a bound store method that throws with no failed statement leaves the transaction open', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
-  );
+  const storeDatabase = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
+  const store = new ContextStore(storeDatabase);
   await store.provision();
-  const streams = await PostgresStreamStore.open(
-    await withPostgresStreamTables({ pool }),
-  );
+  const streams = new StreamStore(storeDatabase);
+  await streams.provision();
 
-  await new PostgresStoreDatabase(pool).transaction(async (tx) => {
+  await databaseOver(pool).transaction(async (tx) => {
     const bound = store.bind(tx);
     await bound.createChat({ id: 'chat-1', userId: 'user-1' });
     await assert.rejects(
@@ -215,12 +212,13 @@ test('an inner transaction joins the outer one, which keeps its writes when the 
     new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
   );
   await store.provision();
-  const database = new PostgresStoreDatabase(pool);
+  const database = databaseOver(pool);
 
   await database.transaction(async (tx) => {
     await store.bind(tx).createChat({ id: 'outer', userId: 'user-1' });
     await assert.rejects(
-      database.bind(tx).transaction(async (inner) => {
+      tx.queryable.transaction(async (queryable) => {
+        const inner = new PostgresDatabaseTransaction(queryable, tx);
         await store.bind(inner).createChat({ id: 'inner', userId: 'user-1' });
         throw new Error('inner refused');
       }),
@@ -244,7 +242,7 @@ test('a bound write to a missing chat rejects with ChatNotFoundError naming it',
     new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
   );
   await store.provision();
-  const database = new PostgresStoreDatabase(pool);
+  const database = databaseOver(pool);
   const row = { chatId: 'no-such-chat', createdAt: 1 };
   const refused = (error: unknown) =>
     error instanceof ChatNotFoundError && error.chatId === 'no-such-chat';
@@ -304,7 +302,7 @@ test('a bound write that another foreign key refuses rejects with that violation
   await store.createChat({ id: 'chat-1', userId: 'user-1' });
 
   await assert.rejects(
-    new PostgresStoreDatabase(pool).transaction((tx) =>
+    databaseOver(pool).transaction((tx) =>
       store.bind(tx).createBranch({
         id: 'branch-1',
         chatId: 'chat-1',
@@ -321,15 +319,15 @@ test('a bound write that another foreign key refuses rejects with that violation
 test('bound stores run on the transaction client alone, so a one-client pool completes', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool({ max: 1 });
-  const store = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
-  );
+  const storeDatabase = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
+  const store = new ContextStore(storeDatabase);
   await store.provision();
-  const streams = await PostgresStreamStore.open(
-    await withPostgresStreamTables({ pool }),
-  );
+  const streams = new StreamStore(storeDatabase);
+  await streams.provision();
 
-  await new PostgresStoreDatabase(pool).transaction(async (tx) => {
+  await databaseOver(pool).transaction(async (tx) => {
     const boundStore = store.bind(tx);
     const boundStreams = streams.bind(tx);
     await boundStore.createChat({ id: 'chat-1', userId: 'user-1' });
@@ -353,14 +351,14 @@ test('bound stores run on the transaction client alone, so a one-client pool com
 test('a store bound to a finished transaction refuses to query instead of using a released client', async () => {
   await using server = await testPostgres.database();
   const pool = server.pool();
-  const store = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
-  );
+  const storeDatabase = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
+  const store = new ContextStore(storeDatabase);
   await store.provision();
-  const streams = await PostgresStreamStore.open(
-    await withPostgresStreamTables({ pool }),
-  );
-  const database = new PostgresStoreDatabase(pool);
+  const streams = new StreamStore(storeDatabase);
+  await streams.provision();
+  const database = databaseOver(pool);
   const committed = await database.transaction(async (tx) => ({
     store: store.bind(tx),
     streams: streams.bind(tx),
@@ -394,22 +392,22 @@ test('a store bound to a finished transaction refuses to query instead of using 
 test('parallel bound calls on one transaction are refused instead of interleaving their writes', async () => {
   await using database = await testPostgres.database();
   const pool = database.pool();
-  const store = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
-  );
+  const storeDatabase = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
+  const store = new ContextStore(storeDatabase);
   await store.provision();
-  const streams = await PostgresStreamStore.open(
-    await withPostgresStreamTables({ pool }),
-  );
+  const streams = new StreamStore(storeDatabase);
+  await streams.provision();
 
   await assert.rejects(
-    new PostgresStoreDatabase(pool).transaction((tx) =>
+    databaseOver(pool).transaction((tx) =>
       Promise.all([
         store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' }),
         streams.bind(tx).createStream(stream('stream-1')),
       ]),
     ),
-    /another call on this transaction is still running/,
+    OVERLAP,
   );
 
   assert.deepStrictEqual(
@@ -421,16 +419,61 @@ test('parallel bound calls on one transaction are refused instead of interleavin
   );
 });
 
+test('plain reads beside each other on one transaction all run', async () => {
+  await using database = await testPostgres.database();
+  const pool = database.pool();
+  const store = new ContextStore(databaseOver(pool));
+  const streams = new StreamStore(databaseOver(pool));
+  await streams.provision();
+  await store.createChat({ id: 'chat-1', userId: 'user-1' });
+  await store.createChat({ id: 'chat-2', userId: 'user-1' });
+
+  const read = await databaseOver(pool).transaction(async (tx) => {
+    const [one, two, status] = await Promise.all([
+      store.bind(tx).getChat('chat-1'),
+      store.bind(tx).getChat('chat-2'),
+      streams.bind(tx).getStreamStatus('no-such-stream'),
+    ]);
+    return [one?.id, two?.id, status];
+  });
+
+  assert.deepStrictEqual(read, ['chat-1', 'chat-2', undefined]);
+});
+
+test('a plain write that is sent before an inner transaction begins beside it is stored with it', async () => {
+  await using database = await testPostgres.database();
+  const pool = database.pool();
+  const store = new ContextStore(databaseOver(pool));
+  await store.provision();
+  const streams = new StreamStore(databaseOver(pool));
+  await streams.provision();
+
+  await databaseOver(pool).transaction((tx) =>
+    Promise.all([
+      streams.bind(tx).createStream(stream('stream-1')),
+      store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' }),
+    ]),
+  );
+
+  assert.deepStrictEqual(
+    {
+      chat: (await store.getChat('chat-1'))?.id,
+      stream: await streams.getStream('stream-1'),
+    },
+    { chat: 'chat-1', stream: stream('stream-1') },
+  );
+});
+
 void test.each(
   [
-    { microtasks: 0, unit: 'rejects' },
-    { microtasks: 1, unit: 'rejects' },
-    { microtasks: 2, unit: 'commits' },
-    { microtasks: 3, unit: 'commits' },
-    { microtasks: 12, unit: 'commits' },
+    { microtasks: 0 },
+    { microtasks: 1 },
+    { microtasks: 2 },
+    { microtasks: 3 },
+    { microtasks: 12 },
   ],
-  ({ microtasks, unit }) =>
-    test(`a store call that the work leaves behind and that starts after ${microtasks} microtasks stores nothing, and the transaction ${unit}`, async () => {
+  ({ microtasks }) =>
+    test(`a store call that the work leaves behind and that starts after ${microtasks} microtasks stores nothing, and the transaction rejects`, async () => {
       await using database = await testPostgres.database();
       const pool = database.pool();
       const store = new ContextStore(
@@ -441,8 +484,8 @@ void test.each(
       await store.provision();
       const leaked = Promise.withResolvers<unknown>();
 
-      const outcome = await new PostgresStoreDatabase(pool)
-        .transaction(async (tx) => {
+      await assert.rejects(
+        databaseOver(pool).transaction(async (tx) => {
           const bound = store.bind(tx);
           await bound.createChat({ id: 'own-chat', userId: 'user-1' });
           const leave = async () => {
@@ -451,32 +494,19 @@ void test.each(
             await bound.createChat({ id: 'leaked-chat', userId: 'user-1' });
           };
           leave().then(leaked.resolve, leaked.resolve);
-        })
-        .then(
-          () => 'commits',
-          (error: unknown) => {
-            assert.match(
-              String(error),
-              /another call on this transaction is still running/,
-            );
-            return 'rejects';
-          },
-        );
+        }),
+        PostgresTransactionAlreadyClosedError,
+      );
 
       assert.ok(
         (await leaked.promise) instanceof PostgresTransactionAlreadyClosedError,
       );
       assert.deepStrictEqual(
         {
-          outcome,
-          own: (await store.getChat('own-chat'))?.id,
+          own: await store.getChat('own-chat'),
           leaked: await store.getChat('leaked-chat'),
         },
-        {
-          outcome: unit,
-          own: unit === 'commits' ? 'own-chat' : undefined,
-          leaked: undefined,
-        },
+        { own: undefined, leaked: undefined },
       );
     }),
 );
@@ -484,16 +514,13 @@ void test.each(
 test('a store bound to an inner transaction that has ended is refused while the outer one goes on', async () => {
   await using server = await testPostgres.database();
   const pool = server.pool();
-  const store = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
-  );
+  const store = new ContextStore(databaseOver(pool));
   await store.provision();
-  const database = new PostgresStoreDatabase(pool);
 
-  await database.transaction(async (tx) => {
-    const ended = await database
-      .bind(tx)
-      .transaction(async (inner) => store.bind(inner));
+  await databaseOver(pool).transaction(async (tx) => {
+    const ended = await tx.queryable.transaction(async (queryable) =>
+      store.bind(new PostgresDatabaseTransaction(queryable, tx)),
+    );
     await assert.rejects(
       ended.createChat({ id: 'late', userId: 'user-1' }),
       PostgresTransactionAlreadyClosedError,

@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { test } from '@zukhruf/parameterized-test';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -20,7 +21,7 @@ import {
   type TurnRef,
   defineStack,
 } from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { createBashTool } from '@deepagents/sandbox';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import {
@@ -67,19 +68,19 @@ const researcher = { chatId: 'researcher', userId: 'user-1' };
 const reviewer = { chatId: 'reviewer', userId: 'user-1' };
 
 /** Runs `beforeClaim` right before each write that moves a stream from queued to running, a worker's claim. */
-class ClaimObservedStreamStore extends SqliteStreamStore {
+class ClaimObservedStreamStore extends StreamStore<'sqlite'> {
   readonly #beforeClaim: (streamId: string) => Promise<void>;
 
   constructor(
     database: DatabaseSync,
     beforeClaim: (streamId: string) => Promise<void>,
   ) {
-    super(database);
+    super(new SqliteDatabase(database));
     this.#beforeClaim = beforeClaim;
   }
 
   override async updateStream(
-    ...[streamId, update]: Parameters<SqliteStreamStore['updateStream']>
+    ...[streamId, update]: Parameters<StreamStore<'sqlite'>['updateStream']>
   ) {
     const stream = await this.getStream(streamId);
     if (stream !== undefined && update(stream)?.status === 'running') {
@@ -97,7 +98,7 @@ async function runtimeHarness(
       queue: PgBossTurnQueue,
       mailboxStore: SqliteMailboxStore,
     ) => TurnQueue;
-    streamStore?: SqliteStreamStore;
+    streamStore?: StreamStore<'sqlite'>;
     sandbox?: AgentDeclaration['sandbox'];
     providerOptions?: AgentDeclaration['providerOptions'];
   },
@@ -121,9 +122,10 @@ async function runtimeHarness(
   });
   const runtimeQueue =
     options?.turnQueue?.(turnQueue, mailboxStore) ?? turnQueue;
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
+  const streamStoreDatabase = open(':memory:');
   const streamStore =
-    options?.streamStore ?? new SqliteStreamStore(streamStoreDatabase);
+    options?.streamStore ??
+    new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const runtimeSetup = new AgentRuntime(declaration);
   const runtimeStack = defineStack(async () => ({
     storage: new ControlledAgentStorage({
@@ -156,7 +158,7 @@ function drainStream(stream: ReadableStream): Promise<void> {
 }
 
 async function waitForStatus(
-  store: SqliteStreamStore,
+  store: StreamStore<'sqlite'>,
   id: string,
   expected: string,
   signal: AbortSignal,
@@ -564,7 +566,7 @@ describe('zukhruf runtime mailbox delivery', () => {
         return textResult('received');
       },
     });
-    using streamStoreDatabase = installed(SqliteStreamStore.declaration);
+    using streamStoreDatabase = open(':memory:');
     const cancelled: PromiseWithResolvers<unknown> = Promise.withResolvers();
     const streamStore = new ClaimObservedStreamStore(
       streamStoreDatabase,
@@ -616,7 +618,7 @@ describe('zukhruf runtime mailbox delivery', () => {
         return textResult('answer to nothing');
       },
     });
-    using streamStoreDatabase = installed(SqliteStreamStore.declaration);
+    using streamStoreDatabase = open(':memory:');
     const streamStore = new ClaimObservedStreamStore(
       streamStoreDatabase,
       async () => {

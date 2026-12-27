@@ -1,5 +1,6 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { test } from '@zukhruf/parameterized-test';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -34,7 +35,7 @@ import {
   type ScheduledTaskView,
   schedulesHttp,
 } from '@deepagents/agent/schedules/http';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import type { OwnerEvent } from '@deepagents/sessions';
 import { SqliteMailboxStore } from '@deepagents/team';
 
@@ -103,8 +104,8 @@ async function harness(options: { withSchedules?: boolean } = {}) {
   const transaction: ScheduledTaskTransaction = (operation) =>
     database.transaction((tx) => operation(fromPglite(tx)));
   await ScheduledTasks.install({ boss, transaction });
-  const streamStore = new SqliteStreamStore(
-    resources.use(installed(SqliteStreamStore.declaration)),
+  const streamStore = new StreamStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const mailboxStore = new SqliteMailboxStore(
     resources.use(installed(SqliteMailboxStore.declaration)),

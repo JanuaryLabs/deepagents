@@ -1,3 +1,4 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -21,7 +22,7 @@ import {
   defineStack,
   defineTool,
 } from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { type SandboxContext } from '@deepagents/sandbox';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import {
@@ -48,8 +49,8 @@ function installed(declaration: SqliteDeclaration): DatabaseSync {
 
 /** In-memory adapters for runtimes that are initialized but never worked. */
 function adapters(resources: AsyncDisposableStack) {
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   resources.defer(() => streamStoreDatabase.close());
   return {
     store: new InMemoryContextStore(),

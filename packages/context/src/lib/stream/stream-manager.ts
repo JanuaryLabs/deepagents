@@ -8,8 +8,8 @@ import type {
   ListStreamIdsOptions,
   StreamData,
   StreamStatus,
-  StreamStore,
-} from './stream-store.ts';
+} from './stream-data.ts';
+import type { StreamStore } from './stream-store.ts';
 import type { StreamPart } from './types.ts';
 
 const CANCEL_WATCHER_RETRY_MAX_MS = 500;
@@ -149,15 +149,7 @@ export class StreamManager {
   async register(
     streamId: string,
   ): Promise<{ stream: StreamData; created: boolean }> {
-    return this.#store.upsertStream({
-      id: streamId,
-      status: 'queued',
-      createdAt: Date.now(),
-      startedAt: null,
-      finishedAt: null,
-      cancelRequestedAt: null,
-      error: null,
-    });
+    return this.#store.register(streamId);
   }
 
   async cancel(streamId: string): Promise<void> {
@@ -433,12 +425,14 @@ export class StreamManager {
         streamId,
         lastSeqRef,
         pageSize,
+        ac.signal,
         emitPage,
       );
       const finalStatus =
-        knownStatus ?? (await store.getStreamStatus(streamId));
+        knownStatus ??
+        (await store.getStreamStatus(streamId, { signal: ac.signal }));
       if (finalStatus === 'failed') {
-        const stream = await store.getStream(streamId);
+        const stream = await store.getStream(streamId, { signal: ac.signal });
         if (stream) {
           const errorText =
             stream.error === null || stream.error === ''
@@ -489,12 +483,15 @@ export class StreamManager {
                 streamId,
                 lastSeqRef,
                 pageSize,
+                ac.signal,
                 emitPage,
               );
             }
 
             if (change.kind !== 'chunks') {
-              const status = await store.getStreamStatus(streamId);
+              const status = await store.getStreamStatus(streamId, {
+                signal: ac.signal,
+              });
               if (status === undefined) {
                 await finalize(controller, 'missing');
                 return;
@@ -558,7 +555,8 @@ async function drainAvailable(
   streamId: string,
   lastSeqRef: { value: number },
   pageSize: number,
-  onPage?: (delivered: number, lastSeq: number) => void,
+  signal: AbortSignal,
+  onPage: (delivered: number, lastSeq: number) => void,
 ): Promise<number> {
   let total = 0;
   let received: number;
@@ -567,6 +565,7 @@ async function drainAvailable(
       streamId,
       lastSeqRef.value + 1,
       pageSize,
+      { signal },
     );
     received = chunks.length;
     if (received === 0) break;
@@ -575,7 +574,7 @@ async function drainAvailable(
       lastSeqRef.value = chunk.seq;
     }
     total += received;
-    onPage?.(received, lastSeqRef.value);
+    onPage(received, lastSeqRef.value);
   } while (received >= pageSize);
   return total;
 }

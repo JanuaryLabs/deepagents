@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { suite, test } from '@zukhruf/parameterized-test';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
@@ -21,7 +22,7 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { SqliteMailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
@@ -82,9 +83,7 @@ const pgBossOnPglite = () =>
         }),
         store: new InMemoryContextStore(),
         streams: streamsFor(
-          new SqliteStreamStore(
-            resources.use(installed(SqliteStreamStore.declaration)),
-          ),
+          new StreamStore(new SqliteDatabase(resources.use(open(':memory:')))),
         ),
         mailboxStore: new SqliteMailboxStore(
           resources.use(installed(SqliteMailboxStore.declaration)),

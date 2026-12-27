@@ -1,10 +1,15 @@
+import {
+  PostgresDatabase,
+  PostgresDatabaseTransaction,
+} from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Pool } from 'pg';
 
-import { PostgresStoreDatabase } from '@deepagents/context';
+import { ContextStore } from '@deepagents/context';
 import {
   PostgresMailboxStore,
   createInterAgentCommunication,
@@ -14,13 +19,19 @@ import {
 async function openPostgresMailbox(
   options: Parameters<typeof PostgresMailboxStore.open>[0],
 ) {
-  const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresMailboxStore.declaration(schema).apply(
+  await PostgresMailboxStore.declaration(options.schema).apply(
     new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );
   return PostgresMailboxStore.open(options);
 }
+
+function databaseOver(pool: Pool): PostgresDatabase {
+  return new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
+}
+
 const testPostgres = new Postgres({ environment: process.env });
 
 const root = { chatId: 'root', userId: 'user-1' };
@@ -38,7 +49,7 @@ test('mail written through a store bound to a transaction is gone when the trans
   await using server = await testPostgres.database();
   const pool = server.pool();
   const mailbox = await openPostgresMailbox({ pool });
-  const database = new PostgresStoreDatabase(pool);
+  const database = databaseOver(pool);
 
   await assert.rejects(
     database.transaction(async (tx) => {
@@ -77,12 +88,13 @@ test('an inner transaction on a bound mailbox joins the outer one, which keeps i
   await using server = await testPostgres.database();
   const pool = server.pool();
   const mailbox = await openPostgresMailbox({ pool });
-  const database = new PostgresStoreDatabase(pool);
+  const database = databaseOver(pool);
 
   await database.transaction(async (tx) => {
     await mailbox.bind(tx).enqueue(mail('before'));
     await assert.rejects(
-      database.bind(tx).transaction(async (inner) => {
+      tx.queryable.transaction(async (queryable) => {
+        const inner = new PostgresDatabaseTransaction(queryable, tx);
         await mailbox.bind(inner).enqueue(mail('inner'));
         throw new Error('inner refused');
       }),
@@ -97,6 +109,39 @@ test('an inner transaction on a bound mailbox joins the outer one, which keeps i
   );
 });
 
+test('a call of a bound mailbox or chat store beside a running inner transaction of the other one is refused, in both directions', async () => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
+  const mailbox = await openPostgresMailbox({ pool });
+  const chats = new ContextStore(databaseOver(pool));
+  await chats.provision();
+  const overlap = {
+    name: 'TypeError',
+    message:
+      'An inner transaction of the transaction runs: wait for its end, or run the call on the transaction that its work gets.',
+  };
+
+  await databaseOver(pool).transaction(async (tx) => {
+    const chat = chats.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
+    await assert.rejects(
+      mailbox.bind(tx).hasPendingTriggerTurn(researcher),
+      overlap,
+    );
+    await chat;
+    const sent = mailbox.bind(tx).enqueue(mail('admitted'));
+    await assert.rejects(chats.bind(tx).getChat('chat-1'), overlap);
+    await sent;
+  });
+
+  assert.deepStrictEqual(
+    {
+      chat: (await chats.getChat('chat-1'))?.id,
+      mail: (await mailbox.drain(researcher)).map(({ content }) => content),
+    },
+    { chat: 'chat-1', mail: ['admitted'] },
+  );
+});
+
 test("a bound store holds the recipient's lock until its transaction ends, so another worker's drain waits and then sees the mail", async (t) => {
   await using database = await testPostgres.database();
   const pool = database.pool();
@@ -106,7 +151,7 @@ test("a bound store holds the recipient's lock until its transaction ends, so an
   });
   let drained: Promise<string[]> | undefined;
 
-  await new PostgresStoreDatabase(pool).transaction(async (tx) => {
+  await databaseOver(pool).transaction(async (tx) => {
     await mailbox.bind(tx).enqueue(mail('admitted'));
     drained = otherWorker
       .drain(researcher)

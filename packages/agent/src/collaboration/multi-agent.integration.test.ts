@@ -1,4 +1,5 @@
 import type { LanguageModelV4FunctionTool } from '@ai-sdk/provider';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -15,7 +16,7 @@ import {
   defineAgent,
   defineStack,
 } from '@deepagents/agent';
-import { InMemoryContextStore, SqliteStreamStore } from '@deepagents/context';
+import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { type BashToolkitTools } from '@deepagents/sandbox';
 import type { ConversationId } from '@deepagents/sessions';
 import {
@@ -98,8 +99,8 @@ function functionTools(tools: unknown): LanguageModelV4FunctionTool[] {
 
 function harness() {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const streams = streamsFor(streamStore);
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
@@ -224,8 +225,8 @@ class RecheckedMailboxStore extends SqliteMailboxStore {
 
 test('wait_agent clamps a below-minimum timeout and reports it to the model', async () => {
   const store = new InMemoryContextStore();
-  const streamStoreDatabase = installed(SqliteStreamStore.declaration);
-  const streamStore = new SqliteStreamStore(streamStoreDatabase);
+  const streamStoreDatabase = open(':memory:');
+  const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const streams = streamsFor(streamStore);
   const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
   const mailboxStore = new RecheckedMailboxStore(mailboxStoreDatabase);

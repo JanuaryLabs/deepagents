@@ -1,86 +1,193 @@
-import type { StreamPart } from './types.ts';
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 
-export type { StreamPart } from './types.ts';
+import type { StoreCall } from '../store/context-store.ts';
+import type { Engine, Engines } from '../store/engines.ts';
+import { PostgresStreamDriver } from './drivers/postgres-stream-driver.ts';
+import { SqliteStreamDriver } from './drivers/sqlite-stream-driver.ts';
+import type {
+  Signal,
+  StreamDriver,
+  StreamTransition,
+} from './drivers/stream-driver.ts';
+import { toStreamPart } from './rows.ts';
+import {
+  type ListStreamIdsOptions,
+  type StreamChunkData,
+  type StreamData,
+  type StreamStatus,
+  type StreamUpdateResult,
+  type StreamUpdater,
+  collectStreamFailures,
+} from './stream-data.ts';
 
-export type StreamStatus =
-  'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+/** The engines that a stream store runs on. */
+type StreamEngine = Exclude<Engine, 'sqlserver'>;
 
-export interface ListStreamIdsOptions {
-  status?: StreamStatus;
-  /** Only stream ids that start with this literal, case-sensitive prefix. */
-  prefix?: string;
+const drivers: {
+  readonly [E in StreamEngine]: (database: Engines[E]) => StreamDriver;
+} = {
+  sqlite: (database) => new SqliteStreamDriver(database),
+  postgres: (database) => new PostgresStreamDriver(database, database.schema),
+};
+
+/** A stream that nobody has claimed yet. */
+function queuedStream(streamId: string): StreamData {
+  return {
+    id: streamId,
+    status: 'queued',
+    createdAt: Date.now(),
+    startedAt: null,
+    finishedAt: null,
+    cancelRequestedAt: null,
+    error: null,
+  };
 }
 
-export interface StreamData {
-  id: string;
-  status: StreamStatus;
-  createdAt: number;
-  startedAt: number | null;
-  finishedAt: number | null;
-  cancelRequestedAt: number | null;
-  error: string | null;
+/** What a stream gets when it moves to `status`, and the statuses it may move from: an ended stream stays. */
+function transitionTo(status: StreamStatus, error?: string): StreamTransition {
+  const now = Date.now();
+  switch (status) {
+    case 'queued':
+      return { from: ['queued'], update: { status } };
+    case 'running':
+      return { from: ['queued'], update: { status, startedAt: now } };
+    case 'completed':
+      return {
+        from: ['queued', 'running'],
+        update: { status, finishedAt: now },
+      };
+    case 'failed':
+      return {
+        from: ['queued', 'running'],
+        update: { status, finishedAt: now, error: error ?? null },
+      };
+    case 'cancelled':
+      return {
+        from: ['queued', 'running'],
+        update: { status, cancelRequestedAt: now, finishedAt: now },
+      };
+  }
 }
 
-export type StreamUpdate = Partial<Omit<StreamData, 'id' | 'createdAt'>>;
+/**
+ * The streams of agents, with their chunks, in SQLite or Postgres.
+ *
+ * The host builds the database and closes its connection. Before its first
+ * statement the store makes its tables in it and keeps their rows, or only
+ * checks them (`SchemaDriftError`) when the database was built with
+ * `migrate: false`. On Postgres its triggers wake a
+ * `PostgresNotifyChangeSource`. On SQLite each verb has run its SQL when its
+ * call returns, so a host can call it inside a transaction of the connection.
+ * Before a raw `BEGIN`, call `provision()`: the store does not see a `ROLLBACK`
+ * undo its tables, and does not make them again. `database.transaction` needs
+ * no such call. A raw transaction that writes starts with `BEGIN IMMEDIATE`:
+ * `updateStream` and `reopenStream` read before they write, so as the first
+ * verb of a deferred `BEGIN` they do not wait for another writer, but fail at
+ * once with `database is locked`.
+ */
+export class StreamStore<E extends StreamEngine = StreamEngine> {
+  /** The engine of its database: `bind` is there on 'postgres' alone. */
+  readonly engine: E;
+  readonly #database: Engines[E] & { readonly engine: E };
+  #driver: StreamDriver;
 
-export type StreamUpdater = (
-  stream: Readonly<StreamData>,
-) => StreamUpdate | undefined;
-
-export interface StreamUpdateResult {
-  stream: StreamData;
-  updated: boolean;
-}
-
-export interface StreamChunkData {
-  streamId: string;
-  seq: number;
-  data: StreamPart;
-  createdAt: number;
-}
-
-export interface StreamFailure {
-  streamId: string;
-  error: string;
-}
-
-export function collectStreamFailures(
-  chunks: StreamChunkData[],
-): StreamFailure[] {
-  const failures = new Map<string, string>();
-  for (const chunk of chunks) {
-    if (failures.has(chunk.streamId)) continue;
-    if (chunk.data.type === 'error') {
-      failures.set(chunk.streamId, chunk.data.errorText);
-    } else if (
-      chunk.data.type === 'finish' &&
-      chunk.data.finishReason === 'interrupted'
-    ) {
-      failures.set(
-        chunk.streamId,
-        'Model stream interrupted before completion.',
-      );
-    }
+  /** Runs no query. */
+  constructor(database: Engines[E] & { readonly engine: E }) {
+    this.engine = database.engine;
+    this.#database = database;
+    this.#driver = drivers[database.engine](database);
   }
 
-  return [...failures].map(([streamId, error]) => ({ streamId, error }));
-}
+  /**
+   * Makes the tables fit now. The store does it itself before its first
+   * statement, but a bound store never does: call it before the transaction.
+   */
+  async provision(options?: StoreCall): Promise<void> {
+    await this.#driver.provision(options?.signal);
+  }
 
-export abstract class StreamStore {
-  abstract createStream(stream: StreamData): Promise<void>;
+  /**
+   * The store as `transaction` sees it: each verb commits or rolls back with
+   * it. There a failed statement ends the whole transaction.
+   */
+  bind(
+    this: StreamStore<'postgres'>,
+    transaction: PostgresDatabaseTransaction,
+  ): StreamStore<'postgres'> {
+    const bound = new StreamStore(this.#database);
+    bound.#driver = new PostgresStreamDriver(
+      transaction,
+      this.#database.schema,
+    );
+    return bound;
+  }
 
-  abstract upsertStream(
-    stream: StreamData,
-  ): Promise<{ stream: StreamData; created: boolean }>;
+  /** No `await` stands before the verb when the provision gives undefined. */
+  async #run<T>(
+    options: StoreCall | undefined,
+    verb: (driver: StreamDriver, signal: Signal) => Promise<T>,
+  ): Promise<T> {
+    const signal = options?.signal;
+    signal?.throwIfAborted();
+    const provisioned = this.#driver.provision(signal);
+    if (provisioned !== undefined) await provisioned;
+    return verb(this.#driver, signal);
+  }
 
-  abstract getStream(streamId: string): Promise<StreamData | undefined>;
+  async createStream(stream: StreamData, options?: StoreCall): Promise<void> {
+    return this.#run(options, (driver, signal) =>
+      driver.createStream(stream, signal),
+    );
+  }
 
-  abstract getStreamStatus(streamId: string): Promise<StreamStatus | undefined>;
+  /**
+   * Stores a queued stream with the id (`created`), or gives the stream that
+   * has it, whatever its status.
+   */
+  async register(
+    streamId: string,
+    options?: StoreCall,
+  ): Promise<{ stream: StreamData; created: boolean }> {
+    const registered = await this.#run(options, (driver, signal) =>
+      driver.registerStream(queuedStream(streamId), signal),
+    );
+    if (registered === undefined) {
+      throw new Error(
+        `Stream "${streamId}" disappeared between upsert and fetch`,
+      );
+    }
+    return registered;
+  }
 
-  abstract listStreamIds(options?: ListStreamIdsOptions): Promise<string[]>;
+  async getStream(
+    streamId: string,
+    options?: StoreCall,
+  ): Promise<StreamData | undefined> {
+    return this.#run(options, (driver, signal) =>
+      driver.getStream(streamId, signal),
+    );
+  }
 
-  async listRunningStreamIds(): Promise<string[]> {
-    return this.listStreamIds({ status: 'running' });
+  async getStreamStatus(
+    streamId: string,
+    options?: StoreCall,
+  ): Promise<StreamStatus | undefined> {
+    return this.#run(options, (driver, signal) =>
+      driver.getStreamStatus(streamId, signal),
+    );
+  }
+
+  /** The oldest stream first. */
+  async listStreamIds(
+    options?: ListStreamIdsOptions & StoreCall,
+  ): Promise<string[]> {
+    return this.#run(options, (driver, signal) =>
+      driver.listStreamIds(options ?? {}, signal),
+    );
+  }
+
+  async listRunningStreamIds(options?: StoreCall): Promise<string[]> {
+    return this.listStreamIds({ ...options, status: 'running' });
   }
 
   /**
@@ -92,26 +199,96 @@ export abstract class StreamStore {
    * `undefined` to leave the stream unchanged. `updated` reports whether this
    * caller persisted an update.
    */
-  abstract updateStream(
+  async updateStream(
     streamId: string,
     update: StreamUpdater,
-  ): Promise<StreamUpdateResult>;
+    options?: StoreCall,
+  ): Promise<StreamUpdateResult> {
+    const result = await this.#run(options, (driver, signal) =>
+      driver.updateStream(streamId, update, signal),
+    );
+    if (result === undefined) {
+      throw new Error(`updateStream: stream "${streamId}" not found`);
+    }
+    return result;
+  }
 
-  abstract updateStreamStatus(
+  /**
+   * Moves a stream to `status` and stores the time of it. An ended stream
+   * stays as it is, and only a queued one starts to run.
+   */
+  async updateStreamStatus(
     streamId: string,
     status: StreamStatus,
-    options?: { error?: string },
-  ): Promise<void>;
+    options?: { error?: string } & StoreCall,
+  ): Promise<void> {
+    return this.#run(options, (driver, signal) =>
+      driver.transition(streamId, transitionTo(status, options?.error), signal),
+    );
+  }
 
-  abstract appendChunks(chunks: StreamChunkData[]): Promise<void>;
+  /** Stores the chunks and fails each stream that they end with an error: all of it, or nothing. */
+  async appendChunks(
+    chunks: StreamChunkData[],
+    options?: StoreCall,
+  ): Promise<void> {
+    if (chunks.length === 0) return;
+    const ends = collectStreamFailures(chunks).map(({ streamId, error }) => ({
+      streamId,
+      ...transitionTo('failed', error),
+    }));
+    return this.#run(options, (driver, signal) =>
+      driver.appendChunks(chunks, ends, signal),
+    );
+  }
 
-  abstract getChunks(
+  /** The chunks in the order of `seq`, from `fromSeq` on and at most `limit`. */
+  async getChunks(
     streamId: string,
     fromSeq?: number,
     limit?: number,
-  ): Promise<StreamChunkData[]>;
+    options?: StoreCall,
+  ): Promise<StreamChunkData[]> {
+    const stored = await this.#run(options, (driver, signal) =>
+      driver.getChunks(streamId, { fromSeq, limit }, signal),
+    );
+    return Promise.all(
+      stored.map(async (chunk): Promise<StreamChunkData> => ({
+        ...chunk,
+        data: await toStreamPart(chunk.data),
+      })),
+    );
+  }
 
-  abstract deleteStream(streamId: string): Promise<void>;
+  /** Its chunks go with it. */
+  async deleteStream(streamId: string, options?: StoreCall): Promise<void> {
+    return this.#run(options, (driver, signal) =>
+      driver.deleteStream(streamId, signal),
+    );
+  }
 
-  abstract reopenStream(streamId: string): Promise<StreamData>;
+  /** Makes an ended stream a queued one with no chunks. */
+  async reopenStream(
+    streamId: string,
+    options?: StoreCall,
+  ): Promise<StreamData> {
+    const stream = queuedStream(streamId);
+    await this.#run(options, (driver, signal) =>
+      driver.replaceStream(
+        stream,
+        (status) => {
+          if (status === undefined) {
+            throw new Error(`Stream "${streamId}" not found`);
+          }
+          if (status === 'queued' || status === 'running') {
+            throw new Error(
+              `Cannot reopen stream "${streamId}" with status "${status}". Only terminal streams can be reopened.`,
+            );
+          }
+        },
+        signal,
+      ),
+    );
+    return stream;
+  }
 }

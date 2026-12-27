@@ -19,7 +19,7 @@ import {
   defineSandbox,
   defineStack,
 } from '@deepagents/agent';
-import { ContextStore, SqliteStreamStore } from '@deepagents/context';
+import { ContextStore, StreamStore } from '@deepagents/context';
 import { codex } from '@deepagents/providers/codex';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import { SqliteMailboxStore } from '@deepagents/team';
@@ -230,8 +230,8 @@ test('Zukhruf executes a host tool and persists history across queued turns', as
       pollingIntervalSeconds: 0.5,
       schema: 'pgboss',
     });
-    const streamStore = new SqliteStreamStore(
-      resources.use(installed(SqliteStreamStore.declaration)),
+    const streamStore = new StreamStore(
+      new SqliteDatabase(resources.use(open(':memory:'))),
     );
     return {
       storage: new ControlledAgentStorage({

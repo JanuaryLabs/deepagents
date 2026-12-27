@@ -1,12 +1,14 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
 
 import { PgBossTurnQueue, type TurnRef } from '@deepagents/agent';
-import { PostgresStoreDatabase } from '@deepagents/context';
+import { ContextStore } from '@deepagents/context';
 import {
   InterAgentCommunicationTypes,
   PostgresMailboxStore,
@@ -17,13 +19,26 @@ import {
 async function openPostgresMailbox(
   options: Parameters<typeof PostgresMailboxStore.open>[0],
 ) {
-  const { schema } = new PostgresStoreDatabase(options.pool, options.schema);
-  await PostgresMailboxStore.declaration(schema).apply(
+  await PostgresMailboxStore.declaration(options.schema).apply(
     new NodePostgresQueryable(options.pool),
     { rows: 'keep' },
   );
   return PostgresMailboxStore.open(options);
 }
+
+function databaseOver(pool: Pool): PostgresDatabase {
+  return new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
+}
+
+/** @zukhruf/sql refuses a call beside a running inner transaction. */
+const OVERLAP = {
+  name: 'TypeError',
+  message:
+    'An inner transaction of the transaction runs: wait for its end, or run the call on the transaction that its work gets.',
+};
+
 const testPostgres = new Postgres({ environment: process.env });
 
 function mailboxTurn(chatId: string, n: number): TurnRef {
@@ -51,7 +66,7 @@ test('a turn pushed through a transaction that throws never reaches a worker, an
   const conversation = { chatId: 'child', userId: 'user-1' };
 
   await assert.rejects(
-    new PostgresStoreDatabase(pool).transaction(async (tx) => {
+    databaseOver(pool).transaction(async (tx) => {
       await queue.bind(tx).push(refused);
       throw new Error('admission refused');
     }),
@@ -61,7 +76,7 @@ test('a turn pushed through a transaction that throws never reaches a worker, an
     activity: await queue.getTurnActivity(conversation),
     current: await queue.getCurrentTurn(conversation),
   };
-  await new PostgresStoreDatabase(pool).transaction(async (tx) => {
+  await databaseOver(pool).transaction(async (tx) => {
     await queue.bind(tx).push(admitted);
   });
   const seen: TurnRef[] = [];
@@ -98,18 +113,16 @@ test('a bound queue counts the turn its transaction pushed while other connectio
   const queue = await PgBossTurnQueue.create(boss);
   const conversation = { chatId: 'child', userId: 'user-1' };
 
-  const inside = await new PostgresStoreDatabase(pool).transaction(
-    async (tx) => {
-      const bound = queue.bind(tx);
-      const before = await bound.getTurnActivity(conversation);
-      await bound.push(mailboxTurn('child', 1));
-      return {
-        before,
-        after: await bound.getTurnActivity(conversation),
-        elsewhere: await queue.getTurnActivity(conversation),
-      };
-    },
-  );
+  const inside = await databaseOver(pool).transaction(async (tx) => {
+    const bound = queue.bind(tx);
+    const before = await bound.getTurnActivity(conversation);
+    await bound.push(mailboxTurn('child', 1));
+    return {
+      before,
+      after: await bound.getTurnActivity(conversation),
+      elsewhere: await queue.getTurnActivity(conversation),
+    };
+  });
 
   assert.deepStrictEqual(
     { inside, afterCommit: await queue.getTurnActivity(conversation) },
@@ -120,7 +133,7 @@ test('a bound queue counts the turn its transaction pushed while other connectio
   );
 });
 
-test('a push through a bound queue is refused while an inner transaction of the same transaction runs', async () => {
+test('a push through a bound queue is refused while an inner transaction of the same transaction runs, and the transaction commits without the turn', async () => {
   await using resources = new AsyncDisposableStack();
   const server = resources.use(await testPostgres.database());
   const pool = server.pool();
@@ -129,20 +142,24 @@ test('a push through a bound queue is refused while an inner transaction of the 
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
   const queue = await PgBossTurnQueue.create(boss);
-  const database = new PostgresStoreDatabase(pool);
+  const store = new ContextStore(databaseOver(pool));
+  await store.provision();
 
-  await database.transaction(async (tx) => {
-    await database.bind(tx).transaction(async () => {
-      await assert.rejects(
-        queue.bind(tx).push(mailboxTurn('child', 1)),
-        /another call on this transaction is still running/,
-      );
-    });
+  await databaseOver(pool).transaction(async (tx) => {
+    const chat = store.bind(tx).createChat({ id: 'chat-1', userId: 'user-1' });
+    await assert.rejects(queue.bind(tx).push(mailboxTurn('child', 1)), OVERLAP);
+    await chat;
   });
 
-  assert.equal(
-    await queue.getTurnActivity({ chatId: 'child', userId: 'user-1' }),
-    'idle',
+  assert.deepStrictEqual(
+    {
+      chat: (await store.getChat('chat-1'))?.id,
+      activity: await queue.getTurnActivity({
+        chatId: 'child',
+        userId: 'user-1',
+      }),
+    },
+    { chat: 'chat-1', activity: 'idle' },
   );
 });
 
@@ -163,26 +180,24 @@ test('mail and a wake turn admitted together run on the transaction client alone
   const mailbox = await openPostgresMailbox({ pool });
   const child = { chatId: 'child', userId: 'user-1' };
 
-  const inside = await new PostgresStoreDatabase(pool).transaction(
-    async (tx) => {
-      const boundMailbox = mailbox.bind(tx);
-      const boundQueue = queue.bind(tx);
-      await boundMailbox.enqueue({
-        ...createInterAgentCommunication({
-          author: { chatId: 'root', userId: 'user-1' },
-          recipient: child,
-          content: 'new task',
-          type: InterAgentCommunicationTypes.NewTask,
-        }),
-        triggerTurn: true,
-      });
-      await boundQueue.push(mailboxTurn('child', 1));
-      return {
-        triggerPending: await boundMailbox.hasPendingTriggerTurn(child),
-        activity: await boundQueue.getTurnActivity(child),
-      };
-    },
-  );
+  const inside = await databaseOver(pool).transaction(async (tx) => {
+    const boundMailbox = mailbox.bind(tx);
+    const boundQueue = queue.bind(tx);
+    await boundMailbox.enqueue({
+      ...createInterAgentCommunication({
+        author: { chatId: 'root', userId: 'user-1' },
+        recipient: child,
+        content: 'new task',
+        type: InterAgentCommunicationTypes.NewTask,
+      }),
+      triggerTurn: true,
+    });
+    await boundQueue.push(mailboxTurn('child', 1));
+    return {
+      triggerPending: await boundMailbox.hasPendingTriggerTurn(child),
+      activity: await boundQueue.getTurnActivity(child),
+    };
+  });
 
   assert.deepStrictEqual(
     {

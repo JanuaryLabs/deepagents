@@ -1,24 +1,19 @@
 import { Lock } from '@zukhruf/async';
-import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
+import { quoteIdentifier } from '@zukhruf/sql/postgres';
 import { EventEmitter, on } from 'node:events';
 import pMemoize from 'p-memoize';
 import type { Notification, Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
-import { assertSqlIdentifier } from '../sql-identifier.ts';
 import { parseJson } from '../store/columns.ts';
 import type { StreamChange, StreamChangeSource } from './change-source.ts';
-import {
-  DEFAULT_POSTGRES_STREAM_CHANGES_CHANNEL,
-  declaration,
-} from './ddl.stream.postgres-notify.ts';
+import { STREAM_CHANGES_CHANNEL } from './ddl.stream.postgres.ts';
+import { StreamStore } from './stream-store.ts';
 
 export interface PostgresNotifyChangeSourceOptions {
-  /** The host's pool; the source borrows it and never ends it. */
-  pool: Pool;
-  schema?: string;
-  channel?: string;
+  /** The host's pool on the same database, which lends the LISTEN connection; the source never ends it. */
+  readonly pool: Pool;
 }
 
 interface ListenerHandlers {
@@ -47,10 +42,12 @@ class Listening {
   }
 
   /** Stops listening and returns the connection to the pool. */
-  async release(channel: string): Promise<void> {
+  async release(): Promise<void> {
     this.#detach();
     try {
-      await this.#client.query(`UNLISTEN ${quoteIdentifier(channel)}`);
+      await this.#client.query(
+        `UNLISTEN ${quoteIdentifier(STREAM_CHANGES_CHANNEL)}`,
+      );
     } finally {
       this.#client.release();
     }
@@ -78,10 +75,16 @@ class ChangeDelivery {
   }
 }
 
+/**
+ * Wakes the readers of streams with the notifications of Postgres, over one
+ * LISTEN connection for all of its subscriptions. Before it listens it makes
+ * the tables and triggers of the stream store fit, as a `StreamStore` of the
+ * same database does.
+ */
 export class PostgresNotifyChangeSource implements StreamChangeSource {
   readonly #pool: Pool;
   readonly #schema: string;
-  readonly #channel: string;
+  readonly #streams: StreamStore<'postgres'>;
   /** Aborts when close() starts: every subscription ends, and no LISTEN connection opens. */
   readonly #closed = new AbortController();
   /** Emits `stream:<id>` with a ChangeDelivery; `error` fails every subscription. */
@@ -109,42 +112,14 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
     },
   };
 
-  private constructor(options: PostgresNotifyChangeSourceOptions) {
-    const schema = options.schema ?? 'public';
-    const channel = options.channel ?? DEFAULT_POSTGRES_STREAM_CHANGES_CHANNEL;
-    assertSqlIdentifier(schema, 'schema');
-    assertSqlIdentifier(channel, 'channel');
-    this.#schema = schema;
-    this.#channel = channel;
-    this.#pool = options.pool;
-  }
-
-  /**
-   * The stream store's schema, tables and indexes with the functions and
-   * triggers that notify `channel`, and the ledger of @zukhruf/schema-drift in
-   * the same schema. The host applies it with rows 'keep', in place of
-   * `PostgresStreamStore.declaration`, before the first source opens.
-   */
-  static declaration(
-    schema = 'public',
-    channel = DEFAULT_POSTGRES_STREAM_CHANGES_CHANNEL,
-  ): PostgresDeclaration {
-    return declaration(schema, channel);
-  }
-
-  /**
-   * Checks the stream tables and the notify functions and triggers of
-   * `channel`, and gives the source. Throws SchemaDriftError when one is
-   * missing or stale, and runs no DDL.
-   */
-  static async open(
+  /** Runs no query. */
+  constructor(
+    database: PostgresDatabase,
     options: PostgresNotifyChangeSourceOptions,
-  ): Promise<PostgresNotifyChangeSource> {
-    const source = new PostgresNotifyChangeSource(options);
-    await declaration(source.#schema, source.#channel).check(
-      new NodePostgresQueryable(source.#pool),
-    );
-    return source;
+  ) {
+    this.#pool = options.pool;
+    this.#schema = database.schema;
+    this.#streams = new StreamStore(database);
   }
 
   async *subscribe(
@@ -205,10 +180,12 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
 
   async #openListener(): Promise<void> {
     if (this.#isClosed()) return;
+    await this.#streams.provision();
+    if (this.#isClosed()) return;
     const client = await this.#pool.connect();
     const listening = new Listening(client, this.#handlers);
     try {
-      await client.query(`LISTEN ${quoteIdentifier(this.#channel)}`);
+      await client.query(`LISTEN ${quoteIdentifier(STREAM_CHANGES_CHANNEL)}`);
     } catch (error) {
       listening.fail(true);
       throw error;
@@ -222,7 +199,7 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
 
   #handleNotification(message: Notification): void {
     if (
-      message.channel !== this.#channel ||
+      message.channel !== STREAM_CHANGES_CHANNEL ||
       message.payload === undefined ||
       message.payload === ''
     )
@@ -259,13 +236,13 @@ export class PostgresNotifyChangeSource implements StreamChangeSource {
   #releaseListener(): Promise<void> {
     const listener = this.#listener;
     this.#listener = NOT_LISTENING;
-    return this.#releasing.run(() => listener.release(this.#channel), {
+    return this.#releasing.run(() => listener.release(), {
       signal: undefined,
     });
   }
 }
 
-/** What the notify triggers of ddl.stream.postgres-notify.ts send. */
+/** What the triggers of ddl.stream.postgres.ts send. */
 const notificationPayload = z.object({
   schema: z.string(),
   streamId: z.string(),
@@ -281,8 +258,4 @@ function parsePayload(
   } catch {
     return undefined;
   }
-}
-
-function quoteIdentifier(value: string): string {
-  return `"${value.replaceAll('"', '""')}"`;
 }

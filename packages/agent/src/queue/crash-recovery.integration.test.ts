@@ -1,3 +1,4 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
@@ -18,8 +19,8 @@ import {
 } from '@deepagents/agent';
 import {
   PollingChangeSource,
-  PostgresStreamStore,
   type StreamPart,
+  StreamStore,
 } from '@deepagents/context';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
@@ -63,7 +64,7 @@ function declaration(model: AgentDeclaration['model']): AgentDeclaration {
 }
 
 async function waitForStatus(
-  streamStore: PostgresStreamStore,
+  streamStore: StreamStore<'postgres'>,
   id: string,
   accept: string[],
   signal: AbortSignal,
@@ -162,11 +163,11 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
     await using container = await testPostgres.database();
 
     const pool = container.pool();
-    await PostgresStreamStore.declaration().apply(
-      new NodePostgresQueryable(pool),
-      { rows: 'keep' },
+    const streamStore = new StreamStore(
+      new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'public',
+      }),
     );
-    const streamStore = await PostgresStreamStore.open({ pool });
 
     const boss = new PgBoss({
       connectionString: container.connectionString,

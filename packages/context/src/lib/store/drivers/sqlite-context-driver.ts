@@ -205,7 +205,7 @@ function isFts5QueryError(error: unknown): boolean {
  * The arguments of one tag-store call, for a write whose result nobody reads.
  * The tag store caches the statement and prepares it again when the host
  * reopens the database, which a StatementSync kept here would not survive.
- * The same function is in ../../stream/sqlite.stream-store.ts.
+ * The same function is in ../../stream/drivers/sqlite-stream-driver.ts.
  */
 function statement(
   strings: TemplateStringsArray,

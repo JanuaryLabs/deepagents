@@ -1,9 +1,12 @@
-import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
+import {
+  PostgresDatabase,
+  type PostgresDatabaseTransaction,
+} from '@zukhruf/database/postgres';
 import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import { quoteIdentifier } from '@zukhruf/sql/postgres';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-
-import { PostgresStoreDatabase } from '@deepagents/context';
 
 import { declaration } from './ddl.postgres.ts';
 import { type SandboxUse, SandboxUseStore } from './store.ts';
@@ -26,11 +29,13 @@ export interface PostgresSandboxUseStoreOptions {
 
 /** PostgreSQL last uses of sandboxes, which every worker on the database shares, by the clock of its server. */
 export class PostgresSandboxUseStore extends SandboxUseStore {
-  readonly #database: PostgresStoreDatabase;
+  readonly #at: PostgresDatabase | PostgresDatabaseTransaction;
+  readonly #table: string;
 
-  private constructor(database: PostgresStoreDatabase) {
+  private constructor(at: PostgresDatabase | PostgresDatabaseTransaction) {
     super();
-    this.#database = database;
+    this.#at = at;
+    this.#table = `${quoteIdentifier(at.schema)}."zukhruf_sandbox_uses"`;
   }
 
   /** The table of the store in `schema`; the host applies it with `rows: 'keep'` before the store opens. */
@@ -45,20 +50,23 @@ export class PostgresSandboxUseStore extends SandboxUseStore {
   static async open(
     options: PostgresSandboxUseStoreOptions,
   ): Promise<PostgresSandboxUseStore> {
-    const database = new PostgresStoreDatabase(options.pool, options.schema);
-    await database.check(declaration(database.schema));
+    const database = new PostgresDatabase(
+      new NodePostgresQueryable(options.pool),
+      { schema: options.schema ?? 'public' },
+    );
+    await declaration(database.schema).check(database.queryable);
     return new PostgresSandboxUseStore(database);
   }
 
   /** A view of this store whose reads and writes run inside `tx`. */
   bind(tx: PostgresDatabaseTransaction): SandboxUseStore {
-    return new PostgresSandboxUseStore(this.#database.bind(tx));
+    return new PostgresSandboxUseStore(tx);
   }
 
   override async lastUse(chatId: string): Promise<SandboxUse | undefined> {
-    const rows = await this.#database.query(
+    const rows = await this.#at.queryable.query(
       `SELECT turn_id AS "turnId", used_at AS "usedAt"
-         FROM ${this.#database.table('zukhruf_sandbox_uses')}
+         FROM ${this.#table}
         WHERE chat_id = $1`,
       [chatId],
     );
@@ -71,8 +79,8 @@ export class PostgresSandboxUseStore extends SandboxUseStore {
   ): Promise<number> {
     // clock_timestamp(), not now(): now() is when the transaction began,
     // before it waited for the tree's lock.
-    const rows = await this.#database.query(
-      `INSERT INTO ${this.#database.table('zukhruf_sandbox_uses')} AS last
+    const rows = await this.#at.queryable.query(
+      `INSERT INTO ${this.#table} AS last
          (chat_id, turn_id, used_at)
        VALUES ($1, $2, floor(extract(epoch FROM clock_timestamp()) * 1000))
        ON CONFLICT (chat_id) DO UPDATE SET
@@ -85,8 +93,8 @@ export class PostgresSandboxUseStore extends SandboxUseStore {
   }
 
   override async forget(chatId: string): Promise<void> {
-    await this.#database.query(
-      `DELETE FROM ${this.#database.table('zukhruf_sandbox_uses')}
+    await this.#at.queryable.query(
+      `DELETE FROM ${this.#table}
         WHERE chat_id = $1`,
       [chatId],
     );
