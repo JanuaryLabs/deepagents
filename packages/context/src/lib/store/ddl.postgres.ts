@@ -2,8 +2,10 @@ import { quoteIdentifier } from '@zukhruf/sql/postgres';
 
 /**
  * The schema, tables and indexes of the context store. The text is frozen: the
- * ledger of @zukhruf/schema-drift holds a checksum of each statement, so
- * another quote or space makes a live table stale, and its rows are copied.
+ * ledger of @zukhruf/schema-drift holds a checksum of the tokens of each
+ * statement, so another word, case of a word or quote makes a live table
+ * stale, and its rows are copied. The spaces, line breaks and comments between
+ * tokens are free.
  * `messages_fts.content_vector` is a generated column, so a write of `content`
  * keeps the search vector current.
  */

@@ -4,9 +4,10 @@ import { quoteIdentifier } from '@zukhruf/sql/sqlserver';
  * The schema, tables and indexes of the context store, with the full-text
  * catalog and index of `messages_fts`, which need Full-Text Search on the
  * server: without it the provision fails with SQL Server's error 7609. The
- * text is frozen: the ledger of @zukhruf/schema-drift holds a checksum of each
- * statement, so another quote or space makes a live table stale, and its rows
- * are copied.
+ * text is frozen: the ledger of @zukhruf/schema-drift holds a checksum of the
+ * tokens of each statement, so another word, case of a word, quote or bracket
+ * makes a live table stale, and its rows are copied. The spaces, line breaks
+ * and comments between tokens are free.
  */
 export function declaration(schema: string): {
   readonly name: string;

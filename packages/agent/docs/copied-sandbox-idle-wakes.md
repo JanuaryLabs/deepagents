@@ -8,7 +8,7 @@ fix in both copies and name their files in the commit.
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | The `${turnQueue}-sandbox-idle` wake scheduler | `src/storage/embedded-agent-storage.ts`, `src/storage/postgres-agent-storage.ts`                    |
 | A wake's id and its check on delivery          | `src/plugins/conversation-scheduling/conversation-scheduler.ts`, `src/runtime/sandbox-idle-stop.ts` |
-| An outboxed pg-boss job and its relay          | `src/storage/turn-outbox.ts` (settle intent rows, wake rows)                                        |
+| The outbox of a pg-boss job                    | `src/storage/outboxes.ts` (`SettleOutbox`, `WakeOutbox`)                                            |
 
 ## The `${turnQueue}-sandbox-idle` wake scheduler
 
@@ -56,13 +56,16 @@ fix in both copies and name their files in the commit.
   and generation (`ConversationScheduler.#wakeId`); an idle wake keys on the
   chat's `turnId` (`SandboxIdleStop.#wakeId`).
 
-## An outboxed pg-boss job and its relay
+## The outbox of a pg-boss job
 
 - Same: the embedded storage commits the job in SQLite inside the admission,
   in a table of its own (`zukhruf_settle_outbox`, `zukhruf_wake_outbox`) with
   the columns `job_id UNIQUE, queue, chat_id, user_id` and its payload as JSON;
-  `add…` inserts with `ON CONFLICT (job_id) DO NOTHING`, `oldest…` reads the
-  row of the lowest `sequence`, and `OutboxRelay.drain` sends each row as its
-  `job_id` and deletes it only after the send. `removeConversation` clears both.
-- Differs: a wake row also keeps `run_at`, which the relay passes to
+  `add` inserts with `ON CONFLICT (job_id) DO NOTHING`, and `oldest` reads the
+  row of the lowest `sequence`.
+- Differs: a wake row also keeps `run_at`, which its outbox passes to
   `sendAfter`; a settle intent is due at once and goes through `send`.
+- Not a copy: the one loop of `OutboxRelay.drain` sends the rows of every
+  outbox, the turns too, and the base class `Outbox` deletes them (#5687). A
+  turn row names no queue, and its `job_id` is made in `add`, so `TurnOutbox`
+  is not a third place of this shape.

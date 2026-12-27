@@ -38,8 +38,10 @@ import {
   AgentStorage,
   type AgentTree,
 } from './agent-storage.ts';
+import { OutboxRelay } from './outbox-relay.ts';
+import { OutboxTurnQueue } from './outbox-turn-queue.ts';
+import { Outbox, SettleOutbox, TurnOutbox, WakeOutbox } from './outboxes.ts';
 import { SqliteAdmissionGate } from './sqlite-admission-gate.ts';
-import { OutboxRelay, OutboxTurnQueue, TurnOutbox } from './turn-outbox.ts';
 
 export interface EmbeddedAgentStorageOptions {
   /**
@@ -191,7 +193,7 @@ export class EmbeddedAgentStorage
     await new DeletedConversationStore(stores).provision();
     await new AdmittedMessageStore(stores).provision();
     await new SandboxUseStore(stores).provision();
-    TurnOutbox.declaration.apply(database, { rows: 'keep' });
+    Outbox.declaration.apply(database, { rows: 'keep' });
   }
 
   /**
@@ -225,7 +227,7 @@ export class EmbeddedAgentStorage
     await admittedMessages.provision();
     const sandboxUses = new SandboxUseStore(stores);
     await sandboxUses.provision();
-    const outbox = new TurnOutbox(database);
+    Outbox.declaration.check(database);
     const queueDatabase = resources.adopt(
       new PGlite(join(options.directory, 'zukhruf.queue')),
       (queueDatabase) => queueDatabase.close(),
@@ -250,9 +252,19 @@ export class EmbeddedAgentStorage
     });
     await sandboxIdleWakes.initialize();
 
-    const relay = new OutboxRelay(gate, outbox, turns, boss);
+    const turnOutbox = new TurnOutbox(stores, turns);
+    const settleOutbox = new SettleOutbox(stores, boss);
+    const wakeOutbox = new WakeOutbox(stores, boss);
+    const outboxes = [turnOutbox, settleOutbox, wakeOutbox];
+    const relay = new OutboxRelay(gate, outboxes);
     resources.defer(() => relay.between(async () => undefined));
-    const queue = new OutboxTurnQueue({ gate, outbox, relay, queue: turns });
+    const queue = new OutboxTurnQueue({
+      gate,
+      turnOutbox,
+      outboxes,
+      relay,
+      queue: turns,
+    });
     const streams = gate.view(streamStore);
     await relay.drain();
 
@@ -276,14 +288,14 @@ export class EmbeddedAgentStorage
         queue: queue.scope(),
         settleIntents: {
           record: async (followUp, id, intent) =>
-            outbox.addSettleIntent(
+            settleOutbox.add(
               settleQueueName(turns.queue, followUp),
               id,
               intent,
             ),
         },
         sandboxIdleWakes: {
-          schedule: async (wake) => outbox.addWake(sandboxIdleQueue, wake),
+          schedule: async (wake) => wakeOutbox.add(sandboxIdleQueue, wake),
         },
         deletedConversations,
         admittedMessages,

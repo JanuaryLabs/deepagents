@@ -139,6 +139,30 @@ async function deliveries(
   };
 }
 
+/**
+ * The jobs that `queue` holds, and what `consumer` gets of them until it holds
+ * none: a second job of one row would be waiting, and delivered, too.
+ */
+async function jobDeliveries<T>(
+  storage: EmbeddedAgentStorage,
+  queue: string,
+  consumer: {
+    consume(handler: (payload: T) => Promise<void>): Promise<AsyncDisposable>;
+  },
+  signal: AbortSignal,
+) {
+  const waiting = (await storage.boss.findJobs(queue)).map(({ id }) => id);
+  const delivered: T[] = [];
+  await using _consumer = await consumer.consume(async (payload) => {
+    delivered.push(payload);
+  });
+  await waitFor(
+    async () => assert.deepStrictEqual(await storage.boss.findJobs(queue), []),
+    { interval: 20, signal },
+  );
+  return { waiting, delivered };
+}
+
 /** Runs the crash fixture on `directory` until it prints `stop`, then SIGKILLs it. */
 async function crashAt(directory: string, stop: string, signal: AbortSignal) {
   const subprocess = spawn(process.execPath, [fixture, directory, stop], {
@@ -152,6 +176,8 @@ async function crashAt(directory: string, stop: string, signal: AbortSignal) {
     for await (const line of lines) {
       if (line === stop) return;
     }
+    // The end of the test closes the lines too, and the fixture still runs then.
+    signal.throwIfAborted();
     const [result] = await completed;
     assert.fail(
       `fixture ended before "${stop}": ${String(result.status === 'rejected' ? result.reason : '')}`,
@@ -494,6 +520,86 @@ test('a process killed after the relay pushed a turn and before it deleted the o
     {
       delivered: [childTurn('child')],
       afterwards: 'idle',
+    },
+  );
+});
+
+test('a process killed after the relay sent a settle intent and before it deleted the outbox row: reopening sends the same job again, and the intent is delivered once', async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
+  await crashAt(directory.path, 'settle-sent', t.signal);
+
+  await using storage = await EmbeddedAgentStorage.open({
+    directory: directory.path,
+  });
+  const settleQueue = await storage.settleQueue('notify');
+  // `open` has drained the outbox: a row left here was not sent again.
+  using file = open(join(directory.path, 'zukhruf.sqlite'));
+
+  assert.deepStrictEqual(
+    {
+      outboxed: file.prepare('SELECT job_id FROM zukhruf_settle_outbox').all(),
+      ...(await jobDeliveries(
+        storage,
+        'zukhruf-turns-settle-notify',
+        settleQueue,
+        t.signal,
+      )),
+    },
+    {
+      outboxed: [],
+      waiting: ['0190a0a0-0000-7000-8000-000000000001'],
+      delivered: [
+        {
+          conversation: { chatId: 'child', userId: 'user-1' },
+          turnId: 'turn/child#1',
+        },
+      ],
+    },
+  );
+});
+
+test('a process killed after the relay sent a sandbox idle wake and before it deleted the outbox row: reopening sends the same job again, and the wake is delivered once at its due time', async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  await EmbeddedAgentStorage.install({ directory: directory.path });
+  await crashAt(directory.path, 'wake-sent', t.signal);
+
+  await using storage = await EmbeddedAgentStorage.open({
+    directory: directory.path,
+  });
+  // `open` has drained the outbox: a row left here was not sent again.
+  using file = open(join(directory.path, 'zukhruf.sqlite'));
+  const outboxed = file.prepare('SELECT job_id FROM zukhruf_wake_outbox').all();
+  const { waiting, delivered } = await jobDeliveries(
+    storage,
+    'zukhruf-turns-sandbox-idle',
+    storage.sandboxIdleWakes,
+    t.signal,
+  );
+
+  // The fixture takes the due time from its clock; the job's own is the same.
+  const scheduledFor = delivered.at(0)?.runAt.getTime();
+  const id = '0190a0a0-0000-7000-8000-000000000002';
+  assert.deepStrictEqual(
+    { outboxed, waiting, delivered },
+    {
+      outboxed: [],
+      waiting: [id],
+      delivered: [
+        {
+          id,
+          runAt: new Date(scheduledFor ?? Number.NaN),
+          data: {
+            conversation: { chatId: 'child', userId: 'user-1' },
+            turnId: 'turn/child#1',
+            scheduledFor,
+          },
+        },
+      ],
     },
   );
 });

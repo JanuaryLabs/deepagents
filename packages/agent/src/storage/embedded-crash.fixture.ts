@@ -9,7 +9,9 @@
  * - `opened`: the storage is open; nothing else happened.
  * - `committed`: it admitted one child turn; the admission committed and its turn waits in the outbox;
  *   pg-boss never received it.
- * - `pushed`: pg-boss holds the turn's job and its outbox row is still there.
+ * - `pushed`, `settle-sent`, `wake-sent`: it admitted a child turn, a settle
+ *   intent or a sandbox idle wake; pg-boss holds its job and its outbox row is
+ *   still there. The process fails when the relay fails before pg-boss has the job.
  *
  * The test installs the storage in the directory before it starts this
  * process, as a host does before the first open.
@@ -20,14 +22,81 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 
 import {
+  type AdmissionScope,
   EmbeddedAgentStorage,
   EmbeddedAgentStorageInUseError,
 } from '@deepagents/agent';
 
+// The process that started this one can die at each point below, also by a
+// SIGKILL that runs no `finally`: this process then ends itself.
+const ownerPid = process.ppid;
+setInterval(() => {
+  if (process.ppid !== ownerPid) process.exit(0);
+}, 100);
+
 const {
   positionals: [directory, stop],
 } = parseArgs({ allowPositionals: true });
-const stops = ['open', 'opened', 'committed', 'pushed'];
+const child = { chatId: 'child', userId: 'user-1' };
+
+/** What a stop admits: the outbox table of its row, and the queue its job goes to. */
+interface OutboxedWork {
+  readonly table: string;
+  readonly queue: string;
+  readonly admit: (scope: AdmissionScope) => Promise<void>;
+}
+
+// The tests expect the exact turn, intent and wake of these back from the reopened storage.
+const childTurn: OutboxedWork = {
+  table: 'zukhruf_turn_outbox',
+  queue: 'zukhruf-turns',
+  admit: (scope) =>
+    scope.queue.push({
+      kind: 'message',
+      streamId: 'turn/child#1',
+      ...child,
+      message: {
+        id: 'child-task',
+        role: 'user',
+        parts: [{ type: 'text', text: 'new task' }],
+      },
+      trigger: 'submit-message',
+      elements: [],
+    }),
+};
+const settleIntent: OutboxedWork = {
+  table: 'zukhruf_settle_outbox',
+  queue: 'zukhruf-turns-settle-notify',
+  admit: (scope) =>
+    scope.settleIntents.record(
+      'notify',
+      '0190a0a0-0000-7000-8000-000000000001',
+      { conversation: child, turnId: 'turn/child#1' },
+    ),
+};
+const idleWake: OutboxedWork = {
+  table: 'zukhruf_wake_outbox',
+  queue: 'zukhruf-turns-sandbox-idle',
+  admit: (scope) => {
+    const runAt = new Date(Date.now() - 1_000);
+    return scope.sandboxIdleWakes.schedule({
+      id: '0190a0a0-0000-7000-8000-000000000002',
+      runAt,
+      data: {
+        conversation: child,
+        turnId: 'turn/child#1',
+        scheduledFor: runAt.getTime(),
+      },
+    });
+  },
+};
+const admissions = new Map([
+  ['committed', childTurn],
+  ['pushed', childTurn],
+  ['settle-sent', settleIntent],
+  ['wake-sent', idleWake],
+]);
+const stops = ['open', 'opened', ...admissions.keys()];
 if (!directory || !stop || !stops.includes(stop)) {
   throw new Error(
     `usage: embedded-crash.fixture.ts <directory> ${stops.join('|')}`,
@@ -46,67 +115,62 @@ if (stop === 'open') {
 }
 
 const storage = await EmbeddedAgentStorage.open({ directory });
-if (stop === 'opened') await waitToBeKilled(stop);
-const child = { chatId: 'child', userId: 'user-1' };
+const work = admissions.get(stop);
+if (!work) await waitToBeKilled(stop);
+else await crashAfter(work, storage, directory, stop);
 
-// Platform setup no storage operation exposes: an open PGlite transaction
-// holds pg-boss's database, so the relay's push waits behind it.
-const queueHeld: PromiseWithResolvers<void> = Promise.withResolvers();
-const queueReleased: PromiseWithResolvers<void> = Promise.withResolvers();
-void storage.queueDatabase.transaction(async () => {
-  queueHeld.resolve();
-  await queueReleased.promise;
-});
-await queueHeld.promise;
+async function crashAfter(
+  { table, queue, admit }: OutboxedWork,
+  storage: EmbeddedAgentStorage,
+  directory: string,
+  stop: string,
+): Promise<never> {
+  // The host that runs the follow-up opens its queue before a turn settles.
+  await storage.settleQueue('notify');
 
-await storage.admit({ userId: 'user-1', treeId: 'root' }, async (scope) => {
-  // The test expects this exact turn back from the reopened storage.
-  await scope.queue.push({
-    kind: 'message',
-    streamId: 'turn/child#1',
-    ...child,
-    message: {
-      id: 'child-task',
-      role: 'user',
-      parts: [{ type: 'text', text: 'new task' }],
-    },
-    trigger: 'submit-message',
-    elements: [],
+  // Platform setup no storage operation exposes: an open PGlite transaction
+  // holds pg-boss's database, so the relay's send waits behind it.
+  const queueHeld: PromiseWithResolvers<void> = Promise.withResolvers();
+  const queueReleased: PromiseWithResolvers<void> = Promise.withResolvers();
+  void storage.queueDatabase.transaction(async () => {
+    queueHeld.resolve();
+    await queueReleased.promise;
   });
-});
+  await queueHeld.promise;
 
-if (stop === 'pushed') {
+  await storage.admit({ userId: 'user-1', treeId: 'root' }, admit);
+  if (stop === 'committed') return waitToBeKilled(stop);
+
   // Platform setup no storage operation exposes: a second connection holds
-  // SQLite's write lock, so the relay's delete after the push fails.
+  // SQLite's write lock, so the relay's delete after the send fails.
   const writer = open(join(directory, 'zukhruf.sqlite'), { timeout: 0 });
   writer.exec('BEGIN IMMEDIATE');
+  const relayFailures: Error[] = [];
+  process.on('warning', (warning) => {
+    if (warning.name === 'EmbeddedStorageWarning') relayFailures.push(warning);
+  });
   queueReleased.resolve();
-  const queue = 'zukhruf-turns';
   for (;;) {
-    const jobs = await storage.boss.findJobs(queue, { key: child.chatId });
+    // Read before the jobs: the delete that the lock refuses fails too, after the send.
+    const failure = relayFailures.at(0);
+    const jobs = await storage.boss.findJobs(queue);
     if (jobs.length > 0) break;
+    if (failure) throw failure;
     await new Promise((resolve) => void setTimeout(resolve, 50));
   }
   // The held write lock refuses the relay's delete, so the row must still be there.
   const { rows } = z
     .object({ rows: z.number() })
-    .parse(
-      writer.prepare('SELECT count(*) AS rows FROM zukhruf_turn_outbox').get(),
-    );
+    .parse(writer.prepare(`SELECT count(*) AS rows FROM ${table}`).get());
   if (rows !== 1)
     throw new Error(
-      `expected the outbox row to survive the push, found ${rows}`,
+      `expected the outbox row to survive the send, found ${rows}`,
     );
+  return waitToBeKilled(stop);
 }
 
-await waitToBeKilled(stop);
-
-/** Prints `point`, then never resolves: the test SIGKILLs this process, and it exits if the test died first. */
+/** Prints `point`, then never resolves: the test SIGKILLs this process. */
 async function waitToBeKilled(point: string): Promise<never> {
   console.log(point);
-  const ownerPid = process.ppid;
-  setInterval(() => {
-    if (process.ppid !== ownerPid) process.exit(0);
-  }, 100);
   return new Promise<never>(() => undefined);
 }

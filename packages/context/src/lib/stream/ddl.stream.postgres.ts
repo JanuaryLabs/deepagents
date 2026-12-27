@@ -7,8 +7,10 @@ export const STREAM_CHANGES_CHANNEL = 'deepagents_stream_changes';
  * The schema, tables and indexes of the stream store, with the functions and
  * triggers that notify `STREAM_CHANGES_CHANNEL` of new chunks and status
  * changes. The text is frozen: the ledger of @zukhruf/schema-drift holds a
- * checksum of each statement, so another quote or space makes a live table
- * stale, and its rows are copied.
+ * checksum of the tokens of each statement, so another word, case of a word or
+ * quote makes a live table stale, and its rows are copied. The spaces, line
+ * breaks and comments between tokens are free, but not those in the body of a
+ * function, which is one token.
  */
 export function declaration(schema: string): {
   readonly name: string;
