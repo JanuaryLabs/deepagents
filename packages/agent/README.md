@@ -206,7 +206,7 @@ WHERE owner = '@deepagents/agent/embedded-agent-storage';
 
 `multiAgent` takes a `Team` from [`@deepagents/team`](../team/README.md), the
 collaboration tools and guidance every agent of the tree gets; omitted, it is
-`Team.codex()`, all six tools. The mailbox stores, the communication types and
+`Team.codex()`, all six tools. The mailbox store, the communication types and
 `AgentThreadLimitError` come from `@deepagents/team` too.
 
 Multi-agent mode: every turn of the root and of each subagent ends its system
