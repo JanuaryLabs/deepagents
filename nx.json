@@ -14,6 +14,8 @@
       "!{projectRoot}/tests/**",
       "!{projectRoot}/**/*.eval.[jt]s?(x)",
       "!{projectRoot}/src/evals/**",
+      "!{projectRoot}/**/*.fixture.[jt]s?(x)",
+      "!{projectRoot}/**/*.contract.[jt]s?(x)",
       "!{projectRoot}/docs/**",
       "!{projectRoot}/CONTEXT.md"
     ],
