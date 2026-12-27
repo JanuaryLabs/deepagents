@@ -92,7 +92,6 @@
     "@zukhruf/database": "^0.8.841",
     "@zukhruf/fs": "^0.8.841",
     "@zukhruf/mutex": "^0.8.841",
-    "@zukhruf/schema-drift": "^0.8.841",
     "@zukhruf/sql": "^0.8.841",
     "@zukhruf/sqlite-open": "^0.8.841",
     "ai": "^7.1.8",
@@ -116,6 +115,7 @@
     "@sinonjs/fake-timers": "^15.4.0",
     "@types/pg": "^8.23.1",
     "@zukhruf/parameterized-test": "^0.8.841",
+    "@zukhruf/schema-drift": "^0.8.841",
     "atomically": "^2.1.1",
     "just-bash": "^3.6.4"
   },

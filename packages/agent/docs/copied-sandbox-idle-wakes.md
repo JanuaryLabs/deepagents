@@ -12,15 +12,20 @@ fix in both copies and name their files in the commit.
 
 ## The `${turnQueue}-sandbox-idle` wake scheduler
 
-- Same: right after the turn queue, both run
+- Same: right after the turn queue, the constructor of both builds
 
   ```ts
-  const sandboxIdleWakes = new PgBossWakeScheduler<SandboxIdleWake>(boss, {
-    queue: `${turnQueue.queue}-sandbox-idle`,
-    pollingIntervalSeconds: 0.5,
-  });
-  await sandboxIdleWakes.initialize();
+  new StorageIdleWakes(
+    boss,
+    { queue: `${turnQueue.queue}-sandbox-idle`, pollingIntervalSeconds: 0.5 },
+    start,
+  );
   ```
+
+  `StorageIdleWakes` (`src/storage/storage-queues.ts`) is the
+  `PgBossWakeScheduler<SandboxIdleWake>` whose verbs wait for `start`, the
+  storage's `initialize`. That start (`#start` in both classes) runs
+  `initialize()` of the wakes after that of the turn queue.
 
   The queue is named from the turn queue so that each distinct runtime gets its
   own idle wakes, and 0.5 s is pg-boss's minimum poll (the #5132 S3 step 0
@@ -28,11 +33,12 @@ fix in both copies and name their files in the commit.
 
 - Differs: the embedded storage owns its pg-boss; the Postgres storage borrows
   the host's. Neither disposes the scheduler, which holds nothing of its own.
-  The embedded storage keeps the queue's name in `sandboxIdleQueue`, since its
-  outbox sends to it too: the stops scheduled in an admission through
-  `AdmissionScope.sandboxIdleWakes`, which are an archive's stop, the stop that
-  covers a plugin's borrow while the sandbox opens, and the stop that a wake
-  delivered too early arms again.
+  The embedded storage keeps the scheduler in `#idleWakes` too, whose
+  `initialize` its start calls, and the queue's name in the constructor's
+  `sandboxIdleQueue`, since its outbox sends to it too: the stops scheduled in
+  an admission through `AdmissionScope.sandboxIdleWakes`, which are an archive's
+  stop, the stop that covers a plugin's borrow while the sandbox opens, and the
+  stop that a wake delivered too early arms again.
 
 ## A wake's id and its check on delivery
 

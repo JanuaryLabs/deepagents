@@ -1,6 +1,6 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
-import { PGlite } from '@electric-sql/pglite';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
+import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -11,20 +11,18 @@ import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
-import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
 
 import {
   type AgentHost,
   AgentRuntime,
+  EmbeddedAgentStorage,
   defineAgent,
   defineStack,
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
 import {
   type ScheduleTarget,
-  type ScheduledTaskTransaction,
-  ScheduledTasks,
   schedules,
   schedulesCapabilities,
 } from '@deepagents/agent/schedules';
@@ -81,20 +79,15 @@ interface Harness extends AsyncDisposable {
 /** One real runtime, one real scheduler, one real HTTP projection. */
 async function harness(options: { withSchedules?: boolean } = {}) {
   const resources = new AsyncDisposableStack();
-  const database = resources.adopt(new PGlite(), (value) => value.close());
-  const boss = resources.adopt(
-    new PgBoss({
-      db: fromPglite(database),
-      backend: 'pglite',
-      schedule: false,
-    }),
-    (value) => value.stop({ graceful: false }),
+  const directory = resources.use(
+    await new TemporaryFiles().directory('schedules-http-'),
   );
-  boss.on('error', () => {});
-  await boss.start();
-  const transaction: ScheduledTaskTransaction = (operation) =>
-    database.transaction((tx) => operation(fromPglite(tx)));
-  await ScheduledTasks.install({ boss, transaction });
+  // Only its pg-boss is used: the runtime's own storage is a controlled one.
+  const scheduling = resources.use(
+    new EmbeddedAgentStorage({ directory: directory.path }),
+  );
+  await scheduling.initialize();
+  const { boss, queueDatabase } = scheduling;
   const streamStore = new StreamStore(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
@@ -127,7 +120,7 @@ async function harness(options: { withSchedules?: boolean } = {}) {
     clock: globalThis,
     bindings: [
       schedulesCapabilities.boss.bind(boss),
-      schedulesCapabilities.transaction.bind(transaction),
+      schedulesCapabilities.database.bind(queueDatabase),
     ],
   }));
   const runtime = await runtimeSetup.initialize(stack);

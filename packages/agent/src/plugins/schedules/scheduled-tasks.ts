@@ -1,12 +1,8 @@
-import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
-import {
-  type PostgresQueryable,
-  type PostgresRow,
-  mapDriverError,
-} from '@zukhruf/sql/postgres';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
 import { CronExpressionParser } from 'cron-parser';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import pMemoize from 'p-memoize';
 import type {
   Db,
   JobPollingOptions,
@@ -18,6 +14,8 @@ import rrulePackage from 'rrule';
 import { z } from 'zod';
 
 import { pgBossNotifications } from '../../queue/pg-boss-notifications.ts';
+import { ensureQueue } from '../../queue/pg-boss.ensure-queue.ts';
+import { QueryableDb } from '../../queue/queryable-db.ts';
 
 const { rrulestr } = rrulePackage;
 
@@ -27,10 +25,13 @@ export const SCHEDULE_CHANGES_CHANNEL = 'zukhruf_schedule_changes';
  * The tables of Scheduled Tasks, with the function and triggers that publish
  * their changes on SCHEDULE_CHANGES_CHANNEL. Its queries name the tables
  * unqualified, so they live where an unqualified name resolves on the default
- * search path: `public`, with the ledger of schema-drift beside them.
+ * search path: `public`, with the ledger of schema-drift beside them. That
+ * ledger holds a checksum of the tokens of each statement, so a changed token,
+ * even quotes around a name, rebuilds the object on every live database.
  */
-const declaration = new PostgresDeclaration(
-  [
+const TABLES = {
+  name: '@deepagents/agent/scheduled-tasks',
+  statements: [
     `CREATE TABLE public.zukhruf_scheduled_tasks (
   id uuid PRIMARY KEY,
   owner_id text NOT NULL,
@@ -120,36 +121,7 @@ const declaration = new PostgresDeclaration(
   AFTER INSERT OR UPDATE OR DELETE ON public.zukhruf_scheduled_runs
   FOR EACH ROW EXECUTE FUNCTION public.zukhruf_publish_schedule_change()`,
   ],
-  { name: '@deepagents/agent/scheduled-tasks', ledgerSchema: 'public' },
-);
-
-/**
- * The @zukhruf/sql port over pg-boss's `Db`, whose transaction is the host's.
- * NodePostgresQueryable takes a pg Pool only, and a `Db` is not one, so the
- * host writes this adapter (checkpoint ADR 0011). A driver error becomes its
- * class, which schema-drift's check reads.
- */
-function queryable(
-  database: Db,
-  transaction: ScheduledTaskTransaction,
-): PostgresQueryable {
-  return {
-    async query(sql, parameters, options) {
-      options?.signal?.throwIfAborted();
-      try {
-        const { rows }: { rows: PostgresRow[] } = await database.executeSql(
-          sql,
-          [...parameters],
-        );
-        return rows;
-      } catch (error) {
-        throw mapDriverError(error);
-      }
-    },
-    transaction: (work) =>
-      transaction((tx) => work(queryable(tx, (nested) => nested(tx)))),
-  };
-}
+} as const;
 
 export type ScheduledTaskStatus =
   'active' | 'paused' | 'completed' | 'archived';
@@ -288,18 +260,23 @@ export type ScheduledChange =
       taskId: string;
     };
 
-export interface ScheduledTaskTransaction {
-  <T>(operation: (database: Db) => Promise<T>): Promise<T>;
-}
-
 export interface ScheduledTasksOptions<ExecutionConfig extends object> {
+  /**
+   * A PgBoss on the database of `database`; nothing checks it yet, and with two
+   * databases a schedule is refused, or stored and never run (deepagents #11664).
+   */
   boss: PgBoss;
+  /**
+   * The database of `boss`, with the schema `public`, where the tables of
+   * Scheduled Tasks are. With `migrate: false` the start only checks them.
+   * Nothing checks yet that `boss` is on this database (deepagents #11664).
+   */
+  database: PostgresDatabase;
   /** Reads each persisted execution config back from its stored JSON. */
   executionConfigSchema: z.ZodType<ExecutionConfig>;
   queue: string;
   queueOptions?: Omit<Queue, 'name'>;
   reconciliationIntervalMs: number;
-  transaction: ScheduledTaskTransaction;
   executor: ScheduledExecutionAdapter<ExecutionConfig>;
 }
 
@@ -424,18 +401,20 @@ const scheduledJobSchema = z.discriminatedUnion('kind', [
 
 /** Durable Scheduled Tasks implementation backed by PostgreSQL and pg-boss. */
 export class ScheduledTasks<ExecutionConfig extends object> {
-  /** The tables of Scheduled Tasks in `public`; `install` applies them with `rows: 'keep'`. */
-  static readonly declaration = declaration;
-
   readonly #boss: PgBoss;
-  readonly #database: Db;
+  readonly #database: PostgresDatabase;
   readonly #executionConfigSchema: z.ZodType<ExecutionConfig>;
   readonly #executor: ScheduledExecutionAdapter<ExecutionConfig>;
   readonly #queue: string;
   readonly #queueOptions: Omit<Queue, 'name'> | undefined;
   readonly #reconciliationIntervalMs: number;
-  readonly #transaction: ScheduledTaskTransaction;
+  /** Concurrent callers share one start; a failed one runs again at the next call. */
+  readonly #start = pMemoize(async () => {
+    await this.#database.provision(TABLES, { rows: 'keep' });
+    await ensureQueue(this.#boss, this.#queue, this.#queueOptions);
+  });
 
+  /** Checks the options; reaches no database. */
   constructor(options: ScheduledTasksOptions<ExecutionConfig>) {
     this.#queue = required(options.queue, 'Scheduled Tasks queue');
     if (
@@ -446,45 +425,28 @@ export class ScheduledTasks<ExecutionConfig extends object> {
         'Scheduled Tasks reconciliation interval must be a positive integer',
       );
     }
+    if (options.database.schema !== 'public') {
+      throw new RangeError(
+        `Scheduled Tasks database must have the schema "public", not "${options.database.schema}"`,
+      );
+    }
     this.#boss = options.boss;
-    this.#database = options.boss.getDb();
+    this.#database = options.database;
     this.#executionConfigSchema = options.executionConfigSchema;
     this.#executor = options.executor;
     this.#queueOptions = options.queueOptions;
     this.#reconciliationIntervalMs = options.reconciliationIntervalMs;
-    this.#transaction = options.transaction;
   }
 
   /**
-   * Makes the database of `boss` store the tables of Scheduled Tasks and the
-   * triggers that publish their changes, keeping their rows, in one
-   * transaction of `transaction`. The host runs it before
-   * `initialize`, at deploy or at start.
-   */
-  static async install(
-    options: Pick<ScheduledTasksOptions<object>, 'boss' | 'transaction'>,
-  ): Promise<void> {
-    await declaration.apply(
-      queryable(options.boss.getDb(), options.transaction),
-      { rows: 'keep' },
-    );
-  }
-
-  /**
-   * Checks the tables and the triggers that publish schedule changes
-   * (`SchemaDriftError` when `install` has not made them), and creates the
-   * queue.
+   * Makes the tables fit and keeps their rows, with the triggers that publish
+   * schedule changes, or only checks them (`SchemaDriftError`) when the database
+   * was built with `migrate: false`, then creates the queue when it is missing.
+   * The caller has already started `boss`. Every other method waits for this
+   * start too.
    */
   async initialize(): Promise<void> {
-    await declaration.check(queryable(this.#database, this.#transaction));
-    if (this.#queueOptions) {
-      await this.#boss.createQueue(this.#queue, this.#queueOptions);
-    } else {
-      await this.#boss.createQueue(this.#queue);
-    }
-    // pg-boss resolves queue metadata before honoring a transaction-bound `db`.
-    // Prime that public lookup before entering PGlite's single-connection transaction.
-    await this.#boss.findJobs(this.#queue, { id: randomUUID() });
+    await this.#start();
   }
 
   async subscribeChanges(
@@ -492,6 +454,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     signal: AbortSignal,
   ): Promise<AsyncIterable<ScheduledChange>> {
     const owner = required(ownerId, 'Scheduled Task owner');
+    await this.#start();
     const notifications = await pgBossNotifications(
       this.#boss,
       SCHEDULE_CHANGES_CHANNEL,
@@ -600,11 +563,12 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     ownerId: string,
     taskId: string,
   ): Promise<ScheduledTask<ExecutionConfig>> {
-    return this.#requiredTask(this.#database, ownerId, taskId, false);
+    return this.#requiredTask(await this.#startedDb(), ownerId, taskId, false);
   }
 
   async list(ownerId: string): Promise<ScheduledTask<ExecutionConfig>[]> {
-    const { rows } = await this.#database.executeSql(
+    const database = await this.#startedDb();
+    const { rows } = await database.executeSql(
       `SELECT * FROM zukhruf_scheduled_tasks
         WHERE owner_id = $1
         ORDER BY created_at, id`,
@@ -617,7 +581,8 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     ownerId: string,
     taskId: string,
   ): Promise<ScheduledRun<ExecutionConfig>[]> {
-    const { rows } = await this.#database.executeSql(
+    const database = await this.#startedDb();
+    const { rows } = await database.executeSql(
       `SELECT * FROM zukhruf_scheduled_runs
         WHERE owner_id = $1 AND task_id = $2
         ORDER BY occurrence_at DESC, id`,
@@ -633,7 +598,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     ownerId: string,
     runId: string,
   ): Promise<ScheduledRun<ExecutionConfig>> {
-    return this.#requiredRun(this.#database, ownerId, runId, false);
+    return this.#requiredRun(await this.#startedDb(), ownerId, runId, false);
   }
 
   /**
@@ -644,7 +609,8 @@ export class ScheduledTasks<ExecutionConfig extends object> {
   async listPendingReview(
     ownerId: string,
   ): Promise<ScheduledRun<ExecutionConfig>[]> {
-    const { rows } = await this.#database.executeSql(
+    const database = await this.#startedDb();
+    const { rows } = await database.executeSql(
       `SELECT * FROM zukhruf_scheduled_runs
         WHERE owner_id = $1 AND review_status = 'pending_review'
         ORDER BY finished_at DESC, id`,
@@ -954,7 +920,12 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     ownerId: string,
     runId: string,
   ): Promise<ScheduledRun<ExecutionConfig>> {
-    const run = await this.#requiredRun(this.#database, ownerId, runId, false);
+    const run = await this.#requiredRun(
+      await this.#startedDb(),
+      ownerId,
+      runId,
+      false,
+    );
     if (isTerminal(run.status)) return run;
     if (run.status === 'dispatching') {
       return this.#transaction(async (database) => {
@@ -1020,6 +991,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
   }
 
   async work(options?: JobPollingOptions): Promise<AsyncDisposable> {
+    await this.#start();
     const workOptions = { ...options, includeMetadata: true as const };
     const workerId = await this.#boss.work<
       ScheduledJob,
@@ -1036,6 +1008,21 @@ export class ScheduledTasks<ExecutionConfig extends object> {
       [Symbol.asyncDispose]: () =>
         this.#boss.offWork(this.#queue, { id: workerId, wait: true }),
     };
+  }
+
+  /** The database outside a transaction, once the start made the tables. */
+  async #startedDb(): Promise<Db> {
+    await this.#start();
+    return new QueryableDb(this.#database.queryable);
+  }
+
+  /** Runs `work` in one transaction of the database, which a job of pg-boss joins through its `db`. */
+  async #transaction<T>(work: (database: Db) => Promise<T>): Promise<T> {
+    // Before the transaction: the start needs a connection of its own.
+    await this.#start();
+    return this.#database.transaction((transaction) =>
+      work(new QueryableDb(transaction.queryable)),
+    );
   }
 
   async #handle(job: JobWithMetadata<ScheduledJob>): Promise<void> {
@@ -1129,7 +1116,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
 
   async #dispatch(jobId: string, job: DispatchJob): Promise<void> {
     const row = await this.#runRow(
-      this.#database,
+      await this.#startedDb(),
       job.runId,
       job.ownerId,
       false,
@@ -1220,7 +1207,7 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     data: ReconcileJob,
   ): Promise<void> {
     const row = await this.#runRow(
-      this.#database,
+      await this.#startedDb(),
       data.runId,
       data.ownerId,
       false,

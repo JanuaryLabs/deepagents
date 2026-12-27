@@ -494,7 +494,7 @@ const stack = defineStack(async () => ({
   clock: globalThis,
   bindings: [
     schedulesCapabilities.boss.bind(boss),
-    schedulesCapabilities.transaction.bind(transaction),
+    schedulesCapabilities.database.bind(database),
   ],
 }));
 const runtime = new AgentRuntime(root);
@@ -503,6 +503,18 @@ await using host = await runtime.initialize(stack);
 const scheduleControl = host.plugin(scheduled);
 await using worker = await host.work();
 ```
+
+`database` is the `PostgresDatabase` that `boss` runs on, with the schema
+`public`; another schema is a `RangeError`. For an `EmbeddedAgentStorage`, bind
+its `boss` and its `queueDatabase`. The plugin makes its tables when the runtime
+starts and keeps their rows. With `migrate: false` it only checks them, and
+rejects with `SchemaDriftError` when one is missing or stale. For such a host, a
+deploy step makes the tables and the queue: it builds
+`new ScheduledTasks({ ..., queue, boss, database })` with the host's `queue`, a
+started `boss` and a `database` without `migrate: false`, and awaits
+`initialize()`. `boss` must be a `PgBoss` on the database of `database`: nothing
+checks it yet, and with two databases a schedule is refused, or stored and never
+run.
 
 Synchronization creates or updates present declarations, resumes present tasks
 that were paused by an earlier synchronization, and pauses removed files while

@@ -110,7 +110,7 @@ const stack = defineStack(async () => ({
   ...runtimeOptions,
   bindings: [
     schedulesCapabilities.boss.bind(boss),
-    schedulesCapabilities.transaction.bind(transaction),
+    schedulesCapabilities.database.bind(database),
   ],
 }));
 const runtime = new AgentRuntime(root);

@@ -1,3 +1,4 @@
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
 import { isToolUIPart } from 'ai';
 import type { JobPollingOptions, PgBoss } from 'pg-boss';
 import { z } from 'zod';
@@ -16,7 +17,6 @@ import {
   type ScheduledExecutionObservation,
   type ScheduledRun,
   type ScheduledTask,
-  type ScheduledTaskTransaction,
   ScheduledTasks,
   ScheduledTasksError,
   type ScheduledTasksOptions,
@@ -88,9 +88,8 @@ export interface SchedulesOptions extends Pick<
 
 export const schedulesCapabilities = {
   boss: new AgentPluginCapability<PgBoss>('schedules.boss'),
-  transaction: new AgentPluginCapability<ScheduledTaskTransaction>(
-    'schedules.transaction',
-  ),
+  /** The database of `boss`, with the schema `public`; `EmbeddedAgentStorage.queueDatabase` is one. */
+  database: new AgentPluginCapability<PostgresDatabase>('schedules.database'),
 } as const;
 
 export type Schedules = AgentPluginInitialization & ScheduleControl;
@@ -101,20 +100,17 @@ export function schedules(
 ): AgentPluginDefinition<Schedules> {
   return {
     name: 'schedules',
-    capabilities: [
-      schedulesCapabilities.boss,
-      schedulesCapabilities.transaction,
-    ],
+    capabilities: [schedulesCapabilities.boss, schedulesCapabilities.database],
     create: (bindings) => {
       const boss = bindings.get(schedulesCapabilities.boss);
-      const transaction = bindings.get(schedulesCapabilities.transaction);
+      const database = bindings.get(schedulesCapabilities.database);
       return {
         initialize: async (host) => {
           const { sources, ...rest } = options;
           const running = new RunningSchedules(host, {
             ...rest,
             boss,
-            transaction,
+            database,
           });
           await running.initialize(sources ?? []);
           return running;
@@ -135,7 +131,7 @@ class RunningSchedules implements Schedules {
       workerOptions,
       ...options
     }: Omit<SchedulesOptions, 'sources'> &
-      Pick<ScheduledTasksOptions<ExecutionConfig>, 'boss' | 'transaction'>,
+      Pick<ScheduledTasksOptions<ExecutionConfig>, 'boss' | 'database'>,
   ) {
     this.#host = host;
     this.#workerOptions = workerOptions;

@@ -1,16 +1,19 @@
 import { untilAborted } from '@zukhruf/async';
-import { PostgresDatabase as ZukhrufPostgresDatabase } from '@zukhruf/database/postgres';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
-import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
+import {
+  Postgres,
+  type PostgresDatabase as TestDatabase,
+} from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { type Db, PgBoss } from 'pg-boss';
+import { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 
 import {
@@ -39,8 +42,6 @@ import {
 } from '@deepagents/agent/http';
 import {
   type ScheduleTarget,
-  type ScheduledTaskTransaction,
-  ScheduledTasks,
   schedules,
   schedulesCapabilities,
 } from '@deepagents/agent/schedules';
@@ -57,31 +58,11 @@ import {
   createInterAgentCommunication,
 } from '@deepagents/team';
 
-import { bossDatabase } from '../../testing/boss-database.fixture.ts';
 import { ownerEvents } from '../../testing/owner-events.fixture.ts';
 import {
   textResult,
   toolCallResult,
 } from '../../testing/stream-results.fixture.ts';
-
-/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
-function openPostgresStorage(
-  options: Omit<
-    Extract<
-      ConstructorParameters<typeof PostgresAgentStorage>[0],
-      { pool: unknown }
-    >,
-    'database'
-  >,
-) {
-  return new PostgresAgentStorage({
-    ...options,
-    database: new ZukhrufPostgresDatabase(
-      new NodePostgresQueryable(options.pool),
-      { schema: 'public' },
-    ),
-  });
-}
 
 const MOUNT = '/zukhruf/v1';
 
@@ -107,44 +88,31 @@ const historySchema = z.array(
 /** One host process's storage on the database, with its own pool and pg-boss. */
 async function postgresStorage(
   resources: AsyncDisposableStack,
-  database: PostgresDatabase,
+  server: TestDatabase,
 ) {
   // pg-boss gives up a connect after 10 s of its own, and a loaded shared
   // server can take longer to accept one: like the pool's, its connects
   // wait until the test's limit.
   const boss = new PgBoss({
-    connectionString: database.connectionString,
+    connectionString: server.connectionString,
     connectionTimeoutMillis: 0,
   });
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
-  const pool = database.pool();
+  const pool = server.pool();
+  const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
   const storage = resources.use(
-    openPostgresStorage({
+    new PostgresAgentStorage({
+      database,
       pool,
       boss,
       queue: { pollingIntervalSeconds: 0.5 },
     }),
   );
-  const transaction: ScheduledTaskTransaction = async (operation) => {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const db: Db = {
-        executeSql: (text, values) => client.query(text, values),
-      };
-      const result = await operation(db);
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  };
-  return { storage, boss, transaction };
+  return { storage, boss, queueDatabase: database };
 }
 
 const storages = [
@@ -159,9 +127,11 @@ const storages = [
       );
       // A test uses the storage's pg-boss before a runtime starts the storage.
       await storage.initialize();
-      const transaction: ScheduledTaskTransaction = (operation) =>
-        storage.queueDatabase.transaction((tx) => operation(bossDatabase(tx)));
-      return { storage, boss: storage.boss, transaction };
+      return {
+        storage,
+        boss: storage.boss,
+        queueDatabase: storage.queueDatabase,
+      };
     },
   },
   {
@@ -174,7 +144,8 @@ const storages = [
   open(resources: AsyncDisposableStack): Promise<{
     storage: AgentStorage;
     boss: PgBoss;
-    transaction: ScheduledTaskTransaction;
+    /** The database of `boss`, for Scheduled Tasks. */
+    queueDatabase: PostgresDatabase;
   }>;
 }[];
 
@@ -912,8 +883,7 @@ void describe.each(storages, ({ name, open }) =>
 
     test(`${name}: DELETE /session/:sessionId archives the schedules task that targets the session and keeps the one that does not, cancels the cron and dynamic wakes the agent armed through conversation-scheduling, and a wake of the session left armed comes due after the delete and finishes without a retry`, async (t) => {
       await using resources = new AsyncDisposableStack();
-      const { storage, boss, transaction } = await open(resources);
-      await ScheduledTasks.install({ boss, transaction });
+      const { storage, boss, queueDatabase } = await open(resources);
       const scheduled = schedules({
         queue: `scheduled-${randomUUID()}`,
         reconciliationIntervalMs: 50,
@@ -960,7 +930,7 @@ void describe.each(storages, ({ name, open }) =>
             clock: globalThis,
             bindings: [
               schedulesCapabilities.boss.bind(boss),
-              schedulesCapabilities.transaction.bind(transaction),
+              schedulesCapabilities.database.bind(queueDatabase),
               conversationSchedulingCapabilities.scheduler.bind(wakes),
               conversationSchedulingCapabilities.timezone.bind('UTC'),
               conversationSchedulingCapabilities.clock.bind(globalThis),
@@ -1434,7 +1404,7 @@ const receiptSchema = z.looseObject({ url: z.string() });
 /** One host process on the database, with its own pool, pg-boss and held sandboxes, serving the root agent and its uploads over HTTP. */
 async function uploadsHost(
   resources: AsyncDisposableStack,
-  database: PostgresDatabase,
+  database: TestDatabase,
   sandbox: AgentDeclaration['sandbox'],
 ) {
   const { storage } = await postgresStorage(resources, database);

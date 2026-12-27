@@ -40,6 +40,7 @@ import {
   AgentRuntime,
   type AgentStack,
   type ClientToolSet,
+  EmbeddedAgentStorage,
   PgBossConversationStatusChangeSource,
   PgBossTurnQueue,
   TurnQueue,
@@ -51,8 +52,6 @@ import {
 } from '@deepagents/agent';
 import { type HttpEnv, http } from '@deepagents/agent/http';
 import {
-  type ScheduledTaskTransaction,
-  ScheduledTasks,
   scheduleFiles,
   schedules,
   schedulesCapabilities,
@@ -578,10 +577,10 @@ async function harness(
       boss: PgBoss;
     }) => Partial<Awaited<ReturnType<AgentStack>>>;
     declaration?: AgentDeclaration;
-    composition?: (infrastructure: {
-      boss: PgBoss;
-      database: PGlite;
-    }) => PromiseLike<Composition> | Composition;
+    /** What it adds to `resources` ends after the runtime. */
+    composition?: (
+      resources: AsyncDisposableStack,
+    ) => PromiseLike<Composition> | Composition;
   },
 ) {
   await using resources = new AsyncDisposableStack();
@@ -610,7 +609,7 @@ async function harness(
   const mailboxStore = new MailboxStore(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
-  const composition = await options?.composition?.({ boss, database: pglite });
+  const composition = await options?.composition?.(resources);
   const root = options?.declaration ?? declaration(model);
   const runtimeSetup = new AgentRuntime(
     composition
@@ -646,17 +645,20 @@ async function harness(
   };
 }
 
-/** Installs Scheduled Tasks on the database, as a host does before the plugin starts, and binds the plugin to it. */
+/** Binds Scheduled Tasks to the pg-boss and the queue database of an embedded storage of their own. */
 async function scheduleBindings(
-  boss: PgBoss,
-  database: PGlite,
+  resources: AsyncDisposableStack,
 ): Promise<readonly AgentPluginBinding[]> {
-  const transaction: ScheduledTaskTransaction = (operation) =>
-    database.transaction((tx) => operation(fromPglite(tx)));
-  await ScheduledTasks.install({ boss, transaction });
+  const directory = resources.use(
+    await new TemporaryFiles().directory('zukhruf-scheduled-tasks-'),
+  );
+  const storage = resources.use(
+    new EmbeddedAgentStorage({ directory: directory.path }),
+  );
+  await storage.initialize();
   return [
-    schedulesCapabilities.boss.bind(boss),
-    schedulesCapabilities.transaction.bind(transaction),
+    schedulesCapabilities.boss.bind(storage.boss),
+    schedulesCapabilities.database.bind(storage.queueDatabase),
   ];
 }
 
@@ -785,7 +787,7 @@ describe('zukhruf runtime — host sessions', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     let scheduled: ReturnType<typeof schedules> | undefined;
     await using h = await harness(slowModel(track), {
-      composition: async ({ boss, database }) => {
+      composition: async (resources) => {
         scheduled = schedules({
           queue: `scheduled-runtime-${crypto.randomUUID()}`,
           reconciliationIntervalMs: 50,
@@ -793,7 +795,7 @@ describe('zukhruf runtime — host sessions', () => {
         });
         return {
           definitions: [scheduled],
-          bindings: await scheduleBindings(boss, database),
+          bindings: await scheduleBindings(resources),
         };
       },
     });
@@ -873,7 +875,7 @@ describe('zukhruf runtime — host sessions', () => {
     const track: ModelTrack = { active: 0, maxActive: 0, calls: [] };
     let scheduled: ReturnType<typeof schedules> | undefined;
     await using h = await harness(scriptedModel(track), {
-      composition: async ({ boss, database }) => {
+      composition: async (resources) => {
         scheduled = schedules({
           queue: `scheduled-existing-${crypto.randomUUID()}`,
           reconciliationIntervalMs: 50,
@@ -881,7 +883,7 @@ describe('zukhruf runtime — host sessions', () => {
         });
         return {
           definitions: [scheduled],
-          bindings: await scheduleBindings(boss, database),
+          bindings: await scheduleBindings(resources),
         };
       },
     });
@@ -942,7 +944,7 @@ describe('zukhruf runtime — host sessions', () => {
     let scheduled: ReturnType<typeof schedules> | undefined;
     await using h = await harness(model, {
       declaration: agent,
-      composition: async ({ boss, database }) => {
+      composition: async (resources) => {
         scheduled = schedules({
           queue: `scheduled-approval-${crypto.randomUUID()}`,
           reconciliationIntervalMs: 50,
@@ -950,7 +952,7 @@ describe('zukhruf runtime — host sessions', () => {
         });
         return {
           definitions: [scheduled],
-          bindings: await scheduleBindings(boss, database),
+          bindings: await scheduleBindings(resources),
         };
       },
     });
@@ -1022,7 +1024,7 @@ Prepare the engineering report.
     });
     let scheduled: ReturnType<typeof schedules> | undefined;
     await using h = await harness(scriptedModel(track), {
-      composition: async ({ boss, database }) => {
+      composition: async (resources) => {
         scheduled = schedules({
           queue: `scheduled-files-${crypto.randomUUID()}`,
           reconciliationIntervalMs: 50,
@@ -1031,7 +1033,7 @@ Prepare the engineering report.
         });
         return {
           definitions: [scheduled],
-          bindings: await scheduleBindings(boss, database),
+          bindings: await scheduleBindings(resources),
         };
       },
     });
@@ -1130,7 +1132,7 @@ Missing a timezone.
     let scheduled: ReturnType<typeof schedules> | undefined;
     await assert.rejects(
       harness(scriptedModel(track), {
-        composition: async ({ boss, database }) => {
+        composition: async (resources) => {
           scheduled = schedules({
             queue: `scheduled-invalid-${crypto.randomUUID()}`,
             reconciliationIntervalMs: 50,
@@ -1140,7 +1142,7 @@ Missing a timezone.
           });
           return {
             definitions: [scheduled],
-            bindings: await scheduleBindings(boss, database),
+            bindings: await scheduleBindings(resources),
           };
         },
       }),

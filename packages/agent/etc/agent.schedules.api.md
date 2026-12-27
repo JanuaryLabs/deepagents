@@ -21,7 +21,6 @@ import { ConversationId } from '@deepagents/sessions';
 import { ConversationStatus } from '@deepagents/sessions';
 import { ConversationStatusEvent } from '@deepagents/sessions';
 import type { CreateAgent } from '@deepagents/context';
-import type { Db } from 'pg-boss';
 import type { DeletedConversations } from '@deepagents/sessions';
 import type { DeletedConversationStore } from '@deepagents/sessions';
 import type { ElementDescriptor } from '@deepagents/elements';
@@ -31,7 +30,7 @@ import type { MailboxStore } from '@deepagents/team';
 import type { PgBoss } from 'pg-boss';
 import type { PostgresDatabase } from '@zukhruf/database/postgres';
 import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
-import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import { PostgresQueryable } from '@zukhruf/sql/postgres';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { Queue } from 'pg-boss';
 import type { SandboxContext } from '@deepagents/sandbox';
@@ -226,13 +225,11 @@ export class ScheduledTasks<ExecutionConfig extends object> {
     cancelRun(ownerId: string, runId: string): Promise<ScheduledRun<ExecutionConfig>>;
     // (undocumented)
     create(ownerId: string, input: CreateScheduledTaskInput<ExecutionConfig>): Promise<ScheduledTask<ExecutionConfig>>;
-    static readonly declaration: PostgresDeclaration;
     // (undocumented)
     get(ownerId: string, taskId: string): Promise<ScheduledTask<ExecutionConfig>>;
     // (undocumented)
     getRun(ownerId: string, runId: string): Promise<ScheduledRun<ExecutionConfig>>;
     initialize(): Promise<void>;
-    static install(options: Pick<ScheduledTasksOptions<object>, 'boss' | 'transaction'>): Promise<void>;
     // (undocumented)
     list(ownerId: string): Promise<ScheduledTask<ExecutionConfig>[]>;
     listPendingReview(ownerId: string): Promise<ScheduledRun<ExecutionConfig>[]>;
@@ -272,8 +269,8 @@ export type ScheduledTasksErrorCode = 'invalid-input' | 'not-found' | 'conflict'
 
 // @public (undocumented)
 export interface ScheduledTasksOptions<ExecutionConfig extends object> {
-    // (undocumented)
     boss: PgBoss;
+    database: PostgresDatabase;
     executionConfigSchema: z.ZodType<ExecutionConfig>;
     // (undocumented)
     executor: ScheduledExecutionAdapter<ExecutionConfig>;
@@ -283,8 +280,6 @@ export interface ScheduledTasksOptions<ExecutionConfig extends object> {
     queueOptions?: Omit<Queue, 'name'>;
     // (undocumented)
     reconciliationIntervalMs: number;
-    // (undocumented)
-    transaction: ScheduledTaskTransaction;
 }
 
 // @public (undocumented)
@@ -292,12 +287,6 @@ export type ScheduledTasksResource = 'task' | 'run';
 
 // @public (undocumented)
 export type ScheduledTaskStatus = 'active' | 'paused' | 'completed' | 'archived';
-
-// @public (undocumented)
-export interface ScheduledTaskTransaction {
-    // (undocumented)
-    <T>(operation: (database: Db) => Promise<T>): Promise<T>;
-}
 
 // @public (undocumented)
 export interface ScheduleExecutionConfig {
@@ -323,7 +312,7 @@ export function schedules(options: SchedulesOptions): AgentPluginDefinition<Sche
 // @public (undocumented)
 export const schedulesCapabilities: {
     readonly boss: AgentPluginCapability<PgBoss>;
-    readonly transaction: AgentPluginCapability<ScheduledTaskTransaction>;
+    readonly database: AgentPluginCapability<PostgresDatabase<PostgresQueryable>>;
 };
 
 // @public (undocumented)

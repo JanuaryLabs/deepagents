@@ -10,7 +10,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { type Db, PgBoss } from 'pg-boss';
+import { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 
 import {
@@ -32,42 +32,18 @@ import {
   conversationSchedulingCapabilities,
 } from '@deepagents/agent/conversation-scheduling';
 import { type HttpEnv, http } from '@deepagents/agent/http';
-import {
-  type ScheduledTaskTransaction,
-  ScheduledTasks,
-  schedules,
-  schedulesCapabilities,
-} from '@deepagents/agent/schedules';
+import { schedules, schedulesCapabilities } from '@deepagents/agent/schedules';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import {
   MessageDeliveryModes,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
-import { bossDatabase } from '../../testing/boss-database.fixture.ts';
 import { ownerEvents } from '../../testing/owner-events.fixture.ts';
 import {
   textResult,
   toolCallResult,
 } from '../../testing/stream-results.fixture.ts';
-
-/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
-function openPostgresStorage(
-  options: Omit<
-    Extract<
-      ConstructorParameters<typeof PostgresAgentStorage>[0],
-      { pool: unknown }
-    >,
-    'database'
-  >,
-) {
-  return new PostgresAgentStorage({
-    ...options,
-    database: new PostgresDatabase(new NodePostgresQueryable(options.pool), {
-      schema: 'public',
-    }),
-  });
-}
 
 const MOUNT = '/zukhruf/v1';
 
@@ -123,45 +99,34 @@ const storages = [
       );
       // A test uses the storage's pg-boss before a runtime starts the storage.
       await storage.initialize();
-      const transaction: ScheduledTaskTransaction = (operation) =>
-        storage.queueDatabase.transaction((tx) => operation(bossDatabase(tx)));
-      return { storage, boss: storage.boss, transaction };
+      return {
+        storage,
+        boss: storage.boss,
+        queueDatabase: storage.queueDatabase,
+      };
     },
   },
   {
     name: 'postgres',
     open: async (resources: AsyncDisposableStack) => {
-      const database = resources.use(await testPostgres.database());
-      const boss = new PgBoss({ connectionString: database.connectionString });
+      const server = resources.use(await testPostgres.database());
+      const boss = new PgBoss({ connectionString: server.connectionString });
       boss.on('error', () => {});
       await boss.start();
       resources.defer(() => boss.stop({ graceful: false }));
-      const pool = database.pool();
+      const pool = server.pool();
+      const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'public',
+      });
       const storage = resources.use(
-        openPostgresStorage({
+        new PostgresAgentStorage({
+          database,
           pool,
           boss,
           queue: { pollingIntervalSeconds: 0.5 },
         }),
       );
-      const transaction: ScheduledTaskTransaction = async (operation) => {
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
-          const db: Db = {
-            executeSql: (text, values) => client.query(text, values),
-          };
-          const result = await operation(db);
-          await client.query('COMMIT');
-          return result;
-        } catch (error) {
-          await client.query('ROLLBACK');
-          throw error;
-        } finally {
-          client.release();
-        }
-      };
-      return { storage, boss, transaction };
+      return { storage, boss, queueDatabase: database };
     },
   },
 ] satisfies {
@@ -169,7 +134,8 @@ const storages = [
   open(resources: AsyncDisposableStack): Promise<{
     storage: AgentStorage;
     boss: PgBoss;
-    transaction: ScheduledTaskTransaction;
+    /** The database of `boss`, for Scheduled Tasks. */
+    queueDatabase: PostgresDatabase;
   }>;
 }[];
 
@@ -887,8 +853,7 @@ void describe.each(storages, ({ name, open }) =>
 
     test(`${name}: an archived session runs nothing on its own: a schedules run that targets it fails with the session archived, and a cron occurrence of it that falls due is skipped while its availability follow-up finishes without a retry and the cron is kept; once unarchived, the next schedules run and the cron's next occurrence run in it`, async (t) => {
       await using resources = new AsyncDisposableStack();
-      const { storage, boss, transaction } = await open(resources);
-      await ScheduledTasks.install({ boss, transaction });
+      const { storage, boss, queueDatabase } = await open(resources);
       const scheduled = schedules({
         queue: `scheduled-${randomUUID()}`,
         reconciliationIntervalMs: 50,
@@ -910,7 +875,7 @@ void describe.each(storages, ({ name, open }) =>
           clock: globalThis,
           bindings: [
             schedulesCapabilities.boss.bind(boss),
-            schedulesCapabilities.transaction.bind(transaction),
+            schedulesCapabilities.database.bind(queueDatabase),
             conversationSchedulingCapabilities.scheduler.bind(wakes),
             conversationSchedulingCapabilities.timezone.bind('UTC'),
             conversationSchedulingCapabilities.clock.bind(clock),

@@ -2,11 +2,14 @@
 
 pg-boss runs the statements of one call on the `Db` that the caller passes. The
 package makes one over the Postgres port of @zukhruf/sql, so that a job commits
-with the rows of the stores, and gives it to `PgBossTurnQueue.bind` and
-`PgBossWakeScheduler.bind`. The class is internal, so the tests that bind a
-queue themselves have a copy of it in one fixture. Under the Rule of Three the
-two copies stay until a third place needs the code (backlog item #11489). Until
-then, mirror every fix in both copies and name both files in the commit.
+with the rows of the stores: `PostgresAgentStorage.admit` gives it to
+`PgBossTurnQueue.bind` and `PgBossWakeScheduler.bind`, and `ScheduledTasks` runs
+its statements and its jobs on it. The class is internal, so the one test file
+that binds a queue to a transaction itself has a copy of it in a fixture
+(`src/queue/pg-boss.turn-queue.bind.integration.test.ts`). Under the Rule of
+Three the two copies stay until a third place needs the code (backlog item
+#11489). Until then, mirror every fix in both copies and name both files in the
+commit.
 
 | Code                         | Copies                                                                                               |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
