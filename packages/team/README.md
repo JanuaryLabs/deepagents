@@ -10,7 +10,7 @@ The Codex multi-agent tools an agent gets (`spawn_agent`, `send_message`, `follo
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `Team` and its capabilities, tool exposure and namespace, wait bounds                        | A `TeamControl` over eve's native tasks (the Codex emulation shipped as `@deepagents/eve`'s `eveTeamControl`, #8799) | Pushing turns, admission, the concurrency gate: the engine owns them (`MailboxCoordinator`, `AgentControlPlane`) |
 | `TeamControl` (the six verbs), the narrowed `AgentActor`, `AgentToolContext`                 |                                                                                                                      | Any import of `@deepagents/agent` or of context's stream symbols (sessions ADRs 0001, 0003)                      |
-| The mailbox stores (Postgres, SQLite) and the communication types                            |                                                                                                                      |                                                                                                                  |
+| The mailbox store (Postgres, SQLite) and the communication types                             |                                                                                                                      |                                                                                                                  |
 | The history forker and `ForkTurns`; the `listedAgent*` wire schemas; `AgentThreadLimitError` |                                                                                                                      |                                                                                                                  |
 
 ## Give an agent a team
@@ -32,6 +32,23 @@ export default defineStack(async (resources) => {
 ```
 
 This is the old engine's team wiring that `demo/zukhruf-research-bot` used before it moved to eve, with its imports split. The root agent's `subagents` are the agent types `spawn_agent` offers.
+
+## Keep mail in a database
+
+```ts
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+
+import { MailboxStore } from '@deepagents/team';
+
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
+const mailbox = new MailboxStore(database);
+await mailbox.enqueue(communication);
+```
+
+The host builds the database, a `PostgresDatabase` or a `SqliteDatabase` of `@zukhruf/database`, and closes its connection. The mailbox makes its tables before its first statement and keeps their rows; over a database with `migrate: false` it only checks them (`SchemaDriftError`). `provision()` does it earlier, for a deploy step or before a transaction: `mailbox.bind(transaction)`, on Postgres alone, gives the same mailbox, on the tables of its own schema, inside a `database.transaction`, and makes no tables. Every verb takes `{ signal }` last.
 
 ## Run the team on an engine
 
@@ -94,31 +111,31 @@ What reads which field of the actor (grep `actor\.` over `src/*.ts` and `agent-c
 
 ## Imports
 
-One import, `@deepagents/team`. No subpath: `pg` is a type-only import of the Postgres mailbox store, and `node:sqlite` is built in.
+One import, `@deepagents/team`. No subpath: the host builds the database of the mailbox and installs its driver, and `node:sqlite` is built in.
 
 | Group          | Exports                                                                                                                                                                                                                       | Public in `@deepagents/agent` before the move |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | Team           | `Team`, `TeamOptions`, `MultiAgentMode`, `Role`, `Spawning`, `DirectMessaging`, `Supervision`, `Waiting`, `WaitBounds`, `ToolExposure`, `DirectTools`, `CodeModeTools`, `ToolNamespace`                                       | all                                           |
 | Seam           | `TeamControl`, `AgentActor`, `AgentToolContext`, `SpawnAgentInput`, `SpawnAgentOutput`                                                                                                                                        | none (`TeamControl` is new)                   |
 | Listed agents  | `ListedAgent`, `ListedAgentStatus`, `listedAgentSchema`, `listedAgentStatusSchema`                                                                                                                                            | none                                          |
-| Mailbox        | `MailboxStore`, `TransactionalMailboxStore`, `MailboxEnqueueResult`, `MailboxEndTurnResult`, `PostgresMailboxStore`, `PostgresMailboxStoreOptions`, `SqliteMailboxStore`                                                      | all                                           |
+| Mailbox        | `MailboxStore`, `TransactionalMailboxStore`, `MailboxEnqueueResult`, `MailboxEndTurnResult`                                                                                                                                   | all                                           |
 | Communications | `InterAgentCommunication`, `NewInterAgentCommunication`, `InterAgentCommunicationTypes`, `InterAgentCommunicationType`, `MessageDeliveryModes`, `MessageDeliveryMode`, `createInterAgentCommunication`, `assertCommunication` | all                                           |
 | History fork   | `AgentHistoryForker`, `ForkTurns`                                                                                                                                                                                             | none                                          |
 | Errors         | `AgentThreadLimitError`                                                                                                                                                                                                       | all                                           |
 
-40 exports: 29 were public in `@deepagents/agent` before the move, 10 the engine imported by relative path (sessions ADR 0006), and `TeamControl`, the one new name. Every other name is today's (sessions ADR 0002). `ConversationId` is imported from `@deepagents/sessions`, not re-exported here.
+37 exports: 26 were public in `@deepagents/agent` before the move, 10 the engine imported by relative path (sessions ADR 0006), and `TeamControl`, the one new name. Every other name is today's (sessions ADR 0002). `ConversationId` is imported from `@deepagents/sessions`, not re-exported here.
 
 ## Where each export comes from
 
-| Export                                                                                    | File under `packages/team/src`                                              |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `Team` and its capabilities, exposure, namespace, wait bounds, `Role`, `AgentToolContext` | `*.ts`                                                                      |
-| `TeamControl`, `AgentActor`, `SpawnAgentInput`, `SpawnAgentOutput`                        | `team-control.ts`; `AgentControlPlane` stays in the engine                  |
-| `ListedAgent`, `ListedAgentStatus`, the two schemas                                       | `listed-agent.ts`; `AgentStatusProjector` stays                             |
-| the mailbox stores and their DDL (internal), `communicationSchema` (internal)             | `mailbox/{store,postgres.store,sqlite.store,ddl.*,communication-schema}.ts` |
-| the communication types                                                                   | `mailbox/types.ts`; `ConversationId` is in sessions                         |
-| `AgentHistoryForker`, `ForkTurns`                                                         | `agent-history-forker.ts`, `fork-turns.ts`                                  |
-| `AgentThreadLimitError`                                                                   | `agent-thread-limit-error.ts`                                               |
+| Export                                                                                    | File under `packages/team/src`                                                  |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `Team` and its capabilities, exposure, namespace, wait bounds, `Role`, `AgentToolContext` | `*.ts`                                                                          |
+| `TeamControl`, `AgentActor`, `SpawnAgentInput`, `SpawnAgentOutput`                        | `team-control.ts`; `AgentControlPlane` stays in the engine                      |
+| `ListedAgent`, `ListedAgentStatus`, the two schemas                                       | `listed-agent.ts`; `AgentStatusProjector` stays                                 |
+| the mailbox store, its drivers and their DDL (internal), `communicationSchema` (internal) | `mailbox/{mailbox-store,ddl.*,communication-schema}.ts`, `mailbox/drivers/*.ts` |
+| the communication types, the two results of the mailbox                                   | `mailbox/types.ts`; `ConversationId` is in sessions                             |
+| `AgentHistoryForker`, `ForkTurns`                                                         | `agent-history-forker.ts`, `fork-turns.ts`                                      |
+| `AgentThreadLimitError`                                                                   | `agent-thread-limit-error.ts`                                                   |
 
 What stays in the engine: `AgentControlPlane` (implements `TeamControl`), `MessageIdReusedError` and `StaleTurnError` (only the engine's enqueue throws them, `agent-control-plane.ts:155`, `:224`, and only the HTTP turn routes map them), `MailboxCoordinator`, `AgentResidency`, `AgentStatusProjector`, `AgentDeclarationRegistry`, and every test that drives `AgentRuntime` (`multi-agent`, `spawn-agent`, `fork-turns`, `mailbox.defects`, `mailbox.postgres-stack`, `mailbox.runtime`). The tests that moved with the code are `test/mailbox.integration.test.ts`, `test/mailbox.existing-file.integration.test.ts` and `test/mailbox.postgres-transaction.integration.test.ts`; they import only mailbox names and `@deepagents/context`.
 
@@ -132,7 +149,7 @@ The engine throws it (`mailbox/coordinator.ts:61`, `agent-control-plane.ts:160`,
 
 ## Dependencies
 
-- Runtime: `@deepagents/sessions`, `@deepagents/context`, `ai`, `@ai-sdk/code-mode`, `zod`, `uuid`, `@zukhruf/database` (`PostgresDatabase` in the Postgres mailbox store), `@zukhruf/schema-drift`, `@zukhruf/sql` (`NodePostgresQueryable` and `quoteIdentifier` in the same store), `@zukhruf/sqlite-transaction`, `pg` as an optional peer (a type).
+- Runtime: `@deepagents/sessions`, `@deepagents/context`, `ai`, `@ai-sdk/code-mode`, `zod`, `uuid`, `@zukhruf/database` (types: the database that the host builds for the mailbox), `@zukhruf/sql` (`quoteIdentifier` in the Postgres driver of the mailbox), `@zukhruf/sqlite-transaction` (its SQLite driver).
 - The direction rule: the engine imports this package; this package never imports `@deepagents/agent` or `@deepagents/providers`, and never context's stream symbols (sessions ADRs 0001, 0003).
 
 ## Decisions
@@ -162,13 +179,13 @@ Codex names come from our port's tool names and comments; the Codex source was n
 
 ## Who uses what
 
-| User                                                                             | Uses                                                                                                                                                                           |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@deepagents/agent` (engine)                                                     | every export; 31 import edges after the move (plan, `packages3.mjs`, with the two turn errors left in the engine)                                                              |
-| Meddit (`apps/backend/src/agent/stack.ts`, evals `answer-compare/src/answer.ts`) | `Team`, `Spawning`                                                                                                                                                             |
-| dynamic-subagents (`packages/runtime/src/stack.ts`)                              | team names, at the final bump                                                                                                                                                  |
-| `@deepagents/eve` (`packages/eve/src/team`)                                      | `Team`, `Spawning`, `TeamControl`, `PostgresMailboxStore`, `AgentActor`, `AgentToolContext`, `AgentThreadLimitError`, `InterAgentCommunicationTypes`, the spawn and list types |
-| demos, `apps/docs`, `packages/devtool`                                           | the moved names, from this package since the move commit                                                                                                                       |
+| User                                                                             | Uses                                                                                                                                                                   |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@deepagents/agent` (engine)                                                     | every export; 31 import edges after the move (plan, `packages3.mjs`, with the two turn errors left in the engine)                                                      |
+| Meddit (`apps/backend/src/agent/stack.ts`, evals `answer-compare/src/answer.ts`) | `Team`, `Spawning`                                                                                                                                                     |
+| dynamic-subagents (`packages/runtime/src/stack.ts`)                              | team names, at the final bump                                                                                                                                          |
+| `@deepagents/eve` (`packages/eve/src/team`)                                      | `Team`, `Spawning`, `TeamControl`, `MailboxStore`, `AgentActor`, `AgentToolContext`, `AgentThreadLimitError`, `InterAgentCommunicationTypes`, the spawn and list types |
+| demos, `apps/docs`, `packages/devtool`                                           | the moved names, from this package since the move commit                                                                                                               |
 
 ## What changes for a caller
 

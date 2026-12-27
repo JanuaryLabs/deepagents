@@ -37,7 +37,6 @@
     "@deepagents/context": "7.16.0",
     "@deepagents/sessions": "7.16.0",
     "@zukhruf/database": "^0.8.830",
-    "@zukhruf/schema-drift": "^0.8.830",
     "@zukhruf/sql": "^0.8.830",
     "@zukhruf/sqlite-transaction": "^0.8.830",
     "ai": "^7.1.8",
@@ -47,13 +46,5 @@
   "devDependencies": {
     "@types/pg": "^8.23.1",
     "@zukhruf/parameterized-test": "^0.8.830"
-  },
-  "peerDependencies": {
-    "pg": "^8.22.0"
-  },
-  "peerDependenciesMeta": {
-    "pg": {
-      "optional": true
-    }
   }
 }

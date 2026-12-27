@@ -4,11 +4,9 @@ import type {
 } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -23,19 +21,12 @@ import {
 } from '@deepagents/agent';
 import { ContextStore, StreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 const stack = defineStack(async (resources) => {
   const database = resources.use(new PGlite());
@@ -60,8 +51,8 @@ const stack = defineStack(async (resources) => {
         new SqliteDatabase(resources.use(open(':memory:'))),
       ),
       streams: streamsFor(store),
-      mailboxStore: new SqliteMailboxStore(
-        resources.use(installed(SqliteMailboxStore.declaration)),
+      mailboxStore: new MailboxStore(
+        new SqliteDatabase(resources.use(open(':memory:'))),
       ),
     }),
     clock: globalThis,

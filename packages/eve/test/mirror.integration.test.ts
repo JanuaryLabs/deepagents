@@ -23,8 +23,8 @@ import {
   ConversationNotArchivedError,
   ConversationNotFoundError,
   type ConversationStatusEvent,
+  DeletedConversationStore,
   EmptySessionTitleError,
-  PostgresDeletedConversationStore,
   TurnNotFoundError,
 } from '@deepagents/sessions';
 
@@ -498,7 +498,9 @@ test('the mirror neither registers nor reads a deleted chat', async (t) => {
     pool,
     new Client({ baseUrl: 'http://127.0.0.1:9' }),
   );
-  const tombstones = await PostgresDeletedConversationStore.open({ pool });
+  const tombstones = new DeletedConversationStore(
+    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
+  );
   const deleted = { chatId: 'gone-chat', userId: 'erin' };
   await tombstones.add(deleted.chatId, Date.UTC(2026, 0, 1));
 
@@ -724,6 +726,9 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
   await using database = await worldDatabase(t.signal);
   const env = worldEnv(database.connectionString, {});
   await using pool = await mirrorPool(database.connectionString);
+  const storeDatabase = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  });
   await using app = await buildEveApp(
     fixture('parity-fixture', 'mirror-leader-fixture'),
     { env, skipSandboxPrewarm: true, signal: t.signal },
@@ -768,10 +773,8 @@ test('the mirror deletes a root session with its subagents: their chats go, thei
     { type: 'deleted', conversation: child },
     { type: 'deleted', conversation: root },
   ]);
-  const store = new ContextStore(
-    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
-  );
-  const tombstones = await PostgresDeletedConversationStore.open({ pool });
+  const store = new ContextStore(storeDatabase);
+  const tombstones = new DeletedConversationStore(storeDatabase);
   assert.equal(await store.getChat(root.chatId), undefined);
   assert.equal(await tombstones.has(root.chatId), true);
   assert.equal(await store.getChat(child.chatId), undefined);

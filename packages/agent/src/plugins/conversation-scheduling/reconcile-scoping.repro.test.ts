@@ -2,12 +2,10 @@ import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { PgBoss, TestClock, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -25,7 +23,7 @@ import {
   conversationSchedulingCapabilities,
 } from '@deepagents/agent/conversation-scheduling';
 import { ContextStore, StreamStore } from '@deepagents/context';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
@@ -33,13 +31,6 @@ import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 /** A runtime's real wake queue, which also keeps every wake it was asked to schedule. */
 class RecordedWakeScheduler extends PgBossWakeScheduler<SchedulingWake> {
@@ -153,10 +144,14 @@ test('one runtime neither discovers nor consumes another runtime cron', async (t
   const streamStoreB = new StreamStore(
     new SqliteDatabase(streamStoreBDatabase),
   );
-  const mailboxStoreADatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStoreA = new SqliteMailboxStore(mailboxStoreADatabase);
-  const mailboxStoreBDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStoreB = new SqliteMailboxStore(mailboxStoreBDatabase);
+  const mailboxStoreADatabase = open(':memory:');
+  const mailboxStoreA = new MailboxStore(
+    new SqliteDatabase(mailboxStoreADatabase),
+  );
+  const mailboxStoreBDatabase = open(':memory:');
+  const mailboxStoreB = new MailboxStore(
+    new SqliteDatabase(mailboxStoreBDatabase),
+  );
   const conversationA = {
     chatId: 'group:participant:A',
     userId: 'shared-user',

@@ -2,9 +2,9 @@ import pMemoize from 'p-memoize';
 
 import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { teamChannel, teamProfiles, teamTools } from '@deepagents/eve/team';
-import { PostgresMailboxStore, Team } from '@deepagents/team';
+import { MailboxStore, Team } from '@deepagents/team';
 
-import { pool } from './database.ts';
+import { database, pool } from './database.ts';
 import { operator } from './operator.ts';
 import { root } from './root.ts';
 import { specialist } from './specialist.ts';
@@ -18,7 +18,7 @@ export const client = operatorClient(
 /** One mirror for the channels, the profiles and the team tools, opened on first use. */
 export const mirror = pMemoize(() => SessionMirror.open({ pool, client }));
 
-const mailbox = pMemoize(() => PostgresMailboxStore.open({ pool }));
+const mailbox = pMemoize(async () => new MailboxStore(database));
 
 /** The root may spawn a specialist; each runs in its own sandbox. */
 export const profiles = teamProfiles({

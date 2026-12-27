@@ -419,6 +419,132 @@ test('an admission refuses an idle wake and a settle intent while one of its sto
   );
 });
 
+test('mail, a turn activity and a tombstone that an admission writes are gone when its work throws, and stored when it resolves', async () => {
+  await using resources = new AsyncDisposableStack();
+  const database = resources.use(await testPostgres.database());
+  const boss = await startedBoss(resources, database);
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using storage = await PostgresAgentStorage.open({
+    pool: database.pool(),
+    boss,
+  });
+  const tree = { userId: 'user-1', treeId: 'root' };
+  const recipient = { chatId: 'child', userId: 'user-1' };
+  const write = async (scope: AdmissionScope) => {
+    await scope.mailboxStore.enqueue(
+      createInterAgentCommunication({
+        author: { chatId: 'root', userId: 'user-1' },
+        recipient,
+        content: 'admitted',
+      }),
+    );
+    await scope.mailboxStore.beginTurn(recipient, 'turn/child#1');
+    await scope.deletedConversations.add('gone', 1);
+  };
+  const stored = async () => ({
+    turn: await storage.mailboxStore.endTurn(recipient, 'turn/child#1'),
+    gone: await storage.deletedConversations.has('gone'),
+  });
+
+  await assert.rejects(
+    storage.admit(tree, async (scope) => {
+      await write(scope);
+      throw new Error('admission refused');
+    }),
+    /admission refused/,
+  );
+  const refused = await stored();
+  await storage.admit(tree, write);
+
+  assert.deepStrictEqual(
+    { refused, admitted: await stored() },
+    {
+      refused: { turn: { hasPending: false, turnEnded: false }, gone: false },
+      admitted: { turn: { hasPending: true, turnEnded: true }, gone: true },
+    },
+  );
+});
+
+test('an admission refuses mail and a tombstone while one of its store calls still runs an inner transaction, and stores neither', async (t) => {
+  await using resources = new AsyncDisposableStack();
+  const database = resources.use(await testPostgres.database());
+  const boss = await startedBoss(resources, database);
+  await PostgresAgentStorage.install({ pool: database.pool() });
+  await using storage = await PostgresAgentStorage.open({
+    pool: database.pool(),
+    boss,
+  });
+  await storage.store.createChat({ id: 'root', userId: 'user-1' });
+  // Platform setup no storage operation exposes: another connection locks the
+  // chat's row, so updateChat stays inside its inner transaction.
+  const holder = await database.pool().connect();
+  resources.defer(() => holder.release());
+  await holder.query('BEGIN');
+  await holder.query(
+    `SELECT 1 FROM "public"."chats" WHERE id = 'root' FOR UPDATE`,
+  );
+  const recipient = { chatId: 'child', userId: 'user-1' };
+  const outcomes: Record<string, string> = {};
+  const record = (name: string, call: Promise<unknown>) =>
+    call.then(
+      () => {
+        outcomes[name] = 'accepted';
+      },
+      (error: unknown) => {
+        outcomes[name] = String(error);
+      },
+    );
+
+  await storage.admit({ userId: 'user-1', treeId: 'root' }, async (scope) => {
+    const update = scope.store.updateChat('root', () => ({ title: 'new' }));
+    const calls = [
+      record(
+        'mail',
+        scope.mailboxStore.enqueue(
+          createInterAgentCommunication({
+            author: { chatId: 'root', userId: 'user-1' },
+            recipient,
+            content: 'beside the update',
+          }),
+        ),
+      ),
+      record('tombstone', scope.deletedConversations.add('gone', 1)),
+    ];
+    try {
+      await waitFor(
+        async () => {
+          const { rows } = await holder.query(
+            `SELECT pid FROM pg_stat_activity
+             WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid))`,
+          );
+          assert.equal(rows.length, 1);
+        },
+        { signal: t.signal, interval: 25 },
+      );
+    } finally {
+      await holder.query('ROLLBACK');
+      await Promise.all([update, ...calls]);
+    }
+  });
+
+  const refusal =
+    'TypeError: An inner transaction of the transaction runs: wait for its end, or run the call on the transaction that its work gets.';
+  assert.deepStrictEqual(
+    {
+      outcomes,
+      title: (await storage.store.getChat('root'))?.title,
+      mail: await storage.mailboxStore.hasPending(recipient),
+      gone: await storage.deletedConversations.has('gone'),
+    },
+    {
+      outcomes: { mail: refusal, tombstone: refusal },
+      title: 'new',
+      mail: false,
+      gone: false,
+    },
+  );
+});
+
 test('single reads of every bound part of one admission, sent at once, all run', async () => {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());

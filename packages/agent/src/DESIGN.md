@@ -648,7 +648,7 @@ A deleted session's mail is deleted with it.
   tool-parity work for the shell aligns with that package rather than with Codex.
 - **Pending mail is durable.** Codex currently keeps a session-local `VecDeque` and makes mail
   durable only after consumption into rollout/history. Zukhruf enqueue and work may run in different
-  processes, so `SqliteMailboxStore` persists pending envelopes and proves survival across store
+  processes, so `MailboxStore` persists pending envelopes and proves survival across store
   re-instantiation. A process-local queue could lose an idle target's message before any worker saw
   it.
 - **Drain is consumption.** There is no claim, acknowledgement, lease, redelivery handshake, or
@@ -1587,7 +1587,7 @@ Ports (the runtime's needs):
 | --------------------- | ---------------------------------------- | --------------------------------------------- |
 | ContextStore          | Postgres                                 | DO storage / D1                               |
 | StreamStore           | Postgres                                 | DO storage                                    |
-| MailboxStore          | Postgres (`PostgresMailboxStore`)        | DO storage                                    |
+| MailboxStore          | Postgres                                 | DO storage                                    |
 | ChangeSource          | `LISTEN/NOTIFY`                          | **absorbed** (DO WebSocket)                   |
 | Queue (pending turns) | Postgres/PgBoss                          | **absorbed** (actor addressability)           |
 | WakeScheduler         | pg-boss `sendAfter()`                    | **absorbed** (DO alarms)                      |
@@ -1694,7 +1694,7 @@ work({concurrency?}) → AsyncDisposable }`.
   `list-agents.ts`, `wait-agent.ts`, and `interrupt-agent.ts`) holds the thin model-facing adapters over
   `TeamControl` (`team-control.ts`), which `AgentControlPlane` implements. The projector is package-internal and the adapters are internal to `@deepagents/team`; the customer barrel
   exposes the runtime, DSL, domain values, and store/queue ports and adapters.
-- `@deepagents/team` (`packages/team/src/mailbox/`) and `mailbox/coordinator.ts` — caller-owned durable `MailboxStore` / `SqliteMailboxStore` / `PostgresMailboxStore`, stable communication IDs,
+- `@deepagents/team` (`packages/team/src/mailbox/`) and `mailbox/coordinator.ts` — durable `MailboxStore` over a SQLite or Postgres database of the caller, stable communication IDs,
   durable-before-wake delivery, FIFO drain, and a transactional begin/enqueue-active/end
   handoff keyed by the active turn's stream ID. This tiny activity record orders queue-only delivery
   across worker processes and rejects stale end-turn attempts; it is not a thread store, execution

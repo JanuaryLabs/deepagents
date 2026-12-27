@@ -1,3 +1,4 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
@@ -5,6 +6,7 @@ import type { Client, ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import type { Pool } from 'pg';
 
 import { XmlRenderer, role, verbatim } from '@deepagents/context';
 import {
@@ -16,7 +18,7 @@ import { cmd, result } from '@deepagents/eve-testing/model';
 import type { SessionMirror } from '@deepagents/eve/mirror';
 import { SandboxNotFoundError } from '@deepagents/sandbox';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
-import { PostgresMailboxStore, type Role, Team } from '@deepagents/team';
+import { MailboxStore, type Role, Team } from '@deepagents/team';
 
 import {
   facts,
@@ -35,10 +37,9 @@ const agentName = 'agent';
 /** The mirror's pool, with the team's mailbox tables beside the mirror's. */
 async function teamPool(connectionString: string) {
   const pool = await mirrorPool(connectionString);
-  await PostgresMailboxStore.declaration().apply(
-    new NodePostgresQueryable(pool),
-    { rows: 'keep' },
-  );
+  await new MailboxStore(
+    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
+  ).provision();
   return pool;
 }
 
@@ -81,16 +82,22 @@ async function turn(
 async function teamApp(
   signal: AbortSignal,
   options: {
-    readonly overlay: string;
+    readonly overlays: readonly string[];
     readonly env: NodeJS.ProcessEnv;
     readonly prewarm: boolean;
-  } = { overlay: 'team-fixture', env: {}, prewarm: false },
+    readonly openPool: typeof mirrorPool;
+  } = {
+    overlays: ['team-fixture'],
+    env: {},
+    prewarm: false,
+    openPool: teamPool,
+  },
 ) {
   const database = await worldDatabase(signal);
   const env = worldEnv(database.connectionString, options.env);
-  const pool = await teamPool(database.connectionString);
+  const pool = await options.openPool(database.connectionString);
   const app = await buildEveApp(
-    fixture(options.overlay, 'mirror-leader-fixture'),
+    fixture(...options.overlays, 'mirror-leader-fixture'),
     {
       env,
       skipSandboxPrewarm: !options.prewarm,
@@ -101,7 +108,9 @@ async function teamApp(
   const second = await app.serve(env, signal);
   const client = eveClient(first.origin);
   const mirror = await openMirror(pool, client);
-  const mailbox = await PostgresMailboxStore.open({ pool });
+  const mailbox = new MailboxStore(
+    new PostgresDatabase(new NodePostgresQueryable(pool), { schema: 'public' }),
+  );
   return {
     database,
     env,
@@ -121,6 +130,31 @@ async function teamApp(
       await database[Symbol.asyncDispose]();
     },
   };
+}
+
+/**
+ * A team app on a schema without the mailbox tables, whose agents have the
+ * team tools and no `teamInstructions`: a `send_message` is the first use of
+ * the mailbox.
+ */
+async function appWithoutMailboxTables(
+  signal: AbortSignal,
+  env: NodeJS.ProcessEnv,
+) {
+  return teamApp(signal, {
+    overlays: ['team-fixture', 'team-tools-only-fixture'],
+    env,
+    prewarm: false,
+    openPool: mirrorPool,
+  });
+}
+
+async function mailboxTables(pool: Pool): Promise<string[]> {
+  const { rows } = await pool.query<{ name: string }>(
+    `SELECT table_name AS name FROM information_schema.tables
+      WHERE table_name LIKE 'zukhruf\\_mailbox\\_%' ORDER BY table_name`,
+  );
+  return rows.map(({ name }) => name);
 }
 
 /** Kills the eve process at once and resolves when its port refuses connections. */
@@ -310,6 +344,58 @@ test("mail that lands while an agent's turn runs reaches that turn's next model 
   assert.equal(await ask('inbox'), 'empty');
 });
 
+test("send_message makes the mailbox's missing tables and stores the mail", async (t) => {
+  await using team = await appWithoutMailboxTables(t.signal, {});
+  const { session, conversation } = await rootSession(
+    team.client,
+    team.mirror,
+    'first-mail',
+  );
+  assert.deepEqual(await mailboxTables(team.pool), []);
+
+  const sent = await turn(
+    team.first.origin,
+    session,
+    cmd('send_message', { target: '/root', message: 'note' }),
+    t.signal,
+  );
+
+  assert.equal(result(sent), '');
+  assert.deepEqual(await mailboxTables(team.pool), [
+    'zukhruf_mailbox_activity',
+    'zukhruf_mailbox_consumed_terminal_ids',
+    'zukhruf_mailbox_items',
+  ]);
+  assert.deepEqual(
+    (await team.mailbox.drain(conversation)).map(({ content }) => content),
+    ['note'],
+  );
+});
+
+test('send_message over a mailbox that may not migrate fails on the missing tables and makes none', async (t) => {
+  await using team = await appWithoutMailboxTables(t.signal, {
+    TEST_MAILBOX_MIGRATE: 'false',
+  });
+  const { session } = await rootSession(
+    team.client,
+    team.mirror,
+    'refused-mail',
+  );
+
+  const sent = await turn(
+    team.first.origin,
+    session,
+    cmd('send_message', { target: '/root', message: 'note' }),
+    t.signal,
+  );
+
+  assert.match(
+    String(result(sent)),
+    /The database does not store the declaration as declared:\n {2}public\.zukhruf_mailbox_items \(table\) is missing\./,
+  );
+  assert.deepEqual(await mailboxTables(team.pool), []);
+});
+
 test('a spawned child runs only once its lineage is in the mirror, however long the registration takes (race 1)', async (t) => {
   await using team = await teamApp(t.signal);
   const { origin } = team.first;
@@ -446,12 +532,13 @@ async function profileApp(signal: AbortSignal) {
   }).defaults();
   const namespace = `eve-team-${randomUUID()}`;
   const team = await teamApp(signal, {
-    overlay: 'team-profile-fixture',
+    overlays: ['team-profile-fixture'],
     env: {
       TEST_SANDBOX_NAMESPACE: namespace,
       TEST_SANDBOX_LABELS: JSON.stringify(Labels),
     },
     prewarm: true,
+    openPool: teamPool,
   });
   const environment = (profile: string) =>
     new DockerSandboxEnvironment({

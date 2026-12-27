@@ -6,13 +6,12 @@
 
 import { AgentModel } from '@deepagents/context';
 import { ContextStore } from '@deepagents/context';
-import type { DatabaseSync } from 'node:sqlite';
 import type { JSONSchema7 } from 'ai';
-import type { Pool } from 'pg';
-import { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
-import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
-import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import type { SqliteDatabase } from '@zukhruf/database/sqlite';
+import type { StoreCall } from '@deepagents/context';
 import { TelemetryOptions } from 'ai';
 import { UIMessage } from 'ai';
 import { z } from 'zod';
@@ -430,10 +429,19 @@ export function decideConversationStatus(facts: ConversationStatusFacts): Conver
 // @public
 export type DeletedConversations = Pick<DeletedConversationStore, 'has'>;
 
+// Warning: (ae-forgotten-export) The symbol "Engine" needs to be exported by the entry point index.d.ts
+//
 // @public
-export abstract class DeletedConversationStore {
-    abstract add(chatId: string, deletedAt: number): Promise<void>;
-    abstract has(chatId: string): Promise<boolean>;
+export class DeletedConversationStore<E extends Engine = Engine> {
+    // Warning: (ae-forgotten-export) The symbol "Engines" needs to be exported by the entry point index.d.ts
+    constructor(database: Engines[E] & {
+        readonly engine: E;
+    });
+    add(chatId: string, deletedAt: number, options?: StoreCall): Promise<void>;
+    bind(this: DeletedConversationStore<'postgres'>, transaction: PostgresDatabaseTransaction): DeletedConversationStore<'postgres'>;
+    readonly engine: E;
+    has(chatId: string, options?: StoreCall): Promise<boolean>;
+    provision(options?: StoreCall): Promise<void>;
 }
 
 // @public
@@ -479,23 +487,6 @@ export type OwnerEvent = {
     readonly id: string;
     readonly [key: string]: unknown;
 };
-
-// @public
-export class PostgresDeletedConversationStore extends DeletedConversationStore {
-    // (undocumented)
-    add(chatId: string, deletedAt: number): Promise<void>;
-    bind(tx: PostgresDatabaseTransaction): DeletedConversationStore;
-    static declaration(schema?: string): PostgresDeclaration;
-    // (undocumented)
-    has(chatId: string): Promise<boolean>;
-    static open(options: PostgresDeletedConversationStoreOptions): Promise<PostgresDeletedConversationStore>;
-}
-
-// @public (undocumented)
-export interface PostgresDeletedConversationStoreOptions {
-    pool: Pool;
-    schema?: string;
-}
 
 // @public
 export function projectSession(conversation: ConversationId, input: SessionSource): Pick<SessionRead, 'messages' | 'turns'>;
@@ -598,16 +589,6 @@ export interface SessionTurn {
 
 // @public
 export type SessionTurnStatus = 'completed' | 'interrupted' | 'failed' | 'inProgress';
-
-// @public
-export class SqliteDeletedConversationStore extends DeletedConversationStore {
-    constructor(database: DatabaseSync);
-    // (undocumented)
-    add(chatId: string, deletedAt: number): Promise<void>;
-    static readonly declaration: SqliteDeclaration;
-    // (undocumented)
-    has(chatId: string): Promise<boolean>;
-}
 
 // @public
 export const titleBodySchema: z.ZodObject<{

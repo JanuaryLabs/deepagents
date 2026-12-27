@@ -8,7 +8,6 @@ import { untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import {
@@ -26,7 +25,6 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once as nextEvent } from 'node:events';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import { getTestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -78,8 +76,8 @@ import {
   type ConversationStatus,
 } from '@deepagents/sessions';
 import {
+  MailboxStore,
   MessageDeliveryModes,
-  SqliteMailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
@@ -91,13 +89,6 @@ import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 import { WarningsRecorder } from '../testing/warnings-recorder.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 const turn = (text: string) => userTurn(`message:${crypto.randomUUID()}`, text);
 
@@ -615,8 +606,8 @@ async function harness(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const streams = streamsFor(streamStore);
-  const mailboxStore = new SqliteMailboxStore(
-    resources.use(installed(SqliteMailboxStore.declaration)),
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const composition = await options?.composition?.({ boss, database: pglite });
   const root = options?.declaration ?? declaration(model);

@@ -8,7 +8,6 @@ import { Latch, untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
@@ -17,7 +16,6 @@ import { type UIMessage, isToolUIPart, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { PgBoss, TestClock, fromPglite } from 'pg-boss';
@@ -54,7 +52,7 @@ import {
 } from '@deepagents/context';
 import {
   DirectTools,
-  SqliteMailboxStore,
+  MailboxStore,
   Team,
   ToolNamespace,
 } from '@deepagents/team';
@@ -70,13 +68,6 @@ import { textResult } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 /** Installs the storage in its directory, as a host does before the first open, then opens it. */
 async function openEmbeddedStorage(
@@ -546,8 +537,10 @@ function functionToolNames(tools: unknown): string[] {
 function disposableHarness(store: ContextStore = new InMemoryContextStore()) {
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const streams = streamsFor(streamStore);
   const settleQueues = new ControlledSettleQueues();
   const queue = new SchedulingTurnQueue(settleQueues);

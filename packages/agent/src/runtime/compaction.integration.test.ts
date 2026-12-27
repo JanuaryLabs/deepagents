@@ -5,7 +5,6 @@ import type {
 } from '@ai-sdk/provider';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { test } from '@zukhruf/parameterized-test';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import {
@@ -20,7 +19,6 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 
 import {
@@ -42,19 +40,12 @@ import {
 } from '@deepagents/compaction';
 import { ContextStore, StreamStore, isRecord, role } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { ControlledTurnQueue } from '../testing/controlled-turn-queue.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 const tokenScopeSchema = z.literal('request').optional();
 
@@ -199,8 +190,8 @@ async function infrastructure(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const streams = streamsFor(streamStore);
-  const mailboxStore = new SqliteMailboxStore(
-    resources.use(installed(SqliteMailboxStore.declaration)),
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   return {
     store,

@@ -40,6 +40,15 @@ export type NewInterAgentCommunication = Omit<
   type?: InterAgentCommunicationType;
 };
 
+export interface MailboxEnqueueResult {
+  recipientActive: boolean;
+}
+
+export interface MailboxEndTurnResult {
+  hasPending: boolean;
+  turnEnded: boolean;
+}
+
 export function createInterAgentCommunication(
   communication: NewInterAgentCommunication,
 ): InterAgentCommunication {

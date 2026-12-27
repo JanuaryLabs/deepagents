@@ -2,12 +2,10 @@ import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { DatabaseSync } from 'node:sqlite';
 import { getTestContext, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { PgBoss, fromPglite } from 'pg-boss';
@@ -25,7 +23,7 @@ import {
   InMemoryContextStore,
   StreamStore,
 } from '@deepagents/context';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
@@ -37,13 +35,6 @@ import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 import { WarningsRecorder } from '../testing/warnings-recorder.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 const QUESTION = 'How do I renew my passport in Jordan?';
 
@@ -69,8 +60,8 @@ function stackOver(store: ContextStore) {
         streams: streamsFor(
           new StreamStore(new SqliteDatabase(resources.use(open(':memory:')))),
         ),
-        mailboxStore: new SqliteMailboxStore(
-          resources.use(installed(SqliteMailboxStore.declaration)),
+        mailboxStore: new MailboxStore(
+          new SqliteDatabase(resources.use(open(':memory:'))),
         ),
       }),
       clock: globalThis,

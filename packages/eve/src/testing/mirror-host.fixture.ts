@@ -6,7 +6,7 @@ import pg from 'pg';
 import { ContextStore } from '@deepagents/context';
 import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { regenerateMarksDeclaration } from '@deepagents/eve/regenerate';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
+import { DeletedConversationStore } from '@deepagents/sessions';
 
 import { credentials } from './eve-app.fixture.ts';
 
@@ -24,12 +24,11 @@ import { credentials } from './eve-app.fixture.ts';
 export async function mirrorPool(connectionString: string) {
   const pool = new pg.Pool({ connectionString, max: 4 });
   const queryable = new NodePostgresQueryable(pool);
-  await new ContextStore(
-    new PostgresDatabase(queryable, { schema: 'public' }),
-  ).provision();
+  const database = new PostgresDatabase(queryable, { schema: 'public' });
+  await new ContextStore(database).provision();
+  await new DeletedConversationStore(database).provision();
   for (const declaration of [
     SessionMirror.declaration(),
-    PostgresDeletedConversationStore.declaration(),
     regenerateMarksDeclaration(),
   ]) {
     await declaration.apply(queryable, { rows: 'keep' });

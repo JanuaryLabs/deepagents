@@ -9,7 +9,7 @@ import { AgentThread } from '@deepagents/sessions';
 import type {
   AgentActor,
   AgentToolContext,
-  PostgresMailboxStore,
+  MailboxStore,
   Spawning,
   TeamControl,
 } from '@deepagents/team';
@@ -29,7 +29,7 @@ export interface TeamToolsOptions<TOOLS extends ToolSet & Spawning['tools']> {
   /** Opened on each call, so `eve build` loads the tools without a database. */
   readonly mirror: () => Promise<SessionMirror>;
   /** On the mirror's schema; opened on each call, as `mirror` is. */
-  readonly mailbox: () => Promise<PostgresMailboxStore>;
+  readonly mailbox: () => Promise<MailboxStore<'postgres'>>;
   /** The team and its agent types: each agent's `spawn_agent` offers its own profile's subagents. */
   readonly profiles: TeamProfiles<TOOLS>;
   /** The mirror's schema. Default: `public`. */

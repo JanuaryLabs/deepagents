@@ -285,7 +285,7 @@ export interface SessionMirrorOptions {
 }
 
 export class SessionMirror implements AsyncDisposable {
-  /** The mirror's tables; the host applies it with `rows: 'keep'`, with `PostgresDeletedConversationStore.declaration` of the same schema, and calls `provision()` of a `ContextStore` on that schema. The leader lock needs no step: its store makes its sequence in the schema at its first operation, so the pool's role needs `CREATE` on the schema. */
+  /** The mirror's tables; the host applies it with `rows: 'keep'`, and calls `provision()` of a `ContextStore` and a `DeletedConversationStore` on that schema, and of a `MailboxStore` when the app has a team, before the mirror opens. The mirror only checks the mailbox's tables, at a team child's final answer. The mailbox that the host gives the team makes missing ones at its first use, or only checks them too when its database has `migrate: false`: then this step alone makes them. The leader lock needs no step: its store makes its sequence in the schema at its first operation, so the pool's role needs `CREATE` on the schema. */
   static declaration(schema?: string): PostgresDeclaration;
   /** Checks the schema (no DDL) and opens the mirror, its chat store and its tombstones on the pool, in that order. Disposal stops `run` and every subscription; the pool stays open. */
   static open(options: SessionMirrorOptions): Promise<SessionMirror>;
@@ -404,7 +404,7 @@ export default mirrorInstrumentation(mirror);
 | on a root's first user message             | the message becomes the thread's preview                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | on `child.opened`                          | registers the child under its parent, with the same retention check, and opens its chat as a member of the parent's tree                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `registerChild(child)`                     | in one transaction, under the tree root's registry row: the retention check, the child's registry row in its parent's tree, its chat (chat id = session id) with its `AgentThread`, and its path in `eve_mirror_team_children` (unique per tree); its lines are followed from line 0                                                                                                                                                                                                                                                                                                                                                                                                   |
-| on a team child's `turn.settled`           | a `FINAL_ANSWER` in the parent's `PostgresMailboxStore`, in the line's transaction under the line's position key, then `NOTIFY`; none for a cancelled turn or for a child of eve's own (`child.opened`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| on a team child's `turn.settled`           | a `FINAL_ANSWER` in the parent's `MailboxStore`, in the line's transaction under the line's position key, then `NOTIFY`; none for a cancelled turn or for a child of eve's own (`child.opened`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `thread(sessionId)`, `members(thread)`     | the registry row's `AgentThread`, and the tree's, root first, for the team tools' actor                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | on a line's facts                          | builds `ConversationStatusFacts` from the line's last deciding event and the chain's head, and calls sessions' `decideConversationStatus`; a change is a feed row, with `child` progress for a subagent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | on a tombstoned tree                       | ends the session's follow and writes nothing more                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -727,7 +727,7 @@ import type { DeepagentsSandboxProfile } from '@deepagents/eve/sandbox';
 import type { StoppableSandboxEnvironment } from '@deepagents/sandbox';
 import type { AgentPath } from '@deepagents/sessions';
 import type {
-  PostgresMailboxStore,
+  MailboxStore,
   Spawning,
   Team,
   TeamControl,
@@ -751,7 +751,7 @@ export function eveTeamControl(options: {
   /** On the mirror's database: the mailbox and each wait's `LISTEN` connection. Never ended here. */
   readonly pool: pg.Pool;
   readonly mirror: SessionMirror;
-  readonly mailbox: PostgresMailboxStore;
+  readonly mailbox: MailboxStore<'postgres'>;
   readonly channel: Channel<undefined, TeamChannelTarget>;
   /** The calling tool's eve context: its session, its call and `ctx.to`. */
   readonly tool: ToolContext;
@@ -827,7 +827,7 @@ export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(options: {
   readonly channel: Channel<undefined, TeamChannelTarget>;
   readonly pool: pg.Pool;
   readonly mirror: () => Promise<SessionMirror>;
-  readonly mailbox: () => Promise<PostgresMailboxStore>;
+  readonly mailbox: () => Promise<MailboxStore<'postgres'>>;
   /** The team and its agent types: the tools are `profiles.team`'s. */
   readonly profiles: ReturnType<typeof teamProfiles<TOOLS>>;
   readonly schema?: string;
@@ -836,7 +836,7 @@ export function teamTools<TOOLS extends ToolSet & Spawning['tools']>(options: {
 /** The eve dynamic that hands an agent the queue-only mail that reached it before each model call, as one user message at that point of the history (Codex's pending input); mail that lands after the turn's last model call waits for the next turn, and an idle agent is never woken. */
 export function teamInstructions(options: {
   readonly mirror: () => Promise<SessionMirror>;
-  readonly mailbox: () => Promise<PostgresMailboxStore>;
+  readonly mailbox: () => Promise<MailboxStore<'postgres'>>;
 }): ReturnType<typeof defineDynamic>;
 ```
 

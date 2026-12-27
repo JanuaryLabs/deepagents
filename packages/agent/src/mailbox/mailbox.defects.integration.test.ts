@@ -1,10 +1,8 @@
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { type UIMessage, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
 
@@ -21,8 +19,8 @@ import {
   StreamStore,
 } from '@deepagents/context';
 import {
+  MailboxStore,
   MessageDeliveryModes,
-  SqliteMailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
@@ -35,13 +33,6 @@ import {
 } from '../testing/stream-results.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 /** Message metadata the turn executor writes for delivered mail. */
 const communicationMessageMetadataSchema = z.object({
@@ -117,15 +108,16 @@ class FailFirstHistoryWriteStore extends InMemoryContextStore {
 async function runtimeHarness(options?: {
   model?: AgentDeclaration['model'];
   contextStore?: InMemoryContextStore;
-  mailboxStore?: SqliteMailboxStore;
+  mailboxStore?: MailboxStore<'sqlite'>;
   queue?: ControlledTurnQueue;
   tools?: AgentDeclaration['tools'];
   toolApproval?: AgentDeclaration['toolApproval'];
 }) {
   const contextStore = options?.contextStore ?? new InMemoryContextStore();
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
+  const mailboxStoreDatabase = open(':memory:');
   const mailboxStore =
-    options?.mailboxStore ?? new SqliteMailboxStore(mailboxStoreDatabase);
+    options?.mailboxStore ??
+    new MailboxStore(new SqliteDatabase(mailboxStoreDatabase));
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const queue = options?.queue ?? new ControlledTurnQueue();
@@ -321,8 +313,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       },
     });
     const contextStore = new InMemoryContextStore();
-    const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-    const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+    const mailboxStoreDatabase = open(':memory:');
+    const mailboxStore = new MailboxStore(
+      new SqliteDatabase(mailboxStoreDatabase),
+    );
     const streamStoreDatabase = open(':memory:');
     const streamStore = new StreamStore(
       new SqliteDatabase(streamStoreDatabase),
@@ -393,8 +387,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
       },
     });
     const contextStore = new InMemoryContextStore();
-    const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-    const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+    const mailboxStoreDatabase = open(':memory:');
+    const mailboxStore = new MailboxStore(
+      new SqliteDatabase(mailboxStoreDatabase),
+    );
     const streamStoreDatabase = open(':memory:');
     const streamStore = new StreamStore(
       new SqliteDatabase(streamStoreDatabase),
@@ -448,8 +444,10 @@ describe('zukhruf mailbox durability and delivery contracts', () => {
 
   it('does not wake an idle target when queue-only mail commits after the durable turn handoff', async () => {
     const contextStore = new InMemoryContextStore();
-    const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-    const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+    const mailboxStoreDatabase = open(':memory:');
+    const mailboxStore = new MailboxStore(
+      new SqliteDatabase(mailboxStoreDatabase),
+    );
     const streamStoreDatabase = open(':memory:');
     const streamStore = new StreamStore(
       new SqliteDatabase(streamStoreDatabase),

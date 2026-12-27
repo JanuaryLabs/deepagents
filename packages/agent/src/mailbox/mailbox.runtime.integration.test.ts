@@ -2,7 +2,6 @@ import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { test } from '@zukhruf/parameterized-test';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -25,8 +24,8 @@ import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import { createBashTool } from '@deepagents/sandbox';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import {
+  MailboxStore,
   MessageDeliveryModes,
-  SqliteMailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
@@ -37,13 +36,6 @@ import { textResult } from '../testing/stream-results.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 /** The addressing every queued `TurnRef` payload carries. */
 const queuedTurnSchema = z.looseObject({
@@ -96,7 +88,7 @@ async function runtimeHarness(
     /** Wraps the real queue; the runtime pushes through the returned one. */
     turnQueue?: (
       queue: PgBossTurnQueue,
-      mailboxStore: SqliteMailboxStore,
+      mailboxStore: MailboxStore<'sqlite'>,
     ) => TurnQueue;
     streamStore?: StreamStore<'sqlite'>;
     sandbox?: AgentDeclaration['sandbox'];
@@ -114,8 +106,10 @@ async function runtimeHarness(
   const boss = new PgBoss({ db: fromPglite(pglite), backend: 'pglite' });
   boss.on('error', () => {});
   await boss.start();
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const turnQueue = await PgBossTurnQueue.create(boss, {
     pollingIntervalSeconds: 0.5,
     schema: 'pgboss',
@@ -236,9 +230,9 @@ describe('zukhruf runtime mailbox delivery', () => {
     const wakePushObservations: boolean[] = [];
     class DurabilityRecordingQueue extends TurnQueue {
       readonly #inner: TurnQueue;
-      readonly #mailbox: SqliteMailboxStore;
+      readonly #mailbox: MailboxStore<'sqlite'>;
 
-      constructor(inner: TurnQueue, mailbox: SqliteMailboxStore) {
+      constructor(inner: TurnQueue, mailbox: MailboxStore<'sqlite'>) {
         super();
         this.#inner = inner;
         this.#mailbox = mailbox;

@@ -5,8 +5,8 @@ import pg from 'pg';
 import { ContextStore } from '@deepagents/context';
 import { SessionMirror } from '@deepagents/eve/mirror';
 import { regenerateMarksDeclaration } from '@deepagents/eve/regenerate';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
-import { PostgresMailboxStore } from '@deepagents/team';
+import { DeletedConversationStore } from '@deepagents/sessions';
+import { MailboxStore } from '@deepagents/team';
 
 /*
  * Ledger (#8799, strike 3, extraction tracked by #9065): the source is
@@ -22,14 +22,13 @@ const pool = new pg.Pool({
 });
 try {
   const queryable = new NodePostgresQueryable(pool);
-  await new ContextStore(
-    new PostgresDatabase(queryable, { schema: 'public' }),
-  ).provision();
+  const database = new PostgresDatabase(queryable, { schema: 'public' });
+  await new ContextStore(database).provision();
+  await new DeletedConversationStore(database).provision();
+  await new MailboxStore(database).provision();
   for (const declaration of [
     SessionMirror.declaration(),
-    PostgresDeletedConversationStore.declaration(),
     regenerateMarksDeclaration(),
-    PostgresMailboxStore.declaration(),
   ]) {
     await declaration.apply(queryable, { rows: 'keep' });
   }

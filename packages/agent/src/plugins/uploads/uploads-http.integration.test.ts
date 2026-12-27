@@ -2,7 +2,6 @@ import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { simulateReadableStream } from 'ai';
@@ -11,7 +10,6 @@ import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 
@@ -42,19 +40,12 @@ import {
   type SandboxEnvironment,
 } from '@deepagents/sandbox';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
 import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 /** Installs the storage in its directory, as a host does before the first open, then opens it. */
 async function openEmbeddedStorage(
@@ -221,8 +212,8 @@ async function harness(
   const streamStore = new StreamStore(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
-  const mailboxStore = new SqliteMailboxStore(
-    resources.use(installed(SqliteMailboxStore.declaration)),
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const uploaded = uploads({
     directory: UPLOAD_DIRECTORY,

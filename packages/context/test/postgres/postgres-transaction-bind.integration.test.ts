@@ -126,6 +126,52 @@ test('writes through bound stores are visible once the transaction commits', asy
   );
 });
 
+test("stores bound to a transaction of a database on another schema write in the stores' own schema, and commit and roll back with the transaction", async () => {
+  await using server = await testPostgres.database();
+  const queryable = new NodePostgresQueryable(server.pool());
+  const one = new PostgresDatabase(queryable, { schema: 'one' });
+  const chats = new ContextStore(one);
+  const streams = new StreamStore(one);
+  await chats.provision();
+  await streams.provision();
+  const two = new PostgresDatabase(queryable, { schema: 'two' });
+  // The same tables, so that a write to the wrong schema would succeed.
+  const otherChats = new ContextStore(two);
+  const otherStreams = new StreamStore(two);
+  await otherChats.provision();
+  await otherStreams.provision();
+
+  await assert.rejects(
+    two.transaction(async (tx) => {
+      await chats.bind(tx).createChat({ id: 'refused', userId: 'user-1' });
+      await streams.bind(tx).createStream(stream('refused'));
+      throw new Error('admission refused');
+    }),
+    /admission refused/,
+  );
+  await two.transaction(async (tx) => {
+    await chats.bind(tx).createChat({ id: 'admitted', userId: 'user-1' });
+    await streams.bind(tx).createStream(stream('admitted'));
+  });
+
+  assert.deepStrictEqual(
+    {
+      one: {
+        chats: (await chats.listChats()).map(({ id }) => id),
+        streams: await streams.listStreamIds(),
+      },
+      two: {
+        chats: (await otherChats.listChats()).map(({ id }) => id),
+        streams: await otherStreams.listStreamIds(),
+      },
+    },
+    {
+      one: { chats: ['admitted'], streams: ['admitted'] },
+      two: { chats: [], streams: [] },
+    },
+  );
+});
+
 test('a transaction whose work swallows a failed statement rejects with that failure and stores nothing', async () => {
   await using server = await testPostgres.database();
   const pool = server.pool();

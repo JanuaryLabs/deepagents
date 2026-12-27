@@ -11,7 +11,7 @@ What a session is, on any engine: the conversation tree and its paths, turn ids,
 | The conversation tree: `ConversationId`, `AgentThread`, `AgentPath`, `AgentDirectory`           | (the session routes over eve's mirror are built in `@deepagents/eve/channel`, #8799 step 4b-d; they use this package's wire contract) | Running a turn, the queue, streams, admission: the engine owns them                      |
 | Turn ids: `AgentTurnId`, `agentTurnIdSchema`, `conversationNamespace`                           |                                                                                                                                       | A `SessionOperations` port with one implementer (ADR 0005)                               |
 | The session errors and `assertConversationOwner`                                                | A boss-free storage composition, when a second engine needs one (ADR 0005)                                                            | The delete and archive sagas: they stop live work, so they stay in the engine (ADR 0005) |
-| Tombstones: `DeletedConversationStore` and its Postgres and SQLite stores                       |                                                                                                                                       | Any import of `@deepagents/agent` or of context's stream symbols (ADRs 0001, 0003)       |
+| Tombstones: `DeletedConversationStore`, over a Postgres or SQLite database                      |                                                                                                                                       | Any import of `@deepagents/agent` or of context's stream symbols (ADRs 0001, 0003)       |
 | The session read (`projectSession`), preview, title, model-only content kinds, attached uploads |                                                                                                                                       |                                                                                          |
 | The status event contract, the status decision, child activity, the approval predicates         |                                                                                                                                       |                                                                                          |
 | The session wire contract: request schemas, the error responses, the `/events` and 202 shapes   |                                                                                                                                       | The route handlers: each engine mounts its own (Hono in `@deepagents/agent/http`)        |
@@ -36,6 +36,24 @@ const directory = new AgentDirectory(store); // a @deepagents/context ContextSto
 const root = await directory.loadOrCreateRoot(conversation, 'assistant');
 const child = await directory.find(root, 'researcher');
 ```
+
+## Refuse a deleted chat
+
+```ts
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+
+import { DeletedConversationStore } from '@deepagents/sessions';
+
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
+const tombstones = new DeletedConversationStore(database);
+await tombstones.add(chatId, Date.now());
+await tombstones.has(chatId); // true, for every user
+```
+
+The host builds the database, a `PostgresDatabase` or a `SqliteDatabase` of `@zukhruf/database`, and closes its connection. The store makes its table before its first statement and keeps its rows; over a database with `migrate: false` it only checks it (`SchemaDriftError`). `provision()` does it earlier, for a deploy step or before a transaction: `tombstones.bind(transaction)`, on Postgres alone, gives the same store, on the table of its own schema, inside a `database.transaction`, and makes no table. Every verb takes `{ signal }` last.
 
 ## Watch a session list
 
@@ -71,14 +89,14 @@ The schemas validate what a client sends (`sessionIdSchema`, `turnBodySchema`, `
 
 ## Imports
 
-One import, `@deepagents/sessions`. No subpath: `pg` is a type-only import of the Postgres tombstone store, and `node:sqlite` is built in.
+One import, `@deepagents/sessions`. No subpath: the host builds the database of the tombstones and installs its driver, and `node:sqlite` is built in.
 
 | Group               | Exports                                                                                                                                                                                                                                            | Public in `@deepagents/agent` before the move                                       |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Conversation tree   | `ConversationId`, `AgentThread`, `AgentThreadOptions`, `AgentPath`, `AgentDirectory`                                                                                                                                                               | all but `AgentDirectory`                                                            |
 | Turn ids            | `AgentTurnId`, `agentTurnIdSchema`, `conversationNamespace`                                                                                                                                                                                        | none                                                                                |
 | Errors              | `ConversationNotFoundError`, `assertConversationOwner`, `ConversationArchivedError`, `ConversationNotArchivedError`, `EmptySessionTitleError`, `TurnNotFoundError`                                                                                 | all but `assertConversationOwner`                                                   |
-| Tombstones          | `DeletedConversationStore`, `DeletedConversations`, `PostgresDeletedConversationStore`, `PostgresDeletedConversationStoreOptions`, `SqliteDeletedConversationStore`                                                                                | `DeletedConversationStore`, `DeletedConversations`                                  |
+| Tombstones          | `DeletedConversationStore`, `DeletedConversations`                                                                                                                                                                                                 | `DeletedConversationStore`, `DeletedConversations`                                  |
 | Session read        | `SessionRead`, `SessionTurn`, `SessionTurnStatus`, `SessionSource`, `projectSession`                                                                                                                                                               | the first three, as types                                                           |
 | Preview and title   | `sessionPreview`, `sessionText`, `SessionTitles`, `SessionTitleRequest`, `SessionTitleWarning`                                                                                                                                                     | none                                                                                |
 | Message kinds       | `ModelOnlyContentKind`, `contentKindMetadata`, `isModelOnlyMessage`, `AttachedUpload`, `attachedUploads`                                                                                                                                           | none                                                                                |
@@ -88,9 +106,9 @@ One import, `@deepagents/sessions`. No subpath: `pg` is a type-only import of th
 | Approval predicates | `hasUnansweredApprovals`, `hasPendingClientInput`, `isPausedHead`                                                                                                                                                                                  | none                                                                                |
 | Wire contract       | `sessionIdSchema`, `titleBodySchema`, `historyArchivedSchema`, `turnBodySchema`, `sessionErrorResponse`, `SessionErrorResponse`, `OwnerEvent`, `ConversationOwnerEvent`, `ZUKHRUF_SESSION_ID_HEADER`, `ZUKHRUF_TURN_ID_HEADER`, `AgentHistoryItem` | the four of `@deepagents/agent/http`, and `AgentHistoryItem` of `@deepagents/agent` |
 
-52 exports. Every name is today's name (ADR 0002) but the two of the status decision, which the prepare step took out of `conversationStatusOf` (see Open). 24 were public in `@deepagents/agent` before the move; the other 28 are modules the engine imported by relative path and now imports across a package boundary (ADR 0006).
+49 exports. Every name is today's name (ADR 0002) but the two of the status decision, which the prepare step took out of `conversationStatusOf` (see Open). 24 were public in `@deepagents/agent` before the move; the other 25 are modules the engine imported by relative path and now imports across a package boundary (ADR 0006).
 
-The wire contract added 10 exports (step 4a of #8799), and `AgentHistoryItem` an 11th (step 4b-a2, out of the engine's `runtime/agent-runtime.ts`; the API report lists 64 declarations, with `SessionTitleWarning` of #5737),, out of `packages/agent/src/plugins/http`. Four were public in `@deepagents/agent/http`, which keeps no re-export (ADR 0002). Of the other six, `sessionIdSchema` and the three body schemas were private to the plugin, `historyArchivedSchema` is the inline `archived` query of `GET /history` given a name, and `sessionErrorResponse` with its `SessionErrorResponse` is the part of `http()`'s error handler that maps this package's errors.
+The wire contract added 10 exports (step 4a of #8799), and `AgentHistoryItem` an 11th (step 4b-a2, out of the engine's `runtime/agent-runtime.ts`; the API report lists 61 declarations, with `SessionTitleWarning` of #5737),, out of `packages/agent/src/plugins/http`. Four were public in `@deepagents/agent/http`, which keeps no re-export (ADR 0002). Of the other six, `sessionIdSchema` and the three body schemas were private to the plugin, `historyArchivedSchema` is the inline `archived` query of `GET /history` given a name, and `sessionErrorResponse` with its `SessionErrorResponse` is the part of `http()`'s error handler that maps this package's errors.
 
 `SessionSource` was a private interface of `session-read.ts` until the move exported it. It took its shape in the prepare step (cut 7 of ADR 0001): `streams` maps a turn id to `{ status: SessionTurnStatus; error?: string }` instead of context's `StreamData`, and `current` is `{ streamId; question? }` instead of the engine's `TurnRef`. The engine's `turnStatusOf` map is in `runtime/turn-status.ts`. No public name changes.
 
@@ -108,7 +126,7 @@ The prepare step (step 2 of #8732) gathered every module in one folder, `package
 | `ConversationArchivedError`, `ConversationNotArchivedError`                                      | `conversation-archived-error.ts`                                                                                                     |
 | `EmptySessionTitleError`                                                                         | `empty-session-title-error.ts`                                                                                                       |
 | `TurnNotFoundError`                                                                              | `turn-not-found-error.ts`                                                                                                            |
-| the tombstone stores (and their DDL, which stays internal)                                       | `deleted-conversations/**`                                                                                                           |
+| the tombstone store (its drivers and their DDL stay internal)                                    | `deleted-conversations/**`                                                                                                           |
 | `SessionRead`, `SessionTurn`, `SessionTurnStatus`, `projectSession`                              | `session-read.ts`                                                                                                                    |
 | `sessionPreview`, `sessionText`                                                                  | `session-preview.ts`                                                                                                                 |
 | `SessionTitles`, `SessionTitleRequest`, `SessionTitleWarning`                                    | `session-title.ts`                                                                                                                   |
@@ -153,7 +171,7 @@ The engine throws these today (`agent-runtime.ts`, `agent-control-plane.ts`, `ag
           └───────────────────────────────────────────────┘
 ```
 
-- Runtime: `@deepagents/context`, `@deepagents/elements` (the `elements` of `turnBodySchema`), `ai`, `zod`, `uuid`, `@zukhruf/async` (`WaitGroup` in `SessionTitles`), `@zukhruf/database` (`PostgresDatabase` in the Postgres tombstone store), `@zukhruf/errors` (`ErrorScope`, the brand of the session errors), `@zukhruf/schema-drift`, `@zukhruf/sql` (`NodePostgresQueryable` and `quoteIdentifier` in the same store), `@ai-sdk/provider-utils` (a type), `pg` as an optional peer (a type).
+- Runtime: `@deepagents/context`, `@deepagents/elements` (the `elements` of `turnBodySchema`), `ai`, `zod`, `uuid`, `@zukhruf/async` (`WaitGroup` in `SessionTitles`), `@zukhruf/database` (types: the database that the host builds for the tombstones), `@zukhruf/errors` (`ErrorScope`, the brand of the session errors), `@zukhruf/sql` (`quoteIdentifier` in the Postgres driver of the tombstones), `@ai-sdk/provider-utils` (a type).
 - The direction rule: the engine imports this package; this package never imports `@deepagents/agent`, `@deepagents/team`, `@deepagents/providers`, or context's stream symbols (ADRs 0001, 0003).
 
 ## Decisions

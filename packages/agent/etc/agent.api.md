@@ -28,19 +28,17 @@ import type { CreateAgent } from '@deepagents/context';
 import { CreateBashToolOptions } from '@deepagents/sandbox';
 import type { Db } from 'pg-boss';
 import { DeletedConversations } from '@deepagents/sessions';
-import type { DeletedConversationStore } from '@deepagents/sessions';
+import { DeletedConversationStore } from '@deepagents/sessions';
 import type { ElementDescriptor } from '@deepagents/elements';
 import { FragmentData } from '@deepagents/context';
 import type { InterAgentCommunication } from '@deepagents/team';
 import type { JSONSchema7 } from 'ai';
-import type { MailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 import type { MessageDeliveryMode } from '@deepagents/team';
 import { PgBoss } from 'pg-boss';
 import { PGlite } from '@electric-sql/pglite';
 import type { Pool } from 'pg';
 import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
-import { PostgresMailboxStore } from '@deepagents/team';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { SandboxContext } from '@deepagents/sandbox';
 import type { SandboxEnvironment } from '@deepagents/sandbox';
@@ -607,10 +605,10 @@ export class PostgresAgentStorage extends AgentStorage implements AsyncDisposabl
     [Symbol.asyncDispose](): Promise<void>;
     admit<T>(tree: AgentTree, work: (scope: AdmissionScope) => Promise<T>): Promise<T>;
     // (undocumented)
-    readonly deletedConversations: PostgresDeletedConversationStore;
+    readonly deletedConversations: DeletedConversationStore<'postgres'>;
     static install(options: Pick<PostgresAgentStorageOptions, 'pool' | 'schema'>): Promise<void>;
     // (undocumented)
-    readonly mailboxStore: PostgresMailboxStore;
+    readonly mailboxStore: MailboxStore<'postgres'>;
     static open(options: PostgresAgentStorageOptions): Promise<PostgresAgentStorage>;
     // (undocumented)
     readonly queue: PgBossTurnQueue;

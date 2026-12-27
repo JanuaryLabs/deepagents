@@ -2,7 +2,7 @@ import { position } from 'eve/events';
 import { defineDynamic, defineInstructions } from 'eve/instructions';
 
 import { ConversationNotFoundError } from '@deepagents/sessions';
-import type { PostgresMailboxStore } from '@deepagents/team';
+import type { MailboxStore } from '@deepagents/team';
 
 import type { SessionMirror } from '../mirror/index.ts';
 import { renderInterAgentCommunication } from './team-mail-envelope.ts';
@@ -11,7 +11,7 @@ export interface TeamInstructionsOptions {
   /** Opened on the first model call, so `eve build` loads the module without a database. */
   readonly mirror: () => Promise<SessionMirror>;
   /** On the mirror's schema; opened as `mirror` is. */
-  readonly mailbox: () => Promise<PostgresMailboxStore>;
+  readonly mailbox: () => Promise<MailboxStore<'postgres'>>;
 }
 
 /**

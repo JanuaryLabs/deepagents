@@ -97,7 +97,8 @@ export class ContextStore<E extends Engine = Engine> {
 
   /**
    * The store as `transaction` sees it: each verb commits or rolls back with
-   * it. There a failed statement ends the whole transaction.
+   * it. A bound store names its tables in its own schema and runs in the
+   * transaction. There a failed statement ends the whole transaction.
    */
   bind(
     this: ContextStore<'postgres'>,

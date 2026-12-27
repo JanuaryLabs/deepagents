@@ -1,3 +1,5 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
@@ -10,23 +12,24 @@ import { join } from 'node:path';
 import {
   type InterAgentCommunication,
   InterAgentCommunicationTypes,
-  type MailboxStore,
-  PostgresMailboxStore,
-  SqliteMailboxStore,
+  MailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
 const testPostgres = new Postgres({ environment: process.env });
 
-/** Installs the mailbox tables in the schema, as a host does at deploy, then opens the store. */
-async function openPostgresMailbox(
-  options: Parameters<typeof PostgresMailboxStore.open>[0],
-) {
-  await PostgresMailboxStore.declaration(options.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
+/** A store whose tables are there: a store that made them inside a race would start after the others had committed. */
+async function openPostgresMailbox(options: {
+  pool: ConstructorParameters<typeof NodePostgresQueryable>[0];
+  schema?: string;
+}) {
+  const store = new MailboxStore(
+    new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: options.schema ?? 'public',
+    }),
   );
-  return PostgresMailboxStore.open(options);
+  await store.provision();
+  return store;
 }
 
 const root = { chatId: 'root', userId: 'user-1' };
@@ -75,13 +78,10 @@ async function sqliteBacking(): Promise<MailboxBacking> {
     await new TemporaryFiles().directory('zukhruf-mailbox-'),
   );
   const path = join(directory.path, 'mailbox.sqlite');
-  {
-    using database = open(path);
-    SqliteMailboxStore.declaration.apply(database, { rows: 'keep' });
-  }
   return backing(
     resources.move(),
-    async (connections) => new SqliteMailboxStore(connections.use(open(path))),
+    async (connections) =>
+      new MailboxStore(new SqliteDatabase(connections.use(open(path)))),
   );
 }
 
@@ -331,7 +331,7 @@ void describe.each(backings, (backing) =>
   }),
 );
 
-describe('SqliteMailboxStore', () => {
+describe('MailboxStore on SQLite', () => {
   it('waits for cross-process writers while enqueueing and draining in FIFO order', async () => {
     const sqlite = new Sqlite();
     await using directory = await new TemporaryFiles().directory(
@@ -339,8 +339,7 @@ describe('SqliteMailboxStore', () => {
     );
     const path = join(directory.path, 'mailbox.sqlite');
     using database = open(path);
-    SqliteMailboxStore.declaration.apply(database, { rows: 'keep' });
-    const store = new SqliteMailboxStore(database);
+    const store = new MailboxStore(new SqliteDatabase(database));
     await store.enqueue(mail('one'));
     await store.enqueue(mail('two'));
 
@@ -360,7 +359,7 @@ describe('SqliteMailboxStore', () => {
   });
 });
 
-describe('PostgresMailboxStore', () => {
+describe('MailboxStore on Postgres', () => {
   it('loses, duplicates and reorders no mail while two workers enqueue during drains from a third', async () => {
     await using mailbox = await postgresBacking();
     const [first, second, reader] = await Promise.all([

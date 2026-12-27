@@ -1,13 +1,11 @@
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -28,8 +26,8 @@ import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 import {
   CodeModeTools,
   DirectMessaging,
+  MailboxStore,
   Spawning,
-  SqliteMailboxStore,
   Supervision,
   Team,
   Waiting,
@@ -40,13 +38,6 @@ import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.f
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { UnusedTurnQueue } from '../../testing/unused-turn-queue.fixture.ts';
 
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
-
 /** In-memory adapters for runtimes that are initialized but never worked. */
 function adapters(resources: AsyncDisposableStack) {
   const streamStoreDatabase = open(':memory:');
@@ -56,8 +47,8 @@ function adapters(resources: AsyncDisposableStack) {
     store: new InMemoryContextStore(),
     streams: streamsFor(streamStore),
     queue: new UnusedTurnQueue(),
-    mailboxStore: new SqliteMailboxStore(
-      resources.use(installed(SqliteMailboxStore.declaration)),
+    mailboxStore: new MailboxStore(
+      new SqliteDatabase(resources.use(open(':memory:'))),
     ),
   };
 }

@@ -12,9 +12,7 @@ export {
   listedAgentSchema,
   listedAgentStatusSchema,
 } from './listed-agent.ts';
-export * from './mailbox/postgres.store.ts';
-export * from './mailbox/sqlite.store.ts';
-export * from './mailbox/store.ts';
+export * from './mailbox/mailbox-store.ts';
 export * from './mailbox/types.ts';
 export { Spawning } from './spawning.ts';
 export { Supervision } from './supervision.ts';

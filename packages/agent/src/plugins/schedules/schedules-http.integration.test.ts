@@ -2,7 +2,6 @@ import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { test } from '@zukhruf/parameterized-test';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { StreamHarness } from '@zukhruf/testing/streams';
@@ -11,7 +10,6 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -37,20 +35,13 @@ import {
 } from '@deepagents/agent/schedules/http';
 import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import type { OwnerEvent } from '@deepagents/sessions';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
 import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 const MOUNT = '/zukhruf/v1';
 const SCHEDULES = `${MOUNT}/schedules`;
@@ -107,8 +98,8 @@ async function harness(options: { withSchedules?: boolean } = {}) {
   const streamStore = new StreamStore(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
-  const mailboxStore = new SqliteMailboxStore(
-    resources.use(installed(SqliteMailboxStore.declaration)),
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const scheduled = schedules({
     queue: `scheduled-http-${randomUUID()}`,

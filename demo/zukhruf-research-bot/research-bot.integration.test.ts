@@ -12,7 +12,7 @@ import { z } from 'zod';
 
 import { ContextStore } from '@deepagents/context';
 import { buildEveApp, worldDatabase } from '@deepagents/eve-testing';
-import { PostgresMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 const person = { username: 'ada', password: 'research-test' };
 const authorization = `Basic ${Buffer.from(`${person.username}:${person.password}`).toString('base64')}`;
@@ -55,13 +55,13 @@ async function served(signal: AbortSignal) {
       connectionString: database.connectionString,
       max: 1,
     });
-    resources.defer(() => pool.end());
-    const mailbox = await PostgresMailboxStore.open({ pool });
-    const chats = new ContextStore(
-      new PostgresDatabase(new NodePostgresQueryable(pool), {
-        schema: 'public',
-      }),
+    const storeDatabase = new PostgresDatabase(
+      new NodePostgresQueryable(pool),
+      { schema: 'public' },
     );
+    resources.defer(() => pool.end());
+    const mailbox = new MailboxStore(storeDatabase);
+    const chats = new ContextStore(storeDatabase);
     const moved = resources.move();
     return {
       origin,

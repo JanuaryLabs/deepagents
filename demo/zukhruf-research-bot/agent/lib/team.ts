@@ -2,9 +2,9 @@ import pMemoize from 'p-memoize';
 
 import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { teamChannel, teamProfiles, teamTools } from '@deepagents/eve/team';
-import { PostgresMailboxStore, Team } from '@deepagents/team';
+import { MailboxStore, Team } from '@deepagents/team';
 
-import { pool } from './database.ts';
+import { database, pool } from './database.ts';
 import { operator } from './operator.ts';
 import { planner } from './planner.ts';
 import { researcher } from './researcher.ts';
@@ -19,7 +19,7 @@ export const client = operatorClient(
 /** One mirror for the channels, the profiles and the team tools, opened on first use. */
 export const mirror = pMemoize(() => SessionMirror.open({ pool, client }));
 
-const mailbox = pMemoize(() => PostgresMailboxStore.open({ pool }));
+const mailbox = pMemoize(async () => new MailboxStore(database));
 
 /** The root may spawn a planner, and a planner its researchers; the root, a planner and its three researchers can all run at once. */
 export const profiles = teamProfiles({

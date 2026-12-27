@@ -1,3 +1,5 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { defineTool } from 'eve/tools';
 import bash from 'eve/tools/bash';
 import pMemoize from 'p-memoize';
@@ -8,7 +10,7 @@ import { role } from '@deepagents/context';
 import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { teamChannel, teamProfiles, teamTools } from '@deepagents/eve/team';
 import { DockerSandboxEnvironment } from '@deepagents/sandbox/docker';
-import { PostgresMailboxStore, Team, WaitBounds } from '@deepagents/team';
+import { MailboxStore, Team, WaitBounds } from '@deepagents/team';
 
 import { scripted } from './model.ts';
 
@@ -31,7 +33,14 @@ const mirror = pMemoize(() =>
   }),
 );
 
-const mailbox = pMemoize(async () => PostgresMailboxStore.open({ pool }));
+const mailbox = pMemoize(
+  async () =>
+    new MailboxStore(
+      new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'public',
+      }),
+    ),
+);
 
 /** A Docker environment in the test's namespace for `profile`, with the run's labels so the testbed's reaper removes what a killed run leaves. */
 function docker(profile: string) {

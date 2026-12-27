@@ -1,9 +1,11 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import pMemoize from 'p-memoize';
 import pg from 'pg';
 
 import { SessionMirror, operatorClient } from '@deepagents/eve/mirror';
 import { teamChannel, teamProfiles, teamTools } from '@deepagents/eve/team';
-import { PostgresMailboxStore, Team, WaitBounds } from '@deepagents/team';
+import { MailboxStore, Team, WaitBounds } from '@deepagents/team';
 
 import { model as mock } from './model.ts';
 
@@ -25,7 +27,15 @@ const mirror = pMemoize(() =>
   }),
 );
 
-const mailbox = pMemoize(async () => PostgresMailboxStore.open({ pool }));
+const mailbox = pMemoize(
+  async () =>
+    new MailboxStore(
+      new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'public',
+        migrate: env.TEST_MAILBOX_MIGRATE !== 'false',
+      }),
+    ),
+);
 
 export const channel = teamChannel({ mirror });
 

@@ -5,7 +5,6 @@ import type {
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import {
@@ -19,7 +18,6 @@ import {
 } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -36,20 +34,13 @@ import {
 } from '@deepagents/agent';
 import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import type { ConversationStatus } from '@deepagents/sessions';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 const turn = (text: string) => userTurn(`message:${crypto.randomUUID()}`, text);
 
@@ -158,8 +149,8 @@ async function harness(declaration: AgentDeclaration) {
   const streamStore = new StreamStore(
     new SqliteDatabase(resources.use(open(':memory:'))),
   );
-  const mailboxStore = new SqliteMailboxStore(
-    resources.use(installed(SqliteMailboxStore.declaration)),
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(resources.use(open(':memory:'))),
   );
   const stack = defineStack(async () => ({
     storage: new ControlledAgentStorage({

@@ -11,19 +11,22 @@ import { PgBossTurnQueue, type TurnRef } from '@deepagents/agent';
 import { ContextStore } from '@deepagents/context';
 import {
   InterAgentCommunicationTypes,
-  PostgresMailboxStore,
+  MailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
-/** Installs the mailbox tables in the schema, as a host does at deploy, then opens the store. */
-async function openPostgresMailbox(
-  options: Parameters<typeof PostgresMailboxStore.open>[0],
-) {
-  await PostgresMailboxStore.declaration(options.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
+/** A store whose tables are there: a store bound to a transaction never makes them. */
+async function openPostgresMailbox(options: {
+  pool: ConstructorParameters<typeof NodePostgresQueryable>[0];
+  schema?: string;
+}) {
+  const store = new MailboxStore(
+    new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: options.schema ?? 'public',
+    }),
   );
-  return PostgresMailboxStore.open(options);
+  await store.provision();
+  return store;
 }
 
 function databaseOver(pool: Pool): PostgresDatabase {

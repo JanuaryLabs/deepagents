@@ -1,3 +1,4 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert/strict';
@@ -5,7 +6,7 @@ import { describe, it } from 'node:test';
 
 import {
   InterAgentCommunicationTypes,
-  SqliteMailboxStore,
+  MailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
@@ -14,7 +15,7 @@ const sqlite = new Sqlite();
 const root = { chatId: 'root', userId: 'user-1' };
 const researcher = { chatId: 'researcher', userId: 'user-1' };
 
-describe('SqliteMailboxStore on an existing file', () => {
+describe('MailboxStore on an existing SQLite file', () => {
   it('rebuilds tables that differ from the declaration and keeps their rows', async () => {
     await using database = await sqlite.database();
     database.connection.close();
@@ -27,8 +28,7 @@ describe('SqliteMailboxStore on an existing file', () => {
     });
     {
       using connection = open(database.path);
-      SqliteMailboxStore.declaration.apply(connection, { rows: 'keep' });
-      const previous = new SqliteMailboxStore(connection);
+      const previous = new MailboxStore(new SqliteDatabase(connection));
       await previous.enqueue(completion);
       await previous.drain(root);
       await previous.enqueue(
@@ -41,7 +41,7 @@ describe('SqliteMailboxStore on an existing file', () => {
       await previous.beginTurn(researcher, 'turn-1');
     }
     // No release made these tables. The store writes the rows, then the
-    // tables are changed by hand, to see the apply bring each table up to its
+    // tables are changed by hand, to see the provision bring each table up to its
     // declaration: zukhruf_mailbox_items and
     // zukhruf_mailbox_consumed_terminal_ids get one extra nullable column, and
     // zukhruf_mailbox_activity loses its PRIMARY KEY, which the ON CONFLICT of
@@ -63,11 +63,9 @@ DROP TABLE activity_rows;
 `);
     }
 
-    // The host applies the declaration again before the store opens: the
-    // apply brings each changed table back to the declaration.
+    // The first verb brings each changed table back to the declaration.
     using reopened = open(database.path);
-    SqliteMailboxStore.declaration.apply(reopened, { rows: 'keep' });
-    const store = new SqliteMailboxStore(reopened);
+    const store = new MailboxStore(new SqliteDatabase(reopened));
     const enqueued = await store.enqueue(
       createInterAgentCommunication({
         author: root,

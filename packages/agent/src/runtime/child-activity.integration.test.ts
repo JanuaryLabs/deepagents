@@ -2,7 +2,6 @@ import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { simulateReadableStream } from 'ai';
@@ -11,7 +10,6 @@ import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -33,20 +31,13 @@ import type {
   ConversationStatusChange,
   OwnerEvent,
 } from '@deepagents/sessions';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { ownerEvents } from '../testing/owner-events.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 const childActivitySchema = z.looseObject({
   id: z.string(),
@@ -148,8 +139,10 @@ test('child activity flows from worker operations through owner events and durab
   const observerStore = new ContextStore(new SqliteDatabase(observerDb));
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const streams = streamsFor(streamStore);
   const abort = new AbortController();
   const consumers: Promise<void>[] = [];

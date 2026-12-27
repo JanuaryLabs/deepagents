@@ -1,5 +1,7 @@
+import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { Mutex } from '@zukhruf/mutex';
 import { MemoryStore } from '@zukhruf/mutex/memory';
+import { open } from '@zukhruf/sqlite-open';
 
 import {
   type AdmissionScope,
@@ -47,18 +49,6 @@ class UnusedSandboxIdleWakes extends WakeScheduler<SandboxIdleWake> {
 
   override async consume(): Promise<AsyncDisposable> {
     throw unusedWakes();
-  }
-}
-
-class MemoryDeletedConversations extends DeletedConversationStore {
-  readonly #deleted = new Set<string>();
-
-  override async has(chatId: string): Promise<boolean> {
-    return this.#deleted.has(chatId);
-  }
-
-  override async add(chatId: string): Promise<void> {
-    this.#deleted.add(chatId);
   }
 }
 
@@ -124,7 +114,9 @@ export class ControlledAgentStorage extends AgentStorage {
   readonly queue: TurnQueue;
   readonly mailboxStore: MailboxStore;
   readonly sandboxIdleWakes = new UnusedSandboxIdleWakes();
-  readonly deletedConversations = new MemoryDeletedConversations();
+  readonly deletedConversations = new DeletedConversationStore(
+    new SqliteDatabase(open(':memory:')),
+  );
   readonly #sandboxUses = new UnusedSandboxUses();
   readonly #admittedMessages: MemoryAdmittedMessages;
   readonly settleQueues: ControlledSettleQueues;

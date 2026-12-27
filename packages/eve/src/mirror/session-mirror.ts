@@ -34,8 +34,8 @@ import {
   type ConversationStatusChange,
   type ConversationStatusEvent,
   type ConversationStatusFacts,
+  DeletedConversationStore,
   EmptySessionTitleError,
-  PostgresDeletedConversationStore,
   type SessionRead,
   type SessionTurnStatus,
   TurnNotFoundError,
@@ -46,7 +46,7 @@ import {
 import {
   AgentThreadLimitError,
   InterAgentCommunicationTypes,
-  PostgresMailboxStore,
+  MailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
@@ -218,7 +218,8 @@ export class SessionMirror implements AsyncDisposable {
   readonly #pool: pg.Pool;
   readonly #client: Client;
   readonly #store: ContextStore<'postgres'>;
-  readonly #tombstones: PostgresDeletedConversationStore;
+  readonly #tombstones: DeletedConversationStore<'postgres'>;
+  readonly #mailbox: MailboxStore<'postgres'>;
   readonly #database: PostgresDatabase;
   readonly #mutex: Mutex;
   readonly #channel: string;
@@ -228,15 +229,17 @@ export class SessionMirror implements AsyncDisposable {
     readonly pool: pg.Pool;
     readonly client: Client;
     readonly store: ContextStore<'postgres'>;
-    readonly tombstones: PostgresDeletedConversationStore;
+    readonly tombstones: DeletedConversationStore<'postgres'>;
+    readonly mailbox: MailboxStore<'postgres'>;
     readonly database: PostgresDatabase;
     readonly mutex: Mutex;
   }) {
-    const { pool, client, store, tombstones, database, mutex } = parts;
+    const { pool, client, store, tombstones, mailbox, database, mutex } = parts;
     this.#pool = pool;
     this.#client = client;
     this.#store = store;
     this.#tombstones = tombstones;
+    this.#mailbox = mailbox;
     this.#database = database;
     this.#mutex = mutex;
     this.#channel = `eve_mirror_feed:${database.schema}`;
@@ -244,11 +247,14 @@ export class SessionMirror implements AsyncDisposable {
 
   /**
    * The mirror's tables in `schema`. The host applies it with `rows: 'keep'`,
-   * with `PostgresDeletedConversationStore.declaration` of the same schema, and
-   * calls `provision()` of a `ContextStore` on that schema, before the mirror
-   * opens. The leader lock needs no step: its store makes its
-   * sequence in the schema at its first operation, so the pool's role needs
-   * `CREATE` on the schema.
+   * and calls `provision()` of a `ContextStore` and a
+   * `DeletedConversationStore` on that schema, and of a `MailboxStore` when the
+   * app has a team, before the mirror opens. The mirror only checks the
+   * mailbox's tables, at a team child's final answer. The mailbox that the host
+   * gives the team makes missing ones at its first use, or only checks them too
+   * when its database has `migrate: false`: then this step alone makes them. The
+   * leader lock needs no step: its store makes its sequence in the schema at
+   * its first operation, so the pool's role needs `CREATE` on the schema.
    */
   static declaration(schema = 'public'): PostgresDeclaration {
     return declaration(schema);
@@ -267,14 +273,14 @@ export class SessionMirror implements AsyncDisposable {
     const queryable = new NodePostgresQueryable(pool);
     const database = new PostgresDatabase(queryable, { schema });
     await declaration(schema).check(queryable);
-    const store = new ContextStore(
-      new PostgresDatabase(queryable, { schema, migrate: false }),
-    );
-    await store.provision();
-    const tombstones = await PostgresDeletedConversationStore.open({
-      pool,
+    const checked = new PostgresDatabase(queryable, {
       schema,
+      migrate: false,
     });
+    const store = new ContextStore(checked);
+    await store.provision();
+    const tombstones = new DeletedConversationStore(checked);
+    await tombstones.provision();
     const lock = new PostgresStore(database, {
       heartbeatInterval: 5_000,
       clock: globalThis,
@@ -284,6 +290,7 @@ export class SessionMirror implements AsyncDisposable {
       client,
       store,
       tombstones,
+      mailbox: new MailboxStore(checked),
       database,
       mutex: new Mutex(lock),
     });
@@ -1417,14 +1424,11 @@ export class SessionMirror implements AsyncDisposable {
     } else {
       content = text || 'Agent completed without a text response.';
     }
-    // Opened here, not with the mirror, so a host without a team needs no
+    // Checked here, not with the mirror, so a host without a team needs no
     // mailbox tables.
-    const mailbox = await PostgresMailboxStore.open({
-      pool: this.#pool,
-      schema: this.#database.schema,
-    });
+    await this.#mailbox.provision();
     const authorPath = child.path;
-    await mailbox.bind(tx).enqueue(
+    await this.#mailbox.bind(tx).enqueue(
       createInterAgentCommunication({
         id: settled.id,
         type: InterAgentCommunicationTypes.FinalAnswer,

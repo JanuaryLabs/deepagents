@@ -1,13 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';
 import { z } from 'zod';
@@ -23,7 +21,7 @@ import {
 import { type HttpEnv, http } from '@deepagents/agent/http';
 import { ContextStore, StreamStore } from '@deepagents/context';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import {
   ControlledAgentStorage,
@@ -34,13 +32,6 @@ import {
   toolCallResult,
 } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 const MOUNT = '/zukhruf/v1';
 
@@ -93,8 +84,8 @@ async function storageParts(
     ),
     streams: streamsFor(streamStore),
     queue,
-    mailboxStore: new SqliteMailboxStore(
-      resources.use(installed(SqliteMailboxStore.declaration)),
+    mailboxStore: new MailboxStore(
+      new SqliteDatabase(resources.use(open(':memory:'))),
     ),
   };
 }

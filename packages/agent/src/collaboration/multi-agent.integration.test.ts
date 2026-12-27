@@ -1,13 +1,11 @@
 import type { LanguageModelV4FunctionTool } from '@ai-sdk/provider';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 import {
@@ -22,9 +20,9 @@ import type { ConversationId } from '@deepagents/sessions';
 import {
   CodeModeTools,
   DirectTools,
+  MailboxStore,
   MessageDeliveryModes,
   Spawning,
-  SqliteMailboxStore,
   Supervision,
   Team,
   ToolNamespace,
@@ -42,13 +40,6 @@ import {
 } from '../testing/stream-results.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 function toolCallResponse(toolName: string, input: unknown) {
   return toolCallResult({
@@ -102,8 +93,10 @@ function harness() {
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const streams = streamsFor(streamStore);
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   return {
     store,
@@ -211,7 +204,7 @@ test('a team injects root guidance, spawn guidance, namespace, and wait bounds',
 });
 
 /** Calls `onRecheck` once a wait looks for mail again, 50 ms after its first look. */
-class RecheckedMailboxStore extends SqliteMailboxStore {
+class RecheckedMailboxStore extends MailboxStore<'sqlite'> {
   onRecheck: (() => void) | undefined;
   #waitChecks = 0;
 
@@ -228,8 +221,10 @@ test('wait_agent clamps a below-minimum timeout and reports it to the model', as
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
   const streams = streamsFor(streamStore);
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new RecheckedMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new RecheckedMailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   const conversation = { chatId: 'root-chat', userId: 'user-1' };
   let runtime: AgentHost;

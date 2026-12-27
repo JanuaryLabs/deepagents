@@ -1,11 +1,9 @@
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 import { AgentRuntime, defineAgent, defineStack } from '@deepagents/agent';
@@ -15,8 +13,8 @@ import {
   type StreamUpdater,
 } from '@deepagents/context';
 import {
+  MailboxStore,
   MessageDeliveryModes,
-  SqliteMailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
@@ -27,13 +25,6 @@ import { textResult } from '../testing/stream-results.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 class CancelAfterStatusReadStreamStore extends StreamStore<'sqlite'> {
   readonly #armed: StreamUpdater[] = [];
@@ -78,8 +69,10 @@ test("enqueue initializes root metadata beside the host's, and worker execution 
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -150,8 +143,10 @@ test('an existing chat can only be used by its stored owner', async () => {
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -213,8 +208,10 @@ test('caller turn ids are scoped to their owning conversation', async () => {
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -257,8 +254,10 @@ test('explicit cancellation rejects a stream owned by another conversation', asy
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -299,8 +298,10 @@ test('reserved but malformed agent metadata fails closed at enqueue', async () =
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -353,8 +354,10 @@ test('enqueue rejects an empty conversation before registering a stream', async 
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -395,8 +398,10 @@ test('root initialization preserves a concurrent host metadata write', async () 
   const store = new ConcurrentRootMetadataStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -457,8 +462,10 @@ test('a child must point to the immediate ancestor of its canonical path', async
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -522,8 +529,10 @@ test('host delivery rejects a recipient that does not own the stored chat', asyn
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -574,8 +583,10 @@ test('explicit cancellation rejects a conversation that does not own the stored 
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   using stores = new DisposableStack();
   stores.defer(() => {
@@ -623,8 +634,10 @@ test('cancelling during sandbox setup prevents model sampling', async (t) => {
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   const sandboxStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const releaseSandbox: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -703,8 +716,10 @@ test('cancellation that wins the execution claim prevents sandbox setup and mode
   const streamStore = new CancelAfterStatusReadStreamStore(
     new SqliteDatabase(streamStoreDatabase),
   );
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   const virtual = buildSandbox();
   let sandboxOpens = 0;
@@ -781,8 +796,10 @@ test('cancellation after execution claim aborts pending provider setup', async (
   const store = new InMemoryContextStore();
   const streamStoreDatabase = open(':memory:');
   const streamStore = new StreamStore(new SqliteDatabase(streamStoreDatabase));
-  const mailboxStoreDatabase = installed(SqliteMailboxStore.declaration);
-  const mailboxStore = new SqliteMailboxStore(mailboxStoreDatabase);
+  const mailboxStoreDatabase = open(':memory:');
+  const mailboxStore = new MailboxStore(
+    new SqliteDatabase(mailboxStoreDatabase),
+  );
   const queue = new ControlledTurnQueue();
   const providerStarted: PromiseWithResolvers<void> = Promise.withResolvers();
   const releaseProvider: PromiseWithResolvers<void> = Promise.withResolvers();

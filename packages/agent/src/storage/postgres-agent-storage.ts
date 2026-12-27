@@ -12,8 +12,8 @@ import {
   StreamManager,
   StreamStore,
 } from '@deepagents/context';
-import { PostgresDeletedConversationStore } from '@deepagents/sessions';
-import { PostgresMailboxStore } from '@deepagents/team';
+import { DeletedConversationStore } from '@deepagents/sessions';
+import { MailboxStore } from '@deepagents/team';
 
 import { PostgresAdmittedMessageStore } from '../admitted-messages/postgres.store.ts';
 import {
@@ -102,9 +102,9 @@ export class PostgresAgentStorage
   readonly store: ContextStore<'postgres'>;
   readonly streams: StreamManager;
   readonly queue: PgBossTurnQueue;
-  readonly mailboxStore: PostgresMailboxStore;
+  readonly mailboxStore: MailboxStore<'postgres'>;
   readonly sandboxIdleWakes: PgBossWakeScheduler<SandboxIdleWake>;
-  readonly deletedConversations: PostgresDeletedConversationStore;
+  readonly deletedConversations: DeletedConversationStore<'postgres'>;
   readonly #database: PostgresDatabase;
   readonly #boss: PgBoss;
   readonly #streamStore: StreamStore<'postgres'>;
@@ -119,9 +119,9 @@ export class PostgresAgentStorage
     streamStore: StreamStore<'postgres'>;
     streams: StreamManager;
     queue: PgBossTurnQueue;
-    mailboxStore: PostgresMailboxStore;
+    mailboxStore: MailboxStore<'postgres'>;
     sandboxIdleWakes: PgBossWakeScheduler<SandboxIdleWake>;
-    deletedConversations: PostgresDeletedConversationStore;
+    deletedConversations: DeletedConversationStore<'postgres'>;
     admittedMessages: PostgresAdmittedMessageStore;
     sandboxUses: PostgresSandboxUseStore;
     ownedChangeSource: PostgresNotifyChangeSource | undefined;
@@ -156,9 +156,9 @@ export class PostgresAgentStorage
     const database = new PostgresDatabase(queryable, { schema });
     await new ContextStore(database).provision();
     await new StreamStore(database).provision();
+    await new MailboxStore(database).provision();
+    await new DeletedConversationStore(database).provision();
     for (const declaration of [
-      PostgresMailboxStore.declaration(schema),
-      PostgresDeletedConversationStore.declaration(schema),
       PostgresAdmittedMessageStore.declaration(schema),
       PostgresSandboxUseStore.declaration(schema),
     ]) {
@@ -194,11 +194,10 @@ export class PostgresAgentStorage
     await store.provision();
     const streamStore = new StreamStore(database);
     await streamStore.provision();
-    const mailboxStore = await PostgresMailboxStore.open({ pool, schema });
-    const deletedConversations = await PostgresDeletedConversationStore.open({
-      pool,
-      schema,
-    });
+    const mailboxStore = new MailboxStore(database);
+    await mailboxStore.provision();
+    const deletedConversations = new DeletedConversationStore(database);
+    await deletedConversations.provision();
     const admittedMessages = await PostgresAdmittedMessageStore.open({
       pool,
       schema,

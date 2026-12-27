@@ -13,11 +13,10 @@ import {
   StreamStore,
 } from '@deepagents/context';
 import {
+  DeletedConversationStore,
   type DeletedConversations,
-  SqliteDeletedConversationStore,
 } from '@deepagents/sessions';
-import type { MailboxStore } from '@deepagents/team';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { SqliteAdmittedMessageStore } from '../admitted-messages/sqlite.store.ts';
 import {
@@ -188,9 +187,9 @@ export class EmbeddedAgentStorage
     const stores = new SqliteDatabase(database);
     await new ContextStore(stores).provision();
     await new StreamStore(stores).provision();
+    await new MailboxStore(stores).provision();
+    await new DeletedConversationStore(stores).provision();
     for (const declaration of [
-      SqliteMailboxStore.declaration,
-      SqliteDeletedConversationStore.declaration,
       SqliteAdmittedMessageStore.declaration,
       SqliteSandboxUseStore.declaration,
       TurnOutbox.declaration,
@@ -222,8 +221,10 @@ export class EmbeddedAgentStorage
     await store.provision();
     const streamStore = new StreamStore(stores);
     await streamStore.provision();
-    const mailboxStore = new SqliteMailboxStore(database);
-    const deletedConversations = new SqliteDeletedConversationStore(database);
+    const mailboxStore = new MailboxStore(stores);
+    await mailboxStore.provision();
+    const deletedConversations = new DeletedConversationStore(stores);
+    await deletedConversations.provision();
     const admittedMessages = new SqliteAdmittedMessageStore(database);
     const sandboxUses = new SqliteSandboxUseStore(database);
     const outbox = new TurnOutbox(database);

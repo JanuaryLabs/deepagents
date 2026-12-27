@@ -16,7 +16,7 @@ import {
   InterAgentCommunicationTypes,
   type ListedAgent,
   type ListedAgentStatus,
-  type PostgresMailboxStore,
+  type MailboxStore,
   type SpawnAgentInput,
   type SpawnAgentOutput,
   type TeamControl,
@@ -35,7 +35,7 @@ export interface EveTeamControlOptions {
   readonly pool: pg.Pool;
   readonly mirror: SessionMirror;
   /** On the mirror's schema, where the mirror puts each child's final answer. */
-  readonly mailbox: PostgresMailboxStore;
+  readonly mailbox: MailboxStore<'postgres'>;
   /** The `teamChannel` the agent's `channels/` holds. */
   readonly channel: Channel<undefined, TeamChannelTarget>;
   /** The calling tool's eve context: its session, its call and `ctx.to`. */
@@ -49,7 +49,7 @@ export interface EveTeamControlOptions {
 /**
  * The six Codex verbs on eve, for one tool call (ADR 0009): a child is a
  * detached root session on the team channel, lineage and status are the
- * mirror's, and mail is the team's `PostgresMailboxStore`, woken by NOTIFY.
+ * mirror's, and mail is the team's `MailboxStore`, woken by NOTIFY.
  */
 export function eveTeamControl(options: EveTeamControlOptions): TeamControl {
   const { mirror, mailbox, tool } = options;
@@ -121,6 +121,7 @@ export function eveTeamControl(options: EveTeamControlOptions): TeamControl {
         renderInterAgentCommunication(communication),
       );
     } else {
+      await mailbox.provision();
       await database.transaction(async (tx) => {
         await mailbox.bind(tx).enqueue(communication);
         await notifyTeamMail(tx, target.conversation);

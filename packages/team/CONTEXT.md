@@ -7,7 +7,7 @@
 - **Tool exposure** (`ToolExposure`: `DirectTools`, `CodeModeTools`): how the team's tools reach the model: as direct tools, or inside AI SDK code mode. `ToolNamespace` prefixes their names.
 - **Team control** (`TeamControl`): the six verbs the team tools call: spawn, send a message, follow up with a task, list agents, interrupt an agent, wait for the mailbox. The engine implements it (`AgentControlPlane` today); `eveTeamControl` in `@deepagents/eve/team` implements it on eve as the Codex emulation (team ADR 0002, eve ADR 0009).
 - **Actor** (`AgentActor`): who calls a verb: the calling agent's turn, thread and declaration, as the team sees them.
-- **Mailbox** (`MailboxStore`): the durable queue of inter-agent communications per conversation, with Postgres and SQLite stores.
+- **Mailbox** (`MailboxStore`): the durable queue of inter-agent communications per conversation, in a Postgres or SQLite database that the host builds.
 - **Inter-agent communication** (`InterAgentCommunication`): one message between agents, of a type (`InterAgentCommunicationTypes`: a message, a new task or a final answer) and a delivery mode (`MessageDeliveryModes`: queue only, or trigger a turn).
 - **History fork** (`AgentHistoryForker`, `ForkTurns`): copies a parent's turns into a spawned child's chat, `none` or `all` (Codex `fork_turns`).
 - **Listed agent** (`ListedAgent`, `ListedAgentStatus`): one row of `list_agents`' output, in Codex's wire shape.

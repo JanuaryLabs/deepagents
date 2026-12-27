@@ -23,7 +23,7 @@ import {
 } from '@deepagents/agent';
 import { InMemoryContextStore, StreamStore } from '@deepagents/context';
 import type { ConversationStatusEvent } from '@deepagents/sessions';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.fixture.ts';
@@ -165,7 +165,6 @@ async function runtimeHost() {
   });
   const streamsDatabase = resources.use(open(':memory:'));
   const mailboxDatabase = resources.use(open(':memory:'));
-  SqliteMailboxStore.declaration.apply(mailboxDatabase, { rows: 'keep' });
   const agent = new AgentRuntime({
     name: 'parity-agent',
     model,
@@ -194,7 +193,7 @@ async function runtimeHost() {
             new StreamStore(new SqliteDatabase(streamsDatabase)),
           ),
           queue,
-          mailboxStore: new SqliteMailboxStore(mailboxDatabase),
+          mailboxStore: new MailboxStore(new SqliteDatabase(mailboxDatabase)),
         }),
         clock: globalThis,
       })),

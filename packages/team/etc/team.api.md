@@ -7,16 +7,15 @@
 import type { AgentThread } from '@deepagents/sessions';
 import { ContextStore } from '@deepagents/context';
 import type { ConversationId } from '@deepagents/sessions';
-import type { DatabaseSync } from 'node:sqlite';
 import type { experimental_codeModeTool } from '@ai-sdk/code-mode';
 import { Experimental_SandboxSession } from 'ai';
 import { FlexibleSchema } from 'ai';
 import { JSONObject } from '@ai-sdk/provider';
-import type { Pool } from 'pg';
-import { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
-import type { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
+import type { PostgresDatabase } from '@zukhruf/database/postgres';
+import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import { ProviderOptions } from '@ai-sdk/provider-utils';
-import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
+import type { SqliteDatabase } from '@zukhruf/database/sqlite';
+import type { StoreCall } from '@deepagents/context';
 import type { Tool } from 'ai';
 import { ToolExecuteFunction } from 'ai';
 import { ToolExecutionOptions } from 'ai';
@@ -668,20 +667,26 @@ export interface MailboxEnqueueResult {
     recipientActive: boolean;
 }
 
+// Warning: (ae-forgotten-export) The symbol "Engine" needs to be exported by the entry point index.d.ts
+//
 // @public
-export abstract class MailboxStore {
+export class MailboxStore<E extends Engine = Engine> {
+    // Warning: (ae-forgotten-export) The symbol "Engines" needs to be exported by the entry point index.d.ts
+    constructor(database: Engines[E] & {
+        readonly engine: E;
+    });
+    beginTurn(recipient: ConversationId, turnId: string, options?: StoreCall): Promise<void>;
+    bind(this: MailboxStore<'postgres'>, transaction: PostgresDatabaseTransaction): MailboxStore<'postgres'>;
+    drain(recipient: ConversationId, options?: StoreCall): Promise<InterAgentCommunication[]>;
+    drainLeadingQueueOnly(recipient: ConversationId, options?: StoreCall): Promise<InterAgentCommunication[]>;
+    endTurn(recipient: ConversationId, turnId: string, options?: StoreCall): Promise<MailboxEndTurnResult>;
+    readonly engine: E;
+    enqueue(communication: InterAgentCommunication, options?: StoreCall): Promise<MailboxEnqueueResult>;
+    forget(recipient: ConversationId, options?: StoreCall): Promise<void>;
     // (undocumented)
-    abstract beginTurn(recipient: ConversationId, turnId: string): Promise<void>;
-    abstract drain(recipient: ConversationId): Promise<InterAgentCommunication[]>;
-    abstract drainLeadingQueueOnly(recipient: ConversationId): Promise<InterAgentCommunication[]>;
-    // (undocumented)
-    abstract endTurn(recipient: ConversationId, turnId: string): Promise<MailboxEndTurnResult>;
-    // (undocumented)
-    abstract enqueue(communication: InterAgentCommunication): Promise<MailboxEnqueueResult>;
-    abstract forget(recipient: ConversationId): Promise<void>;
-    // (undocumented)
-    abstract hasPending(recipient: ConversationId): Promise<boolean>;
-    abstract hasPendingTriggerTurn(recipient: ConversationId): Promise<boolean>;
+    hasPending(recipient: ConversationId, options?: StoreCall): Promise<boolean>;
+    hasPendingTriggerTurn(recipient: ConversationId, options?: StoreCall): Promise<boolean>;
+    provision(options?: StoreCall): Promise<void>;
 }
 
 // @public (undocumented)
@@ -702,35 +707,6 @@ export type NewInterAgentCommunication = Omit<InterAgentCommunication, 'id' | 'o
     otherRecipients?: ConversationId[];
     type?: InterAgentCommunicationType;
 };
-
-// @public
-export class PostgresMailboxStore extends MailboxStore {
-    // (undocumented)
-    beginTurn(recipient: ConversationId, turnId: string): Promise<void>;
-    bind(tx: PostgresDatabaseTransaction): TransactionalMailboxStore;
-    static declaration(schema?: string): PostgresDeclaration;
-    // (undocumented)
-    drain(recipient: ConversationId): Promise<InterAgentCommunication[]>;
-    // (undocumented)
-    drainLeadingQueueOnly(recipient: ConversationId): Promise<InterAgentCommunication[]>;
-    // (undocumented)
-    endTurn(recipient: ConversationId, turnId: string): Promise<MailboxEndTurnResult>;
-    // (undocumented)
-    enqueue(communication: InterAgentCommunication): Promise<MailboxEnqueueResult>;
-    // (undocumented)
-    forget(recipient: ConversationId): Promise<void>;
-    // (undocumented)
-    hasPending(recipient: ConversationId): Promise<boolean>;
-    // (undocumented)
-    hasPendingTriggerTurn(recipient: ConversationId): Promise<boolean>;
-    static open(options: PostgresMailboxStoreOptions): Promise<PostgresMailboxStore>;
-}
-
-// @public (undocumented)
-export interface PostgresMailboxStoreOptions {
-    pool: Pool;
-    schema?: string;
-}
 
 // @public
 export type Role = 'root' | 'subagent';
@@ -1081,28 +1057,6 @@ export class Spawning implements Capability {
             }, NoInfer<AgentToolContext>>;
         });
     };
-}
-
-// @public
-export class SqliteMailboxStore extends MailboxStore {
-    constructor(database: DatabaseSync);
-    // (undocumented)
-    beginTurn(recipient: ConversationId, turnId: string): Promise<void>;
-    static readonly declaration: SqliteDeclaration;
-    // (undocumented)
-    drain(recipient: ConversationId): Promise<InterAgentCommunication[]>;
-    // (undocumented)
-    drainLeadingQueueOnly(recipient: ConversationId): Promise<InterAgentCommunication[]>;
-    // (undocumented)
-    endTurn(recipient: ConversationId, turnId: string): Promise<MailboxEndTurnResult>;
-    // (undocumented)
-    enqueue(communication: InterAgentCommunication): Promise<MailboxEnqueueResult>;
-    // (undocumented)
-    forget(recipient: ConversationId): Promise<void>;
-    // (undocumented)
-    hasPending(recipient: ConversationId): Promise<boolean>;
-    // (undocumented)
-    hasPendingTriggerTurn(recipient: ConversationId): Promise<boolean>;
 }
 
 // @public

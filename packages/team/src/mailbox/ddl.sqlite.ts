@@ -1,11 +1,15 @@
-import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
-
-// Mailbox schema for SQLite. SQLite stores the text of each CREATE and
-// @zukhruf/schema-drift compares its tokens, so a change of a token after an
-// object name is drift.
-
-export const declaration = new SqliteDeclaration(
-  [
+/**
+ * The tables and indexes of the mailbox on SQLite. SQLite stores the text of
+ * each CREATE and @zukhruf/schema-drift compares its tokens, so a change after
+ * an object name makes the object of a live file stale, and its rows are
+ * copied.
+ */
+export const declaration: {
+  readonly name: string;
+  readonly statements: readonly string[];
+} = {
+  name: '@deepagents/agent/mailbox',
+  statements: [
     `CREATE TABLE zukhruf_mailbox_items (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     recipient_chat_id TEXT NOT NULL,
@@ -33,5 +37,4 @@ export const declaration = new SqliteDeclaration(
       json_extract(communication, '$.id')
     )`,
   ],
-  { name: '@deepagents/agent/mailbox' },
-);
+};

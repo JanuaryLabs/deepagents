@@ -1,9 +1,7 @@
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import type { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import type { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 import {
@@ -13,19 +11,12 @@ import {
   defineStack,
 } from '@deepagents/agent';
 import { InMemoryContextStore, StreamStore } from '@deepagents/context';
-import { SqliteMailboxStore } from '@deepagents/team';
+import { MailboxStore } from '@deepagents/team';
 
 import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { ControlledAgentStorage } from '../testing/controlled-agent-storage.fixture.ts';
 import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { UnusedTurnQueue } from '../testing/unused-turn-queue.fixture.ts';
-
-/** A database in memory that stores `declaration`, applied as a host applies it before a store opens. */
-function installed(declaration: SqliteDeclaration): DatabaseSync {
-  const database = open(':memory:');
-  declaration.apply(database, { rows: 'keep' });
-  return database;
-}
 
 /** In-memory adapters for runtimes that are initialized but never worked. */
 function adapters(resources: AsyncDisposableStack) {
@@ -36,8 +27,8 @@ function adapters(resources: AsyncDisposableStack) {
     store: new InMemoryContextStore(),
     streams: streamsFor(streamStore),
     queue: new UnusedTurnQueue(),
-    mailboxStore: new SqliteMailboxStore(
-      resources.use(installed(SqliteMailboxStore.declaration)),
+    mailboxStore: new MailboxStore(
+      new SqliteDatabase(resources.use(open(':memory:'))),
     ),
   };
 }

@@ -10,20 +10,20 @@ import { test } from 'node:test';
 import type { Pool } from 'pg';
 
 import { ContextStore } from '@deepagents/context';
-import {
-  PostgresMailboxStore,
-  createInterAgentCommunication,
-} from '@deepagents/team';
+import { MailboxStore, createInterAgentCommunication } from '@deepagents/team';
 
-/** Installs the mailbox tables in the schema, as a host does at deploy, then opens the store. */
-async function openPostgresMailbox(
-  options: Parameters<typeof PostgresMailboxStore.open>[0],
-) {
-  await PostgresMailboxStore.declaration(options.schema).apply(
-    new NodePostgresQueryable(options.pool),
-    { rows: 'keep' },
+/** A store whose tables are there: a store bound to a transaction never makes them. */
+async function openPostgresMailbox(options: {
+  pool: ConstructorParameters<typeof NodePostgresQueryable>[0];
+  schema?: string;
+}) {
+  const store = new MailboxStore(
+    new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: options.schema ?? 'public',
+    }),
   );
-  return PostgresMailboxStore.open(options);
+  await store.provision();
+  return store;
 }
 
 function databaseOver(pool: Pool): PostgresDatabase {
@@ -80,6 +80,39 @@ test('mail written through a store bound to a transaction is gone when the trans
     {
       afterRollback: { pending: false, recipientActive: false },
       afterCommit: ['admitted'],
+    },
+  );
+});
+
+test("a mailbox bound to a transaction of a database on another schema stores mail in the mailbox's own schema, and commits and rolls back with the transaction", async () => {
+  await using server = await testPostgres.database();
+  const pool = server.pool();
+  const one = await openPostgresMailbox({ pool, schema: 'one' });
+  // The same tables, so that a write to the wrong schema would succeed.
+  const two = await openPostgresMailbox({ pool, schema: 'two' });
+  const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'two',
+  });
+  const stored = async () => ({
+    one: (await one.drain(researcher)).map(({ content }) => content),
+    two: (await two.drain(researcher)).map(({ content }) => content),
+  });
+
+  await assert.rejects(
+    database.transaction(async (tx) => {
+      await one.bind(tx).enqueue(mail('refused'));
+      throw new Error('admission refused');
+    }),
+    /admission refused/,
+  );
+  const afterRollback = await stored();
+  await database.transaction((tx) => one.bind(tx).enqueue(mail('admitted')));
+
+  assert.deepStrictEqual(
+    { afterRollback, afterCommit: await stored() },
+    {
+      afterRollback: { one: [], two: [] },
+      afterCommit: { one: ['admitted'], two: [] },
     },
   );
 });
