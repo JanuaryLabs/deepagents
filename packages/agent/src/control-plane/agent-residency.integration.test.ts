@@ -32,14 +32,6 @@ import { streamsFor } from '../testing/streams-for.fixture.ts';
 import { usage } from '../testing/usage.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
-) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
 const ROOT = { chatId: 'root-chat', userId: 'user-1' };
 
 type ToolCall = { toolName: string; input: Record<string, unknown> };
@@ -549,7 +541,7 @@ test('on EmbeddedAgentStorage, a turn for an idle child is refused with AgentThr
   ]);
   {
     // Arrange two idle children at a limit that lets both run.
-    await using storage = await openEmbeddedStorage({
+    await using storage = new EmbeddedAgentStorage({
       directory: directory.path,
     });
     await using runtime = await new AgentRuntime(root).initialize(
@@ -571,7 +563,7 @@ test('on EmbeddedAgentStorage, a turn for an idle child is refused with AgentThr
       { signal: t.signal },
     );
   }
-  await using storage = await openEmbeddedStorage({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
   await using runtime = await new AgentRuntime(root).initialize(

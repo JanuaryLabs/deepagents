@@ -1,4 +1,6 @@
 import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -27,14 +29,17 @@ test('a status read while the session delete commits leaves the chat deleted', a
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
   const pool = database.pool();
-  await PostgresAgentStorage.install({ pool });
   const storage = resources.use(
-    await PostgresAgentStorage.open({
+    new PostgresAgentStorage({
+      database: new PostgresDatabase(new NodePostgresQueryable(pool), {
+        schema: 'public',
+      }),
       pool,
       boss,
       queue: { pollingIntervalSeconds: 0.5 },
     }),
   );
+  await storage.initialize();
   const runtime = resources.use(
     await new AgentRuntime(
       defineAgent({

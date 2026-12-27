@@ -1,3 +1,5 @@
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
@@ -24,12 +26,22 @@ import {
 } from '../testing/stream-results.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
+/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
+function openPostgresStorage(
+  options: Omit<
+    Extract<
+      ConstructorParameters<typeof PostgresAgentStorage>[0],
+      { pool: unknown }
+    >,
+    'database'
+  >,
 ) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
+  return new PostgresAgentStorage({
+    ...options,
+    database: new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: 'public',
+    }),
+  });
 }
 
 const testPostgres = new Postgres({ environment: process.env });
@@ -81,7 +93,7 @@ test("a child's FINAL_ANSWER reaches its parent's wait_agent on a PostgreSQL sta
   });
   const stack = defineStack(async (stackResources) => ({
     storage: stackResources.use(
-      await openPostgresStorage({
+      openPostgresStorage({
         pool,
         boss,
         queue: { pollingIntervalSeconds: 0.5 },
@@ -134,7 +146,7 @@ test('a trigger delivery whose wake push fails leaves no mail and no wake stream
   boss.on('error', () => {});
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
-  const storage = resources.use(await openPostgresStorage({ pool, boss }));
+  const storage = resources.use(openPostgresStorage({ pool, boss }));
   const sandbox = defineSandbox(new VirtualSandboxEnvironment());
   await using host = await new AgentRuntime(
     defineAgent({

@@ -36,9 +36,8 @@ import type { JSONSchema7 } from 'ai';
 import { MailboxStore } from '@deepagents/team';
 import type { MessageDeliveryMode } from '@deepagents/team';
 import { PgBoss } from 'pg-boss';
-import { PGlite } from '@electric-sql/pglite';
 import type { Pool } from 'pg';
-import type { PostgresDatabase } from '@zukhruf/database/postgres';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import type { PostgresDatabaseTransaction } from '@zukhruf/database/postgres';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { SandboxContext } from '@deepagents/sandbox';
@@ -285,6 +284,7 @@ export type AgentStack = (resources: AsyncDisposableStack) => Promise<{
 export abstract class AgentStorage {
     abstract admit<T>(tree: AgentTree, work: (scope: AdmissionScope) => Promise<T>): Promise<T>;
     abstract readonly deletedConversations: DeletedConversations;
+    abstract initialize(): Promise<void>;
     abstract readonly mailboxStore: MailboxStore;
     // (undocumented)
     abstract readonly queue: TurnQueue;
@@ -297,13 +297,13 @@ export abstract class AgentStorage {
 
 // @public
 export class AgentStorageDatabaseMismatchError extends Error {
-    constructor(pool: PostgresDatabaseIdentity, boss: PostgresDatabaseIdentity);
+    constructor(database: PostgresDatabaseIdentity, part: 'boss' | 'pool', partDatabase: PostgresDatabaseIdentity);
     // (undocumented)
-    readonly boss: PostgresDatabaseIdentity;
+    readonly database: PostgresDatabaseIdentity;
     // (undocumented)
     readonly name = "AgentStorageDatabaseMismatchError";
-    // (undocumented)
-    readonly pool: PostgresDatabaseIdentity;
+    readonly part: 'boss' | 'pool';
+    readonly partDatabase: PostgresDatabaseIdentity;
 }
 
 // @public
@@ -481,17 +481,17 @@ export function defineTool<CONTEXT extends Record<string, unknown>>(definition: 
 // @public
 export class EmbeddedAgentStorage extends AgentStorage implements AsyncDisposable {
     [Symbol.asyncDispose](): Promise<void>;
+    constructor(options: EmbeddedAgentStorageOptions);
     admit<T>(_tree: AgentTree, work: (scope: AdmissionScope) => Promise<T>): Promise<T>;
     readonly boss: PgBoss;
     // (undocumented)
     readonly deletedConversations: DeletedConversations;
-    static install(options: Pick<EmbeddedAgentStorageOptions, 'directory'>): Promise<void>;
+    initialize(): Promise<void>;
     // (undocumented)
     readonly mailboxStore: MailboxStore;
-    static open(options: EmbeddedAgentStorageOptions): Promise<EmbeddedAgentStorage>;
     // (undocumented)
     readonly queue: TurnQueue;
-    readonly queueDatabase: PGlite;
+    readonly queueDatabase: PostgresDatabase;
     // (undocumented)
     readonly sandboxIdleWakes: WakeScheduler<SandboxIdleWake>;
     // (undocumented)
@@ -614,13 +614,13 @@ export interface PgBossWakeSchedulerOptions {
 export class PostgresAgentStorage extends AgentStorage implements AsyncDisposable {
     // (undocumented)
     [Symbol.asyncDispose](): Promise<void>;
+    constructor(options: PostgresAgentStorageOptions);
     admit<T>(tree: AgentTree, work: (scope: AdmissionScope) => Promise<T>): Promise<T>;
     // (undocumented)
     readonly deletedConversations: DeletedConversationStore<'postgres'>;
-    static install(options: Pick<PostgresAgentStorageOptions, 'pool' | 'schema'>): Promise<void>;
+    initialize(): Promise<void>;
     // (undocumented)
     readonly mailboxStore: MailboxStore<'postgres'>;
-    static open(options: PostgresAgentStorageOptions): Promise<PostgresAgentStorage>;
     // (undocumented)
     readonly queue: PgBossTurnQueue;
     // (undocumented)
@@ -634,14 +634,17 @@ export class PostgresAgentStorage extends AgentStorage implements AsyncDisposabl
 }
 
 // @public (undocumented)
-export interface PostgresAgentStorageOptions {
-    boss: PgBoss;
-    changeSource?: StreamChangeSource;
-    pool: Pool;
-    // (undocumented)
-    queue?: PgBossTurnQueueOptions;
-    schema?: string;
-}
+export type PostgresAgentStorageOptions = {
+    readonly database: PostgresDatabase;
+    readonly boss: PgBoss;
+    readonly queue?: PgBossTurnQueueOptions;
+} & ({
+    readonly pool: Pool;
+    readonly changeSource?: never;
+} | {
+    readonly changeSource: StreamChangeSource;
+    readonly pool?: never;
+});
 
 // @public
 export interface PostgresDatabaseIdentity {

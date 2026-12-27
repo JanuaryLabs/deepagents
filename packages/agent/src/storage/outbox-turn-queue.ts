@@ -10,6 +10,7 @@ import {
 import type { OutboxRelay } from './outbox-relay.ts';
 import type { Conversation, Outbox, TurnOutbox } from './outboxes.ts';
 import type { SqliteAdmissionGate } from './sqlite-admission-gate.ts';
+import type { StorageStart } from './storage-queues.ts';
 
 /** Activity of a conversation whose queue reports `queued` while one of its turns waits in the outbox. */
 function withOutboxed(activity: TurnActivity, outboxed: boolean): TurnActivity {
@@ -22,6 +23,10 @@ function withOutboxed(activity: TurnActivity, outboxed: boolean): TurnActivity {
  * relay moves it to pg-boss, so turns of one chat reach pg-boss in push order
  * whether or not an admission pushed them. A conversation with a turn in the
  * outbox reports `queued`.
+ *
+ * Every verb awaits the storage's start first. The start sends what the outbox
+ * holds through the relay and `parts.queue`, never through this queue, so it
+ * does not wait for itself. `scope` waits for nothing: its admission did.
  */
 export class OutboxTurnQueue extends TurnQueue {
   readonly #gate: SqliteAdmissionGate;
@@ -29,6 +34,7 @@ export class OutboxTurnQueue extends TurnQueue {
   readonly #outboxes: readonly Outbox[];
   readonly #relay: OutboxRelay;
   readonly #queue: PgBossTurnQueue;
+  readonly #start: StorageStart;
 
   constructor(parts: {
     gate: SqliteAdmissionGate;
@@ -37,6 +43,7 @@ export class OutboxTurnQueue extends TurnQueue {
     outboxes: readonly Outbox[];
     relay: OutboxRelay;
     queue: PgBossTurnQueue;
+    start: StorageStart;
   }) {
     super();
     this.#gate = parts.gate;
@@ -44,6 +51,7 @@ export class OutboxTurnQueue extends TurnQueue {
     this.#outboxes = parts.outboxes;
     this.#relay = parts.relay;
     this.#queue = parts.queue;
+    this.#start = parts.start;
   }
 
   /** The view an admission pushes and counts through: its pushes are outbox rows of its transaction. */
@@ -62,11 +70,13 @@ export class OutboxTurnQueue extends TurnQueue {
 
   /** Resolves once the turn is in pg-boss. */
   async push(turn: TurnRef): Promise<void> {
+    await this.#start();
     await this.#gate.call(async () => this.#turnOutbox.add(turn));
     await this.#relay.drain();
   }
 
   async getTurnActivity(conversation: Conversation): Promise<TurnActivity> {
+    await this.#start();
     // Outbox first: the relay deletes a row only after pg-boss holds its job.
     const outboxed = await this.#gate.call(async () =>
       this.#turnOutbox.holds(conversation),
@@ -80,14 +90,16 @@ export class OutboxTurnQueue extends TurnQueue {
   async getCurrentTurn(
     conversation: Conversation,
   ): Promise<TurnRef | undefined> {
+    await this.#start();
     const outboxed = await this.#gate.call(async () =>
       this.#turnOutbox.oldestIn(conversation),
     );
     return (await this.#queue.getCurrentTurn(conversation)) ?? outboxed;
   }
 
-  cancel(streamId: string): Promise<void> {
-    return this.#relay.between(async () => {
+  async cancel(streamId: string): Promise<void> {
+    await this.#start();
+    await this.#relay.between(async () => {
       await this.#gate.call(async () =>
         this.#turnOutbox.removeStream(streamId),
       );
@@ -95,27 +107,31 @@ export class OutboxTurnQueue extends TurnQueue {
     });
   }
 
-  consume(
+  async consume(
     handler: (turn: TurnRef, context: ConsumeContext) => Promise<void>,
     options: ConsumeOptions,
   ): Promise<AsyncDisposable> {
+    await this.#start();
     return this.#queue.consume(handler, options);
   }
 
-  resumeParked(chatId: string): Promise<void> {
-    return this.#queue.resumeParked(chatId);
+  async resumeParked(chatId: string): Promise<void> {
+    await this.#start();
+    await this.#queue.resumeParked(chatId);
   }
 
   /** Outbox first: the relay deletes a row only after pg-boss holds its job. */
   async isLost(streamId: string, queuedSince: number): Promise<boolean> {
+    await this.#start();
     const outboxed = await this.#gate.call(async () =>
       this.#turnOutbox.holdsStream(streamId),
     );
     return !outboxed && this.#queue.isLost(streamId, queuedSince);
   }
 
-  forget(conversation: Conversation): Promise<void> {
-    return this.#relay.between(async () => {
+  async forget(conversation: Conversation): Promise<void> {
+    await this.#start();
+    await this.#relay.between(async () => {
       await this.#gate.call(async () => {
         for (const outbox of this.#outboxes)
           outbox.removeConversation(conversation);

@@ -3,6 +3,8 @@
  * in argv[2], starts consuming turns with a deliberately slow model, and
  * never exits on its own — the parent test SIGKILLs it mid-turn.
  */
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { parseArgs } from 'node:util';
@@ -56,9 +58,10 @@ boss.on('error', () => {});
 await boss.start();
 // Never ended: the pool ends with this process, which the parent kills.
 const pool = new pg.Pool({ connectionString });
-// The worker starts as a host does: it installs the storage, then opens it.
-await PostgresAgentStorage.install({ pool });
-const storage = await PostgresAgentStorage.open({
+const storage = new PostgresAgentStorage({
+  database: new PostgresDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+  }),
   pool,
   boss,
   queue: { heartbeatSeconds: 10, pollingIntervalSeconds: 0.5 },

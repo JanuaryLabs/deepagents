@@ -28,14 +28,6 @@ import { ControlledAgentStorage } from '../../testing/controlled-agent-storage.f
 import { textResult } from '../../testing/stream-results.fixture.ts';
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
-) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
 type AgentStack = ReturnType<typeof defineStack>;
 
 const MOUNT = '/zukhruf/v1';
@@ -49,7 +41,7 @@ const embedded = (resources: AsyncDisposableStack) =>
     );
     return {
       storage: resources.use(
-        await openEmbeddedStorage({ directory: directory.path }),
+        new EmbeddedAgentStorage({ directory: directory.path }),
       ),
       clock: globalThis,
     };

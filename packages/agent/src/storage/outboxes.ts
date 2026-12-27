@@ -1,5 +1,4 @@
 import type { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import type { PgBoss } from 'pg-boss';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
@@ -10,10 +9,15 @@ import type { TurnRef } from '../queue/turn-queue.ts';
 import type { Wake } from '../queue/wake-scheduler.ts';
 import type { SandboxIdleWake } from '../sandbox/sandbox-idle-wake.ts';
 
-// SQLite stores the text of each CREATE and @zukhruf/schema-drift compares
-// its tokens, so a change of a token after an object name is drift.
-const declaration = new SqliteDeclaration(
-  [
+/**
+ * The tables of the three outboxes, which the storage provisions before its
+ * first admission. SQLite stores the text of each CREATE and
+ * @zukhruf/schema-drift compares its tokens, so a change of a token after an
+ * object name is drift.
+ */
+export const OUTBOX = {
+  name: '@deepagents/agent/turn-outbox',
+  statements: [
     `CREATE TABLE zukhruf_turn_outbox (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id TEXT NOT NULL UNIQUE,
@@ -42,8 +46,7 @@ const declaration = new SqliteDeclaration(
     data TEXT NOT NULL
   )`,
   ],
-  { name: '@deepagents/agent/turn-outbox' },
-);
+} as const;
 
 const turnRowSchema = z.object({ jobId: z.string(), turn: z.string() });
 
@@ -83,9 +86,6 @@ interface OutboxedJob {
  * reads and writes in the admission's transaction.
  */
 export abstract class Outbox {
-  /** The tables of the three outboxes. The host applies them with `rows: 'keep'` and checks them before it builds an outbox. */
-  static readonly declaration = declaration;
-
   protected readonly database: SqliteDatabase;
   protected abstract readonly table: string;
 

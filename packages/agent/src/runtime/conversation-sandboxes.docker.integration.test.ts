@@ -23,14 +23,6 @@ import {
 } from '../testing/stream-results.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
-) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
 const testbed = new DockerTestbed({ environment: process.env });
 const defaults = await testbed.defaults();
 
@@ -130,7 +122,7 @@ test('a chat whose container was removed between turns runs its next turn in a n
     await using host = await new AgentRuntime(root).initialize(
       defineStack(async (resources) => ({
         storage: resources.use(
-          await openEmbeddedStorage({ directory: directory.path }),
+          new EmbeddedAgentStorage({ directory: directory.path }),
         ),
         clock: globalThis,
       })),
@@ -177,7 +169,7 @@ test('a chat whose container was stopped between turns runs its next turn in tha
     await using host = await new AgentRuntime(root).initialize(
       defineStack(async (resources) => ({
         storage: resources.use(
-          await openEmbeddedStorage({ directory: directory.path }),
+          new EmbeddedAgentStorage({ directory: directory.path }),
         ),
         clock: globalThis,
       })),
@@ -219,7 +211,7 @@ test("a worker that created the chat's container shuts down while another worker
   const namespace = `shutdown-${crypto.randomUUID()}`;
   try {
     await using directory = await new TemporaryFiles().directory('zukhruf-');
-    await using storage = await openEmbeddedStorage({
+    await using storage = new EmbeddedAgentStorage({
       directory: directory.path,
     });
     // Each worker builds its own declaration and environment, as each
@@ -305,7 +297,7 @@ async function chatRuntime(
   });
   const runtime = await new AgentRuntime(root).initialize(
     defineStack(async (resources) => ({
-      storage: resources.use(await openEmbeddedStorage({ directory })),
+      storage: resources.use(new EmbeddedAgentStorage({ directory })),
       clock: globalThis,
     })),
   );

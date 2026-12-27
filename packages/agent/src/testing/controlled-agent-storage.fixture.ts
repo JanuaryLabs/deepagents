@@ -98,6 +98,9 @@ export class ControlledAgentStorage extends AgentStorage {
     this.#admittedMessages = admittedMessagesBeside(parts.streams.store);
   }
 
+  /** Nothing to start: the test starts the parts it gives, and each store makes its own tables. */
+  async initialize(): Promise<void> {}
+
   async settleQueue(followUp: string): Promise<SettleQueue> {
     return this.settleQueues.queue(followUp);
   }

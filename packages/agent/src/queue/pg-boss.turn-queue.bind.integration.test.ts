@@ -1,16 +1,11 @@
-import {
-  PostgresDatabase,
-  type PostgresDatabaseTransaction,
-} from '@zukhruf/database/postgres';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import type { PostgresParameter } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pool } from 'pg';
-import { type Db, PgBoss } from 'pg-boss';
-import { z } from 'zod';
+import { PgBoss } from 'pg-boss';
 
 import { PgBossTurnQueue, type TurnRef } from '@deepagents/agent';
 import { ContextStore } from '@deepagents/context';
@@ -19,6 +14,8 @@ import {
   MailboxStore,
   createInterAgentCommunication,
 } from '@deepagents/team';
+
+import { bossDatabase } from '../testing/boss-database.fixture.ts';
 
 /** A store whose tables are there: a store bound to a transaction never makes them. */
 async function openPostgresMailbox(options: {
@@ -38,17 +35,6 @@ function databaseOver(pool: Pool): PostgresDatabase {
   return new PostgresDatabase(new NodePostgresQueryable(pool), {
     schema: 'public',
   });
-}
-
-const bossParameters = z.custom<PostgresParameter[]>();
-
-/** pg-boss's `Db` over a transaction of the stores, as `PostgresAgentStorage.admit` makes it. */
-function bossDatabase(tx: PostgresDatabaseTransaction): Db {
-  return {
-    executeSql: async (text, values = []) => ({
-      rows: [...(await tx.queryable.query(text, bossParameters.parse(values)))],
-    }),
-  };
 }
 
 /** @zukhruf/sql refuses a call beside a running inner transaction. */

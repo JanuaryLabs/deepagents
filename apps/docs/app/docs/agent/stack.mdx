@@ -10,15 +10,12 @@ infrastructure the host uses and registers on `resources`, a native
 ```ts title="stack.ts"
 import { EmbeddedAgentStorage, defineStack } from '@deepagents/agent';
 
-export default defineStack(async (resources) => {
-  await EmbeddedAgentStorage.install({ directory: import.meta.dirname });
-  return {
-    storage: resources.use(
-      await EmbeddedAgentStorage.open({ directory: import.meta.dirname }),
-    ),
-    clock: globalThis,
-  };
-});
+export default defineStack(async (resources) => ({
+  storage: resources.use(
+    new EmbeddedAgentStorage({ directory: import.meta.dirname }),
+  ),
+  clock: globalThis,
+}));
 ```
 
 Importing the recipe opens nothing. A startup failure releases what the recipe
@@ -35,20 +32,26 @@ registered.
 
 ## Storage
 
-Neither storage creates its tables when it opens. Run `install` first, at
-deploy or at start; `open` checks the tables and rejects with
-`SchemaDriftError` of `@zukhruf/schema-drift` when one is missing or stale.
+A stack only builds the storage. The runtime calls its `initialize()` before
+the plugins start: it makes the tables fit, keeps their rows and creates the
+queues that are missing. Every verb of the storage's `queue` and
+`sandboxIdleWakes` waits for that start, and starts a storage that nobody
+initialized, but `bind`, which only the queues of `PostgresAgentStorage` have,
+needs a started storage: `queue.bind` throws `TurnQueueNotInitializedError` on a
+cold one. The `boss` of an embedded storage does not wait: a stack that uses
+it itself awaits `storage.initialize()` first.
 
 ### Embedded
 
 `EmbeddedAgentStorage` keeps the stores in `<directory>/zukhruf.sqlite` and
-pg-boss on PGlite in `<directory>/zukhruf.queue`. One process opens a directory
-at a time.
+pg-boss on PGlite in `<directory>/zukhruf.queue`. One storage at a time holds a
+directory, from its constructor until it is disposed; a second one throws
+`EmbeddedAgentStorageInUseError`.
 
-A new directory needs only `install`. On a `zukhruf.sqlite` that a release of
-`@deepagents/agent` up to 7.125.3 made, `install` rejects with "belongs to
+A new directory needs no step. On a `zukhruf.sqlite` that a release of
+`@deepagents/agent` up to 7.125.3 made, `initialize()` rejects with "belongs to
 another declaration" and writes nothing. Stop the host, run this once on the
-file, then run `install`. It changes only the ledger, `zukhruf_schema_drift`; a
+file, then start the host. It changes only the ledger, `zukhruf_schema_drift`; a
 file without that table needs no step:
 
 ```sql
@@ -65,19 +68,39 @@ WHERE owner = '@deepagents/agent/embedded-agent-storage';
 
 ### PostgreSQL
 
-`PostgresAgentStorage` opens the stores on the host's `pg` pool and the turn
-queue on its `PgBoss`, which must reach the same database. It borrows both.
+`PostgresAgentStorage` keeps the stores in the host's `PostgresDatabase` and the
+turn queue on its `PgBoss`, which must reach the same database. `pool` is the
+pool of that database, for the LISTEN connection that wakes stream readers;
+give your own `changeSource` in its place to use no LISTEN. It borrows all of
+them.
+
+When `boss` or `pool` reaches another database, `initialize()` rejects with
+`AgentStorageDatabaseMismatchError` and makes nothing. The error's `part` is
+`'boss'` or `'pool'`, `partDatabase` is the database that part reaches, and
+`database` is the storage's. The storage cannot check your own `changeSource`:
+it must hear the same database, or stream readers never wake.
 
 ```ts
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+
 import { PostgresAgentStorage, defineStack } from '@deepagents/agent';
 
-await PostgresAgentStorage.install({ pool });
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
 
 export default defineStack(async (resources) => ({
-  storage: resources.use(await PostgresAgentStorage.open({ pool, boss })),
+  storage: resources.use(new PostgresAgentStorage({ database, pool, boss })),
   clock: globalThis,
 }));
 ```
+
+When the host's role may not make tables, a deploy step with a role that may
+builds the same storage, with a started `PgBoss`, awaits `storage.initialize()`
+and disposes it. The host then builds its database with `migrate: false`:
+`initialize()` only checks the tables, and rejects with `SchemaDriftError` of
+`@zukhruf/schema-drift` when one is missing or stale.
 
 ## Team [#team]
 
@@ -104,7 +127,7 @@ Data the host keeps per conversation is the host's to remove:
 
 ```ts
 export default defineStack(async (resources) => ({
-  storage: resources.use(await PostgresAgentStorage.open({ pool, boss })),
+  storage: resources.use(new PostgresAgentStorage({ database, pool, boss })),
   clock: globalThis,
   conversationDataCleanup: async (conversations) => {
     for (const { chatId } of conversations) await removeChatVolume(chatId);

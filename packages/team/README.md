@@ -19,16 +19,13 @@ The Codex multi-agent tools an agent gets (`spawn_agent`, `send_message`, `follo
 import { EmbeddedAgentStorage, defineStack } from '@deepagents/agent';
 import { Team } from '@deepagents/team';
 
-export default defineStack(async (resources) => {
-  await EmbeddedAgentStorage.install({ directory: import.meta.dirname });
-  return {
-    storage: resources.use(
-      await EmbeddedAgentStorage.open({ directory: import.meta.dirname }),
-    ),
-    clock: globalThis,
-    multiAgent: Team.codex({ multiAgentMode: 'proactive' }),
-  };
-});
+export default defineStack(async (resources) => ({
+  storage: resources.use(
+    new EmbeddedAgentStorage({ directory: import.meta.dirname }),
+  ),
+  clock: globalThis,
+  multiAgent: Team.codex({ multiAgentMode: 'proactive' }),
+}));
 ```
 
 This is the old engine's team wiring that `demo/zukhruf-research-bot` used before it moved to eve, with its imports split. The root agent's `subagents` are the agent types `spawn_agent` offers.

@@ -1,7 +1,9 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { open } from '@zukhruf/sqlite-open';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { simulateReadableStream } from 'ai';
@@ -47,20 +49,22 @@ import { ControlledTurnQueue } from '../../testing/controlled-turn-queue.fixture
 import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
+function openPostgresStorage(
+  options: Omit<
+    Extract<
+      ConstructorParameters<typeof PostgresAgentStorage>[0],
+      { pool: unknown }
+    >,
+    'database'
+  >,
 ) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
-) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
+  return new PostgresAgentStorage({
+    ...options,
+    database: new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: 'public',
+    }),
+  });
 }
 
 /** Error bodies the HTTP plugin's error handler writes as `{ cause, error }`. */
@@ -120,7 +124,7 @@ const storages = [
         await new TemporaryFiles().directory('zukhruf-uploads-'),
       );
       return resources.use(
-        await openEmbeddedStorage({ directory: directory.path }),
+        new EmbeddedAgentStorage({ directory: directory.path }),
       );
     },
   },
@@ -133,7 +137,7 @@ const storages = [
       await boss.start();
       resources.defer(() => boss.stop({ graceful: false }));
       return resources.use(
-        await openPostgresStorage({
+        openPostgresStorage({
           pool: database.pool(),
           boss,
           queue: { pollingIntervalSeconds: 0.5 },

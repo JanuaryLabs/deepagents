@@ -73,12 +73,10 @@ test('one host server mounts Zukhruf and the DevTool UI on one origin', async ()
   );
   const telemetry = join(directory.path, 'telemetry.jsonl');
   const conversation = { chatId: 'chat-1', userId: 'user-1' };
-  await EmbeddedAgentStorage.install({
+  await using storage = new EmbeddedAgentStorage({
     directory: join(directory.path, 'storage'),
   });
-  await using storage = await EmbeddedAgentStorage.open({
-    directory: join(directory.path, 'storage'),
-  });
+  await storage.initialize();
   const traceTelemetry = fileTelemetry({ path: telemetry });
   const runtime = new AgentRuntime(
     defineAgent({

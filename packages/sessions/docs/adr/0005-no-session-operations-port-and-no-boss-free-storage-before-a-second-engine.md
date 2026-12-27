@@ -6,6 +6,8 @@ Update 2026-12-17 (#8799 step 4b-a, 13ec83dd): the eve host is the second engine
 
 Update 2026-12-17 (owner ruling): there is no step 10. Both engines stay, and Meddit stays on the old one. The delete-saga copy stays at strike 2 and ends only by extraction at a third consumer (#8856). No SessionOperations port now rests on two lasting implementers, each with its own session verbs.
 
+Update 2026-12-27 (#9065 step 10): `PostgresAgentStorage` has no `install` and no `open`, so the Context's "`install` needs no pg-boss; only `open` takes boss" is no longer true. The constructor takes the `PgBoss`, and `initialize()` makes the tables and the queues. A deploy step builds a storage with a started `PgBoss` and awaits `initialize()`, or, with no pg-boss, calls `provision()` of each store. The decision stands: there is no boss-free storage.
+
 ## Context
 
 Two seams look tempting during the split.

@@ -1,6 +1,8 @@
 import { serve } from '@hono/node-server';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
@@ -23,20 +25,22 @@ import {
 import { type HttpEnv, http } from '@deepagents/agent/http';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
+function openPostgresStorage(
+  options: Omit<
+    Extract<
+      ConstructorParameters<typeof PostgresAgentStorage>[0],
+      { pool: unknown }
+    >,
+    'database'
+  >,
 ) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
-) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
+  return new PostgresAgentStorage({
+    ...options,
+    database: new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: 'public',
+    }),
+  });
 }
 
 const MOUNT = '/zukhruf/v1';
@@ -52,7 +56,7 @@ const storages = [
         await new TemporaryFiles().directory('zukhruf-'),
       );
       const storage = resources.use(
-        await openEmbeddedStorage({ directory: directory.path }),
+        new EmbeddedAgentStorage({ directory: directory.path }),
       );
       return { storage, boss: storage.boss };
     },
@@ -66,7 +70,7 @@ const storages = [
       await boss.start();
       resources.defer(() => boss.stop({ graceful: false }));
       const storage = resources.use(
-        await openPostgresStorage({
+        openPostgresStorage({
           pool: database.pool(),
           boss,
           queue: { pollingIntervalSeconds: 0.5 },

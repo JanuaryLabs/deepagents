@@ -1,4 +1,6 @@
 import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -17,12 +19,22 @@ import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { textResult } from '../testing/stream-results.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
+/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
+function openPostgresStorage(
+  options: Omit<
+    Extract<
+      ConstructorParameters<typeof PostgresAgentStorage>[0],
+      { pool: unknown }
+    >,
+    'database'
+  >,
 ) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
+  return new PostgresAgentStorage({
+    ...options,
+    database: new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: 'public',
+    }),
+  });
 }
 
 const testPostgres = new Postgres({ environment: process.env });
@@ -51,7 +63,7 @@ async function host(
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
   const storage = resources.use(
-    await openPostgresStorage({
+    openPostgresStorage({
       pool: database.pool(),
       boss,
       queue: { pollingIntervalSeconds: 0.5 },
@@ -65,7 +77,13 @@ async function host(
   return { boss, storage, runtime };
 }
 
-type PostgresPool = Parameters<typeof PostgresAgentStorage.open>[0]['pool'];
+type PostgresPool = Omit<
+  Extract<
+    ConstructorParameters<typeof PostgresAgentStorage>[0],
+    { pool: unknown }
+  >,
+  'database'
+>['pool'];
 
 suite('lost turns on Postgres', () => {
   test('two runtimes starting together on one Postgres database fail a lost turn once, and both start working', async (t) => {

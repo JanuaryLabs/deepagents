@@ -69,14 +69,6 @@ import { streamsFor } from '../../testing/streams-for.fixture.ts';
 import { usage } from '../../testing/usage.fixture.ts';
 import { userTurn } from '../../testing/user-turn.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
-) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
 const testPostgres = new Postgres({ environment: process.env });
 
 async function submitApproval(
@@ -414,6 +406,10 @@ class FailingTurnPushStorage extends AgentStorage {
   constructor(inner: AgentStorage) {
     super();
     this.#inner = inner;
+  }
+
+  initialize(): Promise<void> {
+    return this.#inner.initialize();
   }
 
   get store() {
@@ -1595,7 +1591,7 @@ test('retry after enqueue-before-dispatch-clear executes one scheduled turn', as
 test('retry after claim-before-enqueue executes one scheduled turn', async (t) => {
   await using wakes = await wakeQueue(Date.UTC(2026, 0, 1));
   await using directory = await new TemporaryFiles().directory('zukhruf-');
-  await using embedded = await openEmbeddedStorage({
+  await using embedded = new EmbeddedAgentStorage({
     directory: directory.path,
   });
   const storage = new FailingTurnPushStorage(embedded);

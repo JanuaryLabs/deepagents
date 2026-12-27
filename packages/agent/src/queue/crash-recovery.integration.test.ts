@@ -27,14 +27,6 @@ import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
 import { textResult } from '../testing/stream-results.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
-) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
-}
-
 const testPostgres = new Postgres({ environment: process.env });
 
 const fixture = join(import.meta.dirname, 'crash-worker.fixture.ts');
@@ -163,11 +155,10 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
     await using container = await testPostgres.database();
 
     const pool = container.pool();
-    const streamStore = new StreamStore(
-      new PostgresDatabase(new NodePostgresQueryable(pool), {
-        schema: 'public',
-      }),
-    );
+    const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+      schema: 'public',
+    });
+    const streamStore = new StreamStore(database);
 
     const boss = new PgBoss({
       connectionString: container.connectionString,
@@ -176,8 +167,8 @@ describe('zukhruf crash recovery — worker process killed mid-turn', () => {
     });
     boss.on('error', () => {});
     await boss.start();
-    await using storage = await openPostgresStorage({
-      pool,
+    await using storage = new PostgresAgentStorage({
+      database,
       boss,
       queue: { heartbeatSeconds: 10, pollingIntervalSeconds: 0.5 },
       changeSource: new PollingChangeSource({ reads: streamStore }),

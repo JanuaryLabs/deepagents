@@ -1,6 +1,8 @@
 import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase as ZukhrufPostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
@@ -8,7 +10,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { type Db, PgBoss, fromPglite } from 'pg-boss';
+import { type Db, PgBoss } from 'pg-boss';
 import { z } from 'zod';
 
 import {
@@ -55,26 +57,30 @@ import {
   createInterAgentCommunication,
 } from '@deepagents/team';
 
+import { bossDatabase } from '../../testing/boss-database.fixture.ts';
 import { ownerEvents } from '../../testing/owner-events.fixture.ts';
 import {
   textResult,
   toolCallResult,
 } from '../../testing/stream-results.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
+function openPostgresStorage(
+  options: Omit<
+    Extract<
+      ConstructorParameters<typeof PostgresAgentStorage>[0],
+      { pool: unknown }
+    >,
+    'database'
+  >,
 ) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
-) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
+  return new PostgresAgentStorage({
+    ...options,
+    database: new ZukhrufPostgresDatabase(
+      new NodePostgresQueryable(options.pool),
+      { schema: 'public' },
+    ),
+  });
 }
 
 const MOUNT = '/zukhruf/v1';
@@ -115,7 +121,7 @@ async function postgresStorage(
   resources.defer(() => boss.stop({ graceful: false }));
   const pool = database.pool();
   const storage = resources.use(
-    await openPostgresStorage({
+    openPostgresStorage({
       pool,
       boss,
       queue: { pollingIntervalSeconds: 0.5 },
@@ -149,10 +155,12 @@ const storages = [
         await new TemporaryFiles().directory('zukhruf-'),
       );
       const storage = resources.use(
-        await openEmbeddedStorage({ directory: directory.path }),
+        new EmbeddedAgentStorage({ directory: directory.path }),
       );
+      // A test uses the storage's pg-boss before a runtime starts the storage.
+      await storage.initialize();
       const transaction: ScheduledTaskTransaction = (operation) =>
-        storage.queueDatabase.transaction((tx) => operation(fromPglite(tx)));
+        storage.queueDatabase.transaction((tx) => operation(bossDatabase(tx)));
       return { storage, boss: storage.boss, transaction };
     },
   },

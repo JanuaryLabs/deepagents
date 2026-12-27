@@ -21,14 +21,6 @@ import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
 import { textResult } from '../../testing/stream-results.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
-) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
 const MOUNT = '/zukhruf/v1';
 const QUESTION = 'What dose of amoxicillin for a child?';
 
@@ -72,7 +64,7 @@ async function serve(
     await new TemporaryFiles().directory('zukhruf-'),
   );
   const storage = resources.use(
-    await openEmbeddedStorage({ directory: directory.path }),
+    new EmbeddedAgentStorage({ directory: directory.path }),
   );
   const runtime = resources.use(
     await new AgentRuntime(

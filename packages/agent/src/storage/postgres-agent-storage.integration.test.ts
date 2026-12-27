@@ -1,28 +1,61 @@
+import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase as StorageDatabase } from '@zukhruf/database/postgres';
+import { test } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+import type { PostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';
 import {
   Postgres,
   type PostgresDatabase,
   postgresPool,
 } from '@zukhruf/testing/postgres';
+import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { inspect } from 'node:util';
 import type { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
 
 import {
   type AdmissionScope,
+  AgentRuntime,
   AgentStorageDatabaseMismatchError,
   PostgresAgentStorage,
   type SandboxIdleWake,
   type Wake,
+  defineAgent,
+  defineStack,
 } from '@deepagents/agent';
+import { PollingChangeSource, StreamStore } from '@deepagents/context';
 import {
   InterAgentCommunicationTypes,
   createInterAgentCommunication,
 } from '@deepagents/team';
 
+import { buildSandbox } from '../testing/build-sandbox.fixture.ts';
+import { textResult } from '../testing/stream-results.fixture.ts';
+import { userTurn } from '../testing/user-turn.fixture.ts';
+
 const testPostgres = new Postgres({ environment: process.env });
+
+/** The storage's database on `pool`, as a host builds it. */
+function storageDatabase(
+  pool: Pool,
+  options: { migrate?: boolean } = {},
+): StorageDatabase {
+  return new StorageDatabase(new NodePostgresQueryable(pool), {
+    schema: 'public',
+    ...options,
+  });
+}
+
+/** The tables of the storage's schema, its ledger too. */
+async function publicTables(pool: Pool): Promise<string[]> {
+  const { rows } = await pool.query<{ name: string }>(
+    `SELECT tablename AS name FROM pg_tables
+      WHERE schemaname = 'public' ORDER BY tablename`,
+  );
+  return rows.map(({ name }) => name);
+}
 
 async function startedBoss(
   resources: AsyncDisposableStack,
@@ -113,44 +146,81 @@ async function advisoryWaiters(pool: Pool): Promise<number> {
   return rows[0]?.waiting ?? 0;
 }
 
-test('open refuses a PgBoss on another database than the pool, naming both databases', async () => {
-  await using resources = new AsyncDisposableStack();
-  const storesDatabase = resources.use(await testPostgres.database());
-  const bossDatabase = resources.use(await testPostgres.database());
-  const pool = storesDatabase.pool();
-  const boss = await startedBoss(resources, bossDatabase);
-  const currentDatabase = async (db: Pool) =>
-    (await db.query<{ name: string }>('SELECT current_database() AS name'))
-      .rows[0]?.name;
+void test.each(
+  [
+    { part: 'boss', named: 'PgBoss' },
+    { part: 'pool', named: 'its pool' },
+  ],
+  ({ part, named }) =>
+    test(`initialize refuses a ${part} on another database than the storage's, naming the part and both databases, and makes no table and no queue`, async () => {
+      await using resources = new AsyncDisposableStack();
+      const server = resources.use(await testPostgres.database());
+      const other = resources.use(await testPostgres.database());
+      const pool = server.pool();
+      const boss = await startedBoss(
+        resources,
+        part === 'boss' ? other : server,
+      );
+      await using storage = new PostgresAgentStorage({
+        database: storageDatabase(pool),
+        pool: part === 'pool' ? other.pool() : pool,
+        boss,
+      });
 
-  const failure = await PostgresAgentStorage.open({ pool, boss }).catch(
-    (error: unknown) => error,
-  );
+      const failure = await storage.initialize().then(
+        () => 'started',
+        (error: unknown) => error,
+      );
 
-  assert.ok(
-    failure instanceof AgentStorageDatabaseMismatchError,
-    inspect(failure),
-  );
-  assert.deepStrictEqual(
-    { pool: failure.pool.database, boss: failure.boss.database },
-    {
-      pool: await currentDatabase(pool),
-      boss: await currentDatabase(bossDatabase.pool()),
-    },
-  );
-});
+      assert.ok(
+        failure instanceof AgentStorageDatabaseMismatchError,
+        inspect(failure),
+      );
+      const [database, partDatabase] = await Promise.all(
+        [pool, other.pool()].map(async (reached) => {
+          const { rows } = await reached.query<{
+            database: string;
+            systemIdentifier: string;
+          }>(
+            `SELECT current_database() AS database,
+                    (SELECT system_identifier::text FROM pg_control_system()) AS "systemIdentifier"`,
+          );
+          return rows[0];
+        }),
+      );
+      assert.deepStrictEqual(
+        {
+          failure: Object.assign({}, failure, { message: failure.message }),
+          tables: await publicTables(pool),
+          queue: await boss.getQueue('zukhruf-turns'),
+        },
+        {
+          failure: {
+            name: 'AgentStorageDatabaseMismatchError',
+            database,
+            part,
+            partDatabase,
+            message: `PostgresAgentStorage needs its database and ${named} on one PostgreSQL database; its database is "${database.database}" (system ${database.systemIdentifier}) and ${named} reaches "${partDatabase.database}" (system ${partDatabase.systemIdentifier})`,
+          },
+          tables: [],
+          queue: null,
+        },
+      );
+    }),
+);
 
 test('a worker whose role may not insert into the queue table of pg-boss opens the storage and a settle queue that a deploy step made, and admits a turn, a settle intent and an idle wake', async () => {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const admin = database.pool();
   const deployBoss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: admin });
   {
-    await using deployed = await PostgresAgentStorage.open({
+    await using deployed = new PostgresAgentStorage({
+      database: storageDatabase(admin),
       pool: admin,
       boss: deployBoss,
     });
+    await deployed.initialize();
     await deployed.settleQueue('follow-up');
   }
   const role = `worker_${crypto.randomUUID().replaceAll('-', '_')}`;
@@ -179,7 +249,13 @@ test('a worker whose role may not insert into the queue table of pg-boss opens t
   const intentId = crypto.randomUUID();
   const wake = idleWake('root');
 
-  await using storage = await PostgresAgentStorage.open({ pool, boss });
+  await using storage = new PostgresAgentStorage({
+    // The deploy step made the tables: this role may not.
+    database: storageDatabase(pool, { migrate: false }),
+    pool,
+    boss,
+  });
+  await storage.initialize();
   await storage.settleQueue('follow-up');
   await storage.admit({ userId: 'user-1', treeId: 'root' }, async (scope) => {
     await scope.queue.push({
@@ -210,15 +286,200 @@ test('a worker whose role may not insert into the queue table of pg-boss opens t
   });
 });
 
+test('a runtime whose stack only builds the storage, on an empty database with a pool of one connection, runs one turn', async (t) => {
+  await using resources = new AsyncDisposableStack();
+  const server = resources.use(await testPostgres.database());
+  const pool = server.pool({ max: 1 });
+  const boss = await startedBoss(resources, server);
+  const host = resources.use(
+    await new AgentRuntime(
+      defineAgent({
+        name: 'root',
+        model: new MockLanguageModelV4({
+          doStream: async () => textResult('done'),
+        }),
+        sandbox: buildSandbox(),
+        instructions: [],
+      }),
+    ).initialize(
+      defineStack(async (stackResources) => ({
+        storage: stackResources.use(
+          new PostgresAgentStorage({
+            database: storageDatabase(pool),
+            boss,
+            // LISTEN would keep the one connection.
+            changeSource: new PollingChangeSource({
+              reads: new StreamStore(storageDatabase(pool)),
+            }),
+            queue: { pollingIntervalSeconds: 0.5 },
+          }),
+        ),
+        clock: globalThis,
+      })),
+    ),
+  );
+
+  resources.use(await host.work());
+  const turn = await host.enqueue(
+    { chatId: 'first', userId: 'user-1' },
+    userTurn('t-1', 'hello'),
+  );
+  const chunks = await untilAborted(Array.fromAsync(turn.stream), t.signal);
+
+  assert.deepStrictEqual(
+    chunks.flatMap((chunk) =>
+      chunk.type === 'text-delta' ? [chunk.delta] : [],
+    ),
+    ['done'],
+  );
+});
+
+test('two hosts that start at once on an empty database, each with its own pool and PgBoss, both start and both admit', async () => {
+  await using resources = new AsyncDisposableStack();
+  const server = resources.use(await testPostgres.database());
+  const [first, second] = await Promise.all(
+    [1, 2].map(async () => {
+      const pool = server.pool();
+      return resources.use(
+        new PostgresAgentStorage({
+          database: storageDatabase(pool),
+          pool,
+          boss: await startedBoss(resources, server),
+        }),
+      );
+    }),
+  );
+
+  await Promise.all([first.initialize(), second.initialize()]);
+  await Promise.all(
+    [first, second].map((storage, host) =>
+      storage.admit({ userId: 'user-1', treeId: `tree-${host}` }, (scope) =>
+        admitChild(scope, `child-${host}`),
+      ),
+    ),
+  );
+
+  assert.deepStrictEqual(
+    [await admitted(first, 'child-1'), await admitted(second, 'child-0')],
+    [EVERYTHING, EVERYTHING],
+  );
+});
+
+test('with migrate: false on an empty database initialize rejects and makes no table and no queue; once another host has made them, the same storage starts', async () => {
+  await using resources = new AsyncDisposableStack();
+  const server = resources.use(await testPostgres.database());
+  const pool = server.pool();
+  const boss = await startedBoss(resources, server);
+  await using checking = new PostgresAgentStorage({
+    database: storageDatabase(pool, { migrate: false }),
+    pool,
+    boss,
+  });
+
+  await assert.rejects(checking.initialize(), { name: 'SchemaDriftError' });
+  const refused = {
+    tables: await publicTables(pool),
+    queues: [
+      await boss.getQueue('zukhruf-turns'),
+      await boss.getQueue('zukhruf-turns-sandbox-idle'),
+    ],
+  };
+  {
+    await using deploying = new PostgresAgentStorage({
+      database: storageDatabase(pool),
+      pool,
+      boss,
+    });
+    await deploying.initialize();
+  }
+  await checking.initialize();
+  await checking.admit({ userId: 'user-1', treeId: 'root' }, (scope) =>
+    admitChild(scope, 'child'),
+  );
+
+  assert.deepStrictEqual(
+    { refused, admitted: await admitted(checking, 'child') },
+    { refused: { tables: [], queues: [null, null] }, admitted: EVERYTHING },
+  );
+});
+
+test('a pushAs as the first call on a storage that nobody initialized waits for its start', async () => {
+  await using resources = new AsyncDisposableStack();
+  const server = resources.use(await testPostgres.database());
+  const pool = server.pool();
+  const boss = await startedBoss(resources, server);
+  await using storage = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
+    boss,
+  });
+  const conversation = { chatId: 'child', userId: 'user-1' };
+
+  await storage.queue.pushAs(crypto.randomUUID(), {
+    kind: 'mailbox',
+    streamId: 'turn/child#1',
+    ...conversation,
+  });
+
+  // The start makes this queue last, and the turn queue alone never makes it.
+  assert.ok(await boss.getQueue('zukhruf-turns-sandbox-idle'));
+  assert.equal(await storage.queue.getTurnActivity(conversation), 'queued');
+});
+
+test('initialize, admit and settleQueue at once on a storage that nobody initialized share one start, and a later call does nothing', async () => {
+  await using resources = new AsyncDisposableStack();
+  const server = resources.use(await testPostgres.database());
+  const pool = server.pool();
+  const boss = await startedBoss(resources, server);
+  const statements: string[] = [];
+  const queryable = new NodePostgresQueryable(pool);
+  const recorded: PostgresQueryable = {
+    query: (sql, parameters, options) => {
+      statements.push(sql);
+      return queryable.query(sql, parameters, options);
+    },
+    transaction: (work, options) => queryable.transaction(work, options),
+  };
+  await using storage = new PostgresAgentStorage({
+    database: new StorageDatabase(recorded, { schema: 'public' }),
+    pool,
+    boss,
+  });
+  const beforeTheStart = [...statements];
+
+  await Promise.all([
+    storage.initialize(),
+    storage.admit({ userId: 'user-1', treeId: 'root' }, (scope) =>
+      admitChild(scope, 'child'),
+    ),
+    storage.settleQueue('follow-up'),
+  ]);
+  const afterOne = statements.length;
+  await storage.initialize();
+
+  assert.deepStrictEqual(
+    {
+      beforeTheStart,
+      checks: statements.filter((sql) => sql.includes('system_identifier'))
+        .length,
+      later: statements.length - afterOne,
+      admitted: await admitted(storage, 'child'),
+    },
+    { beforeTheStart: [], checks: 1, later: 0, admitted: EVERYTHING },
+  );
+});
+
 test('an admission whose work throws leaves none of its chat, stream, mail and turn; one that resolves commits all four', async () => {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using storage = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using storage = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
   });
+  await storage.initialize();
   const tree = { userId: 'user-1', treeId: 'root' };
 
   const refusal = storage.admit(tree, async (scope) => {
@@ -245,11 +506,13 @@ test('a session terminated in the middle of an admission leaves none of its writ
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using storage = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using storage = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
   });
+  await storage.initialize();
   const observer = database.pool();
   // Platform setup no storage operation exposes: hold the message search
   // table, which only addMessage writes, so the admission stops after all
@@ -304,15 +567,20 @@ test('two storages on separate pools admit one tree in turn: the second starts a
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using first = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using first = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
   });
-  await using second = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  await first.initialize();
+  const storePool = database.pool();
+  await using second = new PostgresAgentStorage({
+    database: storageDatabase(storePool),
+    pool: storePool,
     boss,
   });
+  await second.initialize();
   const tree = { userId: 'user-1', treeId: 'root' };
   const entered: PromiseWithResolvers<void> = Promise.withResolvers();
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -359,15 +627,20 @@ test('an admission to another tree runs while one tree is held', async (t) => {
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using first = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using first = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
   });
-  await using second = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  await first.initialize();
+  const storePool = database.pool();
+  await using second = new PostgresAgentStorage({
+    database: storageDatabase(storePool),
+    pool: storePool,
     boss,
   });
+  await second.initialize();
   const entered: PromiseWithResolvers<void> = Promise.withResolvers();
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const observer = database.pool();
@@ -416,12 +689,14 @@ test('an admission refuses an idle wake and a settle intent while one of its sto
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using storage = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using storage = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
     queue: { queue: 'tree' },
   });
+  await storage.initialize();
   await storage.settleQueue('follow-up');
   await storage.store.createChat({ id: 'root', userId: 'user-1' });
   // Platform setup no storage operation exposes: another connection locks the
@@ -497,11 +772,13 @@ test('mail, a turn activity, a tombstone, a digest and a sandbox use that an adm
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using storage = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using storage = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
   });
+  await storage.initialize();
   const tree = { userId: 'user-1', treeId: 'root' };
   const recipient = { chatId: 'child', userId: 'user-1' };
   const write = async (scope: AdmissionScope, turnId: string) => {
@@ -559,11 +836,13 @@ test('an admission refuses mail, a tombstone, a digest and a sandbox use while o
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using storage = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using storage = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
   });
+  await storage.initialize();
   await storage.store.createChat({ id: 'root', userId: 'user-1' });
   // Platform setup no storage operation exposes: another connection locks the
   // chat's row, so updateChat stays inside its inner transaction.
@@ -658,12 +937,14 @@ test('single reads of every bound part of one admission, sent at once, all run',
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using storage = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using storage = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
     queue: { queue: 'tree' },
   });
+  await storage.initialize();
 
   const read = await storage.admit(
     { userId: 'user-1', treeId: 'root' },
@@ -723,17 +1004,22 @@ test('two storages on one database whose turn queues differ each keep their sand
   await using resources = new AsyncDisposableStack();
   const database = resources.use(await testPostgres.database());
   const boss = await startedBoss(resources, database);
-  await PostgresAgentStorage.install({ pool: database.pool() });
-  await using first = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  const pool = database.pool();
+  await using first = new PostgresAgentStorage({
+    database: storageDatabase(pool),
+    pool,
     boss,
     queue: { queue: 'tree-a' },
   });
-  await using second = await PostgresAgentStorage.open({
-    pool: database.pool(),
+  await first.initialize();
+  const storePool = database.pool();
+  await using second = new PostgresAgentStorage({
+    database: storageDatabase(storePool),
+    pool: storePool,
     boss,
     queue: { queue: 'tree-b' },
   });
+  await second.initialize();
   const firstWake = idleWake('chat-a');
   const secondWake = idleWake('chat-b');
 

@@ -52,8 +52,7 @@ const traceSummaries = z.array(z.record(z.string(), z.unknown()));
 const unusedSandbox = defineSandbox(new VirtualSandboxEnvironment());
 
 async function openStorage(directory: string) {
-  await EmbeddedAgentStorage.install({ directory: join(directory, 'storage') });
-  return EmbeddedAgentStorage.open({ directory: join(directory, 'storage') });
+  return new EmbeddedAgentStorage({ directory: join(directory, 'storage') });
 }
 
 /** Waits until the conversation's turns have left the queue: the worker has finished each one. */

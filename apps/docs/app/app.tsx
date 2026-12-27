@@ -68,15 +68,10 @@ const assistant = defineAgent({
   instructions: [role('You are a helpful assistant.')],
 });
 
-const stack = defineStack(async (resources) => {
-  await EmbeddedAgentStorage.install({ directory: '.agent' });
-  return {
-    storage: resources.use(
-      await EmbeddedAgentStorage.open({ directory: '.agent' }),
-    ),
-    clock: globalThis,
-  };
-});
+const stack = defineStack(async (resources) => ({
+  storage: resources.use(new EmbeddedAgentStorage({ directory: '.agent' })),
+  clock: globalThis,
+}));
 
 await using host = await new AgentRuntime(assistant).initialize(stack);
 await using worker = await host.work();

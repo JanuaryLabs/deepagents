@@ -1,6 +1,8 @@
 import { Latch, untilAborted } from '@zukhruf/async';
+import { PostgresDatabase as ZukhrufPostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
@@ -50,20 +52,23 @@ import {
 import { userTurn } from '../testing/user-turn.fixture.ts';
 import { WarningsRecorder } from '../testing/warnings-recorder.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+/** The storage on the pool of `options`, with its tables in `public`. */
+function openPostgresStorage(
+  options: Omit<
+    Extract<
+      ConstructorParameters<typeof PostgresAgentStorage>[0],
+      { pool: unknown }
+    >,
+    'database'
+  >,
 ) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
-) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
+  return new PostgresAgentStorage({
+    ...options,
+    database: new ZukhrufPostgresDatabase(
+      new NodePostgresQueryable(options.pool),
+      { schema: 'public' },
+    ),
+  });
 }
 
 const testbed = new DockerTestbed({ environment: process.env });
@@ -97,8 +102,10 @@ async function postgresStorage(
   await boss.start();
   resources.defer(() => boss.stop({ graceful: false }));
   const storage = resources.use(
-    await openPostgresStorage({ pool: database.pool(), boss }),
+    openPostgresStorage({ pool: database.pool(), boss }),
   );
+  // A test sends to the idle wakes' queue before a runtime starts the storage.
+  await storage.initialize();
   return { storage, boss };
 }
 
@@ -111,8 +118,10 @@ const storages = [
         await new TemporaryFiles().directory('zukhruf-'),
       );
       const storage = resources.use(
-        await openEmbeddedStorage({ directory: directory.path }),
+        new EmbeddedAgentStorage({ directory: directory.path }),
       );
+      // A test uses the storage's pg-boss before a runtime starts the storage.
+      await storage.initialize();
       return { storage, boss: storage.boss };
     },
   },
@@ -598,6 +607,10 @@ class DecoratedIdleWakesStorage<
     super();
     this.#inner = inner;
     this.sandboxIdleWakes = decorate(inner.sandboxIdleWakes);
+  }
+
+  initialize(): Promise<void> {
+    return this.#inner.initialize();
   }
 
   get store() {

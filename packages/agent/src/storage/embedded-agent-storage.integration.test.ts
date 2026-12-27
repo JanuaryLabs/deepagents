@@ -5,7 +5,7 @@ import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import spawn from 'nano-spawn';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { getTestContext, test } from 'node:test';
@@ -13,6 +13,7 @@ import { getTestContext, test } from 'node:test';
 import {
   type AdmissionScope,
   AdmissionScopeError,
+  type AgentPluginDefinition,
   AgentRuntime,
   EmbeddedAgentStorage,
   type SandboxIdleWake,
@@ -196,7 +197,7 @@ async function crashAt(directory: string, stop: string, signal: AbortSignal) {
   }
 }
 
-test('a directory of 7.122.3: install rejects and writes nothing until the ledger step of the README has run, then the rows of every store read back and the turn left in the outbox runs once', async (t) => {
+test('a directory of 7.122.3: initialize rejects and writes nothing until the ledger step of the README has run, then the same storage starts, the rows of every store read back and the turn left in the outbox runs once', async (t) => {
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
@@ -211,8 +212,11 @@ test('a directory of 7.122.3: install rejects and writes nothing until the ledge
   const ledger = file.prepare('SELECT * FROM zukhruf_schema_drift');
   const before = { schema: schema.all(), ledger: ledger.all() };
 
+  await using storage = new EmbeddedAgentStorage({
+    directory: directory.path,
+  });
   await assert.rejects(
-    EmbeddedAgentStorage.install({ directory: directory.path }),
+    storage.initialize(),
     /belongs to another declaration: chats \(table\) belongs to '@deepagents\/agent\/embedded-agent-storage'/,
   );
   const refused = { schema: schema.all(), ledger: ledger.all() };
@@ -226,11 +230,8 @@ test('a directory of 7.122.3: install rejects and writes nothing until the ledge
       WHEN name LIKE 'zukhruf_%_outbox%' THEN '@deepagents/agent/turn-outbox'
       ELSE '@deepagents/context/store' END
     WHERE owner = '@deepagents/agent/embedded-agent-storage'`);
-  await EmbeddedAgentStorage.install({ directory: directory.path });
+  await storage.initialize();
   const installed = schema.all();
-  await using storage = await EmbeddedAgentStorage.open({
-    directory: directory.path,
-  });
 
   assert.deepStrictEqual(refused, before);
   // No table of the release was rebuilt: each row has its text and its root page.
@@ -260,6 +261,8 @@ test('a directory of 7.122.3: install rejects and writes nothing until the ledge
   );
   assert.deepStrictEqual(
     {
+      // Before the admission below, which sends the rows of the outbox too.
+      turn: await deliveries(storage, childTurn('child'), t.signal),
       messages: (await storage.store.getMessages('child')).map(
         ({ id, data }) => ({ id, data }),
       ),
@@ -278,9 +281,9 @@ test('a directory of 7.122.3: install rejects and writes nothing until the ledge
         { userId: 'user-1', treeId: 'root' },
         (scope) => scope.admittedMessages.digestOf('turn/child#0'),
       ),
-      turn: await deliveries(storage, childTurn('child'), t.signal),
     },
     {
+      turn: { delivered: [childTurn('child')], afterwards: 'idle' },
       messages: [{ id: 'old-message', data: 'harbour' }],
       found: ['old-message'],
       stream: 'completed',
@@ -289,7 +292,6 @@ test('a directory of 7.122.3: install rejects and writes nothing until the ledge
       deleted: true,
       digest:
         '48427463f9a2efcbd12444d1c0eecc569881ae8843dc269850a80afa296dba8b',
-      turn: { delivered: [childTurn('child')], afterwards: 'idle' },
     },
   );
 });
@@ -298,10 +300,10 @@ test('an admission whose work throws leaves none of its chat, stream, mail and t
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const tree = { userId: 'user-1', treeId: 'root' };
 
   const refusal = storage.admit(tree, async (scope) => {
@@ -328,10 +330,10 @@ test('a write through the storage while an admission is open waits for it and su
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const entered: PromiseWithResolvers<void> = Promise.withResolvers();
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
   let seenInside: string | undefined;
@@ -367,10 +369,10 @@ test("an admission's work that calls the storage itself fails with AdmissionScop
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const tree = { userId: 'user-1', treeId: 'root' };
 
   const throughStorage = storage.admit(tree, async (scope) => {
@@ -390,10 +392,10 @@ test('a turn an admission pushed reaches a worker once, as does a turn pushed ou
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const admittedTurn = childTurn('admitted');
   const pushedTurn = childTurn('pushed');
 
@@ -418,10 +420,10 @@ test('inside an admission a child whose turn waits in the outbox counts as queue
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const child = { chatId: 'child', userId: 'user-1' };
 
   const activity = await storage.admit(
@@ -440,10 +442,10 @@ test('admissions run one at a time, of one tree or of two: the next starts after
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const entered: PromiseWithResolvers<void> = Promise.withResolvers();
   const release: PromiseWithResolvers<void> = Promise.withResolvers();
   const events: string[] = [];
@@ -496,12 +498,12 @@ test('a process killed after an admission committed and before the relay pushed 
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
   await crashAt(directory.path, 'committed', t.signal);
 
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
 
   assert.deepStrictEqual(
     await deliveries(storage, childTurn('child'), t.signal),
@@ -516,12 +518,12 @@ test('a process killed after the relay pushed a turn and before it deleted the o
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
   await crashAt(directory.path, 'pushed', t.signal);
 
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
 
   assert.deepStrictEqual(
     await deliveries(storage, childTurn('child'), t.signal),
@@ -536,14 +538,14 @@ test('a process killed after the relay sent a settle intent and before it delete
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
   await crashAt(directory.path, 'settle-sent', t.signal);
 
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const settleQueue = await storage.settleQueue('notify');
-  // `open` has drained the outbox: a row left here was not sent again.
+  // `initialize` has drained the outbox: a row left here was not sent again.
   using file = open(join(directory.path, 'zukhruf.sqlite'));
 
   assert.deepStrictEqual(
@@ -573,13 +575,13 @@ test('a process killed after the relay sent a sandbox idle wake and before it de
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
   await crashAt(directory.path, 'wake-sent', t.signal);
 
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
-  // `open` has drained the outbox: a row left here was not sent again.
+  await storage.initialize();
+  // `initialize` has drained the outbox: a row left here was not sent again.
   using file = open(join(directory.path, 'zukhruf.sqlite'));
   const outboxed = file.prepare('SELECT job_id FROM zukhruf_wake_outbox').all();
   const { waiting, delivered } = await jobDeliveries(
@@ -616,7 +618,6 @@ test('ten kills inside a checkpoint of the queue database, one process after ano
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
   const committed: string[] = [];
   let rounds = 0;
   let killsInside = 0;
@@ -628,9 +629,10 @@ test('ten kills inside a checkpoint of the queue database, one process after ano
     if (!printed.includes('checkpointed')) killsInside++;
   }
 
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const { waiting, delivered } = await jobDeliveries<TurnRef>(
     storage,
     'zukhruf-turns',
@@ -658,34 +660,41 @@ test('ten kills inside a checkpoint of the queue database, one process after ano
   );
 });
 
-/** What an `EmbeddedAgentStorage.open` of `directory` in another process ends with: `opened`, or its error. */
-async function openFromAnotherProcess(directory: string) {
-  const { stdout } = await spawn(
-    process.execPath,
-    [fixture, directory, 'open'],
-    {
-      stdin: 'ignore',
-    },
-  );
-  return stdout;
+/** What the crash fixture prints on `directory` as `stop`, one of the two that end by themselves. */
+async function printedBy(
+  directory: string,
+  stop: 'open' | 'damaged',
+  signal: AbortSignal,
+) {
+  const subprocess = spawn(process.execPath, [fixture, directory, stop], {
+    stdin: 'ignore',
+  });
+  const completed = Promise.allSettled([subprocess]);
+  const child = await subprocess.nodeChildProcess;
+  try {
+    return (await untilAborted(subprocess, signal)).stdout;
+  } finally {
+    child.kill('SIGKILL');
+    await completed;
+  }
 }
 
-test('a second process cannot open a directory the storage has open, and opens it once the storage is disposed', async () => {
+test('a second process cannot open a directory the storage has open, and opens it once the storage is disposed', async (t) => {
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  const storage = await EmbeddedAgentStorage.open({
+  const storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
 
   let whileOpen: string;
   try {
-    whileOpen = await openFromAnotherProcess(directory.path);
+    whileOpen = await printedBy(directory.path, 'open', t.signal);
   } finally {
     await storage[Symbol.asyncDispose]();
   }
-  const afterDispose = await openFromAnotherProcess(directory.path);
+  const afterDispose = await printedBy(directory.path, 'open', t.signal);
 
   assert.deepStrictEqual(
     { whileOpen, afterDispose },
@@ -700,29 +709,29 @@ test('a process killed while it holds the storage open leaves the directory free
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
   await crashAt(directory.path, 'opened', t.signal);
 
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
 
   assert.equal(await storage.store.getChat('child'), undefined);
 });
 
-test("a turn whose push fails because the queue's database is gone is reported as a warning, kept, and delivered once by the next open", async (t) => {
+test("a turn whose push fails because pg-boss's schema is gone is reported as a warning, kept, and delivered once by the next start", async (t) => {
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  const storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const turn = childTurn('child');
   // Platform setup no storage operation exposes: pg-boss stops, so only the
-  // relay reaches its database, and the database closes under it.
+  // relay reaches its schema, and the schema is dropped under it.
   await storage.boss.stop({ graceful: false });
-  await storage.queueDatabase.close();
+  await storage.queueDatabase.queryable.query('DROP SCHEMA pgboss CASCADE', []);
   using warnings = new WarningsRecorder(t, getTestContext);
   const warning = warnings.first();
 
@@ -731,11 +740,11 @@ test("a turn whose push fails because the queue's database is gone is reported a
   );
   const reported = await warning;
   assert.ok(Error.isError(reported));
-  // The storage closes its queue database itself, which is already closed.
-  await assert.rejects(storage[Symbol.asyncDispose](), /PGlite is closed/);
-  await using reopened = await EmbeddedAgentStorage.open({
+  await storage[Symbol.asyncDispose]();
+  await using reopened = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await reopened.initialize();
 
   assert.deepStrictEqual(
     {
@@ -744,7 +753,10 @@ test("a turn whose push fails because the queue's database is gone is reported a
       deliveries: await deliveries(reopened, turn, t.signal),
     },
     {
-      reported: storageWarning(directory.path, 'PGlite is closed'),
+      reported: storageWarning(
+        directory.path,
+        'relation "pgboss.job_common" does not exist',
+      ),
       deliveries: { delivered: [turn], afterwards: 'idle' },
     },
   );
@@ -754,24 +766,77 @@ test("a failure of the queue's pg-boss with no caller to take it is reported as 
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  const storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   using warnings = new WarningsRecorder(t, getTestContext);
   const warning = warnings.first();
 
-  // Platform setup no storage operation exposes: the database closes under
+  // Platform setup no storage operation exposes: the schema is dropped under
   // pg-boss, whose own polling then fails.
-  await storage.queueDatabase.close();
+  await storage.queueDatabase.queryable.query('DROP SCHEMA pgboss CASCADE', []);
   const reported = await warning;
   assert.ok(Error.isError(reported));
-  // The storage closes its queue database itself, which is already closed.
-  await assert.rejects(storage[Symbol.asyncDispose](), /PGlite is closed/);
+  await storage[Symbol.asyncDispose]();
 
   assert.deepStrictEqual(
-    Object.assign({}, reported, { message: reported.message }),
-    storageWarning(directory.path, 'PGlite is closed'),
+    Object.assign({}, reported, {
+      // Which of its polls comes first is pg-boss's own.
+      message: reported.message.replace(/"pgboss\.\w+"/, 'polled'),
+    }),
+    storageWarning(directory.path, 'relation polled does not exist'),
+  );
+});
+
+test("a damaged queue directory: initialize rejects with PGlite's own error, as does a second call, the disposal resolves, and a new storage gets the directory; once the queue directory is moved away it starts, keeps the chats, delivers once the turn that the outbox holds, and has lost the turn that pg-boss held", async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  {
+    await using healthy = new EmbeddedAgentStorage({
+      directory: directory.path,
+    });
+    await healthy.initialize();
+    await healthy.store.createChat({ id: 'kept', userId: 'user-1' });
+    await healthy.queue.push(childTurn('sent'));
+  }
+  // Leaves the turn of the chat 'child' in the outbox.
+  await crashAt(directory.path, 'committed', t.signal);
+  const queueDirectory = join(directory.path, 'zukhruf.queue');
+  await writeFile(
+    join(queueDirectory, 'global', 'pg_control'),
+    Buffer.alloc(8192),
+  );
+  // In a process of its own: PGlite sets the exit code of the process in
+  // which a directory does not open.
+  const damaged: unknown = JSON.parse(
+    await printedBy(directory.path, 'damaged', t.signal),
+  );
+  await rename(queueDirectory, join(directory.path, 'damaged.queue'));
+  await using storage = new EmbeddedAgentStorage({
+    directory: directory.path,
+  });
+  await storage.initialize();
+
+  const refusal = 'Error: PGlite failed to initialize properly';
+  assert.deepStrictEqual(
+    {
+      damaged,
+      chat: (await storage.store.getChat('kept'))?.userId,
+      sent: await storage.queue.getTurnActivity(childTurn('sent')),
+      outboxed: await deliveries(storage, childTurn('child'), t.signal),
+    },
+    {
+      damaged: {
+        pglites: [refusal, refusal],
+        failures: [refusal, refusal],
+        chat: 'user-1',
+      },
+      chat: 'user-1',
+      sent: 'idle',
+      outboxed: { delivered: [childTurn('child')], afterwards: 'idle' },
+    },
   );
 });
 
@@ -779,7 +844,6 @@ test('a sandbox idle wake scheduled before the storage closed waits on the queue
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
   const runAt = new Date(Date.now() - 1_000);
   const wake: Wake<SandboxIdleWake> = {
     id: crypto.randomUUID(),
@@ -791,17 +855,19 @@ test('a sandbox idle wake scheduled before the storage closed waits on the queue
     },
   };
   {
-    await using closed = await EmbeddedAgentStorage.open({
+    await using closed = new EmbeddedAgentStorage({
       directory: directory.path,
       queue: { queue: 'tree-a' },
     });
+    await closed.initialize();
     await closed.sandboxIdleWakes.schedule(wake);
   }
 
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
     queue: { queue: 'tree-a' },
   });
+  await storage.initialize();
   const waiting = await storage.boss.findJobs('tree-a-sandbox-idle', {
     id: wake.id,
   });
@@ -820,10 +886,217 @@ test('a sandbox idle wake scheduled before the storage closed waits on the queue
   );
 });
 
+test('a runtime whose stack only builds the storage, on a directory that is not there yet, starts it before the plugins and runs one turn', async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  await using storage = new EmbeddedAgentStorage({
+    directory: join(directory.path, 'new', 'agent'),
+  });
+  const model = { calls: 0 };
+  const conversation = { chatId: 'first', userId: 'user-1' };
+  let seenByPlugin: string | undefined;
+
+  await using host = await countingHost(storage, model, [
+    {
+      name: 'reads-the-queue',
+      create: () => ({
+        initialize: async () => {
+          seenByPlugin = await storage.queue.getTurnActivity(conversation);
+        },
+      }),
+    },
+  ]);
+  await using _worker = await host.work();
+  const turn = await host.enqueue(conversation, userTurn('t-1', 'hello'));
+  const chunks = await untilAborted(Array.fromAsync(turn.stream), t.signal);
+
+  assert.deepStrictEqual(
+    {
+      text: chunks.flatMap((chunk) =>
+        chunk.type === 'text-delta' ? [chunk.delta] : [],
+      ),
+      status: await storage.streams.store.getStreamStatus(turn.id),
+      calls: model.calls,
+      seenByPlugin,
+    },
+    {
+      text: ['done'],
+      status: 'completed',
+      calls: 1,
+      seenByPlugin: 'idle',
+    },
+  );
+});
+
+test('two first admissions and a settle queue at once on a storage that nobody initialized wait for its one start, and each turn is delivered once', async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  await using storage = new EmbeddedAgentStorage({ directory: directory.path });
+  const turns = [childTurn('first'), childTurn('second')];
+
+  await Promise.all([
+    storage.settleQueue('notify'),
+    ...turns.map(({ chatId }) =>
+      storage.admit({ userId: 'user-1', treeId: chatId }, (scope) =>
+        admitChild(scope, chatId),
+      ),
+    ),
+  ]);
+  const stored = [
+    await admitted(storage, 'first'),
+    await admitted(storage, 'second'),
+  ];
+
+  assert.deepStrictEqual(
+    { stored, ...(await deliveries(storage, turns[1], t.signal)) },
+    {
+      stored: [EVERYTHING, EVERYTHING],
+      // In the order of the admissions, so the first has settled too.
+      delivered: turns,
+      afterwards: 'idle',
+    },
+  );
+});
+
+test('the first verb of a storage that nobody initialized, on a directory whose outbox holds a turn, waits for the start that sends it, and the turn is delivered once', async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  await crashAt(directory.path, 'committed', t.signal);
+  await using storage = new EmbeddedAgentStorage({ directory: directory.path });
+  const turn = childTurn('child');
+
+  const current = await untilAborted(
+    storage.queue.getCurrentTurn(turn),
+    t.signal,
+  );
+  using file = open(join(directory.path, 'zukhruf.sqlite'));
+  const outboxed = file.prepare('SELECT job_id FROM zukhruf_turn_outbox').all();
+
+  assert.deepStrictEqual(
+    { current, outboxed, ...(await deliveries(storage, turn, t.signal)) },
+    { current: turn, outboxed: [], delivered: [turn], afterwards: 'idle' },
+  );
+});
+
+test('a storage that is disposed and was never started frees its directory, and until then a second one throws and a store verb makes its tables', async () => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  const options = { directory: directory.path };
+  {
+    await using cold = new EmbeddedAgentStorage(options);
+    await cold.store.createChat({ id: 'cold', userId: 'user-1' });
+    assert.throws(() => new EmbeddedAgentStorage(options), {
+      name: 'EmbeddedAgentStorageInUseError',
+      directory: directory.path,
+    });
+  }
+
+  await using storage = new EmbeddedAgentStorage(options);
+
+  assert.equal((await storage.store.getChat('cold'))?.userId, 'user-1');
+});
+
+test('a storage disposed while it starts frees its directory, and the next one starts', async (t) => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  const options = { directory: directory.path };
+  const stopped = new EmbeddedAgentStorage(options);
+  const start = Promise.allSettled([stopped.initialize()]);
+
+  await stopped[Symbol.asyncDispose]();
+  await untilAborted(start, t.signal);
+  await using storage = new EmbeddedAgentStorage(options);
+  await storage.initialize();
+
+  assert.equal(await storage.store.getChat('child'), undefined);
+});
+
+test('queueDatabase gives rows, commits a transaction whose work resolves, and rolls back one whose work throws or hides a failed statement', async () => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  await using storage = new EmbeddedAgentStorage({ directory: directory.path });
+  const { queueDatabase } = storage;
+  await queueDatabase.queryable.query(
+    'CREATE TABLE notes (id text PRIMARY KEY)',
+    [],
+  );
+  const insert = (id: string) =>
+    ['INSERT INTO notes (id) VALUES ($1)', [id]] as const;
+
+  await queueDatabase.transaction(async ({ queryable }) => {
+    await queryable.query(...insert('kept'));
+    await queryable.transaction((inner) => inner.query(...insert('inner')));
+  });
+  await assert.rejects(
+    queueDatabase.transaction(async ({ queryable }) => {
+      await queryable.query(...insert('thrown'));
+      throw new Error('work failed');
+    }),
+    /work failed/,
+  );
+  await assert.rejects(
+    queueDatabase.transaction(async ({ queryable }) => {
+      await queryable.query(...insert('hidden'));
+      await Promise.allSettled([queryable.query(...insert('kept'))]);
+    }),
+    { name: 'PostgresUniqueConstraintViolationError' },
+  );
+  const ended = await queueDatabase.transaction(async ({ queryable }) => ({
+    queryable,
+  }));
+  await assert.rejects(ended.queryable.query(...insert('late')), {
+    name: 'PostgresTransactionAlreadyClosedError',
+  });
+
+  assert.deepStrictEqual(
+    await queueDatabase.queryable.query('SELECT id FROM notes ORDER BY id', []),
+    [{ id: 'inner' }, { id: 'kept' }],
+  );
+});
+
+test('a transaction of queueDatabase whose savepoint undid a failed statement commits what it did before and after it', async () => {
+  await using directory = await new TemporaryFiles().directory(
+    'embedded-storage-',
+  );
+  await using storage = new EmbeddedAgentStorage({ directory: directory.path });
+  const { queueDatabase } = storage;
+  await queueDatabase.queryable.query(
+    'CREATE TABLE notes (id text PRIMARY KEY)',
+    [],
+  );
+  const insert = (id: string) =>
+    ['INSERT INTO notes (id) VALUES ($1)', [id]] as const;
+
+  await queueDatabase.transaction(async ({ queryable }) => {
+    await queryable.query(...insert('before'));
+    await queryable.query('SAVEPOINT duplicate', []);
+    await assert.rejects(queryable.query(...insert('before')), {
+      name: 'PostgresUniqueConstraintViolationError',
+    });
+    await queryable.query('ROLLBACK TO SAVEPOINT duplicate', []);
+    await queryable.query(...insert('after'));
+  });
+
+  assert.deepStrictEqual(
+    await queueDatabase.queryable.query('SELECT id FROM notes ORDER BY id', []),
+    [{ id: 'after' }, { id: 'before' }],
+  );
+});
+
 const LOST_TURN_ERROR = 'turn lost: its queue job was deleted before it ran';
 
 /** A host on `storage` whose model answers every turn and counts its calls in `model`. */
-function countingHost(storage: EmbeddedAgentStorage, model: { calls: number }) {
+function countingHost(
+  storage: EmbeddedAgentStorage,
+  model: { calls: number },
+  plugins: AgentPluginDefinition[] = [],
+) {
   return new AgentRuntime(
     defineAgent({
       name: 'root',
@@ -835,7 +1108,7 @@ function countingHost(storage: EmbeddedAgentStorage, model: { calls: number }) {
       }),
       sandbox: buildSandbox(),
       instructions: [],
-      plugins: [],
+      plugins,
     }),
   ).initialize(defineStack(async () => ({ storage, clock: globalThis })));
 }
@@ -876,14 +1149,14 @@ test("a worker's startup sweep keeps a queued turn whose outbox row the relay ha
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
   const turn = childTurn('child');
   const model = { calls: 0 };
   let afterSweep: string | undefined;
   {
-    await using storage = await EmbeddedAgentStorage.open({
+    await using storage = new EmbeddedAgentStorage({
       directory: directory.path,
     });
+    await storage.initialize();
     await using host = await countingHost(storage, model);
     await storage.boss.updateQueue('zukhruf-turns', { retentionSeconds: 1 });
     // Platform setup no storage operation exposes, as embedded-crash.fixture.ts
@@ -932,9 +1205,10 @@ test("a worker's startup sweep keeps a queued turn whose outbox row the relay ha
     await using _worker = await host.work();
     afterSweep = await storage.streams.store.getStreamStatus(turn.streamId);
   }
-  await using reopened = await EmbeddedAgentStorage.open({
+  await using reopened = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await reopened.initialize();
   await using restarted = await countingHost(reopened, model);
   await using _worker = await restarted.work();
   await waitFor(
@@ -960,10 +1234,10 @@ test("a worker's startup sweep fails a turn the relay pushed whose job retention
   await using directory = await new TemporaryFiles().directory(
     'embedded-storage-',
   );
-  await EmbeddedAgentStorage.install({ directory: directory.path });
-  await using storage = await EmbeddedAgentStorage.open({
+  await using storage = new EmbeddedAgentStorage({
     directory: directory.path,
   });
+  await storage.initialize();
   const model = { calls: 0 };
   await using host = await countingHost(storage, model);
   await storage.boss.updateQueue('zukhruf-turns', { retentionSeconds: 1 });

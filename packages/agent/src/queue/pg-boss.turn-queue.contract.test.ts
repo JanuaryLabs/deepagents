@@ -1,6 +1,8 @@
 import { PGlite } from '@electric-sql/pglite';
 import { untilAborted } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { suite, test } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor as pollFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { type UIMessage, isTextUIPart, isToolUIPart } from 'ai';
@@ -42,12 +44,22 @@ import {
 } from '../testing/stream-results.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
+/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
+function openPostgresStorage(
+  options: Omit<
+    Extract<
+      ConstructorParameters<typeof PostgresAgentStorage>[0],
+      { pool: unknown }
+    >,
+    'database'
+  >,
 ) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
+  return new PostgresAgentStorage({
+    ...options,
+    database: new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: 'public',
+    }),
+  });
 }
 
 const testPostgres = new Postgres({ environment: process.env });
@@ -1068,7 +1080,7 @@ async function agentProcess(
       resources.defer(() => boss.stop({ graceful: false }));
       return {
         storage: resources.use(
-          await openPostgresStorage({
+          openPostgresStorage({
             pool: database.pool(),
             boss,
             queue: { pollingIntervalSeconds: 0.5 },

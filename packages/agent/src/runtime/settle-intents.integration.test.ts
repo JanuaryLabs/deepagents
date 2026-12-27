@@ -1,8 +1,10 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 import { createClock } from '@sinonjs/fake-timers';
 import { Latch } from '@zukhruf/async';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { suite, test } from '@zukhruf/parameterized-test';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { isToolUIPart } from 'ai';
@@ -42,20 +44,22 @@ import {
 } from '../testing/stream-results.fixture.ts';
 import { userTurn } from '../testing/user-turn.fixture.ts';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
+/** The storage on the pool of `options`, with its tables in `public`; the runtime initializes it. */
+function openPostgresStorage(
+  options: Omit<
+    Extract<
+      ConstructorParameters<typeof PostgresAgentStorage>[0],
+      { pool: unknown }
+    >,
+    'database'
+  >,
 ) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
-/** Installs the storage's tables on the pool, as a host does at deploy, then opens it. */
-async function openPostgresStorage(
-  options: Parameters<typeof PostgresAgentStorage.open>[0],
-) {
-  await PostgresAgentStorage.install(options);
-  return PostgresAgentStorage.open(options);
+  return new PostgresAgentStorage({
+    ...options,
+    database: new PostgresDatabase(new NodePostgresQueryable(options.pool), {
+      schema: 'public',
+    }),
+  });
 }
 
 const testPostgres = new Postgres({ environment: process.env });
@@ -69,8 +73,10 @@ const storages = [
         await new TemporaryFiles().directory('zukhruf-'),
       );
       const storage = resources.use(
-        await openEmbeddedStorage({ directory: directory.path }),
+        new EmbeddedAgentStorage({ directory: directory.path }),
       );
+      // A test uses the storage's pg-boss before a runtime starts the storage.
+      await storage.initialize();
       return { storage, boss: storage.boss };
     },
   },
@@ -83,7 +89,7 @@ const storages = [
       await boss.start();
       resources.defer(() => boss.stop({ graceful: false }));
       const storage = resources.use(
-        await openPostgresStorage({
+        openPostgresStorage({
           pool: database.pool(),
           boss,
           queue: { pollingIntervalSeconds: 0.5 },
@@ -300,6 +306,10 @@ class FailFirstSettleWriteStorage extends AgentStorage {
   constructor(inner: AgentStorage) {
     super();
     this.#inner = inner;
+  }
+
+  initialize(): Promise<void> {
+    return this.#inner.initialize();
   }
 
   get store() {

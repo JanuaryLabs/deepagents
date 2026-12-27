@@ -731,6 +731,8 @@ class RuntimeHost implements AsyncDisposable {
   }
 
   async initialize(): Promise<void> {
+    // Before the plugins, which may use the storage.
+    await this.#storage.initialize();
     await this.#plugins.initialize(this.#pluginHost);
     const settlement = await TurnSettlement.open({
       storage: this.#storage,

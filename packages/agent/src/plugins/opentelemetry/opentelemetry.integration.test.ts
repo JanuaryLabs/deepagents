@@ -32,14 +32,6 @@ import {
 import { openTelemetry } from '@deepagents/agent/opentelemetry';
 import { VirtualSandboxEnvironment } from '@deepagents/sandbox/virtual';
 
-/** Installs the storage in its directory, as a host does before the first open, then opens it. */
-async function openEmbeddedStorage(
-  options: Parameters<typeof EmbeddedAgentStorage.open>[0],
-) {
-  await EmbeddedAgentStorage.install(options);
-  return EmbeddedAgentStorage.open(options);
-}
-
 /** These turns never use the sandbox; the toolkit only needs a real one to start. */
 const unusedSandbox = defineSandbox(new VirtualSandboxEnvironment());
 
@@ -154,7 +146,7 @@ async function runTracedTurn(
   await using directory = await new TemporaryFiles().directory(
     'deepagents-otel-',
   );
-  await using storage = await openEmbeddedStorage({
+  await using storage = new EmbeddedAgentStorage({
     directory: join(directory.path, 'storage'),
   });
   const runtime = await new AgentRuntime(

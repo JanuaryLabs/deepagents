@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
+import { PgBoss } from 'pg-boss';
 
 import { AdmittedMessageStore, PostgresAgentStorage } from '@deepagents/agent';
 import { DeletedConversationStore } from '@deepagents/sessions';
@@ -95,16 +96,32 @@ void test.each([{ migrate: true }, { migrate: false }], ({ migrate }) =>
   }),
 );
 
-test('two installs at once on a schema of 7.122.3 make the table of the sandbox uses, which it lacks, and change nothing else, and a later install writes nothing', async () => {
-  await using server = await liveDatabase();
+test('two storages that start at once on a schema of 7.122.3 make the table of the sandbox uses, which it lacks, and change nothing else, its messages read back, and a later start writes nothing', async () => {
+  await using resources = new AsyncDisposableStack();
+  const server = resources.use(await liveDatabase());
   const pool = server.pool({ max: 4 });
+  const boss = new PgBoss({ connectionString: server.connectionString });
+  boss.on('error', () => {});
+  await boss.start();
+  resources.defer(() => boss.stop({ graceful: false }));
   const before = await schemaState(pool);
-  const install = () =>
-    PostgresAgentStorage.install({ pool, schema: 'zukhruf' });
+  const started = async () => {
+    const storage = resources.use(
+      new PostgresAgentStorage({
+        database: new PostgresDatabase(new NodePostgresQueryable(pool), {
+          schema: 'zukhruf',
+        }),
+        pool,
+        boss,
+      }),
+    );
+    await storage.initialize();
+    return storage;
+  };
   const isNew = (name: unknown) =>
     String(name).includes('zukhruf_sandbox_uses');
 
-  await Promise.all([install(), install()]);
+  const [storage] = await Promise.all([started(), started()]);
 
   const after = await schemaState(pool);
   assert.deepEqual(
@@ -129,6 +146,16 @@ test('two installs at once on a schema of 7.122.3 make the table of the sandbox 
       ],
     },
   );
-  await install();
+  assert.deepEqual(
+    (await storage.store.getMessages('old-chat')).map(({ id, data }) => ({
+      id,
+      data,
+    })),
+    [
+      { id: 'old-1', data: 'which harbour' },
+      { id: 'old-2', data: { text: 'the northern one' } },
+    ],
+  );
+  await started();
   assert.deepEqual(await schemaState(pool), after);
 });

@@ -1,12 +1,16 @@
 /**
  * Process the embedded-storage tests open the storage in. It opens the
  * storage in argv[2] and acts as argv[3] names:
- * - `open`: prints the name and message of the open's error, or `opened`,
- *   then disposes the storage and exits.
+ * - `open`: prints `opened`, or the name and message of the error when another
+ *   storage has the directory, then disposes the storage and exits.
+ * - `damaged`: the queue directory does not open. It prints, as JSON, what
+ *   two PGlites alone say of it, what two `initialize` calls of one storage end
+ *   with, and the owner of the chat 'kept' that a second storage reads once the
+ *   first is disposed.
  *
  * Every other name stops at that point, prints the name, and waits to be
  * SIGKILLed:
- * - `opened`: the storage is open; nothing else happened.
+ * - `opened`: the storage is initialized; nothing else happened.
  * - `committed`: it admitted one child turn; the admission committed and its turn waits in the outbox;
  *   pg-boss never received it.
  * - `pushed`, `settle-sent`, `wake-sent`: it admitted a child turn, a settle
@@ -16,10 +20,8 @@
  *   more, printed `committed <stream id>` for each, and a checkpoint of
  *   pg-boss's database has written the first of its pages. It prints
  *   `checkpointed` when that checkpoint ends before the SIGKILL.
- *
- * The test installs the storage in the directory before it starts this
- * process, as a host does before the first open.
  */
+import { PGlite } from '@electric-sql/pglite';
 import { open } from '@zukhruf/sqlite-open';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -107,7 +109,7 @@ const admissions = new Map([
   ['settle-sent', settleIntent],
   ['wake-sent', idleWake],
 ]);
-const stops = ['open', 'opened', 'checkpoint', ...admissions.keys()];
+const stops = ['open', 'damaged', 'opened', 'checkpoint', ...admissions.keys()];
 if (!directory || !stop || !stops.includes(stop)) {
   throw new Error(
     `usage: embedded-crash.fixture.ts <directory> ${stops.join('|')}`,
@@ -116,7 +118,8 @@ if (!directory || !stop || !stops.includes(stop)) {
 
 if (stop === 'open') {
   try {
-    await using _storage = await EmbeddedAgentStorage.open({ directory });
+    await using storage = new EmbeddedAgentStorage({ directory });
+    await storage.initialize();
     console.log('opened');
   } catch (error) {
     if (!(error instanceof EmbeddedAgentStorageInUseError)) throw error;
@@ -125,7 +128,31 @@ if (stop === 'open') {
   process.exit(0);
 }
 
-const storage = await EmbeddedAgentStorage.open({ directory });
+if (stop === 'damaged') {
+  const failure = (start: Promise<void>) => start.then(() => 'started', String);
+  const damaged = new EmbeddedAgentStorage({ directory });
+  // A stack can wait for other parts before anybody asks for the storage's
+  // start, and the storage's own PGlite fails meanwhile. The first of these may
+  // fail before it; the second opens the directory only after the first failed,
+  // so the storage's own, which began before both, has failed by then.
+  const openAlone = () =>
+    failure(new PGlite(join(directory, 'zukhruf.queue')).waitReady);
+  const pglites = [await openAlone(), await openAlone()];
+  const failures = [
+    await failure(damaged.initialize()),
+    await failure(damaged.initialize()),
+  ];
+  await damaged[Symbol.asyncDispose]();
+  {
+    await using next = new EmbeddedAgentStorage({ directory });
+    const chat = (await next.store.getChat('kept'))?.userId;
+    console.log(JSON.stringify({ pglites, failures, chat }));
+  }
+  process.exit(0);
+}
+
+const storage = new EmbeddedAgentStorage({ directory });
+await storage.initialize();
 if (stop === 'checkpoint') await checkpointAfterTurns(storage);
 const work = admissions.get(stop);
 if (!work) await waitToBeKilled(stop);
@@ -186,11 +213,13 @@ async function checkpointAfterTurns(
 ): Promise<never> {
   // Platform setup no storage operation exposes: 30 MB of new pages, so the
   // checkpoint still writes for some milliseconds when the SIGKILL comes.
-  await storage.queueDatabase.exec(`
-    DROP TABLE IF EXISTS new_pages;
-    CREATE TABLE new_pages AS
-      SELECT repeat('x', 1000) AS filler FROM generate_series(1, 30000);
-  `);
+  const { queryable } = storage.queueDatabase;
+  await queryable.query('DROP TABLE IF EXISTS new_pages', []);
+  await queryable.query(
+    `CREATE TABLE new_pages AS
+      SELECT repeat('x', 1000) AS filler FROM generate_series(1, 30000)`,
+    [],
+  );
   // A chat of its own for each turn, so no turn waits for one of an earlier process.
   for (let count = 0; count < 3; count++) {
     const turn = makeTurn(randomUUID());
@@ -217,7 +246,7 @@ async function checkpointAfterTurns(
       console.log('checkpoint');
       return z.number().parse(Reflect.apply(writeSync, fs, write));
     };
-    await transaction.query('CHECKPOINT');
+    await transaction.queryable.query('CHECKPOINT', []);
     return waitToBeKilled('checkpointed');
   });
 }

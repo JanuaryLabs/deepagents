@@ -1202,30 +1202,47 @@ const traceTelemetry: AgentPluginDefinition<TracePlugin> = {
   every 0.5 s, for the sandbox idle stop), `settleQueue(name)` (one follow-up's settle intents, see
   Settle follow-ups), plus `admit(tree, work)`, which runs `work` with every part that
   `AdmissionScope` (`storage/agent-storage.ts`) names bound to one unit while no other admission to
-  the tree runs. `PostgresAgentStorage.open({
-pool, boss, schema?, queue?, changeSource? })` checks the stores' tables, which the host made
-  first with `PostgresAgentStorage.install({ pool, schema })` (a `SchemaDriftError` when it did not), builds
-  the turn queue on PgBoss, throws `AgentStorageDatabaseMismatchError` when `current_database()` or
-  `pg_control_system().system_identifier` differ between the pool and `boss.getDb()`, and admits
-  in one transaction under `pg_advisory_xact_lock(hashtextextended('zukhruf:agent-tree:'
-  - [schema, userId, treeId]))`, so a session that dies mid-admission leaves nothing. It borrows
-the pool and PgBoss and is `AsyncDisposable`only for the`PostgresNotifyChangeSource`it opens
-when no`changeSource`is given. Every turn push admits through it (see Residency in the parity section). `EmbeddedAgentStorage.open({ directory, queue? })`, after the host ran `EmbeddedAgentStorage.install({ directory })`(it checks the tables and throws`SchemaDriftError` without them), owns its parts for one process: the
-context, stream and mailbox stores and a`zukhruf_turn_outbox` table on one SQLite connection
-(`zukhruf.sqlite`), and pg-boss on PGlite (`zukhruf.queue`). Its `admit`is one`BEGIN IMMEDIATE`on that connection; the scope's stores are the raw SQLite stores and its`queue.push` inserts an
-outbox row (`getTurnActivity`reports`queued` while one waits). Every call through the storage's
-own parts takes turns with admissions on the connection (`SqliteAdmissionGate`), because a
-statement run during an open transaction belongs to it; a call from inside its own admission
-rejects with `AdmissionScopeError`instead of waiting for itself. Admissions therefore run one at
-a time across trees (SQLite has one writer). After the commit`OutboxRelay`pushes each row with`PgBossTurnQueue.pushAs(outbox job id, turn)`and then deletes it;`open`drains leftovers, so a
-crash between the commit and the push loses nothing and one between the push and the delete
-re-pushes the same job id, which pg-boss skips while it holds that job.`storage.queue.push`goes through the outbox too, so a chat's turns reach pg-boss in push order. A relay push that
-fails keeps its row for the next drain and, like pg-boss's own`error`events, is reported with`process.emitWarning`. The open storage holds a `FileLock` (`@zukhruf/fs`) on `zukhruf.lock`, a
-lock the kernel frees when its holder dies, so a second open of the directory, in any process,
-rejects with `EmbeddedAgentStorageInUseError` until the first is disposed. The
-native`AsyncDisposableStack`passed to the recipe owns registered resources. Constructing`new AgentRuntime(root)`acquires nothing; each`runtime.initialize(stack)` creates one ready
-    host and rolls back failed startup. Shared adapters returned without registering them
-    in the scope remain caller-owned.
+  the tree runs. `initialize()` starts a storage: `RuntimeHost.initialize` awaits it before the
+  plugins. `admit`, `settleQueue` and every verb of `queue` and `sandboxIdleWakes` wait for it
+  themselves (`storage/storage-queues.ts`, `OutboxTurnQueue`). The start opens the queues with their
+  `initialize`, which does not wait, and drains the outbox through the relay, so it never waits for
+  itself. Concurrent calls share one start, and one after a failure tries again.
+  `new PostgresAgentStorage({ database, boss, queue?, pool | changeSource })` runs no query; the
+  host's `PostgresDatabase` names the schema. Its `initialize()` throws
+  `AgentStorageDatabaseMismatchError`, before it makes any table, when `current_database()` or
+  `pg_control_system().system_identifier` differ between `database` and `boss.getDb()`, or between
+  `database` and `pool`; its `part` names which one. A host's own `changeSource` has only
+  `subscribe`, so nothing checks it. Then it makes the stores' tables fit (or only checks them, with
+  a `SchemaDriftError`, when the host built the database with `migrate: false`) and creates the turn
+  queue and the sandbox idle wake queue when they are missing. It admits in one transaction under `pg_advisory_xact_lock` of
+  `hashtextextended` over `zukhruf:agent-tree:` and the JSON of `[schema, userId, treeId]`, so a
+  session that dies mid-admission leaves nothing. It borrows the database, the pool and PgBoss and is
+  `AsyncDisposable` only for the `PostgresNotifyChangeSource` it builds on `pool` when no
+  `changeSource` is given. Every turn push admits through it (see Residency in the parity section).
+  `new EmbeddedAgentStorage({ directory, queue? })` takes the directory, opens its files and starts
+  nothing; its `initialize()` makes the tables, starts pg-boss and creates the same two queues. It
+  owns its parts for one process: the context, stream and mailbox stores and a
+  `zukhruf_turn_outbox` table on one SQLite connection (`zukhruf.sqlite`), and pg-boss on PGlite
+  (`zukhruf.queue`). Its `admit` is one `BEGIN IMMEDIATE` on that connection; the scope's stores are
+  the raw SQLite stores and its `queue.push` inserts an outbox row (`getTurnActivity` reports
+  `queued` while one waits). Every call through the storage's own parts takes turns with admissions
+  on the connection (`SqliteAdmissionGate`), because a statement run during an open transaction
+  belongs to it; a call from inside its own admission rejects with `AdmissionScopeError` instead of
+  waiting for itself. Admissions therefore run one at a time across trees (SQLite has one writer).
+  After the commit `OutboxRelay` pushes each row with `PgBossTurnQueue.pushAs(outbox job id, turn)`
+  and then deletes it; `initialize()` drains leftovers, so a crash between the commit and the push
+  loses nothing and one between the push and the delete re-pushes the same job id, which pg-boss
+  skips while it holds that job. `storage.queue.push` goes through the outbox too, so a chat's turns
+  reach pg-boss in push order. A relay push that fails keeps its row for the next drain and, like
+  pg-boss's own `error` events, is reported with `process.emitWarning`. The storage holds a
+  `FileLock` (`@zukhruf/fs`) on `zukhruf.lock` from its constructor on, a lock the kernel frees when
+  its holder dies, so the constructor of a second storage on the directory, in any process, throws
+  `EmbeddedAgentStorageInUseError` until the first is disposed. A damaged `zukhruf.queue` makes
+  `initialize()` reject with PGlite's own error, and the disposal still resolves. The native
+  `AsyncDisposableStack` passed to the recipe owns registered resources. Constructing
+  `new AgentRuntime(root)` acquires nothing; each `runtime.initialize(stack)` creates one ready
+  host and rolls back failed startup. Shared adapters returned without registering them in the scope
+  remain caller-owned.
 - `await using host = await runtime.initialize(stack)` owns workers and plugin
   resources. `await using worker = await host.work()` controls worker lifetime independently.
   Host shutdown waits for pending worker startup. All workers drain active handlers before

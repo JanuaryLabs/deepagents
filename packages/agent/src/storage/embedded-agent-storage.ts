@@ -1,9 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
+import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { FileLock } from '@zukhruf/fs';
 import { open } from '@zukhruf/sqlite-open';
-import { mkdir } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import pMemoize from 'p-memoize';
 import { PgBoss, fromPglite } from 'pg-boss';
 
 import {
@@ -27,7 +29,6 @@ import {
   PgBossTurnQueue,
   type PgBossTurnQueueOptions,
 } from '../queue/pg-boss.turn-queue.ts';
-import { PgBossWakeScheduler } from '../queue/pg-boss.wake-scheduler.ts';
 import type { SettleQueue } from '../queue/settle-intent.ts';
 import type { TurnQueue } from '../queue/turn-queue.ts';
 import type { WakeScheduler } from '../queue/wake-scheduler.ts';
@@ -40,23 +41,25 @@ import {
 } from './agent-storage.ts';
 import { OutboxRelay } from './outbox-relay.ts';
 import { OutboxTurnQueue } from './outbox-turn-queue.ts';
-import { Outbox, SettleOutbox, TurnOutbox, WakeOutbox } from './outboxes.ts';
+import { OUTBOX, SettleOutbox, TurnOutbox, WakeOutbox } from './outboxes.ts';
+import { PgliteQueryable } from './pglite-queryable.ts';
 import { SqliteAdmissionGate } from './sqlite-admission-gate.ts';
+import { StorageIdleWakes } from './storage-queues.ts';
 
 export interface EmbeddedAgentStorageOptions {
   /**
    * Where the storage keeps its files: `zukhruf.sqlite` (conversations,
    * streams, mail, deleted chats' tombstones and the turn outbox) and `zukhruf.queue` (the PGlite
-   * database of pg-boss), and `zukhruf.lock`, which the open storage holds.
-   * Created when missing. One storage at a time: a second open rejects with
-   * `EmbeddedAgentStorageInUseError`.
+   * database of pg-boss), and `zukhruf.lock`, which the storage holds
+   * until it is disposed. Created when missing. One storage at a time: a second
+   * one throws `EmbeddedAgentStorageInUseError`.
    */
   directory: string;
   /** Default: `pollingIntervalSeconds: 0.5`. */
   queue?: Omit<PgBossTurnQueueOptions, 'schema'>;
 }
 
-/** `open` found the directory held by another open storage, in this process or another. */
+/** Another storage, in this process or another, holds the directory. */
 export class EmbeddedAgentStorageInUseError extends Error {
   override readonly name = 'EmbeddedAgentStorageInUseError';
   readonly directory: string;
@@ -88,7 +91,7 @@ function emitWarning(error: unknown, directory: string): void {
   process.emitWarning(new EmbeddedStorageWarning(error, directory));
 }
 
-/** Takes the directory's lock, or rejects with `EmbeddedAgentStorageInUseError`. */
+/** Takes the directory's lock, or throws `EmbeddedAgentStorageInUseError`. */
 function lockDirectory(directory: string): FileLock {
   // Two storages on one directory would run two relays and two writers. The
   // kernel holds the lock, so a holder that dies, even by SIGKILL, frees it.
@@ -110,8 +113,11 @@ function lockDirectory(directory: string): FileLock {
  * connection alone, so admissions run one at a time, for every tree. A turn
  * pushed, or a settle intent recorded, inside it becomes an outbox row of the
  * same transaction; after the commit a relay sends the row to pg-boss as a job
- * whose id is the row's, and deletes the row. `open` pushes the rows a stopped
- * process left.
+ * whose id is the row's, and deletes the row. `initialize` sends the rows a
+ * stopped process left.
+ *
+ * Dispose it also when it never started: it holds the directory from its
+ * constructor on.
  */
 export class EmbeddedAgentStorage
   extends AgentStorage
@@ -123,196 +129,167 @@ export class EmbeddedAgentStorage
   readonly mailboxStore: MailboxStore;
   readonly sandboxIdleWakes: WakeScheduler<SandboxIdleWake>;
   readonly deletedConversations: DeletedConversations;
-  /** Started and owned; a host may bind it to plugins that keep jobs beside the turns. */
+  /**
+   * Owned, and started by `initialize`; a host may bind it to plugins that keep
+   * jobs beside the turns. A stack that uses it itself awaits `initialize` first.
+   */
   readonly boss: PgBoss;
-  /** The PGlite database pg-boss runs on, for transactions of such plugins. */
-  readonly queueDatabase: PGlite;
+  /** The database pg-boss runs on, for the tables and transactions of such plugins. */
+  readonly queueDatabase: PostgresDatabase;
+  readonly #database: SqliteDatabase;
+  /** Every store, on the connection itself. */
+  readonly #stores: readonly { provision(): Promise<void> }[];
+  readonly #turns: PgBossTurnQueue;
+  readonly #idleWakes: StorageIdleWakes;
   readonly #gate: SqliteAdmissionGate;
   readonly #scope: AdmissionScope;
   readonly #relay: OutboxRelay;
-  readonly #turnQueue: string;
   readonly #directory: string;
-  readonly #resources: AsyncDisposableStack;
-
-  private constructor(parts: {
-    store: ContextStore;
-    streams: StreamManager;
-    queue: TurnQueue;
-    mailboxStore: MailboxStore;
-    sandboxIdleWakes: WakeScheduler<SandboxIdleWake>;
-    deletedConversations: DeletedConversations;
-    boss: PgBoss;
-    queueDatabase: PGlite;
-    gate: SqliteAdmissionGate;
-    scope: AdmissionScope;
-    relay: OutboxRelay;
-    turnQueue: string;
-    directory: string;
-    resources: AsyncDisposableStack;
-  }) {
-    super();
-    this.store = parts.store;
-    this.streams = parts.streams;
-    this.queue = parts.queue;
-    this.mailboxStore = parts.mailboxStore;
-    this.sandboxIdleWakes = parts.sandboxIdleWakes;
-    this.deletedConversations = parts.deletedConversations;
-    this.boss = parts.boss;
-    this.queueDatabase = parts.queueDatabase;
-    this.#gate = parts.gate;
-    this.#scope = parts.scope;
-    this.#relay = parts.relay;
-    this.#turnQueue = parts.turnQueue;
-    this.#directory = parts.directory;
-    this.#resources = parts.resources;
-  }
-
-  /**
-   * Makes `zukhruf.sqlite` in `directory` store the tables of every store the
-   * storage opens, keeping their rows. The host runs it before `open`, at
-   * deploy or at start.
-   * Rejects, and writes nothing, on a file that a release of
-   * `@deepagents/agent` up to 7.125.3 made, while its ledger still names one
-   * owner for every table: the README has the SQL step.
-   * Rejects with `EmbeddedAgentStorageInUseError` while a storage has the
-   * directory open.
-   */
-  static async install(
-    options: Pick<EmbeddedAgentStorageOptions, 'directory'>,
-  ): Promise<void> {
-    await mkdir(options.directory, { recursive: true });
-    using resources = new DisposableStack();
-    resources.use(lockDirectory(options.directory));
-    const database = resources.use(
-      open(join(options.directory, 'zukhruf.sqlite')),
-    );
-    const stores = new SqliteDatabase(database);
-    await new ContextStore(stores).provision();
-    await new StreamStore(stores).provision();
-    await new MailboxStore(stores).provision();
-    await new DeletedConversationStore(stores).provision();
-    await new AdmittedMessageStore(stores).provision();
-    await new SandboxUseStore(stores).provision();
-    Outbox.declaration.apply(database, { rows: 'keep' });
-  }
-
-  /**
-   * Opens the storage in `directory` and pushes the turns its outbox still
-   * holds. Rejects with `SchemaDriftError` when `install` has not made the
-   * tables of this release, and with `EmbeddedAgentStorageInUseError` while
-   * another storage has the directory open.
-   */
-  static async open(
-    options: EmbeddedAgentStorageOptions,
-  ): Promise<EmbeddedAgentStorage> {
-    await mkdir(options.directory, { recursive: true });
-    await using resources = new AsyncDisposableStack();
-    resources.use(lockDirectory(options.directory));
-    const database = resources.adopt(
-      open(join(options.directory, 'zukhruf.sqlite')),
-      (database) => database.close(),
-    );
-    // Each store checks its tables here, before pg-boss starts.
-    const gate = new SqliteAdmissionGate(database);
-    const stores = new SqliteDatabase(database, { migrate: false });
-    const store = new ContextStore(stores);
-    await store.provision();
-    const streamStore = new StreamStore(stores);
-    await streamStore.provision();
-    const mailboxStore = new MailboxStore(stores);
-    await mailboxStore.provision();
-    const deletedConversations = new DeletedConversationStore(stores);
-    await deletedConversations.provision();
-    const admittedMessages = new AdmittedMessageStore(stores);
-    await admittedMessages.provision();
-    const sandboxUses = new SandboxUseStore(stores);
-    await sandboxUses.provision();
-    Outbox.declaration.check(database);
-    const queueDatabase = resources.adopt(
-      new PGlite(join(options.directory, 'zukhruf.queue')),
-      (queueDatabase) => queueDatabase.close(),
-    );
-    const boss = new PgBoss({
-      db: fromPglite(queueDatabase),
-      backend: 'pglite',
+  readonly #resources = new AsyncDisposableStack();
+  /** Concurrent callers share one start; a failed one runs again at the next call. */
+  readonly #start = pMemoize(async () => {
+    // Makes the tables before the first admission, whose transaction would
+    // undo them, and with no other verb on the connection.
+    await this.#gate.call(async () => {
+      for (const store of this.#stores) await store.provision();
+      this.#database.provision(OUTBOX, { rows: 'keep' });
     });
+    await this.boss.start();
+    await this.#turns.initialize();
+    await this.#idleWakes.initialize();
+    await this.#relay.drain();
+  });
+
+  /**
+   * Takes the directory, opens its files and builds every part; starts nothing.
+   * Throws `EmbeddedAgentStorageInUseError` while another storage holds the
+   * directory.
+   */
+  constructor(options: EmbeddedAgentStorageOptions) {
+    super();
+    const { directory } = options;
+    this.#directory = directory;
+    mkdirSync(directory, { recursive: true });
+    // Frees the directory when a later line throws.
+    using opening = new DisposableStack();
+    opening.use(lockDirectory(directory));
+    const connection = opening.use(open(join(directory, 'zukhruf.sqlite')));
+
+    const database = new SqliteDatabase(connection);
+    const gate = new SqliteAdmissionGate(connection);
+    const store = new ContextStore(database);
+    const streamStore = new StreamStore(database);
+    const mailboxStore = new MailboxStore(database);
+    const deletedConversations = new DeletedConversationStore(database);
+    const admittedMessages = new AdmittedMessageStore(database);
+    const sandboxUses = new SandboxUseStore(database);
+    this.#database = database;
+    this.#gate = gate;
+    this.#stores = [
+      store,
+      streamStore,
+      mailboxStore,
+      deletedConversations,
+      admittedMessages,
+      sandboxUses,
+    ];
+
+    const pglite = new PGlite(join(directory, 'zukhruf.queue'));
+    // `initialize` reports a directory that does not open. With no handler
+    // here, the rejection ends the process before that call.
+    pglite.waitReady.catch(() => undefined);
+    this.queueDatabase = new PostgresDatabase(new PgliteQueryable(pglite), {
+      schema: 'public',
+    });
+    this.boss = new PgBoss({ db: fromPglite(pglite), backend: 'pglite' });
     // pg-boss reports its background failures here; no caller is left to take them.
-    boss.on('error', (error) => emitWarning(error, options.directory));
-    await boss.start();
-    resources.defer(() => boss.stop({ graceful: false }));
-    const turns = new PgBossTurnQueue(boss, {
+    this.boss.on('error', (error) => emitWarning(error, directory));
+    const turns = new PgBossTurnQueue(this.boss, {
       pollingIntervalSeconds: 0.5,
       ...options.queue,
       schema: 'pgboss',
     });
-    await turns.initialize();
+    this.#turns = turns;
     const sandboxIdleQueue = `${turns.queue}-sandbox-idle`;
-    const sandboxIdleWakes = new PgBossWakeScheduler<SandboxIdleWake>(boss, {
-      queue: sandboxIdleQueue,
-      pollingIntervalSeconds: 0.5,
-    });
-    await sandboxIdleWakes.initialize();
+    const start = () => this.initialize();
+    this.#idleWakes = new StorageIdleWakes(
+      this.boss,
+      { queue: sandboxIdleQueue, pollingIntervalSeconds: 0.5 },
+      start,
+    );
+    this.sandboxIdleWakes = this.#idleWakes;
 
-    const turnOutbox = new TurnOutbox(stores, turns);
-    const settleOutbox = new SettleOutbox(stores, boss);
-    const wakeOutbox = new WakeOutbox(stores, boss);
+    const turnOutbox = new TurnOutbox(database, turns);
+    const settleOutbox = new SettleOutbox(database, this.boss);
+    const wakeOutbox = new WakeOutbox(database, this.boss);
     const outboxes = [turnOutbox, settleOutbox, wakeOutbox];
     const relay = new OutboxRelay(gate, outboxes);
-    resources.defer(() => relay.between(async () => undefined));
+    this.#relay = relay;
     const queue = new OutboxTurnQueue({
       gate,
       turnOutbox,
       outboxes,
       relay,
       queue: turns,
+      start,
     });
     const streams = gate.view(streamStore);
-    await relay.drain();
-
-    return new EmbeddedAgentStorage({
-      store: gate.view(store),
-      streams: new StreamManager({
-        store: streams,
-        changeSource: new PollingChangeSource({ reads: streams }),
-      }),
-      queue,
-      mailboxStore: gate.view(mailboxStore),
-      sandboxIdleWakes,
-      deletedConversations: gate.view(deletedConversations),
-      boss,
-      queueDatabase,
-      gate,
-      scope: {
-        store,
-        streams: streamStore,
-        mailboxStore,
-        queue: queue.scope(),
-        settleIntents: {
-          record: async (followUp, id, intent) =>
-            settleOutbox.add(
-              settleQueueName(turns.queue, followUp),
-              id,
-              intent,
-            ),
-        },
-        sandboxIdleWakes: {
-          schedule: async (wake) => wakeOutbox.add(sandboxIdleQueue, wake),
-        },
-        deletedConversations,
-        admittedMessages,
-        sandboxUses,
-      },
-      relay,
-      turnQueue: turns.queue,
-      directory: options.directory,
-      resources: resources.move(),
+    this.store = gate.view(store);
+    this.streams = new StreamManager({
+      store: streams,
+      changeSource: new PollingChangeSource({ reads: streams }),
     });
+    this.queue = queue;
+    this.mailboxStore = gate.view(mailboxStore);
+    this.deletedConversations = gate.view(deletedConversations);
+    this.#scope = {
+      store,
+      streams: streamStore,
+      mailboxStore,
+      queue: queue.scope(),
+      settleIntents: {
+        record: async (followUp, id, intent) =>
+          settleOutbox.add(settleQueueName(turns.queue, followUp), id, intent),
+      },
+      sandboxIdleWakes: {
+        schedule: async (wake) => wakeOutbox.add(sandboxIdleQueue, wake),
+      },
+      deletedConversations,
+      admittedMessages,
+      sandboxUses,
+    };
+
+    const files = opening.move();
+    this.#resources.defer(() => files.dispose());
+    this.#resources.defer(() =>
+      pglite.waitReady.then(
+        () => pglite.close(),
+        () => undefined,
+      ),
+    );
+    this.#resources.defer(() => this.boss.stop({ graceful: false }));
+    this.#resources.defer(() => relay.between(async () => undefined));
   }
 
-  async settleQueue(followUp: string): Promise<SettleQueue> {
+  /**
+   * Makes the tables of every store fit and keeps their rows, starts pg-boss,
+   * creates the turn queue and the sandbox idle wake queue when they are
+   * missing, and sends the rows that the outbox still holds.
+   *
+   * Rejects, and writes nothing, on a `zukhruf.sqlite` that a release of
+   * `@deepagents/agent` up to 7.125.3 made, while its ledger still names one
+   * owner for every table: the README has the SQL step. Rejects with the error
+   * of PGlite when `zukhruf.queue` is damaged.
+   */
+  override async initialize(): Promise<void> {
+    await this.#start();
+  }
+
+  override async settleQueue(followUp: string): Promise<SettleQueue> {
+    await this.initialize();
     const queue = new PgBossSettleQueue(
       this.boss,
-      settleQueueName(this.#turnQueue, followUp),
+      settleQueueName(this.#turns.queue, followUp),
     );
     await queue.initialize();
     return queue;
@@ -323,20 +300,21 @@ export class EmbeddedAgentStorage
    * tree, runs. Resolves once it has committed; the relay then pushes the
    * turns and sends the settle intents it outboxed.
    */
-  async admit<T>(
+  override async admit<T>(
     _tree: AgentTree,
     work: (scope: AdmissionScope) => Promise<T>,
   ): Promise<T> {
+    await this.initialize();
     const result = await this.#gate.admit(() => work(this.#scope));
     // A push that fails keeps its outbox row for the next drain: the next
-    // admission's, the next push's, or the next open's.
+    // admission's, the next push's, or the next start's.
     this.#relay.drain().catch((error: unknown) => {
       emitWarning(error, this.#directory);
     });
     return result;
   }
 
-  /** Waits for the relay, stops pg-boss, and closes both databases. */
+  /** Waits for the relay, stops pg-boss, closes both databases and frees the directory. */
   async [Symbol.asyncDispose](): Promise<void> {
     await this.#resources.disposeAsync();
   }

@@ -149,48 +149,77 @@ and mailbox store on one database, the wakes of the sandbox idle stop on their
 own queue beside the turn queue, one queue per settle follow-up (the idle
 stop's arm and each plugin's `conversationAvailable`, recorded before the turn
 queue releases a settled turn), and `admit(tree, work)`, which runs `work`
-with every part of `AdmissionScope` bound to one unit under a per-tree lock. Neither storage creates
-the tables of its stores when it opens: the host first runs its `install`, at deploy or at start,
-which applies the declarations of every store it opens with rows `'keep'`, and
-`open` only checks them, rejecting with `SchemaDriftError` of
-`@zukhruf/schema-drift` when a table is missing or stale. On PostgreSQL,
-`PostgresAgentStorage.install({ pool, schema })` makes the schema store the
-tables and the triggers that notify stream readers (also when you open with
-your own `changeSource`), with a role that may create in it, and
-`PostgresAgentStorage.open({ pool, boss })` opens the stores on the host's
-pool and the turn queue on PgBoss, refuses a PgBoss on another database with
-`AgentStorageDatabaseMismatchError`, and admits in one transaction under a
-per-tree advisory lock. It borrows the pool and PgBoss; register it with
-`resources.use()` so the host closes the stream change source it opened.
-For one process, `EmbeddedAgentStorage.install({ directory })` then
-`EmbeddedAgentStorage.open({ directory })` keeps the stores in
+with every part of `AdmissionScope` bound to one unit under a per-tree lock. A
+stack only builds the storage: `AgentRuntime.initialize()` calls the storage's
+`initialize()` before the plugins start. That call makes the tables of every
+store fit and keeps their rows, and creates the queues that are missing. Every
+verb of the storage's `queue` and `sandboxIdleWakes`, `admit` and `settleQueue`
+wait for that start, so a first call of one starts a storage that nobody
+initialized, but `bind`, which only the queues of `PostgresAgentStorage` have,
+needs a started storage: `queue.bind` throws `TurnQueueNotInitializedError` on a
+cold one. The `boss` of an embedded storage does not wait: a stack that uses
+it itself awaits `storage.initialize()` first, and the runtime's call then does
+nothing. On PostgreSQL, `new PostgresAgentStorage({ database, pool, boss })`
+takes the host's `PostgresDatabase` of `@zukhruf/database`, whose `schema`
+holds the tables, and keeps the turn queue on PgBoss. `pool` is the pool of
+that database, for the LISTEN connection that wakes stream readers; give either
+`pool` or your own `changeSource`, never both. The start asks `pool` one query,
+so with a pool of one connection that a stream watch already holds, the start
+waits for that connection: await `storage.initialize()` before the first watch.
+`initialize()` rejects with
+`AgentStorageDatabaseMismatchError`, and makes nothing, when PgBoss or `pool`
+reaches another database: `part` is `'boss'` or `'pool'`, `partDatabase` is the
+database that it reaches, and `database` is the storage's. The storage cannot
+check your own `changeSource`, which must hear that database, or no stream
+reader wakes. An admission is one transaction under a per-tree advisory lock.
+The storage borrows the database, the pool and PgBoss; register it with
+`resources.use()` so the host closes the stream change source it built.
+For one process, `new EmbeddedAgentStorage({ directory })` keeps the stores in
 `<directory>/zukhruf.sqlite` and pg-boss on PGlite in `<directory>/zukhruf.queue`,
-and closes both. Its admissions run one at a time in one SQLite `BEGIN
+and closes both. It holds the directory from its constructor until it is
+disposed, and the constructor throws `EmbeddedAgentStorageInUseError` while
+another storage holds it. Its admissions run one at a time in one SQLite `BEGIN
 IMMEDIATE` transaction; a turn pushed inside one is an outbox row of that
-transaction, which a relay pushes to pg-boss after the commit, and `open`
-pushes the rows a killed process left. Work inside `admit` uses its scope: a
+transaction, which a relay pushes to pg-boss after the commit, and
+`initialize()` pushes the rows a killed process left. Work inside `admit` uses its scope: a
 call to the storage itself there rejects with `AdmissionScopeError`. The
 callback receives JavaScript's native `AsyncDisposableStack`: use
 `resources.use()` for disposable adapters and `resources.adopt()` for adapters
-exposing a cleanup method. Backend choices and startup calls stay explicit.
+exposing a cleanup method. Backend choices stay explicit.
 
 ```ts
-await PostgresAgentStorage.install({ pool }); // at deploy or at start
+import { PostgresDatabase } from '@zukhruf/database/postgres';
+import { NodePostgresQueryable } from '@zukhruf/sql/pg';
+
+import { PostgresAgentStorage, defineStack } from '@deepagents/agent';
+import { Team } from '@deepagents/team';
+
+const database = new PostgresDatabase(new NodePostgresQueryable(pool), {
+  schema: 'public',
+});
 
 const stack = defineStack(async (resources) => ({
-  storage: resources.use(await PostgresAgentStorage.open({ pool, boss })),
+  storage: resources.use(new PostgresAgentStorage({ database, pool, boss })),
   clock: globalThis,
   multiAgent: Team.codex({ maxConcurrentThreads: 4 }),
 }));
 ```
 
-`EmbeddedAgentStorage.install` applies the declaration of each store under that
-store's own name. A `zukhruf.sqlite` that a release of `@deepagents/agent` up
-to 7.125.3 made has one owner for all these tables in its ledger,
-`zukhruf_schema_drift`, so `install` rejects with "belongs to another
-declaration" and writes nothing. Stop the host, run this once on
-`<directory>/zukhruf.sqlite`, then run `install`. It changes only the ledger,
-and every table keeps its rows. A file with no such ledger needs no step:
+No deploy step is needed. When the host's role may not make tables, a deploy
+step with a role that may builds the same storage, with a started PgBoss, awaits
+`storage.initialize()` and disposes it. The host then builds its
+`PostgresDatabase` with `migrate: false`: `initialize()` only checks the tables,
+and rejects with `SchemaDriftError` of `@zukhruf/schema-drift` when one is
+missing or stale.
+
+A PostgreSQL schema that an older release of `@deepagents/agent` made needs no
+data step. An embedded directory can need one. A `zukhruf.sqlite` that a release
+up to 7.125.3 made has one owner for all its tables in its ledger,
+`zukhruf_schema_drift`, and each store now has its own name there, so
+`initialize()` rejects with "belongs to another declaration" and writes nothing.
+Stop the host, run this once on `<directory>/zukhruf.sqlite`, then start the
+host. It changes only the ledger, and every table keeps its rows. A file with no
+such ledger needs no step:
 
 ```sql
 UPDATE zukhruf_schema_drift SET owner = CASE
@@ -203,6 +232,19 @@ UPDATE zukhruf_schema_drift SET owner = CASE
   ELSE '@deepagents/context/store' END
 WHERE owner = '@deepagents/agent/embedded-agent-storage';
 ```
+
+A damaged `<directory>/zukhruf.queue` makes `initialize()` reject with PGlite's
+own error, such as `PGlite failed to initialize properly`, and disposing the
+storage still resolves and frees its lock. The storage does not repair it: stop
+the host, move that folder away and start again. That keeps the chats, in
+`zukhruf.sqlite`, and delivers once each turn that the outbox there still holds.
+It loses what pg-boss held: the turns, settle intents and wakes that had left the
+outbox, and every scheduled task of the directory. A turn that pg-boss held keeps
+its state `queued` or `running` in `zukhruf.sqlite`: `AgentRuntime.work()` fails
+a `queued` one when it starts, but only once that turn is older than the
+retention of the turn queue, 14 days by default, and nothing ends a `running`
+one, so the user cancels the turn by its id and sends the message again as a new
+one.
 
 `multiAgent` takes a `Team` from [`@deepagents/team`](../team/README.md), the
 collaboration tools and guidance every agent of the tree gets; omitted, it is
@@ -303,7 +345,7 @@ See session delete and archive in
 
 ```ts
 const stack = defineStack(async (resources) => ({
-  storage: resources.use(await PostgresAgentStorage.open({ pool, boss })),
+  storage: resources.use(new PostgresAgentStorage({ database, pool, boss })),
   clock: globalThis,
   conversationDataCleanup: async (conversations) => {
     for (const { chatId } of conversations) await removeChatVolume(chatId);

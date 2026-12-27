@@ -70,6 +70,18 @@ export abstract class AgentStorage {
   abstract readonly deletedConversations: DeletedConversations;
 
   /**
+   * Starts the storage: its tables fit, its queues exist, and what a stopped
+   * process left is on its way. The runtime calls it before anything else, so
+   * a host's stack only builds the storage. A call beside a running one shares
+   * it, one after a success does nothing, and one after a failure tries again.
+   *
+   * A host that drives a storage with no runtime need not call it: `admit`,
+   * `settleQueue` and every verb of `queue` and `sandboxIdleWakes` wait for it
+   * themselves, and each store makes its own tables at its first verb.
+   */
+  abstract initialize(): Promise<void>;
+
+  /**
    * Opens the queue of `followUp`'s settle intents, creating it when
    * missing. An admission records intents only for a follow-up whose queue
    * is open.
