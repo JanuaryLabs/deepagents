@@ -4,7 +4,7 @@ Status: Ezz decided the move into this package on 2026-12-30 (agent-backlog #120
 
 ## Context
 
-The judges of agent-backlog's evaluations send many small structured requests on a Claude plan. `ClaudePlan`, a class of that repo, sent them through a Claude Code session, and semantic-layer needs the same.
+The judges of agent-backlog's evaluations send many small structured requests on a Claude plan. `ClaudePlan`, a class of that repo, sent them through a Claude Code session, and a second repo needs the same.
 
 `./claude` cannot send them. It calls `api.anthropic.com` itself with one login, and the README of this package ruled out starting Claude Code. On 2026-12-24 a plan login got 429 on a bare `/v1/messages` and 403 on `/v1/messages/batches` (agent-backlog #10141).
 

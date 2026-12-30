@@ -95,14 +95,14 @@ No root export (ADR 0001). 29 exports on three subpaths, 27 distinct names; `Acc
 
 ## Who uses what
 
-| User                                                                          | Uses                                                                                                                                  |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `demo/zukhruf-schedules/agent/lib/model.ts`                                   | `codex`                                                                                                                               |
-| `apps/docs` (`agent/providers.mdx`, `agent/index.mdx`, `agent/schedules.mdx`) | the docs pages                                                                                                                        |
-| `@deepagents/agent`, one test                                                 | `codex` in `src/runtime/codex-provider.integration.test.ts` ("Zukhruf executes a host tool and persists history across queued turns") |
-| agent-backlog and semantic-layer                                              | intended consumers of `claudeCode`, for the judges of their evaluations (agent-backlog #12039); no import today                       |
-| Limerence                                                                     | intended consumer of accounts (#7546); no import today                                                                                |
-| Meddit and the other consumer repos                                           | none (grep, 2026-12-16)                                                                                                               |
+| User                                                                          | Uses                                                                                                                                           |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `demo/zukhruf-schedules/agent/lib/model.ts`                                   | `codex`                                                                                                                                        |
+| `apps/docs` (`agent/providers.mdx`, `agent/index.mdx`, `agent/schedules.mdx`) | the docs pages                                                                                                                                 |
+| `@deepagents/agent`, one test                                                 | `codex` in `src/runtime/codex-provider.integration.test.ts` ("Zukhruf executes a host tool and persists history across queued turns")          |
+| agent-backlog `apps/eval/search`                                              | `createClaudeCode` with `onLimit`, one provider for the judges of its evaluations (`src/judges/claude-plan.ts`, agent-backlog c4a32f9, #12039) |
+| Limerence                                                                     | intended consumer of accounts (#7546); no import today                                                                                         |
+| Meddit and the other consumer repos                                           | none (grep, 2026-12-16)                                                                                                                        |
 
 ## What changes for a caller
 
