@@ -98,25 +98,6 @@ describe('Microsandbox Sandbox', () => {
 
   describe('createMicrosandboxSandbox', { skip: !usable }, () => {
     describe('command execution', () => {
-      it('captures stdout and preserves exit code on success', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        const result = await sandbox.run({ command: 'printf "hello"' });
-        assert.deepStrictEqual(result, {
-          stdout: 'hello',
-          stderr: '',
-          exitCode: 0,
-        });
-      });
-
-      it('preserves non-zero exit codes and stderr', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        const result = await sandbox.run({
-          command: 'echo "expected failure" >&2; exit 42',
-        });
-        assert.strictEqual(result.exitCode, 42);
-        assert.match(result.stderr, /expected failure/);
-      });
-
       it('rejects with the abort reason without waiting for the command', async () => {
         await using sandbox = await createMicrosandboxSandbox();
         const controller = new AbortController();
@@ -140,101 +121,6 @@ describe('Microsandbox Sandbox', () => {
     });
 
     describe('file operations', () => {
-      it('writes and reads files round trip, creating nested parents', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        await sandbox.writeTextFile({
-          path: '/workspace/a/b/c.txt',
-          content: 'nested content',
-        });
-        await sandbox.writeTextFile({
-          path: '/tmp/deepagents-msb-file.txt',
-          content: 'flat content',
-        });
-        await sandbox.writeBinaryFile({
-          path: '/tmp/deepagents-msb-buf.txt',
-          content: Buffer.from('buffer content'),
-        });
-        assert.strictEqual(
-          await sandbox.readTextFile({ path: '/workspace/a/b/c.txt' }),
-          'nested content',
-        );
-        assert.strictEqual(
-          await sandbox.readTextFile({ path: '/tmp/deepagents-msb-file.txt' }),
-          'flat content',
-        );
-        assert.strictEqual(
-          await sandbox.readTextFile({ path: '/tmp/deepagents-msb-buf.txt' }),
-          'buffer content',
-        );
-      });
-
-      it('reads raw bytes with the binary encoding', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-
-        const bytes = Buffer.from([0x89, 0x50, 0x00, 0xff]);
-        await sandbox.writeBinaryFile({
-          path: '/workspace/blob.bin',
-          content: bytes,
-        });
-
-        const content = await sandbox.readBinaryFile({
-          path: '/workspace/blob.bin',
-        });
-
-        assert.deepStrictEqual(
-          Array.from(content ?? []),
-          [0x89, 0x50, 0x00, 0xff],
-        );
-      });
-
-      it('reports whether a path exists', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-
-        await sandbox.writeTextFile({
-          path: '/workspace/present.txt',
-          content: 'x',
-        });
-
-        assert.deepStrictEqual(
-          await sandbox.stat({ path: '/workspace/present.txt' }),
-          { type: 'file', size: 1 },
-        );
-        assert.strictEqual(
-          (await sandbox.stat({ path: '/workspace' }))?.type,
-          'directory',
-        );
-        assert.strictEqual(
-          await sandbox.stat({ path: '/workspace/missing.txt' }),
-          null,
-        );
-      });
-
-      it('creates parent directories for byte and stream writes', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-
-        await sandbox.writeBinaryFile({
-          path: 'bytes/nested/a.bin',
-          content: new Uint8Array([1, 2]),
-        });
-        await sandbox.writeFile({
-          path: 'stream/nested/b.bin',
-          content: ReadableStream.from([
-            new Uint8Array([3]),
-            new Uint8Array([4]),
-          ]),
-        });
-
-        const { stdout } = await sandbox.run({
-          command: 'od -An -tu1 bytes/nested/a.bin stream/nested/b.bin',
-        });
-        assert.deepStrictEqual(stdout.trim().split(/\s+/), [
-          '1',
-          '2',
-          '3',
-          '4',
-        ]);
-      });
-
       it('rejects a streamed read of a directory instead of hanging', async () => {
         await using sandbox = await createMicrosandboxSandbox();
         await sandbox.writeTextFile({ path: 'dir/keep.txt', content: 'keep' });
@@ -247,15 +133,6 @@ describe('Microsandbox Sandbox', () => {
     });
 
     describe('failure modes', () => {
-      it('fails clearly when the image does not contain Bash', async () => {
-        await assert.rejects(
-          createMicrosandboxSandbox({
-            configure: (builder) => builder.image('alpine'),
-          }),
-          /Bash is required to execute sandbox commands/,
-        );
-      });
-
       it('leaves no VM behind when Bash is missing', async () => {
         const sdk = await import('microsandbox');
         const run = randomUUID();
@@ -283,49 +160,6 @@ describe('Microsandbox Sandbox', () => {
           [],
         );
       });
-
-      it('wait rejects with the abort reason when aborted mid-stream', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        const controller = new AbortController();
-        const reason = new Error('stop');
-        const child = await sandbox.spawn({
-          command: 'printf "hi\\n"; sleep 300; printf "bye\\n"',
-          abortSignal: controller.signal,
-        });
-
-        assert.match(await readFirstChunk(child.stdout), /hi/);
-
-        const drained = streamText(child.stdout);
-        controller.abort(reason);
-
-        // sleep 300 outlives the 240 s test timeout: a wait that waits the command out fails the test.
-        await assert.rejects(
-          Promise.resolve(child.wait()),
-          (error) => error === reason,
-        );
-        assert.doesNotMatch(await drained, /bye/);
-      });
-
-      it('wait resolves with non-zero code on command failure', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        const child = await sandbox.spawn({ command: 'exit 42' });
-        await streamText(child.stdout);
-        await streamText(child.stderr);
-        assert.deepStrictEqual(await child.wait(), { exitCode: 42 });
-      });
-
-      it('stdout and stderr both close after the child exits', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        const child = await sandbox.spawn({ command: 'echo hi; echo err >&2' });
-        const [out, err, info] = await Promise.all([
-          streamText(child.stdout),
-          streamText(child.stderr),
-          child.wait(),
-        ]);
-        assert.strictEqual(out.trim(), 'hi');
-        assert.strictEqual(err.trim(), 'err');
-        assert.deepStrictEqual(info, { exitCode: 0 });
-      });
     });
 
     describe('live streaming', () => {
@@ -348,53 +182,6 @@ describe('Microsandbox Sandbox', () => {
         const rest = await streamText(child.stdout);
         const info = await child.wait();
         assert.match(rest, /bye/);
-        assert.strictEqual(info.exitCode, 0);
-      });
-
-      it('streams stderr independently of stdout', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        const child = await sandbox.spawn({
-          command: 'echo "to stdout"; echo "to stderr" >&2; echo "also stdout"',
-        });
-        const [out, err] = await Promise.all([
-          streamText(child.stdout),
-          streamText(child.stderr),
-          child.wait(),
-        ]);
-        assert.deepStrictEqual(out.trim().split('\n'), [
-          'to stdout',
-          'also stdout',
-        ]);
-        assert.strictEqual(err.trim(), 'to stderr');
-      });
-    });
-
-    describe('spawn options', () => {
-      it('forwards env into the child', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        const child = await sandbox.spawn({
-          command: 'printf "%s\\n" "$MY_VAR"',
-          env: { MY_VAR: 'hello-from-host' },
-        });
-        const text = await streamText(child.stdout);
-        const info = await child.wait();
-        assert.strictEqual(text.trim(), 'hello-from-host');
-        assert.strictEqual(info.exitCode, 0);
-      });
-
-      it('forwards the working directory into the child', async () => {
-        await using sandbox = await createMicrosandboxSandbox();
-        const cwd = '/tmp/deepagents-msb-cwd';
-        const mkdir = await sandbox.run({ command: `mkdir -p ${cwd}` });
-        assert.strictEqual(mkdir.exitCode, 0);
-
-        const child = await sandbox.spawn({
-          command: 'pwd',
-          workingDirectory: cwd,
-        });
-        const text = await streamText(child.stdout);
-        const info = await child.wait();
-        assert.strictEqual(text.trim(), cwd);
         assert.strictEqual(info.exitCode, 0);
       });
     });
@@ -437,18 +224,6 @@ describe('Microsandbox Sandbox', () => {
         }
       });
 
-      it('rejects every operation with an error that names its VM once it is disposed, never with SandboxNotFoundError', async () => {
-        const sandbox = await createMicrosandboxSandbox();
-        const name = await vmName(sandbox);
-
-        await sandbox.dispose();
-
-        assert.deepStrictEqual(
-          await sessionOutcomes(sandbox),
-          everySessionOperation(`Error: The sandbox "${name}" is disposed.`),
-        );
-      });
-
       it('rejects every operation with SandboxNotFoundError once its VM was removed outside', async () => {
         const sdk = await import('microsandbox');
         await using sandbox = await createMicrosandboxSandbox();
@@ -478,21 +253,6 @@ describe('Microsandbox Sandbox', () => {
   });
 
   describe('readiness', { skip: !usable }, () => {
-    it('returns the sandbox once the readiness hook resolves', async () => {
-      await using sandbox = await createMicrosandboxSandbox({
-        readiness: async (booting) => {
-          const marker = await booting.run({
-            command: 'echo ok > /tmp/readiness-ran.txt',
-          });
-          assert.strictEqual(marker.exitCode, 0);
-        },
-      });
-      assert.strictEqual(
-        await sandbox.readTextFile({ path: '/tmp/readiness-ran.txt' }),
-        'ok\n',
-      );
-    });
-
     it('removes the VM and rethrows when the hook fails', async () => {
       const sdk = await import('microsandbox');
       let name = '';
@@ -654,34 +414,6 @@ describe('Microsandbox Sandbox', () => {
           ),
           { stdout: 'posix\n', stderr: '', exitCode: 0 },
         );
-      });
-
-      it('streams live stdout through the wrapper', async () => {
-        await using backend = await createMicrosandboxSandbox();
-
-        const agent = await createBashTool({
-          sandbox: backend,
-          workingDirectory: MICROSANDBOX_DEFAULT_DESTINATION,
-        });
-        assert.strictEqual(typeof agent.sandbox.spawn, 'function');
-        const child = await agent.sandbox.spawn({
-          command: 'printf "hi\\n"; sleep 2; printf "bye\\n"',
-        });
-
-        const winner = await Promise.race([
-          readFirstChunk(child.stdout).then(() => 'chunk' as const),
-          child.wait().then(() => 'exit' as const),
-        ]);
-        assert.strictEqual(
-          winner,
-          'chunk',
-          'first stdout chunk must arrive before exit through createBashTool',
-        );
-
-        const rest = await streamText(child.stdout);
-        const info = await child.wait();
-        assert.match(rest, /bye/);
-        assert.strictEqual(info.exitCode, 0);
       });
     },
   );

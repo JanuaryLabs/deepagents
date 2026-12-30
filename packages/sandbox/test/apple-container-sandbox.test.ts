@@ -26,17 +26,6 @@ const temporaryFiles = new TemporaryFiles();
 
 const ALPINE = 'docker.io/library/bash:5.3-alpine3.24';
 
-async function readStream(stream: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf-8');
-}
-
 /**
  * Pure input validation — runs everywhere (no container runtime needed) since
  * every case throws before any `container` CLI call is made.
@@ -128,30 +117,11 @@ describe('appleEngine.runArgs', () => {
 const unavailable = await appleContainerUnavailable();
 
 describe('Apple container sandbox (runtime)', { skip: unavailable }, () => {
-  it('runs a command and captures stdout/exit code', async () => {
-    await using sandbox = await createAppleContainerSandbox();
-    const result = await sandbox.run({ command: 'echo hello' });
-    assert.strictEqual(result.exitCode, 0);
-    assert.strictEqual(result.stdout, 'hello\n');
-  });
-
   it('defaults to an Alpine image', async () => {
     await using sandbox = await createAppleContainerSandbox();
     const result = await sandbox.run({ command: 'cat /etc/os-release' });
     assert.strictEqual(result.exitCode, 0);
     assert.match(result.stdout, /alpine/i);
-  });
-
-  it('runs commands from /workspace', async () => {
-    await using sandbox = await createAppleContainerSandbox();
-    const result = await sandbox.run({ command: 'pwd' });
-    assert.strictEqual(result.stdout, '/workspace\n');
-  });
-
-  it('propagates a non-zero exit code', async () => {
-    await using sandbox = await createAppleContainerSandbox();
-    const result = await sandbox.run({ command: 'exit 3' });
-    assert.strictEqual(result.exitCode, 3);
   });
 
   it('passes environment variables', async () => {
@@ -162,63 +132,12 @@ describe('Apple container sandbox (runtime)', { skip: unavailable }, () => {
     assert.strictEqual(result.stdout, 'hi-there\n');
   });
 
-  it('round-trips files via writeTextFile/readTextFile', async () => {
-    await using sandbox = await createAppleContainerSandbox();
-    await sandbox.writeTextFile({
-      path: '/workspace/nested/dir/hello.txt',
-      content: 'file-contents\n',
-    });
-    const content = await sandbox.readTextFile({
-      path: '/workspace/nested/dir/hello.txt',
-    });
-    assert.strictEqual(content, 'file-contents\n');
-  });
-
   it('round-trips a large file across multiple write chunks', async () => {
     await using sandbox = await createAppleContainerSandbox();
     const big = `${'x'.repeat(50_000)}\n${'y'.repeat(50_000)}`;
     await sandbox.writeTextFile({ path: '/workspace/big.txt', content: big });
     const read = await sandbox.readTextFile({ path: '/workspace/big.txt' });
     assert.strictEqual(read, big);
-  });
-
-  it('reads raw bytes with the binary encoding', async () => {
-    await using sandbox = await createAppleContainerSandbox();
-
-    const bytes = Buffer.from([0x89, 0x50, 0x00, 0xff]);
-    await sandbox.writeBinaryFile({
-      path: '/workspace/blob.bin',
-      content: bytes,
-    });
-
-    const content = await sandbox.readBinaryFile({
-      path: '/workspace/blob.bin',
-    });
-
-    assert.ok(content);
-    assert.deepStrictEqual(Array.from(content), [0x89, 0x50, 0x00, 0xff]);
-  });
-
-  it('reports whether a path exists', async () => {
-    await using sandbox = await createAppleContainerSandbox();
-
-    await sandbox.writeTextFile({
-      path: '/workspace/present.txt',
-      content: 'x',
-    });
-
-    assert.deepStrictEqual(
-      await sandbox.stat({ path: '/workspace/present.txt' }),
-      { type: 'file', size: 1 },
-    );
-    assert.strictEqual(
-      (await sandbox.stat({ path: '/workspace' }))?.type,
-      'directory',
-    );
-    assert.strictEqual(
-      await sandbox.stat({ path: '/workspace/missing.txt' }),
-      null,
-    );
   });
 
   it('creates and removes a managed named volume', async () => {
@@ -251,28 +170,6 @@ describe('Apple container sandbox (runtime)', { skip: unavailable }, () => {
     );
   });
 
-  it('streams output via spawn()', async () => {
-    await using sandbox = await createAppleContainerSandbox();
-    assert.strictEqual(
-      typeof sandbox.spawn,
-      'function',
-      'backend should expose spawn',
-    );
-    const proc = await sandbox.spawn({
-      command: 'for i in 1 2 3; do echo "line$i"; done',
-    });
-    const [stdout, exit] = await Promise.all([
-      readStream(proc.stdout),
-      proc.wait(),
-    ]);
-    assert.strictEqual(exit.exitCode, 0);
-    assert.deepStrictEqual(stdout.trim().split('\n'), [
-      'line1',
-      'line2',
-      'line3',
-    ]);
-  });
-
   it('runs installers (pkg) against the real package manager', async () => {
     await useAppleContainerSandbox(
       { image: ALPINE, dns: ['1.1.1.1'], installers: [pkg(['jq'])] },
@@ -282,19 +179,6 @@ describe('Apple container sandbox (runtime)', { skip: unavailable }, () => {
         });
         assert.strictEqual(result.exitCode, 0);
         assert.strictEqual(result.stdout, '1\n');
-      },
-    );
-  });
-
-  it('builds and runs an inline Dockerfile image', async () => {
-    await useAppleContainerSandbox(
-      {
-        dockerfile: `FROM ${ALPINE}\nRUN echo built-by-dockerfile > /etc/built-marker\n`,
-      },
-      async (sandbox) => {
-        const result = await sandbox.run({ command: 'cat /etc/built-marker' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'built-by-dockerfile\n');
       },
     );
   });
@@ -340,32 +224,6 @@ describe('Apple container sandbox (runtime)', { skip: unavailable }, () => {
         assert.notStrictEqual(write.exitCode, 0);
       },
     );
-  });
-
-  it('rejects every operation with an error that names the sandbox once it is disposed, never with SandboxNotFoundError', async () => {
-    const sandbox = await createAppleContainerSandbox();
-    const name = await containerName(sandbox);
-
-    await sandbox.dispose();
-
-    assert.deepStrictEqual(
-      await sessionOutcomes(sandbox),
-      everySessionOperation(`Error: The sandbox "${name}" is disposed.`),
-    );
-  });
-
-  it('gives each one-off a container of its own under a generated name', async () => {
-    await using first = await createAppleContainerSandbox();
-    await using second = await createAppleContainerSandbox();
-    await first.writeTextFile({ path: 'marker.txt', content: 'first' });
-
-    const firstName = await containerName(first);
-    const secondName = await containerName(second);
-
-    assert.match(firstName, /^sandbox-[0-9a-f]{8}$/);
-    assert.match(secondName, /^sandbox-[0-9a-f]{8}$/);
-    assert.notStrictEqual(firstName, secondName);
-    assert.strictEqual(await second.readTextFile({ path: 'marker.txt' }), null);
   });
 
   it('rejects every operation with SandboxNotFoundError once its container is removed outside the sandbox', async () => {

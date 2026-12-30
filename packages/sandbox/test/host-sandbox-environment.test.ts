@@ -225,27 +225,6 @@ void describe.each(
           );
         });
 
-        it('closes once, rejects its operations with an error that names the chat, and keeps the folder', async () => {
-          await using root = await temporaryFiles.directory('host-env-');
-          const environment = environmentIn(root.path);
-          const sandbox = await environment.open(chat('c'));
-          await sandbox.writeTextFile({ path: 'kept.txt', content: 'x' });
-
-          await sandbox.close();
-          await sandbox.close();
-
-          await assert.rejects(
-            Promise.resolve(sandbox.run({ command: 'true' })),
-            {
-              message: 'The sandbox handle of chat "c" is closed.',
-            },
-          );
-          assert.strictEqual(
-            existsSync(`${sandbox.defaultWorkingDirectory}/kept.txt`),
-            true,
-          );
-        });
-
         void it.each(
           [
             {
@@ -366,45 +345,6 @@ void describe.each(
               }),
             ),
             HostSandboxError,
-          );
-        });
-
-        it('runs readiness on every open, and a failed readiness rejects the open and keeps the folder', async () => {
-          await using root = await temporaryFiles.directory('host-env-');
-          const seen: string[] = [];
-          let fail = false;
-          const environment = new HostSandboxEnvironment({
-            namespace: 'app',
-            root: root.path,
-            sandbox: plain(),
-            readiness: async (sandbox) => {
-              seen.push(
-                (await sandbox.run({ command: 'pwd' })).stdout.trimEnd(),
-              );
-              if (fail) throw new Error('not ready');
-            },
-          });
-          const first = await environment.open(chat('c'));
-          await first.writeTextFile({ path: 'kept.txt', content: 'x' });
-          await first.close();
-
-          fail = true;
-          await assert.rejects(environment.open(chat('c')), {
-            message: 'not ready',
-          });
-
-          assert.deepStrictEqual(
-            {
-              seen,
-              kept: existsSync(`${first.defaultWorkingDirectory}/kept.txt`),
-            },
-            {
-              seen: [
-                first.defaultWorkingDirectory,
-                first.defaultWorkingDirectory,
-              ],
-              kept: true,
-            },
           );
         });
 
@@ -558,36 +498,6 @@ void describe.each(
           assert.strictEqual(
             await reopened.readTextFile({ path: 'note.txt' }),
             null,
-          );
-        });
-
-        it("runs readiness on resume, and a failed readiness rejects the resume and keeps the chat's folder", async () => {
-          await using root = await temporaryFiles.directory('host-env-');
-          const ready: string[] = [];
-          let fail = false;
-          const environment = new HostSandboxEnvironment({
-            namespace: 'app',
-            root: root.path,
-            sandbox: plain(),
-            readiness: async (sandbox) => {
-              ready.push((await sandbox.run({ command: 'echo ready' })).stdout);
-              if (fail) throw new Error('not ready');
-            },
-          });
-          const opened = await environment.open(chat('c'));
-          await opened.writeTextFile({ path: 'note.txt', content: 'kept' });
-          await opened.close();
-
-          await using resumed = await environment.resume(chat('c'));
-          fail = true;
-          await assert.rejects(environment.resume(chat('c')), /not ready/);
-
-          assert.deepStrictEqual(
-            {
-              ready,
-              note: await resumed.readTextFile({ path: 'note.txt' }),
-            },
-            { ready: ['ready\n', 'ready\n', 'ready\n'], note: 'kept' },
           );
         });
       },

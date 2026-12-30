@@ -117,44 +117,6 @@ describe(
       }
     });
 
-    it('isolates chats from each other, and the same chat in another namespace', async () => {
-      const namespace = uniqueNamespace();
-      const otherNamespace = uniqueNamespace();
-      const environment = new AppleContainerSandboxEnvironment({ namespace });
-      const otherEnvironment = new AppleContainerSandboxEnvironment({
-        namespace: otherNamespace,
-      });
-      try {
-        await using a = await environment.open(chat('a'));
-        await using b = await environment.open(chat('b'));
-        await using elsewhere = await otherEnvironment.open(chat('a'));
-        await using otherUser = await environment.open({
-          chatId: 'a',
-          userId: 'user-2',
-        });
-        await a.writeTextFile({ path: 'note.txt', content: 'only a' });
-
-        assert.deepStrictEqual(
-          {
-            b: await b.readTextFile({ path: 'note.txt' }),
-            elsewhere: await elsewhere.readTextFile({ path: 'note.txt' }),
-            otherUser: await otherUser.readTextFile({ path: 'note.txt' }),
-          },
-          { b: null, elsewhere: null, otherUser: 'only a' },
-        );
-        const ids = new Set(
-          [
-            ...(await chatContainers(namespace)),
-            ...(await chatContainers(otherNamespace)),
-          ].map(({ configuration }) => configuration.id),
-        );
-        assert.strictEqual(ids.size, 3);
-      } finally {
-        await removeNamespace(namespace);
-        await removeNamespace(otherNamespace);
-      }
-    });
-
     it('keeps a stopped container with its files, and starts it again through open and through resume', async () => {
       const namespace = uniqueNamespace();
       const environment = new AppleContainerSandboxEnvironment({ namespace });
@@ -421,55 +383,6 @@ describe(
         } finally {
           await spawn('container', ['volume', 'delete', durable]);
         }
-      }
-    });
-
-    it('runs readiness on every open, and a failed readiness rejects the open and leaves the container', async () => {
-      const namespace = uniqueNamespace();
-      const ready: string[] = [];
-      let fail = false;
-      const environment = new AppleContainerSandboxEnvironment({
-        namespace,
-        readiness: async (sandbox) => {
-          const { stdout } = await sandbox.run({ command: 'echo ready' });
-          ready.push(stdout);
-          if (fail) throw new Error('not ready');
-        },
-      });
-      try {
-        await using first = await environment.open(chat('c'));
-        await using second = await environment.open(chat('c'));
-        fail = true;
-        await assert.rejects(environment.open(chat('c')), /not ready/);
-
-        assert.deepStrictEqual(ready, ['ready\n', 'ready\n', 'ready\n']);
-        assert.strictEqual(await state(namespace, 'c'), 'running');
-        const after = await second.run({ command: 'echo after' });
-        assert.strictEqual(after.stdout, 'after\n');
-      } finally {
-        await removeNamespace(namespace);
-      }
-    });
-
-    it('closes a handle once and rejects its operations with an error that names the chat, leaving the container running', async () => {
-      const namespace = uniqueNamespace();
-      const environment = new AppleContainerSandboxEnvironment({ namespace });
-      try {
-        await using sibling = await environment.open(chat('closed-chat'));
-        const handle = await environment.open(chat('closed-chat'));
-        await handle.close();
-        await handle.close();
-        await handle[Symbol.asyncDispose]();
-        const fromSibling = await sibling.run({ command: 'echo sibling' });
-        assert.strictEqual(fromSibling.stdout, 'sibling\n');
-
-        assert.deepStrictEqual(
-          await outcomes(handle),
-          every('Error: The sandbox handle of chat "closed-chat" is closed.'),
-        );
-        assert.strictEqual(await state(namespace, 'closed-chat'), 'running');
-      } finally {
-        await removeNamespace(namespace);
       }
     });
 

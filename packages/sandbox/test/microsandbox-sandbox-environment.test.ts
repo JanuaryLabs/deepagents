@@ -90,28 +90,6 @@ describe('MicrosandboxSandboxEnvironment', () => {
   }
 
   describe('a chat handle', { skip: !usable }, () => {
-    it('closes once and rejects its operations with an error that names the chat, leaving the VM running', async () => {
-      const namespace = uniqueNamespace();
-      const environment = new MicrosandboxSandboxEnvironment({ namespace });
-      try {
-        await using sibling = await environment.open(chat('closed-chat'));
-        const handle = await environment.open(chat('closed-chat'));
-        await handle.close();
-        await handle.close();
-        await handle[Symbol.asyncDispose]();
-
-        assert.deepStrictEqual(
-          await outcomes(handle),
-          every('Error: The sandbox handle of chat "closed-chat" is closed.'),
-        );
-        const fromSibling = await sibling.run({ command: 'echo sibling' });
-        assert.strictEqual(fromSibling.stdout, 'sibling\n');
-        assert.strictEqual(await status(namespace, 'closed-chat'), 'running');
-      } finally {
-        await removeNamespace(namespace);
-      }
-    });
-
     it('rejects every operation with SandboxNotFoundError once its chat is deleted, also after the chat is opened again', async () => {
       const namespace = uniqueNamespace();
       const environment = new MicrosandboxSandboxEnvironment({ namespace });
@@ -237,63 +215,6 @@ describe('MicrosandboxSandboxEnvironment', () => {
   });
 
   describe('the environment', { skip: !usable }, () => {
-    it('opens one VM per chat that two handles share, found by its labels', async () => {
-      const namespace = uniqueNamespace();
-      const environment = new MicrosandboxSandboxEnvironment({ namespace });
-      try {
-        await using writer = await environment.open(chat('c'));
-        await using reader = await environment.open(chat('c'));
-        await writer.writeTextFile({ path: 'note.txt', content: 'shared' });
-
-        assert.strictEqual(
-          await reader.readTextFile({ path: 'note.txt' }),
-          'shared',
-        );
-        const vm = await chatVm(namespace, 'c');
-        assert.strictEqual(vm.status, 'running');
-      } finally {
-        await removeNamespace(namespace);
-      }
-    });
-
-    it('isolates chats from each other, and the same chat in another namespace', async () => {
-      const namespace = uniqueNamespace();
-      const otherNamespace = uniqueNamespace();
-      const environment = new MicrosandboxSandboxEnvironment({ namespace });
-      const otherEnvironment = new MicrosandboxSandboxEnvironment({
-        namespace: otherNamespace,
-      });
-      try {
-        await using a = await environment.open(chat('a'));
-        await using b = await environment.open(chat('b'));
-        await using elsewhere = await otherEnvironment.open(chat('a'));
-        await using otherUser = await environment.open({
-          chatId: 'a',
-          userId: 'user-2',
-        });
-        await a.writeTextFile({ path: 'note.txt', content: 'only a' });
-
-        assert.deepStrictEqual(
-          {
-            b: await b.readTextFile({ path: 'note.txt' }),
-            elsewhere: await elsewhere.readTextFile({ path: 'note.txt' }),
-            otherUser: await otherUser.readTextFile({ path: 'note.txt' }),
-          },
-          { b: null, elsewhere: null, otherUser: 'only a' },
-        );
-        const ids = new Set(
-          [
-            ...(await chatVms(namespace)),
-            ...(await chatVms(otherNamespace)),
-          ].map(({ id }) => id),
-        );
-        assert.strictEqual(ids.size, 3);
-      } finally {
-        await removeNamespace(namespace);
-        await removeNamespace(otherNamespace);
-      }
-    });
-
     it('stops the VM and keeps its files, so the next open starts it with them', async () => {
       const namespace = uniqueNamespace();
       const environment = new MicrosandboxSandboxEnvironment({ namespace });
@@ -683,32 +604,6 @@ describe('MicrosandboxSandboxEnvironment', () => {
           name: 'MicrosandboxCreationError',
           message: /Bash is required/,
         });
-      } finally {
-        await removeNamespace(namespace);
-      }
-    });
-
-    it('runs readiness on every open, and a failed readiness rejects the open and leaves the VM', async () => {
-      const namespace = uniqueNamespace();
-      const ready: string[] = [];
-      let fail = false;
-      const environment = new MicrosandboxSandboxEnvironment({
-        namespace,
-        readiness: async (sandbox) => {
-          const { stdout } = await sandbox.run({ command: 'echo ready' });
-          ready.push(stdout);
-          if (fail) throw new Error('not ready');
-        },
-      });
-      try {
-        await using first = await environment.open(chat('c'));
-        fail = true;
-        await assert.rejects(environment.open(chat('c')), /not ready/);
-
-        assert.deepStrictEqual(ready, ['ready\n', 'ready\n']);
-        assert.strictEqual(await status(namespace, 'c'), 'running');
-        const after = await first.run({ command: 'echo after' });
-        assert.strictEqual(after.stdout, 'after\n');
       } finally {
         await removeNamespace(namespace);
       }

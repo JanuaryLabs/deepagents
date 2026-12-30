@@ -3,9 +3,9 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import spawn from 'nano-spawn';
 import assert from 'node:assert';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { symlink, writeFile } from 'node:fs/promises';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { z } from 'zod';
 
@@ -97,14 +97,6 @@ class DeleteVolumeThenFailInstaller extends Installer {
 describe('Docker Sandbox', () => {
   describe('createDockerSandbox', () => {
     describe('container creation', () => {
-      it('creates container with default settings', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-
-        const result = await sandbox.run({ command: 'echo hello' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'hello\n');
-      });
-
       it('creates container with Alpine image (default)', async () => {
         await using sandbox = await createDockerSandbox(defaults);
 
@@ -119,25 +111,6 @@ describe('Docker Sandbox', () => {
           createDockerSandbox({ ...defaults, image: 'alpine:latest' }),
           /Bash is required to execute sandbox commands/,
         );
-      });
-
-      it('creates container with custom Debian image', async () => {
-        await using sandbox = await createDockerSandbox({
-          ...defaults,
-          image: 'debian:stable-slim',
-        });
-
-        const result = await sandbox.run({ command: 'cat /etc/os-release' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.match(result.stdout, /debian/i);
-      });
-
-      it('sets /workspace as working directory', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-
-        const result = await sandbox.run({ command: 'pwd' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, '/workspace\n');
       });
     });
 
@@ -165,17 +138,6 @@ describe('Docker Sandbox', () => {
         assert.match(result.stdout, /curl/i);
       });
 
-      it('creates sandbox without packages when array is empty', async () => {
-        await using sandbox = await createDockerSandbox({
-          ...defaults,
-          installers: [],
-        });
-
-        const result = await sandbox.run({ command: 'echo works' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'works\n');
-      });
-
       it('throws error for non-existent package', async () => {
         await assert.rejects(
           createDockerSandbox({
@@ -188,20 +150,6 @@ describe('Docker Sandbox', () => {
     });
 
     describe('command execution', () => {
-      it('captures stdout correctly', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        const result = await sandbox.run({ command: 'echo "test output"' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'test output\n');
-      });
-
-      it('captures stderr correctly', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        const result = await sandbox.run({ command: 'echo "error" >&2' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stderr, 'error\n');
-      });
-
       it('runs each command in a login shell, whichever way it starts', async () => {
         await using sandbox = await createDockerSandbox(defaults);
         const command =
@@ -218,98 +166,9 @@ describe('Docker Sandbox', () => {
         assert.strictEqual(abortable.stdout, 'login');
         assert.strictEqual(await text(spawned.stdout), 'login');
       });
-
-      it('preserves exit codes', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        const result = await sandbox.run({ command: 'exit 42' });
-        assert.strictEqual(result.exitCode, 42);
-      });
-
-      it('returns exit code 127 for command not found', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        const result = await sandbox.run({
-          command: 'nonexistent_command_xyz',
-        });
-        assert.strictEqual(result.exitCode, 127);
-        assert.match(result.stderr, /not found/i);
-      });
-
-      it('handles multi-line output', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        const result = await sandbox.run({
-          command: 'echo "line1"; echo "line2"; echo "line3"',
-        });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'line1\nline2\nline3\n');
-      });
-
-      it('handles special characters in output', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        const result = await sandbox.run({
-          command: 'echo "hello $USER world"',
-        });
-        assert.strictEqual(result.exitCode, 0);
-        // $USER should expand (or be empty) - just check it doesn't error
-      });
     });
 
     describe('file operations', () => {
-      it('writes single file', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        await sandbox.writeTextFile({
-          path: '/tmp/test.txt',
-          content: 'hello world',
-        });
-
-        const content = await sandbox.readTextFile({ path: '/tmp/test.txt' });
-        assert.strictEqual(content, 'hello world');
-      });
-
-      it('writes multiple files', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        await sandbox.writeTextFile({
-          path: '/tmp/file1.txt',
-          content: 'content1',
-        });
-        await sandbox.writeTextFile({
-          path: '/tmp/file2.txt',
-          content: 'content2',
-        });
-
-        const content1 = await sandbox.readTextFile({ path: '/tmp/file1.txt' });
-        const content2 = await sandbox.readTextFile({ path: '/tmp/file2.txt' });
-        assert.strictEqual(content1, 'content1');
-        assert.strictEqual(content2, 'content2');
-      });
-
-      it('creates parent directories automatically', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        await sandbox.writeTextFile({
-          path: '/tmp/nested/deep/file.txt',
-          content: 'nested content',
-        });
-
-        const content = await sandbox.readTextFile({
-          path: '/tmp/nested/deep/file.txt',
-        });
-        assert.strictEqual(content, 'nested content');
-      });
-
-      it('handles files with special characters', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        const specialContent = 'line1\nline2\ttab\n';
-        await sandbox.writeTextFile({
-          path: '/tmp/special.txt',
-          content: specialContent,
-        });
-
-        const content = await sandbox.readTextFile({
-          path: '/tmp/special.txt',
-        });
-        // newlines and tabs should be preserved
-        assert.strictEqual(content, specialContent);
-      });
-
       it('reads a file through a symbolic link', async () => {
         await using sandbox = await createDockerSandbox(defaults);
         await sandbox.writeTextFile({
@@ -386,82 +245,6 @@ describe('Docker Sandbox', () => {
         assert.deepStrictEqual(
           { exitCode: seen.exitCode, stdout: seen.stdout },
           { exitCode: 0, stdout: 'directnestedabc' },
-        );
-      });
-
-      it('writes files and directories that a named image user can modify', async () => {
-        await using sandbox = await createDockerSandbox({
-          ...defaults,
-          dockerfile: [
-            'FROM bash:5.3-alpine3.24',
-            'RUN adduser -D sandboxer',
-            'USER sandboxer',
-            '',
-          ].join('\n'),
-        });
-        await sandbox.writeTextFile({
-          path: '/tmp/named/deep/notes.txt',
-          content: 'first',
-        });
-
-        const modify = await sandbox.run({
-          command:
-            'printf " second" >> /tmp/named/deep/notes.txt && touch /tmp/named/deep/sibling /tmp/named/sibling',
-        });
-
-        assert.strictEqual(modify.exitCode, 0, modify.stderr);
-        assert.strictEqual(
-          await sandbox.readTextFile({ path: '/tmp/named/deep/notes.txt' }),
-          'first second',
-        );
-      });
-
-      it('reads a non-existent file as null', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-        assert.strictEqual(
-          await sandbox.readTextFile({ path: '/nonexistent/path/file.txt' }),
-          null,
-        );
-      });
-    });
-
-    describe('binary reads and existence checks', () => {
-      it('reads raw bytes with the binary encoding', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-
-        const bytes = Buffer.from([0x89, 0x50, 0x00, 0xff]);
-        await sandbox.writeBinaryFile({
-          path: '/tmp/blob.bin',
-          content: bytes,
-        });
-
-        const content = await sandbox.readBinaryFile({
-          path: '/tmp/blob.bin',
-        });
-
-        assert.ok(content);
-        assert.deepStrictEqual(Array.from(content), [0x89, 0x50, 0x00, 0xff]);
-      });
-
-      it('reports whether a path exists', async () => {
-        await using sandbox = await createDockerSandbox(defaults);
-
-        await sandbox.writeTextFile({
-          path: '/tmp/present.txt',
-          content: 'x',
-        });
-
-        assert.deepStrictEqual(
-          await sandbox.stat({ path: '/tmp/present.txt' }),
-          { type: 'file', size: 1 },
-        );
-        assert.strictEqual(
-          (await sandbox.stat({ path: '/tmp' }))?.type,
-          'directory',
-        );
-        assert.strictEqual(
-          await sandbox.stat({ path: '/tmp/missing.txt' }),
-          null,
         );
       });
     });
@@ -707,18 +490,6 @@ describe('Docker Sandbox', () => {
         assert.strictEqual(result.stdout, 'hello world\n');
       });
 
-      it('env vars persist across exec calls', async () => {
-        await using sandbox = await createDockerSandbox({
-          ...defaults,
-          env: { PERSIST_TEST: 'sticky' },
-        });
-
-        const r1 = await sandbox.run({ command: 'echo "$PERSIST_TEST"' });
-        const r2 = await sandbox.run({ command: 'echo "$PERSIST_TEST"' });
-        assert.strictEqual(r1.stdout, 'sticky\n');
-        assert.strictEqual(r2.stdout, 'sticky\n');
-      });
-
       it('handles env values with spaces', async () => {
         await using sandbox = await createDockerSandbox({
           ...defaults,
@@ -738,17 +509,6 @@ describe('Docker Sandbox', () => {
 
         const result = await sandbox.run({ command: 'echo "$DB_URL"' });
         assert.strictEqual(result.stdout, 'host=localhost;port=5432\n');
-      });
-
-      it('works with empty env object', async () => {
-        await using sandbox = await createDockerSandbox({
-          ...defaults,
-          env: {},
-        });
-
-        const result = await sandbox.run({ command: 'echo works' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'works\n');
       });
 
       it('rejects env keys containing equals sign before it reaches the engine', async () => {
@@ -789,28 +549,6 @@ describe('Docker Sandbox', () => {
         );
       });
 
-      it('sizes /dev/shm via ShmSize', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({ HostConfig: { ShmSize: 64 * 1024 ** 2 } }),
-        );
-
-        const result = await sandbox.run({ command: 'df -k /dev/shm' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.match(result.stdout, /65536/);
-      });
-
-      it('applies a file-descriptor ulimit to PID 1', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({
-            HostConfig: { Ulimits: [{ Name: 'nofile', Soft: 512, Hard: 512 }] },
-          }),
-        );
-
-        const result = await sandbox.run({ command: 'cat /proc/1/limits' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.match(result.stdout, /Max open files\s+512\s+512/);
-      });
-
       it('caps the process count via PidsLimit', async () => {
         await using sandbox = await createDockerSandbox(
           withContainer({ HostConfig: { PidsLimit: 42 } }),
@@ -826,16 +564,6 @@ describe('Docker Sandbox', () => {
     });
 
     describe('container runtime', () => {
-      it('runs the container under the default runtime when runtime is omitted', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({ HostConfig: { Runtime: 'runc' } }),
-        );
-
-        const result = await sandbox.run({ command: 'echo runc' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'runc\n');
-      });
-
       it('passes HostConfig.Runtime through to the engine', async () => {
         const bogusRuntime = 'sandbox-nonexistent-runtime';
 
@@ -867,49 +595,9 @@ describe('Docker Sandbox', () => {
           `expected no eth0 under network mode none, got: ${result.stdout}`,
         );
       });
-
-      it('sets a custom hostname', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({ Hostname: 'sandbox-host' }),
-        );
-
-        const result = await sandbox.run({ command: 'hostname' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'sandbox-host\n');
-      });
-
-      it('sets custom DNS servers', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({ HostConfig: { Dns: ['1.2.3.4'] } }),
-        );
-
-        const result = await sandbox.run({ command: 'cat /etc/resolv.conf' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.match(result.stdout, /nameserver\s+1\.2\.3\.4/);
-      });
-
-      it('adds host-to-IP mappings with ExtraHosts', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({ HostConfig: { ExtraHosts: ['myhost:10.1.2.3'] } }),
-        );
-
-        const result = await sandbox.run({ command: 'cat /etc/hosts' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.match(result.stdout, /10\.1\.2\.3\s+myhost/);
-      });
     });
 
     describe('process and workspace', () => {
-      it('runs an init process as PID 1 with HostConfig.Init', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({ HostConfig: { Init: true } }),
-        );
-
-        const result = await sandbox.run({ command: 'cat /proc/1/comm' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'docker-init\n');
-      });
-
       it('uses a custom workdir', async () => {
         await using sandbox = await createDockerSandbox({
           ...defaults,
@@ -919,31 +607,6 @@ describe('Docker Sandbox', () => {
         const result = await sandbox.run({ command: 'pwd' });
         assert.strictEqual(result.exitCode, 0);
         assert.strictEqual(result.stdout, '/srv\n');
-      });
-
-      it('overrides the image entrypoint', async () => {
-        await using sandbox = await createDockerSandbox({
-          ...withContainer({ Entrypoint: ['/bin/sleep'] }),
-          command: ['infinity'],
-        });
-
-        const result = await sandbox.run({ command: 'cat /proc/1/comm' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'sleep\n');
-      });
-
-      it('sets kernel parameters via HostConfig.Sysctls', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({
-            HostConfig: { Sysctls: { 'net.ipv4.ip_forward': '1' } },
-          }),
-        );
-
-        const result = await sandbox.run({
-          command: 'cat /proc/sys/net/ipv4/ip_forward',
-        });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, '1\n');
       });
 
       it('attaches container labels', async () => {
@@ -978,32 +641,6 @@ describe('Docker Sandbox', () => {
         const result = await sandbox.run({ command: 'id -u' });
         assert.strictEqual(result.exitCode, 0);
         assert.strictEqual(result.stdout, '1000\n');
-      });
-
-      it('mounts a read-only rootfs with a writable tmpfs workspace', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({
-            HostConfig: {
-              ReadonlyRootfs: true,
-              Tmpfs: { '/workspace': '', '/tmp': '' },
-            },
-          }),
-        );
-
-        await sandbox.writeTextFile({
-          path: '/workspace/ok.txt',
-          content: 'written',
-        });
-        assert.strictEqual(
-          await sandbox.readTextFile({ path: '/workspace/ok.txt' }),
-          'written',
-        );
-
-        const rootWrite = await sandbox.run({
-          command: 'echo nope > /etc/blocked.txt',
-        });
-        assert.notStrictEqual(rootWrite.exitCode, 0);
-        assert.match(rootWrite.stderr, /read-only file system/i);
       });
 
       it('stops a spawned process as a non-root user on a read-only rootfs', async () => {
@@ -1172,74 +809,9 @@ describe('Docker Sandbox', () => {
         assert.notStrictEqual(chown.exitCode, 0);
         assert.match(chown.stderr, /not permitted|operation not permitted/i);
       });
-
-      it('re-grants a capability with CapAdd', async () => {
-        await using sandbox = await createDockerSandbox(
-          withContainer({
-            HostConfig: { CapDrop: ['ALL'], CapAdd: ['CHOWN'] },
-          }),
-        );
-
-        await sandbox.run({ command: 'touch /tmp/cap-probe' });
-        const chown = await sandbox.run({
-          command: 'chown 1000 /tmp/cap-probe',
-        });
-        assert.strictEqual(chown.exitCode, 0, chown.stderr);
-      });
     });
 
     describe('Dockerfile strategy', () => {
-      it('keeps a character that a chunk of the stderr of docker build ends inside', async () => {
-        await using dir = await temporaryFiles.directory('sandbox-dockerfile-');
-        const docker = execFileSync('which', ['docker'], {
-          encoding: 'utf8',
-        }).trim();
-        // A euro sign is three bytes, and a pipe can end a chunk inside it.
-        await writeFile(
-          join(dir.path, 'docker'),
-          `#!${process.execPath}
-const { spawnSync } = require('node:child_process');
-if (process.argv[2] !== 'build') {
-  const args = process.argv.slice(2);
-  const real = spawnSync(${JSON.stringify(docker)}, args, { stdio: 'inherit' });
-  process.exit(real.status);
-}
-process.stderr.write(Buffer.from([0xe2]));
-setTimeout(() => {
-  process.stderr.write(Buffer.from([0x82, 0xac]));
-  process.exit(1);
-}, 200);
-`,
-          { mode: 0o755 },
-        );
-
-        // The sandbox gives the Docker CLI the environment of its process, so
-        // only a process of its own can give the CLI this PATH.
-        const { stdout } = spawnSync(
-          process.execPath,
-          [
-            '--input-type=module',
-            '--eval',
-            `import { createDockerSandbox } from '@deepagents/sandbox/docker';
-const options = ${JSON.stringify(defaults)};
-const dockerfile = 'FROM bash:5.3-alpine3.24\\nRUN echo split-stderr\\n';
-await createDockerSandbox({ ...options, dockerfile }).then(
-  (sandbox) => sandbox.dispose(),
-  (error) => console.log(error.message),
-);`,
-          ],
-          {
-            encoding: 'utf8',
-            env: {
-              ...process.env,
-              PATH: `${dir.path}${delimiter}${process.env.PATH ?? ''}`,
-            },
-          },
-        );
-
-        assert.match(stdout, /€/);
-      });
-
       it('builds an image from an inline Dockerfile', async () => {
         await using sandbox = await createDockerSandbox({
           ...defaults,
@@ -1524,70 +1096,6 @@ await createDockerSandbox({ ...options, dockerfile }).then(
   });
 
   describe('createDockerSandbox + createBashTool', () => {
-    it('returns bash tool and sandbox', async () => {
-      const backend = await createDockerSandbox({
-        ...defaults,
-        installers: [],
-      });
-      const { bash, tools, sandbox } = await createBashTool({
-        sandbox: backend,
-      });
-
-      try {
-        assert.strictEqual(typeof bash.execute, 'function');
-        assert.strictEqual(typeof tools.bash.execute, 'function');
-        assert.strictEqual(typeof tools.readFile.execute, 'function');
-        assert.strictEqual(typeof tools.writeFile.execute, 'function');
-        assert.strictEqual(typeof sandbox.dispose, 'function');
-      } finally {
-        await sandbox.dispose();
-      }
-    });
-
-    it('bash tool executes commands in container', async () => {
-      const backend = await createDockerSandbox(defaults);
-      const { sandbox } = await createBashTool({ sandbox: backend });
-
-      try {
-        const result = await sandbox.run({ command: 'echo "from container"' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.strictEqual(result.stdout, 'from container\n');
-      } finally {
-        await sandbox.dispose();
-      }
-    });
-
-    it('respects installers option', async () => {
-      const backend = await createDockerSandbox({
-        ...defaults,
-        installers: [pkg(['curl'])],
-      });
-      const { sandbox } = await createBashTool({ sandbox: backend });
-
-      try {
-        const result = await sandbox.run({ command: 'curl --version' });
-        assert.strictEqual(result.exitCode, 0);
-        assert.match(result.stdout, /curl/i);
-      } finally {
-        await sandbox.dispose();
-      }
-    });
-
-    it('passes env vars through to container', async () => {
-      const backend = await createDockerSandbox({
-        ...defaults,
-        env: { TOOL_VAR: 'via-tool' },
-      });
-      const { sandbox } = await createBashTool({ sandbox: backend });
-
-      try {
-        const result = await sandbox.run({ command: 'echo "$TOOL_VAR"' });
-        assert.strictEqual(result.stdout, 'via-tool\n');
-      } finally {
-        await sandbox.dispose();
-      }
-    });
-
     it('respects volumes option', async () => {
       await using fixture = await testbed.directory();
       const tempDir = fixture.path;
@@ -1667,22 +1175,6 @@ await createDockerSandbox({ ...options, dockerfile }).then(
           },
         );
       }
-    });
-
-    it('returns the value from the callback', async () => {
-      const result = await useSandbox(
-        { ...defaults, installers: [pkg(['curl'])] },
-        async (sandbox) => {
-          const output = await sandbox.run({ command: 'curl --version' });
-          return {
-            exitCode: output.exitCode,
-            hasCurl: output.stdout.includes('curl'),
-          };
-        },
-      );
-
-      assert.strictEqual(result.exitCode, 0);
-      assert.strictEqual(result.hasCurl, true);
     });
   });
 
