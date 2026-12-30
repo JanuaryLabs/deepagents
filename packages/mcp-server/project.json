@@ -9,7 +9,17 @@
       "executor": "@nx/esbuild:esbuild",
       "outputs": ["{options.outputPath}"],
       "options": {
-        "assets": []
+        "additionalEntryPoints": [
+          "packages/mcp-server/src/opentelemetry/index.ts"
+        ],
+        "assets": [],
+        "esbuildOptions": {
+          "splitting": true,
+          "loader": {
+            ".txt": "text",
+            ".md": "text"
+          }
+        }
       }
     }
   }

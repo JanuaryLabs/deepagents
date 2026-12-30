@@ -21,6 +21,7 @@
   - `input_required`: the handler returned the SDK's `InputRequiredResult`, to ask the user and be called again.
   - `error`: the handler threw. This end alone carries `error`, the thrown value. It is the object that the SDK reads next, so an observer does not change it.
 - **Clock** (`observe.clock`): where `durationMs` is read from, the `performance` of `Clock` in `@zukhruf/async`. The host passes `globalThis`, a test passes a fake clock.
+- **Caller facts** (`CallerFacts`, in `./opentelemetry`): what the spans of a request say about who called, such as the user and the conversation. Each is a span attribute with a string value. The host gives the ones it knows to `withCaller`; the client sends the others in `_meta`, under the keys that the host names (`CallerKeys`).
 - **Protocol era**: which revision a client speaks. "Legacy" is 2025-11-25, which opens with a handshake; "modern" is 2026-07-28, where each request stands alone.
 - **Placeholder** (internal): a primitive registered and removed at once for a kind with nobody admitted, so that the SDK installs that kind's list handler and the list answers empty.
 - **Pass-through config**: the fields of the SDK's registration config that the package hands on without naming them, such as `title`, `icons`, `_meta` and, on a resource, `cacheHint`. Their types come from the SDK's own methods.

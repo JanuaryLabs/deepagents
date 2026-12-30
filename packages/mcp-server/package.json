@@ -1,7 +1,7 @@
 {
   "name": "@deepagents/mcp-server",
   "version": "7.16.0",
-  "description": "Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each handler run.",
+  "description": "Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, report each handler run, and see who called on every OpenTelemetry span.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -22,6 +22,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./opentelemetry": {
+      "types": "./dist/opentelemetry/index.d.ts",
+      "import": "./dist/opentelemetry/index.js",
+      "default": "./dist/opentelemetry/index.js"
     }
   },
   "files": [
@@ -40,11 +45,21 @@
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/context-async-hooks": "3.0.0",
+    "@opentelemetry/core": "2.11.0",
+    "@opentelemetry/sdk-trace": "2.11.0",
     "@zukhruf/parameterized-test": "^0.8.883",
     "@zukhruf/testing": "^0.8.883",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@modelcontextprotocol/server": "^2.6.0"
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@opentelemetry/api": "^1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@opentelemetry/api": {
+      "optional": true
+    }
   }
 }

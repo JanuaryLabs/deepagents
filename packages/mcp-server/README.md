@@ -2,7 +2,7 @@
 
 > **Design ruled on 2026-12-24 (#10096).** The code lives in this package. The decisions are in [docs/adr](./docs/adr).
 
-Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each handler run. The package is a layer over the official SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk) 2.6.0, and adds four things the SDK lacks: a primitive as a value at module scope, typed request values in the handler, one access rule for all three kinds, and one report for each handler run.
+Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each handler run. The package is a layer over the official SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk) 2.6.0, and adds four things the SDK lacks: a primitive as a value at module scope, typed request values in the handler, one access rule for all three kinds, and one report for each handler run. The subpath [`@deepagents/mcp-server/opentelemetry`](#see-who-called-on-every-span) also puts who called on the SDK's OpenTelemetry spans.
 
 The SDK keeps everything it already does: serving over HTTP (`createMcpHandler`), a server for each request, both protocol eras, input and output validation, MCP Apps, OpenTelemetry spans and skills. Your code calls the SDK for these directly.
 
@@ -17,7 +17,7 @@ A behavior stated here as a fact was probed on SDK 2.6.0 with a prototype of thi
 | `McpServerPrimitives` and `registerAll(server, context)`                                  | A `cancelled` outcome                                                                                                               | Result helpers: the SDK writes the JSON text itself when a tool declares `outputSchema`                                                                         |
 | Observers: one report for each handler run                                                | Routing an error the SDK caught to its own request, around `createMcpHandler`                                                       | An error class, an error hook or masking for handler errors ([ADR 0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)) |
 | `McpDuplicatePrimitiveError`, `McpObserverFailedWarning`                                  |                                                                                                                                     | Protocol-level events and spans: the SDK's `openTelemetry` and request middleware own them                                                                      |
-|                                                                                           |                                                                                                                                     | Skill files as prompts: the SDK's `ext/skills` owns skills                                                                                                      |
+| `./opentelemetry`: facts about the caller on the SDK's spans                              |                                                                                                                                     | Skill files as prompts: the SDK's `ext/skills` owns skills                                                                                                      |
 |                                                                                           |                                                                                                                                     | Ranked audiences (`everyone < staff < admin`): the host writes its own guards                                                                                   |
 
 ## Define a tool, a prompt and a resource
@@ -269,6 +269,18 @@ server.server.use('tools/call', async (request, ctx, next) => {
 `openTelemetry: true` writes spans, once your application registers an OpenTelemetry SDK. They record resource URIs and carry no server name. The SDK marks `use` experimental. Neither can tell a tool that threw from one that returned `isError`; an observer can.
 
 Without `observe`, a handler is wrapped only to pass it `{ context, mcp }`. A wrap with a listener measured about 0.25 µs over a bare call at the median (range 0.22 to 0.27 over 9 processes; Node 26.15.0, SDK 2.6.0, in-memory transport, a tool that does nothing). The listener only counted: the two clock reads and your own log write are not in that number ([ADR 0006](./docs/adr/0006-each-handler-run-is-reported-to-observers-the-host-gives-the-set.md)).
+
+## See who called on every span
+
+```ts
+import {
+  CallerPropagator,
+  CallerSpanProcessor,
+  withCaller,
+} from '@deepagents/mcp-server/opentelemetry';
+```
+
+The SDK's spans say which tool ran, not who called it. This subpath puts the user, the conversation and the id of the tool call on them and on the spans below them. It makes no span of its own ([ADR 0008](./docs/adr/0008-the-package-labels-the-sdks-spans-with-facts-about-the-caller-and-makes-none-itself.md)). Its [README](./src/opentelemetry/README.md) has the setup and what each client sends; the [recipe](./src/opentelemetry/docs/recipes/see-who-called-on-every-span.md) is a program to run.
 
 ## Link a tool to an MCP App view
 
@@ -543,6 +555,7 @@ An error a handler throws is not the package's. Its message reaches the client w
 ## Dependencies
 
 - Peer: `@modelcontextprotocol/server` `^2.6.0`. The host builds the `McpServer` and passes it in, and two copies of the SDK would be two `McpServer` types. The package calls no API that the SDK marks experimental.
+- Optional peer: `@opentelemetry/api` `^1.9.0`, for `@deepagents/mcp-server/opentelemetry` alone. The main entry does not import it; the SDK does, as a dependency of its own.
 - Runtime: `@zukhruf/async` (`Clock`, the type of `observe.clock`; [ADR 0002](./docs/adr/0002-the-package-is-a-layer-over-modelcontextprotocol-server-and-passes-the-sdks-registration-config-through.md)). It is a type only, and a dependency because the package's published types name it.
 - The package has no zod, environment variable or console output (a failing observer is a Node process warning), and no clock of its own: it reads the one you pass with `observe`.
 - The direction rule: the package has the Nx tag `scope:gap` and never imports an agent engine. `@deepagents/agent/mcp` is the other side, the client.
@@ -558,6 +571,7 @@ An error a handler throws is not the package's. Its message reaches the client w
 | [0005](./docs/adr/0005-the-set-registers-what-the-caller-is-admitted-to-and-refuses-duplicates.md)                                 | [the set registers what the caller is admitted to and refuses duplicates](./docs/adr/0005-the-set-registers-what-the-caller-is-admitted-to-and-refuses-duplicates.md)                                                                   |
 | [0006](./docs/adr/0006-each-handler-run-is-reported-to-observers-the-host-gives-the-set.md)                                        | [each handler run is reported to observers the host gives the set](./docs/adr/0006-each-handler-run-is-reported-to-observers-the-host-gives-the-set.md)                                                                                 |
 | [0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)                                      | [the package adds no error class, hook or masking for handler errors](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)                                                                            |
+| [0008](./docs/adr/0008-the-package-labels-the-sdks-spans-with-facts-about-the-caller-and-makes-none-itself.md)                     | [the package labels the SDK's spans with facts about the caller and makes none itself](./docs/adr/0008-the-package-labels-the-sdks-spans-with-facts-about-the-caller-and-makes-none-itself.md)                                          |
 
 ## Open
 

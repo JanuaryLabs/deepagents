@@ -4,11 +4,15 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 
 describe('the manifest', () => {
-  it('asks a host for the SDK alone, and installs @zukhruf/async alone', async () => {
+  it('requires the SDK alone of a host, takes OpenTelemetry as an optional peer, and installs @zukhruf/async alone', async () => {
     const manifest = z
       .object({
         dependencies: z.record(z.string(), z.string()),
         peerDependencies: z.record(z.string(), z.string()),
+        peerDependenciesMeta: z.record(
+          z.string(),
+          z.object({ optional: z.boolean() }),
+        ),
         optionalDependencies: z.undefined().optional(),
       })
       .parse(
@@ -22,7 +26,11 @@ describe('the manifest', () => {
 
     assert.deepStrictEqual(Object.keys(manifest.peerDependencies), [
       '@modelcontextprotocol/server',
+      '@opentelemetry/api',
     ]);
+    assert.deepStrictEqual(manifest.peerDependenciesMeta, {
+      '@opentelemetry/api': { optional: true },
+    });
     assert.deepStrictEqual(Object.keys(manifest.dependencies), [
       '@zukhruf/async',
     ]);
