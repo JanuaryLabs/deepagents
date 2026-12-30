@@ -1,6 +1,6 @@
 # The package is built at strike two by the owner's ruling and no package here calls it
 
-Status: ruled by Ezz on 2026-12-24 (#10096): public, built now at strike two, token verification stays out, no consumer moves until the framework here is finished.
+Status: ruled by Ezz on 2026-12-24 (#10096): public, built now at strike two, token verification stays out, no consumer moves until the framework here is finished. Amended on 2026-12-30: the origin moved on 2026-12-26 by the owner's word (#11453), so point 4 has ended; the older copy in the second private repo has not moved.
 
 ## Context
 
