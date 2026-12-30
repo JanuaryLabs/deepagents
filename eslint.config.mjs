@@ -13,7 +13,8 @@ const tests = ['**/*.{test,spec}.{ts,tsx,cts,mts,js,jsx,cjs,mjs}'];
 export default defineConfig(
   nx.configs['flat/base'],
   // .codex holds Codex skills and their asset templates, not this repo's code.
-  { ignores: ['**/.venv', '.codex/**'] },
+  // Claude Code writes the types of a mod.
+  { ignores: ['**/.venv', '.codex/**', '**/.claude-plugin/types'] },
   {
     plugins: { zukhruf, manifest },
     extends: [

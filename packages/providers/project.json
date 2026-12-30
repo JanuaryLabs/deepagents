@@ -4,13 +4,23 @@
   "sourceRoot": "packages/providers/src",
   "projectType": "library",
   "tags": ["scope:gap"],
+  "implicitDependencies": ["claude-code-mod"],
   "targets": {
+    "lint": {
+      "dependsOn": [
+        "...",
+        { "projects": ["claude-code-mod"], "target": "generate" }
+      ]
+    },
     "build": {
       "executor": "@nx/esbuild:esbuild",
       "outputs": ["{options.outputPath}"],
       "options": {
         "main": "packages/providers/src/claude/index.ts",
-        "additionalEntryPoints": ["packages/providers/src/codex/index.ts"],
+        "additionalEntryPoints": [
+          "packages/providers/src/claude-code/index.ts",
+          "packages/providers/src/codex/index.ts"
+        ],
         "assets": [],
         "esbuildOptions": {
           "splitting": true,

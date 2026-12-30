@@ -19,6 +19,11 @@
       "import": "./dist/claude/index.js",
       "default": "./dist/claude/index.js"
     },
+    "./claude-code": {
+      "types": "./dist/claude-code/index.d.ts",
+      "import": "./dist/claude-code/index.js",
+      "default": "./dist/claude-code/index.js"
+    },
     "./codex": {
       "types": "./dist/codex/index.d.ts",
       "import": "./dist/codex/index.js",
@@ -27,6 +32,8 @@
   },
   "files": [
     "dist",
+    "claude-code-mod/.claude-plugin/plugin.json",
+    "claude-code-mod/hooks",
     "!dist/spec/**",
     "!**/*.tsbuildinfo",
     "!**/*.test.*"
@@ -42,9 +49,11 @@
     "@opencoredev/loginwithchatgpt-core": "^0.2.0",
     "@zukhruf/async": "^0.8.890",
     "@zukhruf/database": "^0.8.890",
+    "@zukhruf/fs": "^0.8.890",
     "@zukhruf/keyring": "^0.8.890",
     "@zukhruf/model-middleware": "^0.8.890",
     "@zukhruf/mutex": "^0.8.890",
+    "@zukhruf/process": "^0.8.890",
     "@zukhruf/sql": "^0.8.890",
     "ai": "^7.1.8",
     "atomically": "^2.1.1",
@@ -55,8 +64,8 @@
     "@sinonjs/fake-timers": "^15.4.0",
     "@testrig/parameterized": "^0.1.3",
     "@types/pg": "^8.23.1",
-    "@zukhruf/fs": "^0.8.890",
     "@zukhruf/schema-drift": "^0.8.890",
+    "@zukhruf/testing": "^0.8.890",
     "msw": "^3.0.8"
   }
 }

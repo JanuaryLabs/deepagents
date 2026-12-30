@@ -1,0 +1,5 @@
+{
+  "name": "deepagents-claude-code",
+  "version": "1.0.0",
+  "description": "Answers the requests of the @deepagents/providers/claude-code provider that started this session with $.model.complete, when DEEPAGENTS_CLAUDE_CODE_SOCKET names that provider's socket"
+}

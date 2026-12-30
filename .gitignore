@@ -113,3 +113,6 @@ test-results/
 # Node test runner JUnit reports
 test-results.xml
 test-cpu.jsonl
+
+# The types that Claude Code writes for a mod
+**/.claude-plugin/types/

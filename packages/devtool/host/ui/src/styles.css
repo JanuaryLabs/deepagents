@@ -9,6 +9,7 @@
 @source "../../../../context";
 @source "../../../../elements";
 @source "../../../../providers";
+@source "../../../../providers/claude-code-mod";
 @source "../../../../react/formatters";
 @source "../../../../react/genai";
 @source "../../../../react/input";

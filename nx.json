@@ -82,6 +82,7 @@
         "flags": ["--experimental-test-module-mocks"]
       }
     },
+    "@zukhruf/nx/mod",
     "@zukhruf/nx/format",
     "@zukhruf/nx/api-report",
     "@zukhruf/nx/dataset"
@@ -142,6 +143,7 @@
       "inputs": ["production", "^production"]
     },
     "typecheck": {
+      "dependsOn": ["generate", "..."],
       "outputs": [
         "{projectRoot}/**/*.d.ts",
         "{projectRoot}/**/*.d.cts",
@@ -163,9 +165,11 @@
       "syncGenerators": ["@juristr/nx-tailwind-sync:source-directives"]
     },
     "test": {
-      "dependsOn": ["...", "build"]
+      "dependsOn": ["generate", "...", "build"]
     },
     "lint": {
+      "dependsOn": ["generate", "..."],
+      "inputs": ["...", { "dependentTasksOutputFiles": "**/*.ts" }],
       "options": {
         "command": "eslint . --fix",
         "env": {
