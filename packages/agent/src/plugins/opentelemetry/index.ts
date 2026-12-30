@@ -1,6 +1,6 @@
 import { OpenTelemetry } from '@ai-sdk/otel';
 import {
-  type AttributeValue,
+  type AnyValue,
   type Attributes,
   type Context,
   type Exception,
@@ -279,7 +279,7 @@ class CallSpan implements Span {
   spanContext() {
     return this.#span.spanContext();
   }
-  setAttribute(key: string, value: AttributeValue) {
+  setAttribute(key: string, value: AnyValue) {
     this.#span.setAttribute(key, value);
     return this;
   }
