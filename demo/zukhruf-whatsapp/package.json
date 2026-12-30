@@ -12,7 +12,7 @@
   },
   "scripts": {
     "eve:build": "eve build",
-    "eve:start": "eve start",
+    "eve:start": "varlock run --path ../.env.schema -- eve start",
     "start": "node run.ts"
   },
   "nx": {

@@ -54,9 +54,8 @@
       "executor": "nx:run-commands",
       "dependsOn": ["build"],
       "options": {
-        "command": "node --no-warnings",
-        "cwd": "{projectRoot}/src/evals",
-        "envFile": ".env"
+        "command": "varlock run --path ../../.env.schema -- node --no-warnings",
+        "cwd": "{projectRoot}/src/evals"
       }
     }
   }

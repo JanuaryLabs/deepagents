@@ -54,6 +54,7 @@
     "@zukhruf/eslint": "0.8.883",
     "@zukhruf/fs": "0.8.883",
     "@zukhruf/git-hooks": "0.8.883",
+    "@zukhruf/keyring": "0.8.883",
     "@zukhruf/net": "0.8.883",
     "@zukhruf/nx": "0.8.883",
     "@zukhruf/sqlite-open": "0.8.883",
@@ -81,6 +82,7 @@
     "tslib": "^2.8.1",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "8.74.0",
+    "varlock": "1.26.0",
     "vite": "8.1.5",
     "vitest": "4.1.10",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"

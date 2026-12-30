@@ -118,7 +118,7 @@ function parseCliArgs(argv: string[]): CliOptions {
 
 function printHelp(): void {
   console.log(`Usage:
-  node --env-file .env --no-warnings packages/text2sql/src/evals/sql-create-context/sql-create-context.eval.ts [options]
+  npx nx run text2sql:eval -- sql-create-context/sql-create-context.eval.ts [options]
 
 Options:
   --only-failed        Run only failed cases from the latest completed run

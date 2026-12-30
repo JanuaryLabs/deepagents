@@ -11,7 +11,6 @@
       "runtimeExecutable": "/Users/ezzabuzaid/.nvm/versions/node/v22.18.0/bin/node",
       "skipFiles": ["<node_internals>/**"],
       "program": "${file}",
-      "envFile": "${workspaceFolder}/.env",
       "runtimeArgs": ["--no-warnings"]
     }
   ]

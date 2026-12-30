@@ -10,7 +10,7 @@
   "scripts": {
     "setup": "node setup.ts",
     "eve:build": "eve build",
-    "eve:start": "eve start"
+    "eve:start": "varlock run --path ../.env.schema -- eve start"
   },
   "nx": {
     "targets": {
