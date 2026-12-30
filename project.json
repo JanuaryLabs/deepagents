@@ -3,7 +3,11 @@
   "$schema": "./node_modules/nx/schemas/project-schema.json",
   "targets": {
     "lint": {
-      "dependsOn": ["...", { "projects": ["docs"], "target": "typegen" }]
+      "dependsOn": [
+        "...",
+        { "projects": ["docs"], "target": "typegen" },
+        { "projects": ["claude-code-mod"], "target": "generate" }
+      ]
     }
   }
 }

@@ -12,6 +12,7 @@
   },
   "private": true,
   "devDependencies": {
+    "@anthropic-ai/claude-code": "^2.1.358",
     "@babel/core": "^7.29.7",
     "@babel/plugin-transform-runtime": "^7.29.7",
     "@eslint/js": "^10.0.1",
@@ -167,6 +168,7 @@
     }
   },
   "allowScripts": {
+    "@anthropic-ai/claude-code": true,
     "cpu-features": true,
     "node-liblzma": true,
     "sharp": true,
