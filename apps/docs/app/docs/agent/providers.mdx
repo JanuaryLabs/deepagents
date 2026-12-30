@@ -3,9 +3,14 @@ title: Providers
 description: Run models through a ChatGPT or Claude subscription sign-in
 ---
 
-Two AI SDK providers call models through a subscription instead of an API key.
-Both return standard `LanguageModel`s; the runtime still owns tools, history
-and turns. Importing either reads no credentials and makes no request.
+Two AI SDK providers call an agent's models through a subscription instead of an
+API key. Both return standard `LanguageModel`s; the runtime still owns tools,
+history and turns. Importing either reads no credentials and makes no request.
+
+A third one, `claudeCode` of `@deepagents/providers/claude-code`, fits no agent:
+it answers one user text with JSON through a Claude Code session, and refuses
+tools, streaming, system messages and history. Use it for a batch of single
+requests, such as the grades of a judge.
 
 ## Local login
 
