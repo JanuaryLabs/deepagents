@@ -14,11 +14,6 @@ import {
   context as otelContext,
   trace,
 } from '@opentelemetry/api';
-import {
-  ATTR_GEN_AI_AGENT_NAME,
-  ATTR_SESSION_ID,
-  ATTR_USER_ID,
-} from '@opentelemetry/semantic-conventions/incubating';
 
 import type { AgentPluginDefinition } from '../../runtime/agent-runtime.ts';
 import type { TurnContext } from '../../turn-context.ts';
@@ -117,9 +112,9 @@ class TurnTelemetry extends OpenTelemetry {
       enrichSpan: ({ spanType, callId }) => {
         const call = calls.get(callId);
         return {
-          [ATTR_SESSION_ID]: context.conversation.chatId,
-          [ATTR_USER_ID]: context.conversation.userId,
-          [ATTR_GEN_AI_AGENT_NAME]: context.agentName,
+          'session.id': context.conversation.chatId,
+          'user.id': context.conversation.userId,
+          'gen_ai.agent.name': context.agentName,
           'deepagents.stream.id': context.streamId,
           'deepagents.agent.path': context.agentPath,
           [CALL_ID]: callId,

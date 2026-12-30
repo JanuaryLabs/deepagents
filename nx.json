@@ -129,8 +129,7 @@
           "@daytona/sdk",
           "@opentelemetry/api",
           "@opentelemetry/core",
-          "@opentelemetry/sdk-trace-base",
-          "@opentelemetry/semantic-conventions"
+          "@opentelemetry/sdk-trace"
         ]
       },
       "cache": true,

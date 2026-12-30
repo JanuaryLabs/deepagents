@@ -1,11 +1,4 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
-import {
-  ATTR_GEN_AI_AGENT_NAME,
-  ATTR_GEN_AI_OPERATION_NAME,
-  ATTR_GEN_AI_RESPONSE_FINISH_REASONS,
-  ATTR_SESSION_ID,
-  ATTR_USER_ID,
-} from '@opentelemetry/semantic-conventions/incubating';
 import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
@@ -254,9 +247,9 @@ test('fileTelemetry() composes plugin integrations with agent policy and serves 
         Number.isFinite(Date.parse(start_time)) &&
         kind.startsWith('SPAN_KIND_') &&
         status.code.startsWith('STATUS_CODE_') &&
-        attributes[ATTR_SESSION_ID] === conversation.chatId &&
-        attributes[ATTR_USER_ID] === conversation.userId &&
-        attributes[ATTR_GEN_AI_AGENT_NAME] === 'trace-agent' &&
+        attributes['session.id'] === conversation.chatId &&
+        attributes['user.id'] === conversation.userId &&
+        attributes['gen_ai.agent.name'] === 'trace-agent' &&
         attributes['deepagents.stream.id'] === turn.id &&
         attributes['deepagents.agent.path'] === '/root' &&
         attributes['deepagents.record.inputs'] === false &&
@@ -516,11 +509,11 @@ test('FileTraceAdapter treats an AI operation under an external OTel parent as t
       end_time: '2026-01-01T00:00:01.000000000Z',
       status: { code: 'STATUS_CODE_UNSET', message: '' },
       attributes: {
-        [ATTR_SESSION_ID]: 'chat-1',
-        [ATTR_USER_ID]: 'user-1',
-        [ATTR_GEN_AI_AGENT_NAME]: 'trace-agent',
-        [ATTR_GEN_AI_OPERATION_NAME]: 'invoke_agent',
-        [ATTR_GEN_AI_RESPONSE_FINISH_REASONS]: ['stop'],
+        'session.id': 'chat-1',
+        'user.id': 'user-1',
+        'gen_ai.agent.name': 'trace-agent',
+        'gen_ai.operation.name': 'invoke_agent',
+        'gen_ai.response.finish_reasons': ['stop'],
         'deepagents.stream.id': 'stream-1',
         'deepagents.agent.path': '/root',
         'deepagents.span.type': 'operation',

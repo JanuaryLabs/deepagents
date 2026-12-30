@@ -564,6 +564,8 @@ call at once.
 The optional `@deepagents/agent/opentelemetry` plugin sends
 each turn's AI SDK OpenTelemetry spans to the tracer provider the host passes,
 so the host picks the resource, the span processors and the exporter.
+It needs `@opentelemetry/api` `^1.10.0`, an optional peer that no other entry of
+the package imports.
 `fileTelemetry()` of `@deepagents/devtool/traces` is this plugin on a provider
 that appends Halo JSONL. Every span carries the turn's
 agent name, session id, user id, stream id and agent path, token usage, the

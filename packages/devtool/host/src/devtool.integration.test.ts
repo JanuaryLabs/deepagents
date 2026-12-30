@@ -1,10 +1,3 @@
-import {
-  ATTR_GEN_AI_AGENT_NAME,
-  ATTR_GEN_AI_OPERATION_NAME,
-  ATTR_GEN_AI_RESPONSE_FINISH_REASONS,
-  ATTR_SESSION_ID,
-  ATTR_USER_ID,
-} from '@opentelemetry/semantic-conventions/incubating';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -52,11 +45,11 @@ function telemetryRecords(
     end_time: '2026-08-27T10:00:01.000000000Z',
     status: { code: 'STATUS_CODE_UNSET', message: '' },
     attributes: {
-      [ATTR_SESSION_ID]: conversation.chatId,
-      [ATTR_USER_ID]: conversation.userId,
-      [ATTR_GEN_AI_AGENT_NAME]: 'devtool-test',
-      [ATTR_GEN_AI_OPERATION_NAME]: 'invoke_agent',
-      [ATTR_GEN_AI_RESPONSE_FINISH_REASONS]: ['stop'],
+      'session.id': conversation.chatId,
+      'user.id': conversation.userId,
+      'gen_ai.agent.name': 'devtool-test',
+      'gen_ai.operation.name': 'invoke_agent',
+      'gen_ai.response.finish_reasons': ['stop'],
       'deepagents.stream.id': streamId,
       'deepagents.agent.path': '/root',
       'deepagents.span.type': 'operation',

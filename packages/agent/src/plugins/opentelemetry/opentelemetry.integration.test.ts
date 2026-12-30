@@ -1,16 +1,11 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { SpanStatusCode } from '@opentelemetry/api';
 import {
-  BasicTracerProvider,
   InMemorySpanExporter,
   type ReadableSpan,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
-import {
-  ATTR_GEN_AI_AGENT_NAME,
-  ATTR_SESSION_ID,
-  ATTR_USER_ID,
-} from '@opentelemetry/semantic-conventions/incubating';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { waitFor } from '@zukhruf/testing/async';
 import { isStepCount, simulateReadableStream } from 'ai';
@@ -183,8 +178,8 @@ async function runTracedTurn(
 }
 
 function exportedTo(exporter: InMemorySpanExporter) {
-  return new BasicTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(exporter)],
+  return new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter })],
   });
 }
 
@@ -214,9 +209,9 @@ test("openTelemetry() sends one real turn's spans to the host's exporter with us
   assert.ok(
     spans.every(
       ({ attributes }) =>
-        attributes[ATTR_SESSION_ID] === conversation.chatId &&
-        attributes[ATTR_USER_ID] === conversation.userId &&
-        attributes[ATTR_GEN_AI_AGENT_NAME] === 'trace-agent' &&
+        attributes['session.id'] === conversation.chatId &&
+        attributes['user.id'] === conversation.userId &&
+        attributes['gen_ai.agent.name'] === 'trace-agent' &&
         attributes['deepagents.stream.id'] === turn.id &&
         attributes['deepagents.record.inputs'] === true &&
         attributes['deepagents.record.outputs'] === true,

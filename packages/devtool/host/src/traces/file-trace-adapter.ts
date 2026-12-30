@@ -1,12 +1,3 @@
-import {
-  ATTR_GEN_AI_AGENT_NAME,
-  ATTR_GEN_AI_OPERATION_NAME,
-  ATTR_GEN_AI_RESPONSE_FINISH_REASONS,
-  ATTR_GEN_AI_USAGE_INPUT_TOKENS,
-  ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
-  ATTR_SESSION_ID,
-  ATTR_USER_ID,
-} from '@opentelemetry/semantic-conventions/incubating';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -16,12 +7,20 @@ import type { ConversationId } from '@deepagents/sessions';
 // @opentelemetry/semantic-conventions deprecates these names: they moved to
 // the OpenTelemetry GenAI semantic conventions, which publish no npm package
 // yet (#3610).
+const ATTR_GEN_AI_AGENT_NAME = 'gen_ai.agent.name';
 const ATTR_GEN_AI_INPUT_MESSAGES = 'gen_ai.input.messages';
+const ATTR_GEN_AI_OPERATION_NAME = 'gen_ai.operation.name';
 const ATTR_GEN_AI_OUTPUT_MESSAGES = 'gen_ai.output.messages';
 const ATTR_GEN_AI_REQUEST_MODEL = 'gen_ai.request.model';
+const ATTR_GEN_AI_RESPONSE_FINISH_REASONS = 'gen_ai.response.finish_reasons';
 const ATTR_GEN_AI_TOOL_CALL_ARGUMENTS = 'gen_ai.tool.call.arguments';
 const ATTR_GEN_AI_TOOL_CALL_RESULT = 'gen_ai.tool.call.result';
 const ATTR_GEN_AI_TOOL_NAME = 'gen_ai.tool.name';
+const ATTR_GEN_AI_USAGE_INPUT_TOKENS = 'gen_ai.usage.input_tokens';
+const ATTR_GEN_AI_USAGE_OUTPUT_TOKENS = 'gen_ai.usage.output_tokens';
+
+const ATTR_SESSION_ID = 'session.id';
+const ATTR_USER_ID = 'user.id';
 
 const AGENT_PATH = 'deepagents.agent.path';
 const RECORD_INPUTS = 'deepagents.record.inputs';

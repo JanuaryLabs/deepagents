@@ -1,11 +1,11 @@
 import { type HrTime, SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { ExportResultCode } from '@opentelemetry/core';
 import {
-  BasicTracerProvider,
   type ReadableSpan,
   SimpleSpanProcessor,
   type SpanExporter,
-} from '@opentelemetry/sdk-trace-base';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -49,9 +49,11 @@ export function fileTelemetry(
   return {
     name: `file-telemetry:${pathToFileURL(path).href}`,
     create: (bindings) => {
-      const provider = new BasicTracerProvider({
+      const provider = new TracerProvider({
         spanProcessors: [
-          new SimpleSpanProcessor(fileExporter(path, options.onWriteError)),
+          new SimpleSpanProcessor({
+            exporter: fileExporter(path, options.onWriteError),
+          }),
         ],
       });
       return {

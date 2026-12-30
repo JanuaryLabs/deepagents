@@ -555,7 +555,7 @@ An error a handler throws is not the package's. Its message reaches the client w
 ## Dependencies
 
 - Peer: `@modelcontextprotocol/server` `^2.6.0`. The host builds the `McpServer` and passes it in, and two copies of the SDK would be two `McpServer` types. The package calls no API that the SDK marks experimental.
-- Optional peer: `@opentelemetry/api` `^1.9.0`, for `@deepagents/mcp-server/opentelemetry` alone. The main entry does not import it; the SDK does, as a dependency of its own.
+- Optional peer: `@opentelemetry/api` `^1.10.0`, for `@deepagents/mcp-server/opentelemetry` alone. The main entry does not import it; the SDK does, as a dependency of its own.
 - Runtime: `@zukhruf/async` (`Clock`, the type of `observe.clock`; [ADR 0002](./docs/adr/0002-the-package-is-a-layer-over-modelcontextprotocol-server-and-passes-the-sdks-registration-config-through.md)). It is a type only, and a dependency because the package's published types name it.
 - The package has no zod, environment variable or console output (a failing observer is a Node process warning), and no clock of its own: it reads the one you pass with `observe`.
 - The direction rule: the package has the Nx tag `scope:gap` and never imports an agent engine. `@deepagents/agent/mcp` is the other side, the client.
