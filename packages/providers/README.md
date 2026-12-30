@@ -72,7 +72,7 @@ No root export (ADR 0001). 29 exports on three subpaths, 27 distinct names; `Acc
 - Runtime: `ai`, `@ai-sdk/anthropic`, `@ai-sdk/openai`, `@ai-sdk/provider`, `@opencoredev/loginwithchatgpt-core`, `@zukhruf/keyring` (dynamic import), `@iarna/toml`, `atomically`, `zod`, `@zukhruf/async` (the clocks, ADR 0002, and the waits of `./claude-code`), `@zukhruf/process` and `@zukhruf/fs` (the session of `./claude-code`), `@zukhruf/database` (types only) and `@zukhruf/sql` (`account-store.ts`), `@zukhruf/model-middleware`, `@zukhruf/mutex`. No driver: the host builds the database over its own (ADR 0004).
 - The direction rule: this package never imports `@deepagents/agent`. No engine source imports it either (grep of `packages/agent/src`, 2026-12-16): it is a leaf. The engine takes it as a devDependency for one test (ADR 0001).
 - Build: `splitting: true`, so `./claude` and `./codex` share one `AccountStore` class (ADR 0003).
-- The mod of `./claude-code` is the folder `claude-code-mod/`, which npm ships beside `dist/` (ADR 0005). It is an Nx project of its own, with the targets of `@zukhruf/nx/mod`: `generate`, on which its lint, typecheck and test and the lint of this package depend, needs the `claude` CLI on the PATH. The build does not.
+- The mod of `./claude-code` is the folder `claude-code-mod/`, which npm ships beside `dist/` (ADR 0005). It is an Nx project of its own, with the targets of `@zukhruf/nx/mod`: `generate`, on which its lint, typecheck and test, the lint of this package and the lint of the root depend, runs the `claude` CLI that the root's devDependency `@anthropic-ai/claude-code` installs. The build needs none.
 
 ## Decisions
 
