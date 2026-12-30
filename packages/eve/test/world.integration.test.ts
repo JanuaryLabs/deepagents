@@ -1,4 +1,4 @@
-import { test } from '@zukhruf/parameterized-test';
+import { test } from '@testrig/parameterized';
 import { waitFor } from '@zukhruf/testing/async';
 import assert from 'node:assert/strict';
 import pg from 'pg';

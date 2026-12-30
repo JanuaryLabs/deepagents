@@ -1,6 +1,6 @@
+import { describe, it } from '@testrig/parameterized';
 import { Backoff, Latch, untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { TestClock } from '@zukhruf/testing/clock';

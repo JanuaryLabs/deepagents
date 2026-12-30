@@ -1,7 +1,7 @@
+import { describe, it } from '@testrig/parameterized';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { open } from '@zukhruf/sqlite-open';
 import { Postgres } from '@zukhruf/testing/postgres';

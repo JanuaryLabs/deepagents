@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
+import { test } from '@testrig/parameterized';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';

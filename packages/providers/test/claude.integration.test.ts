@@ -1,7 +1,7 @@
 import { NoSuchModelError } from '@ai-sdk/provider';
+import { test } from '@testrig/parameterized';
 import { Latch, untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
 import { Msw } from '@zukhruf/testing/msw';
 import {

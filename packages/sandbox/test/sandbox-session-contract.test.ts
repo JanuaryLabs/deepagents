@@ -1,5 +1,5 @@
 import { createBashTool } from '@ai-sdk/tool-bash';
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import { InMemoryFs } from 'just-bash';

@@ -1,6 +1,6 @@
+import { test } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase as StorageDatabase } from '@zukhruf/database/postgres';
-import { test } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { PostgresQueryable } from '@zukhruf/sql/postgres';
 import { waitFor } from '@zukhruf/testing/async';

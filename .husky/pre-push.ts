@@ -20,7 +20,7 @@ class DocsReminder extends Step<Push> {
 
 await prePush([
   new MergeUpstream(),
-  new NewestRelease({ scopes: ['@zukhruf'] }),
+  new NewestRelease({ scopes: ['@zukhruf', '@testrig'] }),
   new Build({ targets: ['lint', 'build', 'typecheck', 'api-report'] }),
   new DocsReminder(),
 ]);

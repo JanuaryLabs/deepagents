@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
+import { suite, test } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
-import { suite, test } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
 import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';

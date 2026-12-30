@@ -1,4 +1,4 @@
-import { test } from '@zukhruf/parameterized-test';
+import { test } from '@testrig/parameterized';
 import { isStepCount, tool } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';

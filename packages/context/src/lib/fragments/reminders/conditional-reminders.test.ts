@@ -1,5 +1,5 @@
 import { createClock } from '@sinonjs/fake-timers';
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import type { UIMessage } from 'ai';
 import assert from 'node:assert';
 import { setImmediate } from 'node:timers/promises';

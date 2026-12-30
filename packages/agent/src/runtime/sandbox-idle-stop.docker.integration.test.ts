@@ -1,7 +1,7 @@
+import { describe, test } from '@testrig/parameterized';
 import { Latch, untilAborted } from '@zukhruf/async';
 import { PostgresDatabase as ZukhrufPostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { describe, test } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';

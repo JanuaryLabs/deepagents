@@ -3,8 +3,8 @@ import type {
   LanguageModelV4StreamPart,
   LanguageModelV4ToolCall,
 } from '@ai-sdk/provider';
+import { it } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
-import { it } from '@zukhruf/parameterized-test';
 import { ToolChoiceViolationError, tool } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';

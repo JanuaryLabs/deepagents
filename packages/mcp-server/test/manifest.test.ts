@@ -1,4 +1,4 @@
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';

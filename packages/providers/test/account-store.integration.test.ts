@@ -1,6 +1,6 @@
 import { createClock } from '@sinonjs/fake-timers';
+import { test } from '@testrig/parameterized';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
-import { test } from '@zukhruf/parameterized-test';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { Postgres } from '@zukhruf/testing/postgres';

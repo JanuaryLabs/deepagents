@@ -8,8 +8,8 @@ import {
   type ServerContext,
   createMcpHandler,
 } from '@modelcontextprotocol/server';
+import { describe, it } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
-import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 

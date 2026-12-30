@@ -1,5 +1,5 @@
+import { describe, it } from '@testrig/parameterized';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
 

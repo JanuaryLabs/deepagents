@@ -1,6 +1,6 @@
 import { createOpenAI } from '@ai-sdk/openai';
+import { it } from '@testrig/parameterized';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { it } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import { streamText, toUIMessageStream } from 'ai';
 import assert from 'node:assert/strict';

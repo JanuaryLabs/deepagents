@@ -5,8 +5,8 @@ import {
   ProtocolErrorCode,
   inputRequired,
 } from '@modelcontextprotocol/server';
+import { describe, it } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { TestClock } from '@zukhruf/testing/clock';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';

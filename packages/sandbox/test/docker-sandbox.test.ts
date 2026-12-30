@@ -1,5 +1,5 @@
+import { describe, it } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import spawn from 'nano-spawn';
 import assert from 'node:assert';

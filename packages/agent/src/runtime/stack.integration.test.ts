@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
+import { test } from '@testrig/parameterized';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';

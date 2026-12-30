@@ -1,5 +1,5 @@
 import type { LanguageModelV4GenerateResult } from '@ai-sdk/provider';
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import { Sqlite as TestSqlite } from '@zukhruf/testing/sqlite';
 import {
   APICallError,

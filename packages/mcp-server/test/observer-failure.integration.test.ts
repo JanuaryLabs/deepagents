@@ -4,8 +4,8 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
+import { describe, it } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
-import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setImmediate } from 'node:timers/promises';

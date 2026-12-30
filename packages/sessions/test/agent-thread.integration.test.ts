@@ -1,4 +1,4 @@
-import { test } from '@zukhruf/parameterized-test';
+import { test } from '@testrig/parameterized';
 import assert from 'node:assert/strict';
 
 import { AgentPath, AgentThread } from '@deepagents/sessions';

@@ -1,7 +1,7 @@
+import { test } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { PostgresQueryable } from '@zukhruf/sql/postgres';

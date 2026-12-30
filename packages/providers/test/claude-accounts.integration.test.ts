@@ -1,7 +1,7 @@
 import { createClock } from '@sinonjs/fake-timers';
+import { test } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
-import { test } from '@zukhruf/parameterized-test';
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { waitFor } from '@zukhruf/testing/async';

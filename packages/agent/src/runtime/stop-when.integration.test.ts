@@ -1,7 +1,7 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
+import { test } from '@testrig/parameterized';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import { waitFor } from '@zukhruf/testing/async';
 import { hasToolCall, isStepCount, tool } from 'ai';

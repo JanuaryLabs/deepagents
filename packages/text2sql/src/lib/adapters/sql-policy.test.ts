@@ -1,4 +1,4 @@
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import assert from 'node:assert';
 
 import * as text2sql from '@deepagents/text2sql';

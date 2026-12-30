@@ -1,5 +1,5 @@
+import { describe, it } from '@testrig/parameterized';
 import { SqlServerDatabase } from '@zukhruf/database/sqlserver';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { waitFor } from '@zukhruf/testing/async';
 import { SqlServer } from '@zukhruf/testing/sqlserver';

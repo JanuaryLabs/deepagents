@@ -1,4 +1,4 @@
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import { validateUIMessages } from 'ai';
 import assert from 'node:assert';
 

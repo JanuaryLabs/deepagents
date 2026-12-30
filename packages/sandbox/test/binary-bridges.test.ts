@@ -1,4 +1,4 @@
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import { Bash, ReadWriteFs } from 'just-bash';
 import assert from 'node:assert/strict';
 

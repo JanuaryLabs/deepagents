@@ -1,4 +1,4 @@
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import assert from 'node:assert/strict';
 
 import { ChatNotFoundError } from '@deepagents/context';

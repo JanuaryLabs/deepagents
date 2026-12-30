@@ -1,4 +1,4 @@
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import { ClickHouse as TestClickHouse } from '@zukhruf/testing/clickhouse';
 import type { ServiceContainer } from '@zukhruf/testing/docker';
 import assert from 'node:assert/strict';

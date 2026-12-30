@@ -9,7 +9,7 @@ import {
   type ServerCapabilities,
   createMcpHandler,
 } from '@modelcontextprotocol/server';
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import assert from 'node:assert/strict';
 
 import {

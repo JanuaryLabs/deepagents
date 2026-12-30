@@ -1,5 +1,5 @@
+import { describe, it } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import assert from 'node:assert';
 import fs from 'node:fs';

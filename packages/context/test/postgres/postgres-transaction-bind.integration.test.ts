@@ -1,8 +1,8 @@
+import { test } from '@testrig/parameterized';
 import {
   PostgresDatabase,
   PostgresDatabaseTransaction,
 } from '@zukhruf/database/postgres';
-import { test } from '@zukhruf/parameterized-test';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import {
   PostgresForeignKeyConstraintViolationError,

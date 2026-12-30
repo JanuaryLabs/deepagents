@@ -1,6 +1,6 @@
 import { createOpenAI } from '@ai-sdk/openai';
+import { describe, it } from '@testrig/parameterized';
 import { Latch, untilAborted } from '@zukhruf/async';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { Msw } from '@zukhruf/testing/msw';
 import { type UIMessage, type UIMessageChunk, isToolUIPart, tool } from 'ai';
 import { HttpResponse, http } from 'msw';

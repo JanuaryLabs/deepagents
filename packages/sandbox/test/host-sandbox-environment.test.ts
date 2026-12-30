@@ -1,5 +1,5 @@
+import { describe, it } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { describe, it } from '@zukhruf/parameterized-test';
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

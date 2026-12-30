@@ -1,7 +1,7 @@
 /** Live adapter contract tests for SQL policy enforcement. */
 import type { Dataset } from '@google-cloud/bigquery';
+import { describe, it } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { describe, it } from '@zukhruf/parameterized-test';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { BigQuery as TestBigQuery } from '@zukhruf/testing/bigquery';
 import { type MysqlDatabase, Mysql as TestMysql } from '@zukhruf/testing/mysql';

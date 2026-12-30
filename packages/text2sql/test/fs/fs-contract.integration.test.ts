@@ -1,4 +1,4 @@
-import { describe, it } from '@zukhruf/parameterized-test';
+import { describe, it } from '@testrig/parameterized';
 import * as assert from 'node:assert';
 
 import { fsCases } from './fs-cases.ts';

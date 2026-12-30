@@ -1,5 +1,5 @@
+import { test } from '@testrig/parameterized';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 import { type ToolSet, type UIMessage, isToolUIPart, tool } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
