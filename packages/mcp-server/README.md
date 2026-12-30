@@ -621,8 +621,6 @@ An error a handler throws is not the package's. Its message reaches the client w
 
 ## Who uses what
 
-No consumer yet: the owner ruled on 2026-12-24 that no consumer moves until the framework here is finished.
-
-| Consumer                                                                  | Uses                                                                                 |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| planned, on the owner's word: the origin, an MCP server in a private repo | the three classes, `access`, `McpServerPrimitives`, `observe`, and `./opentelemetry` |
+| Consumer                                    | Uses                                                                                                    |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| the origin, an MCP server in a private repo | `McpServerTool`, `McpServerResource`, `access`, `McpServerPrimitives`, `observe`, and `./opentelemetry` |
