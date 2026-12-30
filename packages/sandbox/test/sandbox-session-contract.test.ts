@@ -1,5 +1,4 @@
 import { createBashTool } from '@ai-sdk/tool-bash';
-import { untilAborted } from '@zukhruf/async';
 import { describe, it } from '@zukhruf/parameterized-test';
 import { waitFor } from '@zukhruf/testing/async';
 import { DockerTestbed } from '@zukhruf/testing/docker';
@@ -12,7 +11,6 @@ import type { TestContext } from 'node:test';
 
 import { type DisposableSandbox } from '@deepagents/sandbox';
 import { createAppleContainerSandbox } from '@deepagents/sandbox/apple-container';
-import { createDaytonaSandbox } from '@deepagents/sandbox/daytona';
 import { createDockerSandbox } from '@deepagents/sandbox/docker';
 import { createHostSandbox } from '@deepagents/sandbox/host';
 import {
@@ -81,36 +79,6 @@ async function microsandboxUnavailable(): Promise<string | undefined> {
       error instanceof MicrosandboxError
     ) {
       return error.message;
-    }
-    throw error;
-  }
-}
-
-const DAYTONA_PROBE_MS = 15_000;
-
-async function daytonaClient() {
-  const { Daytona } = await import('@daytona/sdk');
-  return new Daytona().v2;
-}
-
-/**
- * A key and a reachable API: one sandbox list, bounded so that an unreachable
- * API skips the backend instead of hanging the suite.
- */
-async function daytonaUnavailable(): Promise<string | undefined> {
-  if (
-    process.env.DAYTONA_API_KEY === undefined ||
-    process.env.DAYTONA_API_KEY === ''
-  )
-    return 'DAYTONA_API_KEY is not set';
-  const client = await daytonaClient();
-  const deadline = AbortSignal.timeout(DAYTONA_PROBE_MS);
-  try {
-    await untilAborted(client.list({ limit: 1 }), deadline);
-    return undefined;
-  } catch (error) {
-    if (error === deadline.reason) {
-      return `the Daytona API did not answer within ${DAYTONA_PROBE_MS / 1000} s`;
     }
     throw error;
   }
@@ -190,30 +158,6 @@ const backends: Backend[] = [
           if (error instanceof Gone) return false;
           throw error;
         }
-      },
-    },
-  },
-  {
-    name: 'daytona',
-    unavailable: daytonaUnavailable,
-    writableStdin: true,
-    runAbort: 'rejects',
-    stderrAfterStdoutCancel: 'flows',
-    linkWrite: 'through',
-    open: async () => createDaytonaSandbox(await daytonaClient()),
-    engine: {
-      // Daytona gives each sandbox its id; `get` reads it at once, where
-      // search lags.
-      readName: async (sandbox) => {
-        const { stdout } = await sandbox.run({
-          command: 'printf %s "$DAYTONA_SANDBOX_ID"',
-        });
-        assert.ok(stdout, 'the sandbox knows its id');
-        return stdout;
-      },
-      holds: async (id) => {
-        const sandbox = await (await daytonaClient()).get(id);
-        return sandbox.state === 'started';
       },
     },
   },
