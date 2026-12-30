@@ -27,7 +27,6 @@ import { hostSandboxUnavailable } from '../src/testing/host-sandbox.fixture.ts';
 import { readFirstChunk } from '../src/testing/read-first-chunk.fixture.ts';
 
 const testbed = new DockerTestbed({ environment: process.env });
-const dockerDefaults = { container: await testbed.defaults() };
 
 interface Backend {
   name: string;
@@ -99,7 +98,8 @@ const backends: Backend[] = [
     runAbort: 'rejects',
     stderrAfterStdoutCancel: 'flows',
     linkWrite: 'through',
-    open: () => createDockerSandbox(dockerDefaults),
+    open: async () =>
+      createDockerSandbox({ container: await testbed.defaults() }),
     engine: {
       // A container's hostname is the start of its id, which the engine finds it by.
       readName: hostname,
