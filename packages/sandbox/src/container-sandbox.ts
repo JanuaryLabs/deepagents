@@ -18,7 +18,7 @@ import {
   validateEnv,
 } from './container-session.ts';
 import { type Installer } from './installers/installer.ts';
-import { guardSession } from './session.ts';
+import { type ChatIdentity, disposableSandbox } from './session.ts';
 import {
   type DisposableSandbox,
   SandboxNotFoundError,
@@ -36,16 +36,16 @@ function suppress(originalError: unknown, cleanupError: unknown): void {
 }
 
 /**
- * The existing chat container `name`, running: started when it is stopped,
+ * The existing container of `chat`, running: started when it is stopped,
  * unpaused when it is paused. Rejects with `SandboxNotFoundError` when there
  * is none, or when it goes between the find and the start. Never creates one.
  */
 export async function resumeChatContainer(
   engine: ChatContainerEngine,
-  name: string,
+  chat: ChatIdentity,
 ): Promise<ChatEngineContainer> {
-  const found = await engine.find(name);
-  if (!found) throw new SandboxNotFoundError(name);
+  const found = await engine.find(chat);
+  if (!found) throw new SandboxNotFoundError(chat.name);
   await found.resume();
   return found;
 }
@@ -104,29 +104,21 @@ export abstract class ContainerSandboxStrategy<
       throw error;
     }
 
-    const sandbox = this.createSandboxMethods(container);
-    if (this.opts.readiness) {
-      await using onFailure = new AsyncDisposableStack();
-      onFailure.defer(() => sandbox.dispose());
-      await this.opts.readiness(sandbox);
-      onFailure.move();
-    }
-    return sandbox;
+    return this.#oneOff(container);
   }
 
   /**
-   * The running chat container `name`: unpaused or started when it exists,
-   * created with `labels` and configured when it does not. A create that
+   * The running container of `chat`: unpaused or started when it exists,
+   * created with its labels and configured when it does not. A create that
    * another caller won takes the winner's container. A container this call
    * created and could not configure is removed. The engine stays open.
    */
   async openChat(
     this: ContainerSandboxStrategy<TOpts, ChatContainerEngine<TOpts>>,
-    name: string,
-    labels: Record<string, string>,
+    chat: ChatIdentity,
   ): Promise<ChatEngineContainer> {
     try {
-      return await resumeChatContainer(this.engine, name);
+      return await resumeChatContainer(this.engine, chat);
     } catch (error) {
       if (!(error instanceof SandboxNotFoundError)) throw error;
     }
@@ -135,10 +127,9 @@ export abstract class ContainerSandboxStrategy<
     await this.prepareVolumes();
     const { created, container } = await this.engine.createChat(
       image,
-      name,
+      chat,
       this.opts,
       this.workdir,
-      labels,
     );
     if (!created) {
       await container.resume();
@@ -158,25 +149,23 @@ export abstract class ContainerSandboxStrategy<
   }
 
   /**
-   * The chat container `name` as it is, whatever its state: created with
-   * `labels` and not started when there is none. Runs no configuration,
+   * The container of `chat` as it is, whatever its state: created with
+   * its labels and not started when there is none. Runs no configuration,
    * which needs the container to run; the engine stays open.
    */
   async unstartedChat(
     this: ContainerSandboxStrategy<TOpts, UnstartedChatContainerEngine<TOpts>>,
-    name: string,
-    labels: Record<string, string>,
+    chat: ChatIdentity,
   ): Promise<ChatEngineContainer> {
-    const found = await this.engine.find(name);
+    const found = await this.engine.find(chat);
     if (found) return found;
     const image = await this.getImage();
     await this.prepareVolumes();
     return this.engine.createUnstartedChat(
       image,
-      name,
+      chat,
       this.opts,
       this.workdir,
-      labels,
     );
   }
 
@@ -221,11 +210,12 @@ export abstract class ContainerSandboxStrategy<
     await this.configure(container, image);
     await this.assertBashAvailable(container);
     {
-      await using sandbox = chatContainerSandbox(
+      await using sandbox = await chatContainerSandbox(
         container,
         this.engine.errors,
         container.name,
         async () => {},
+        undefined,
       );
       const lost = Promise.withResolvers<never>();
       using _onLost = addAbortListener(build.lost, () => {
@@ -389,30 +379,21 @@ export abstract class ContainerSandboxStrategy<
    * The one-off's session and its `dispose`, which runs once. Once `dispose`
    * is called, every operation rejects with an Error that names the sandbox,
    * never with `SandboxNotFoundError`: using a disposed sandbox is a bug in
-   * its owner, not a sandbox that is gone. Before that, the container's
-   * `assertCurrent` runs before every operation, for an engine that has one.
+   * its owner, not a sandbox that is gone.
    */
-  protected createSandboxMethods(
-    container: EngineContainer,
-  ): DisposableSandbox {
-    const { session, release } = guardSession(
-      containerSession(container, this.engine.errors),
-      {
-        release: async () => {
-          try {
-            await this.release(container);
-            await this.cleanupCreatedVolumes();
-          } finally {
-            await this.engine.dispose();
-          }
-        },
-        releasedMessage: `The sandbox "${container.name}" is disposed.`,
-        assertCurrent: () => container.assertCurrent?.(),
+  #oneOff(container: EngineContainer): Promise<DisposableSandbox> {
+    return disposableSandbox(containerSession(container, this.engine.errors), {
+      release: async () => {
+        try {
+          await this.release(container);
+          await this.cleanupCreatedVolumes();
+        } finally {
+          await this.engine.dispose();
+        }
       },
-    );
-    return Object.assign(session, {
-      dispose: release,
-      [Symbol.asyncDispose]: release,
+      releasedMessage: `The sandbox "${container.name}" is disposed.`,
+      assertCurrent: container.assertCurrent,
+      readiness: this.opts.readiness,
     });
   }
 

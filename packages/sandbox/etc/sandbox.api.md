@@ -110,17 +110,24 @@ export interface BinInstallerOptions {
 
 // @public
 export interface ChatContainerEngine<TOpts extends CommonSandboxOptions = CommonSandboxOptions> extends ContainerEngine<TOpts> {
-    createChat(image: string, name: string, opts: TOpts, workdir: string, labels: Record<string, string>): Promise<{
+    createChat(image: string, chat: ChatIdentity, opts: TOpts, workdir: string): Promise<{
         created: boolean;
         container: ChatEngineContainer;
     }>;
-    find(name: string): Promise<ChatEngineContainer | undefined>;
+    find(chat: ChatIdentity): Promise<ChatEngineContainer | undefined>;
 }
 
 // @public
 export interface ChatEngineContainer extends EngineContainer {
     remove(): Promise<void>;
     resume(): Promise<void>;
+}
+
+// @public
+export class ChatIdentity {
+    constructor(namespace: string, chat: SandboxContext);
+    get labels(): Record<string, string>;
+    get name(): string;
 }
 
 // @public
@@ -221,18 +228,17 @@ export abstract class ContainerSandboxStrategy<TOpts extends CommonSandboxOption
     // (undocumented)
     protected abstract configure(container: EngineContainer, image: string): Promise<void>;
     create(): Promise<DisposableSandbox>;
-    protected createSandboxMethods(container: EngineContainer): DisposableSandbox;
     // (undocumented)
     protected engine: TEngine;
     // (undocumented)
     protected abstract getImage(): Promise<string>;
-    openChat(this: ContainerSandboxStrategy<TOpts, ChatContainerEngine<TOpts>>, name: string, labels: Record<string, string>): Promise<ChatEngineContainer>;
+    openChat(this: ContainerSandboxStrategy<TOpts, ChatContainerEngine<TOpts>>, chat: ChatIdentity): Promise<ChatEngineContainer>;
     // (undocumented)
     protected opts: TOpts;
     // (undocumented)
     protected prepareVolumes(): Promise<void>;
     protected release(container: EngineContainer): Promise<void>;
-    unstartedChat(this: ContainerSandboxStrategy<TOpts, UnstartedChatContainerEngine<TOpts>>, name: string, labels: Record<string, string>): Promise<ChatEngineContainer>;
+    unstartedChat(this: ContainerSandboxStrategy<TOpts, UnstartedChatContainerEngine<TOpts>>, chat: ChatIdentity): Promise<ChatEngineContainer>;
     // (undocumented)
     protected validateVolumes(): void;
     // (undocumented)
@@ -283,7 +289,7 @@ export function downloadAndInstall(ctx: InstallerContext, name: string, url: str
 
 // @public
 export interface EngineContainer {
-    assertCurrent?(): Promise<void>;
+    readonly assertCurrent: Presence;
     readonly commandTimeout?: number;
     exec(argv: string[], options?: EngineExecOptions): Promise<CommandResult>;
     installerContext(image: string): InstallerContext;
@@ -503,6 +509,9 @@ export interface PipInstallerOptions {
 // @public
 export function pkg(packages: readonly string[]): PackageInstaller;
 
+// @public
+export type Presence = 'each call rejects' | (() => void | Promise<void>);
+
 // @public (undocumented)
 export type ReadFileTool = Tool<ReadFileToolInput, ToolResultOutput>;
 
@@ -515,7 +524,7 @@ export interface ReadFileToolInput {
 }
 
 // @public
-export function resumeChatContainer(engine: ChatContainerEngine, name: string): Promise<ChatEngineContainer>;
+export function resumeChatContainer(engine: ChatContainerEngine, chat: ChatIdentity): Promise<ChatEngineContainer>;
 
 // @public
 export type RunResult = {
@@ -680,7 +689,7 @@ export interface TemplateEngineContainer extends ChatEngineContainer {
 
 // @public
 export interface UnstartedChatContainerEngine<TOpts extends CommonSandboxOptions = CommonSandboxOptions> extends ChatContainerEngine<TOpts> {
-    createUnstartedChat(image: string, name: string, opts: TOpts, workdir: string, labels: Record<string, string>): Promise<ChatEngineContainer>;
+    createUnstartedChat(image: string, chat: ChatIdentity, opts: TOpts, workdir: string): Promise<ChatEngineContainer>;
 }
 
 // @public

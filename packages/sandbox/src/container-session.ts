@@ -21,6 +21,7 @@ import type {
   EngineProcessOptions,
 } from './container-engine.ts';
 import {
+  type ChatSandboxLifecycle,
   chatSandboxHandle,
   collect,
   commandTimeoutIfSet,
@@ -469,21 +470,23 @@ export function containerSession(
 }
 
 /**
- * The handle of a chat's container: its session, `resume`, and a `close` that
- * runs `release` once and never touches the container. Once the container is
- * gone or replaced, its own calls, or its `assertCurrent` before each
- * operation, reject with `SandboxNotFoundError`.
+ * The handle of a chat's container, once `readiness` passed on it: its
+ * session, `resume`, and a `close` that runs `release` once and never touches
+ * the container. Once the container is gone or replaced, its own calls, or its
+ * `assertCurrent` before each operation, reject with `SandboxNotFoundError`.
  */
 export function chatContainerSandbox(
   container: ChatEngineContainer,
   errors: ContainerErrorFactory,
   chatId: string,
   release: () => Promise<void>,
-): ChatSandbox {
+  readiness: ChatSandboxLifecycle['readiness'],
+): Promise<ChatSandbox> {
   return chatSandboxHandle(chatId, containerSession(container, errors), {
     resume: () => container.resume(),
     release,
-    assertCurrent: container.assertCurrent?.bind(container),
+    assertCurrent: container.assertCurrent,
     defaultWorkingDirectory: container.workdir,
+    readiness,
   });
 }

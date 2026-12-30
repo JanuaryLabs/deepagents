@@ -12,6 +12,7 @@ import type {
   CreateSandboxOptions,
   ProcessStartOptions,
   Sandbox,
+  StreamLogEvent,
   WaitResult,
 } from '@daytona/sdk/v2';
 import { constants } from 'node:os';
@@ -19,14 +20,13 @@ import { setTimeout } from 'node:timers/promises';
 
 import { statOverExec } from '../container-session.ts';
 import {
+  ChatIdentity,
   chatSandboxHandle,
-  chatSandboxLabels,
-  chatSandboxName,
   collect,
   commandTimeoutIfSet,
   controlProcess,
   createByteReadable,
-  guardSession,
+  disposableSandbox,
   resolveIn,
   streamCalls,
   textCalls,
@@ -78,8 +78,8 @@ export type DaytonaSandboxOptions = SandboxReadinessOptions &
 /** How every command runs, for both a buffered `run` and a started process. */
 type CommandScope = Pick<
   ProcessStartOptions,
-  'shell' | 'login' | 'cwd' | 'env' | 'executionTimeoutSeconds'
->;
+  'shell' | 'login' | 'cwd' | 'env'
+> & { executionTimeoutSeconds: number | undefined };
 
 export class DaytonaSandboxError extends Error {
   constructor(message: string, cause?: Error) {
@@ -128,27 +128,20 @@ export async function createDaytonaSandbox(
     await sandbox.delete();
     throw error;
   }
-  const { session, release } = guardSession(
-    daytonaSession({ sdk, sandbox, workdir, commandTimeout }),
+  return disposableSandbox(
+    daytonaSession({
+      sdk,
+      sandbox: new ReachedSandbox(sdk, sandbox),
+      workdir,
+      commandTimeout,
+    }),
     {
       release: () => sandbox.delete(),
       releasedMessage: `The sandbox "${sandbox.id}" is disposed.`,
+      assertCurrent: 'each call rejects',
+      readiness,
     },
   );
-  const disposable: DisposableSandbox = Object.assign(session, {
-    dispose: release,
-    [Symbol.asyncDispose]: release,
-  });
-
-  if (readiness) {
-    try {
-      await readiness(disposable);
-    } catch (error) {
-      await disposable.dispose();
-      throw error;
-    }
-  }
-  return disposable;
 }
 
 /**
@@ -193,36 +186,12 @@ export class DaytonaSandboxEnvironment implements SandboxEnvironment {
     this.#options = options;
   }
 
-  #name(chat: SandboxContext): string {
-    return chatSandboxName(this.#options.namespace, chat);
-  }
-
   async open(chat: SandboxContext): Promise<ChatSandbox> {
     const { namespace, commandTimeout, readiness, image, ...create } =
       this.#options;
     const sdk = await import('@daytona/sdk/v2');
-    const name = this.#name(chat);
-    let sandbox: Sandbox;
-    try {
-      sandbox = await this.#client.create(image, {
-        ...create,
-        name,
-        labels: { ...create.labels, ...chatSandboxLabels(namespace, chat) },
-      });
-    } catch (error) {
-      // The API's conflict for a name created with other options, as after a
-      // deploy changed them: the existing sandbox keeps its configuration.
-      if (
-        !(error instanceof sdk.ConflictError) ||
-        error.code !== 'CONFLICT' ||
-        error.source !== 'DAYTONA_API'
-      ) {
-        throw error;
-      }
-      const existing = (await this.#client.findByName(name)).at(0);
-      if (!existing) throw error;
-      sandbox = existing;
-    }
+    const named = new NamedSandbox(this.#client, namespace, chat);
+    const sandbox = await named.getOrCreate(sdk, image, create);
     return this.#handle(sdk, chat, sandbox, { commandTimeout, readiness });
   }
 
@@ -234,45 +203,101 @@ export class DaytonaSandboxEnvironment implements SandboxEnvironment {
    */
   async resume(chat: SandboxContext): Promise<ChatSandbox> {
     const sdk = await import('@daytona/sdk/v2');
-    const name = this.#name(chat);
-    const found = (await this.#client.findByName(name)).at(0);
-    if (!found) throw new SandboxNotFoundError(name);
-    return this.#handle(sdk, chat, found, this.#options);
+    const named = new NamedSandbox(this.#client, this.#options.namespace, chat);
+    return this.#handle(sdk, chat, await named.get(), this.#options);
   }
 
-  /** The handle of the chat's `sandbox`, after readiness; a failed readiness closes it. */
+  /** The handle of the chat's sandbox, which Daytona `found` or created. */
   async #handle(
     sdk: DaytonaSdk,
     chat: SandboxContext,
-    sandbox: Sandbox,
+    found: Sandbox,
     {
       commandTimeout,
       readiness,
     }: Pick<DaytonaSandboxEnvironmentOptions, 'commandTimeout' | 'readiness'>,
   ): Promise<ChatSandbox> {
-    const workdir = await startingDirectory(sdk, sandbox);
-    const handle = chatSandboxHandle(
+    const workdir = await startingDirectory(sdk, found);
+    const sandbox = new ReachedSandbox(sdk, found);
+    return chatSandboxHandle(
       chat.chatId,
       daytonaSession({ sdk, sandbox, workdir, commandTimeout }),
       {
-        resume: () => assertExists(sdk, sandbox),
+        resume: () => sandbox.assertExists(),
         release: async () => {},
         defaultWorkingDirectory: workdir,
+        assertCurrent: 'each call rejects',
+        readiness,
       },
     );
-    if (readiness) {
-      try {
-        await readiness(handle);
-      } catch (error) {
-        await handle.close();
-        throw error;
-      }
-    }
-    return handle;
   }
 
   async delete(chat: SandboxContext): Promise<void> {
-    const found = await this.#client.findByName(this.#name(chat));
+    await new NamedSandbox(
+      this.#client,
+      this.#options.namespace,
+      chat,
+    ).delete();
+  }
+}
+
+/** The one Daytona sandbox of a chat, which it creates, finds and deletes under the same name. */
+class NamedSandbox {
+  readonly #client: DaytonaV2Client;
+  readonly #identity: ChatIdentity;
+
+  constructor(
+    client: DaytonaV2Client,
+    namespace: string,
+    chat: SandboxContext,
+  ) {
+    this.#client = client;
+    this.#identity = new ChatIdentity(namespace, chat);
+  }
+
+  /** Every sandbox that Daytona search lists under the chat's name. */
+  #found(): Promise<readonly Sandbox[]> {
+    return this.#client.findByName(this.#identity.name);
+  }
+
+  /** Rejects with `SandboxNotFoundError` when search lists none. */
+  async get(): Promise<Sandbox> {
+    const found = (await this.#found()).at(0);
+    if (!found) throw new SandboxNotFoundError(this.#identity.name);
+    return found;
+  }
+
+  async getOrCreate(
+    sdk: DaytonaSdk,
+    image: string | undefined,
+    options: Omit<CreateSandboxOptions, 'name'>,
+  ): Promise<Sandbox> {
+    const request: CreateSandboxOptions &
+      Pick<ChatIdentity, 'name' | 'labels'> = {
+      ...options,
+      name: this.#identity.name,
+      labels: { ...options.labels, ...this.#identity.labels },
+    };
+    try {
+      return await this.#client.create(image, request);
+    } catch (error) {
+      // The API's conflict for a name created with other options, as after a
+      // deploy changed them: the existing sandbox keeps its configuration.
+      if (
+        !(error instanceof sdk.ConflictError) ||
+        error.code !== 'CONFLICT' ||
+        error.source !== 'DAYTONA_API'
+      ) {
+        throw error;
+      }
+      const existing = (await this.#found()).at(0);
+      if (!existing) throw error;
+      return existing;
+    }
+  }
+
+  async delete(): Promise<void> {
+    const found = await this.#found();
     await Promise.all(found.map((sandbox) => this.#client.delete(sandbox)));
   }
 }
@@ -356,27 +381,118 @@ class CommandEnd {
     const result = this.#result;
     switch (result.reason) {
       case 'exited':
-        if (result.exitCode !== undefined) return result.exitCode;
-        break;
+        if (result.exitCode === undefined) throw this.#noExitCode();
+        return result.exitCode;
       case 'signaled': {
         const number =
           result.signal === undefined
             ? undefined
             : SIGNAL_NUMBERS.get(`SIG${result.signal}`);
-        if (number !== undefined) return 128 + number;
-        break;
+        if (number === undefined) throw this.#noExitCode();
+        return 128 + number;
       }
       case 'timed_out':
         return COMMAND_TIMEOUT_EXIT_CODE;
       case 'lost':
       case 'failed':
       case 'unknown':
-        break;
+        throw this.#noExitCode();
     }
-    throw new DaytonaSandboxError(
-      `The command ended without an exit code: ${result.rawReason ?? result.reason}`,
+  }
+
+  #noExitCode(): DaytonaSandboxError {
+    return new DaytonaSandboxError(
+      `The command ended without an exit code: ${this.#result.rawReason ?? this.#result.reason}`,
     );
   }
+}
+
+/**
+ * What {@link ReachedSandbox.call} gives a session. It starts no process: the
+ * SDK's process handle makes calls of its own, which
+ * {@link ReachedSandbox.start} wraps.
+ */
+interface SandboxCalls {
+  readonly fs: Sandbox['fs'];
+  readonly process: Pick<Sandbox['process'], 'run'>;
+}
+
+/** A started process, whose `wait` and `readLogs` tell a deleted sandbox from a failed call. */
+interface ReachedProcess {
+  wait(): Promise<WaitResult>;
+  /** Hands each event of the process log to `onEvent`, to the end of the log. */
+  readLogs(onEvent: (event: StreamLogEvent) => void): Promise<void>;
+  kill(): Promise<void>;
+  writeStdin(data: Uint8Array): Promise<void>;
+  closeStdin(): Promise<void>;
+}
+
+/**
+ * A Daytona sandbox reached only through {@link call} and {@link start}, which
+ * tell a sandbox that was deleted from a call that failed in a live one.
+ */
+class ReachedSandbox {
+  readonly #sdk: DaytonaSdk;
+  readonly #sandbox: Sandbox;
+
+  constructor(sdk: DaytonaSdk, sandbox: Sandbox) {
+    this.#sdk = sdk;
+    this.#sandbox = sandbox;
+  }
+
+  call<T>(operation: (sandbox: SandboxCalls) => Promise<T>): Promise<T> {
+    return this.#reach(() => operation(this.#sandbox));
+  }
+
+  async start(
+    command: string,
+    options: ProcessStartOptions,
+  ): Promise<ReachedProcess> {
+    const handle = await this.#reach(() =>
+      this.#sandbox.process.start(command, options),
+    );
+    return {
+      wait: () => this.#reach(() => handle.wait()),
+      readLogs: (onEvent) =>
+        this.#reach(async () => {
+          for await (const event of handle.streamLogs({ encoding: 'base64' })) {
+            onEvent(event);
+          }
+        }),
+      kill: () => handle.kill(),
+      writeStdin: (data) => handle.writeStdin(data),
+      closeStdin: () => handle.closeStdin(),
+    };
+  }
+
+  // A deleted sandbox fails a call as not found, or, when the call must first
+  // get an access token, as a conflict; a read of its state tells it from a
+  // call that failed in a live sandbox.
+  async #reach<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (
+        error instanceof this.#sdk.DaytonaError &&
+        !isMissing(this.#sdk, error)
+      ) {
+        await this.assertExists(error);
+      }
+      throw error;
+    }
+  }
+
+  assertExists(failure?: unknown): Promise<void> {
+    return assertExists(this.#sdk, this.#sandbox, failure);
+  }
+}
+
+function isMissing(sdk: DaytonaSdk, error: unknown): boolean {
+  return (
+    error instanceof sdk.FileNotFoundError ||
+    (error instanceof sdk.BadRequestError &&
+      NOT_A_DIRECTORY.test(error.message))
+  );
 }
 
 function entryType(mode: string): Experimental_SandboxDirectoryEntry['type'] {
@@ -399,7 +515,7 @@ function entryType(mode: string): Experimental_SandboxDirectoryEntry['type'] {
  */
 function daytonaSession(args: {
   sdk: DaytonaSdk;
-  sandbox: Sandbox;
+  sandbox: ReachedSandbox;
   workdir: string;
   commandTimeout?: number;
 }): SandboxSession {
@@ -417,42 +533,24 @@ function daytonaSession(args: {
     login: true,
     cwd: workingDirectory === undefined ? workdir : resolve(workingDirectory),
     ...(env ? { env } : {}),
-    ...(timeout !== undefined
-      ? { executionTimeoutSeconds: Math.ceil(timeout / 1000) }
-      : {}),
+    executionTimeoutSeconds:
+      timeout === undefined ? undefined : Math.ceil(timeout / 1000),
   });
 
-  const isMissing = (error: unknown) =>
-    error instanceof sdk.FileNotFoundError ||
-    (error instanceof sdk.BadRequestError &&
-      NOT_A_DIRECTORY.test(error.message));
-
-  // A deleted sandbox fails a call as not found, or, when the call must first
-  // get an access token, as a conflict; a read of its state tells it from a
-  // call that failed in a live sandbox.
-  const reach = async <T>(call: () => Promise<T>): Promise<T> => {
+  const orNull = async <T>(
+    operation: (sandbox: SandboxCalls) => Promise<T>,
+  ): Promise<T | null> => {
     try {
-      return await call();
+      return await sandbox.call(operation);
     } catch (error) {
-      if (error instanceof sdk.DaytonaError && !isMissing(error)) {
-        await assertExists(sdk, sandbox, error);
-      }
-      throw error;
-    }
-  };
-
-  const orNull = async <T>(operation: () => Promise<T>): Promise<T | null> => {
-    try {
-      return await reach(operation);
-    } catch (error) {
-      if (isMissing(error)) return null;
+      if (isMissing(sdk, error)) return null;
       throw error;
     }
   };
 
   const execRunner = {
     exec: async (argv: string[]) => {
-      const result = await reach(() => sandbox.process.run({ argv }));
+      const result = await sandbox.call(({ process }) => process.run({ argv }));
       return {
         stdout: result.stdout,
         stderr: result.stderr,
@@ -464,7 +562,7 @@ function daytonaSession(args: {
   const stat: SandboxSession['stat'] = async ({ path, abortSignal }) => {
     abortSignal?.throwIfAborted();
     const target = resolve(path);
-    const info = await orNull(() => sandbox.fs.stat(target));
+    const info = await orNull(({ fs }) => fs.stat(target));
     if (!info) return null;
     const type = entryType(info.mode);
     // The SDK describes a link itself; the contract follows it.
@@ -489,24 +587,20 @@ function daytonaSession(args: {
   > {
     const { command, abortSignal, stdin } = options;
     abortSignal?.throwIfAborted();
-    const handle = await reach(() =>
-      sandbox.process.start(command, {
-        ...processOptions(options),
-        stdin: stdin ? 'open' : 'closed',
-      }),
-    );
+    const started = await sandbox.start(command, {
+      ...processOptions(options),
+      stdin: stdin ? 'open' : 'closed',
+    });
 
     const stdout = createByteReadable();
     const stderr = createByteReadable();
-    const pump = async () => {
-      for await (const event of handle.streamLogs({ encoding: 'base64' })) {
-        if (event.type !== 'log') continue;
-        const bytes = Buffer.from(event.frame.data, 'base64');
-        if (event.frame.channel === 'stdout') stdout.enqueue(bytes);
-        else if (event.frame.channel === 'stderr') stderr.enqueue(bytes);
-      }
+    const readOutput = (event: StreamLogEvent) => {
+      if (event.type !== 'log') return;
+      const bytes = Buffer.from(event.frame.data, 'base64');
+      if (event.frame.channel === 'stdout') stdout.enqueue(bytes);
+      else if (event.frame.channel === 'stderr') stderr.enqueue(bytes);
     };
-    const exitCode = Promise.all([reach(() => handle.wait()), reach(pump)])
+    const exitCode = Promise.all([started.wait(), started.readLogs(readOutput)])
       .then(([result]) => {
         const end = new CommandEnd(result);
         if (end.timeoutMessage !== '') {
@@ -532,7 +626,7 @@ function daytonaSession(args: {
     const control = controlProcess({
       exitCode,
       kill: () =>
-        handle.kill().catch((error: unknown) => {
+        started.kill().catch((error: unknown) => {
           // A kill after the exit, or racing it, finds the process gone.
           if (!(error instanceof sdk.ProcessTerminalError)) throw error;
         }),
@@ -545,9 +639,9 @@ function daytonaSession(args: {
       ...(stdin
         ? {
             stdin: new WritableStream<Uint8Array>({
-              write: (chunk) => handle.writeStdin(chunk),
-              close: () => handle.closeStdin(),
-              abort: () => handle.closeStdin(),
+              write: (chunk) => started.writeStdin(chunk),
+              close: () => started.closeStdin(),
+              abort: () => started.closeStdin(),
             }),
           }
         : {}),
@@ -562,7 +656,7 @@ function daytonaSession(args: {
     abortSignal?.throwIfAborted();
     const target = resolve(path);
     try {
-      return await orNull(() => sandbox.fs.readBytes(target));
+      return await orNull(({ fs }) => fs.readBytes(target));
     } catch (error) {
       if (await failedOnDirectory(error, target)) {
         throw new Error(`Cannot read "${path}": it is a directory.`, {
@@ -590,7 +684,7 @@ function daytonaSession(args: {
     abortSignal?.throwIfAborted();
     const target = resolve(path);
     try {
-      await reach(() => sandbox.fs.writeBytes(target, content));
+      await sandbox.call(({ fs }) => fs.writeBytes(target, content));
     } catch (error) {
       if (await failedOnDirectory(error, target)) {
         throw new Error(`Cannot write "${path}": it is a directory.`, {
@@ -610,8 +704,8 @@ function daytonaSession(args: {
       if (abortSignal || maxOutputLength !== undefined) {
         return collect(await spawn(options), maxOutputLength);
       }
-      const result = await reach(() =>
-        sandbox.process.run(command, processOptions(options)),
+      const result = await sandbox.call(({ process }) =>
+        process.run(command, processOptions(options)),
       );
       const end = new CommandEnd(result);
       return {
@@ -630,7 +724,7 @@ function daytonaSession(args: {
       abortSignal?.throwIfAborted();
       const target = resolve(path);
       try {
-        const { items } = await reach(() => sandbox.fs.list(target));
+        const { items } = await sandbox.call(({ fs }) => fs.list(target));
         return items.map((info) => ({
           name: info.name,
           type: entryType(info.mode),
@@ -638,17 +732,18 @@ function daytonaSession(args: {
       } catch (error) {
         // A file and a path under a file both fail as "Not a directory"; only
         // the file exists.
-        if (!isMissing(error) || (await stat({ path: target }))) throw error;
+        if (!isMissing(sdk, error) || (await stat({ path: target })))
+          throw error;
         return null;
       }
     },
     deleteFile: async ({ path, abortSignal }) => {
       abortSignal?.throwIfAborted();
       try {
-        await reach(() => sandbox.fs.remove(resolve(path)));
+        await sandbox.call(({ fs }) => fs.remove(resolve(path)));
         return true;
       } catch (error) {
-        if (isMissing(error)) return false;
+        if (isMissing(sdk, error)) return false;
         throw error;
       }
     },

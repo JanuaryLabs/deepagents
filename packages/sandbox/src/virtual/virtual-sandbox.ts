@@ -7,7 +7,7 @@ import {
   type SandboxOptions,
 } from 'just-bash';
 
-import { chatSandboxHandle, guardFiles } from '../session.ts';
+import { chatSandboxHandle, guardFiles, ready } from '../session.ts';
 import {
   type ChatSandbox,
   type DisposableSandbox,
@@ -37,13 +37,7 @@ export async function createVirtualSandbox({
     { dispose, [Symbol.asyncDispose]: dispose },
   );
 
-  if (readiness) {
-    await using onFailure = new AsyncDisposableStack();
-    onFailure.defer(() => sandbox.dispose());
-    await readiness(sandbox);
-    onFailure.move();
-  }
-  return sandbox;
+  return ready(sandbox, readiness, dispose);
 }
 
 export type VirtualSandboxEnvironmentOptions = Omit<
@@ -140,6 +134,7 @@ export class VirtualSandboxEnvironment implements SandboxFilesEnvironment {
     const {
       customCommands,
       cwd = VIRTUAL_WORKING_DIRECTORY,
+      readiness,
       ...options
     } = this.#options;
     const sandbox = await createVirtualSandbox({
@@ -154,6 +149,7 @@ export class VirtualSandboxEnvironment implements SandboxFilesEnvironment {
       release: () => sandbox.dispose(),
       assertCurrent,
       defaultWorkingDirectory: cwd,
+      readiness,
     });
   }
 }

@@ -20,14 +20,13 @@ import type {
 } from '../container-engine.ts';
 import { FILE_STAT_TYPES } from '../container-session.ts';
 import {
+  ChatIdentity,
   chatSandboxHandle,
-  chatSandboxLabels,
-  chatSandboxName,
   collect,
   commandTimeoutIfSet,
   controlProcess,
   createByteReadable,
-  guardSession,
+  disposableSandbox,
   resolveIn,
   textCalls,
 } from '../session.ts';
@@ -186,7 +185,16 @@ export async function createMicrosandboxSandbox(
     throw normalizeMicrosandboxError(error, sdk);
   }
 
-  const { session, release } = guardSession(
+  await using prepared = new AsyncDisposableStack();
+  prepared.defer(() => endOneOff(sdk, vm));
+  try {
+    await vm.fs().mkdir(workdir);
+    await assertMicrosandboxBash(vm);
+  } catch (error) {
+    throw normalizeMicrosandboxError(error, sdk);
+  }
+  const owned = prepared.move();
+  return await disposableSandbox(
     microsandboxSession({
       sdk,
       withVm: async (operation) => {
@@ -204,25 +212,12 @@ export async function createMicrosandboxSandbox(
       commandTimeout: options.commandTimeout,
     }),
     {
-      release: () => endOneOff(sdk, vm),
+      release: () => owned.disposeAsync(),
       releasedMessage: `The sandbox "${name}" is disposed.`,
+      assertCurrent: 'each call rejects',
+      readiness: options.readiness,
     },
   );
-  await using onFailure = new AsyncDisposableStack();
-  onFailure.defer(release);
-  try {
-    await vm.fs().mkdir(workdir);
-    await assertMicrosandboxBash(vm);
-  } catch (error) {
-    throw normalizeMicrosandboxError(error, sdk);
-  }
-  const sandbox: DisposableSandbox = Object.assign(session, {
-    dispose: release,
-    [Symbol.asyncDispose]: release,
-  });
-  await options.readiness?.(sandbox);
-  onFailure.move();
-  return sandbox;
 }
 
 /**
@@ -288,7 +283,7 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
   }
 
   #name(chat: SandboxContext): string {
-    return chatSandboxName(this.#options.namespace, chat);
+    return new ChatIdentity(this.#options.namespace, chat).name;
   }
 
   #builder(sdk: MicrosandboxSdk, chat: SandboxContext): SandboxBuilder {
@@ -311,7 +306,7 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
     }
     return builder
       .image(this.#options.image ?? MICROSANDBOX_DEFAULT_IMAGE)
-      .labels(chatSandboxLabels(namespace, chat))
+      .labels(new ChatIdentity(namespace, chat).labels)
       .workdir(workdir)
       .shell('bash')
       .ephemeral(false)
@@ -353,10 +348,7 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
     return this.#handle(sdk, chat, await connectOrStart(sdk, name, found));
   }
 
-  /**
-   * The handle of the chat's `connected` VM, after readiness; a failed
-   * readiness closes it.
-   */
+  /** The handle of the chat's `connected` VM. */
   async #handle(
     sdk: MicrosandboxSdk,
     chat: SandboxContext,
@@ -380,7 +372,7 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
       if (found.id !== vm.id) throw gone();
       return found;
     };
-    const sandbox = chatSandboxHandle(
+    return chatSandboxHandle(
       chat.chatId,
       microsandboxSession({
         sdk,
@@ -402,15 +394,9 @@ export class MicrosandboxSandboxEnvironment implements StoppableSandboxEnvironme
         },
         release: () => vm.detach(),
         defaultWorkingDirectory: workdir,
+        readiness: this.#options.readiness,
       },
     );
-    if (this.#options.readiness) {
-      await using onFailure = new AsyncDisposableStack();
-      onFailure.defer(() => sandbox.close());
-      await this.#options.readiness(sandbox);
-      onFailure.move();
-    }
-    return sandbox;
   }
 
   /**

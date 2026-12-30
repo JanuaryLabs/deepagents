@@ -25,13 +25,13 @@ import { type Readable, Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 
 import {
+  ChatIdentity,
   chatSandboxHandle,
-  chatSandboxName,
   collect,
   controlProcess,
   createByteReadable,
+  disposableSandbox,
   guardFiles,
-  guardSession,
   resolveIn,
   streamCalls,
   textCalls,
@@ -187,24 +187,17 @@ export async function createHostSandbox(
     root: await realpath(base.path),
   });
   onFailure.defer(() => confinement.release());
-  const guarded = guardSession(
-    hostSession(folders, confinement, options.commandTimeout),
-    {
-      release: async () => {
-        await confinement.release();
-        await base.cleanup();
-      },
-      releasedMessage: `The ${options.sandbox.name} sandbox is disposed.`,
-    },
-  );
-  const sandbox: DisposableSandbox = Object.assign(guarded.session, {
-    dispose: guarded.release,
-    [Symbol.asyncDispose]: guarded.release,
+  const session = hostSession(folders, confinement, options.commandTimeout);
+  await assertRuns(options.sandbox, session);
+  const owned = onFailure.move();
+  return await disposableSandbox(session, {
+    release: () => owned.disposeAsync(),
+    releasedMessage: `The ${options.sandbox.name} sandbox is disposed.`,
+    // Nothing looks for the folder of a one-off: a call after something else
+    // removed it answers as for a missing file, not with SandboxNotFoundError.
+    assertCurrent: () => {},
+    readiness: options.readiness,
   });
-  await assertRuns(options.sandbox, sandbox);
-  await options.readiness?.(sandbox);
-  onFailure.move();
-  return sandbox;
 }
 
 /**
@@ -233,13 +226,14 @@ export class HostSandboxEnvironment implements SandboxFilesEnvironment {
 
   /** The chat's folder as `open` left it; never makes a folder or an id. */
   async resume(chat: SandboxContext): Promise<ChatSandbox> {
-    const name = chatSandboxName(this.#options.namespace, chat);
+    const identity = new ChatIdentity(this.#options.namespace, chat);
+    const { name } = identity;
     let root: string;
     let folders: HostFolders;
     let id: string | undefined;
     try {
       root = await realpath(this.#options.root);
-      const paths = chatPaths(root, name);
+      const paths = chatPaths(root, identity);
       id = await currentIdentity(paths.identity);
       folders = {
         folder: await realpath(paths.folder),
@@ -274,13 +268,14 @@ export class HostSandboxEnvironment implements SandboxFilesEnvironment {
    * and reach the chat's folder and its temporary folder only.
    */
   async files(chat: SandboxContext): Promise<SandboxFiles> {
-    const name = chatSandboxName(this.#options.namespace, chat);
+    const identity = new ChatIdentity(this.#options.namespace, chat);
+    const { name } = identity;
     // A copy of `resume`'s lookup of the chat's existing folders and id (strike 2).
     let paths: ReturnType<typeof chatPaths>;
     let folders: HostFolders;
     let found: string | undefined;
     try {
-      paths = chatPaths(await realpath(this.#options.root), name);
+      paths = chatPaths(await realpath(this.#options.root), identity);
       found = await currentIdentity(paths.identity);
       folders = {
         folder: await realpath(paths.folder),
@@ -307,7 +302,7 @@ export class HostSandboxEnvironment implements SandboxFilesEnvironment {
   /**
    * The handle of the chat's `folders`, confined by the sandboxer, whose
    * identity is the id `identify` gives once the confinement is prepared.
-   * It proves a command runs and then runs readiness; a failure closes it.
+   * It proves a command runs first; a failure releases the confinement.
    */
   async #handle(
     chat: SandboxContext,
@@ -324,26 +319,19 @@ export class HostSandboxEnvironment implements SandboxFilesEnvironment {
     });
     prepared.defer(() => confinement.release());
     const id = await identify();
-    const name = chatSandboxName(namespace, chat);
-    const identity = chatPaths(root, name).identity;
-    const assertCurrent = () => assertIdentity(identity, id, name);
+    const identity = new ChatIdentity(namespace, chat);
+    const idFile = chatPaths(root, identity).identity;
+    const assertCurrent = () => assertIdentity(idFile, id, identity.name);
+    const session = hostSession(folders, confinement, commandTimeout);
+    await assertRuns(sandboxer, session);
     const owned = prepared.move();
-    const sandbox = chatSandboxHandle(
-      chat.chatId,
-      hostSession(folders, confinement, commandTimeout),
-      {
-        resume: assertCurrent,
-        release: () => owned.disposeAsync(),
-        assertCurrent,
-        defaultWorkingDirectory: folders.folder,
-      },
-    );
-    await using onFailure = new AsyncDisposableStack();
-    onFailure.defer(() => sandbox.close());
-    await assertRuns(sandboxer, sandbox);
-    await this.#options.readiness?.(sandbox);
-    onFailure.move();
-    return sandbox;
+    return await chatSandboxHandle(chat.chatId, session, {
+      resume: assertCurrent,
+      release: () => owned.disposeAsync(),
+      assertCurrent,
+      defaultWorkingDirectory: folders.folder,
+      readiness: this.#options.readiness,
+    });
   }
 
   async #paths(chat: SandboxContext) {
@@ -351,13 +339,13 @@ export class HostSandboxEnvironment implements SandboxFilesEnvironment {
     const root = await realpath(this.#options.root);
     return {
       root,
-      ...chatPaths(root, chatSandboxName(this.#options.namespace, chat)),
+      ...chatPaths(root, new ChatIdentity(this.#options.namespace, chat)),
     };
   }
 }
 
-/** Where the chat sandbox `name` keeps its folder, temporary folder and id under `root`. */
-function chatPaths(root: string, name: string) {
+/** Where the sandbox of a chat keeps its folder, temporary folder and id under `root`. */
+function chatPaths(root: string, { name }: ChatIdentity) {
   return {
     folder: join(root, name),
     temporary: join(root, `${name}.tmp`),

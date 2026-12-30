@@ -121,11 +121,11 @@ export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOp
     static connect(environment: Environment, commandTimeout: number | undefined, images: DockerEngineImages): Promise<DockerEngine>;
     container(name: string, container: Container, info: ContainerInspectResponse): DockerContainer;
     // (undocumented)
-    createChat(image: string, name: string, opts: DockerCommonOptions, workdir: string, labels: Record<string, string>): Promise<{
+    createChat(image: string, input: ChatIdentity, opts: DockerCommonOptions, workdir: string): Promise<{
         created: boolean;
         container: DockerChatContainer;
     }>;
-    createUnstartedChat(image: string, name: string, opts: DockerCommonOptions, workdir: string, labels: Record<string, string>): Promise<DockerChatContainer>;
+    createUnstartedChat(image: string, input: ChatIdentity, opts: DockerCommonOptions, workdir: string): Promise<DockerChatContainer>;
     // (undocumented)
     createVolume(volume: DockerNamedVolume, opts: DockerCommonOptions): Promise<void>;
     // (undocumented)
@@ -140,10 +140,11 @@ export class DockerEngine implements UnstartedChatContainerEngine<DockerCommonOp
     //
     // (undocumented)
     readonly errors: ContainerErrorFactory;
+    // Warning: (ae-forgotten-export) The symbol "ChatIdentity" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "DockerChatContainer" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
-    find(name: string): Promise<DockerChatContainer | undefined>;
+    find(input: ChatIdentity): Promise<DockerChatContainer | undefined>;
     // (undocumented)
     imageExists(tag: string): Promise<boolean>;
     // (undocumented)

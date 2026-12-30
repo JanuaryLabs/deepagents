@@ -42,11 +42,7 @@ import {
   type InstallerContext,
   createInstallerContext,
 } from '../installers/installer.ts';
-import {
-  chatSandboxLabels,
-  chatSandboxName,
-  createByteReadable,
-} from '../session.ts';
+import { ChatIdentity, createByteReadable } from '../session.ts';
 import {
   type ChatSandbox,
   type CommandResult,
@@ -395,14 +391,16 @@ class AppleContainer implements EngineContainer {
   }
 
   /** A call of the CLI reaches the container by name, and reads its absence as a failed command. */
-  async assertCurrent(): Promise<void> {
+  readonly assertCurrent = () => this.assertPresent();
+
+  protected async assertPresent(): Promise<void> {
     if ((await inspectContainer(this.name)) === undefined) {
       throw new SandboxNotFoundError(this.name);
     }
   }
 
   stop(): Promise<void> {
-    return endContainer(['stop'], this.name);
+    return endContainer(['stop'], this);
   }
 }
 
@@ -448,7 +446,7 @@ async function inspectContainer(
 /** `container stop` or `container delete --force`, resolving when the container is not there. */
 async function endContainer(
   args: ['stop' | 'delete', ...string[]],
-  name: string,
+  { name }: AppleContainer | ChatIdentity,
 ): Promise<void> {
   try {
     await spawn(CLI, [...args, name]);
@@ -481,7 +479,7 @@ class AppleChatContainer extends AppleContainer implements ChatEngineContainer {
     return found.state;
   }
 
-  override async assertCurrent(): Promise<void> {
+  protected override async assertPresent(): Promise<void> {
     await this.#state();
   }
 
@@ -504,7 +502,7 @@ class AppleChatContainer extends AppleContainer implements ChatEngineContainer {
   }
 
   remove(): Promise<void> {
-    return endContainer(['delete', '--force'], this.name);
+    return endContainer(['delete', '--force'], this);
   }
 }
 
@@ -572,7 +570,7 @@ export const appleEngine: ChatContainerEngine<AppleContainerCommonOptions> & {
     ];
   },
 
-  async find(name) {
+  async find({ name }) {
     const found = await inspectContainer(name);
     return found && new AppleChatContainer(name, found.instance);
   },
@@ -583,7 +581,8 @@ export const appleEngine: ChatContainerEngine<AppleContainerCommonOptions> & {
    * leaves it alone. `--workdir` makes the directory at once, so a caller
    * that lost the race can run in it before the creator configured it.
    */
-  async createChat(image, name, opts, workdir, labels) {
+  async createChat(image, chat, opts, workdir) {
+    const { name, labels } = chat;
     const instance = randomUUID();
     try {
       await spawn(CLI, [
@@ -610,10 +609,10 @@ export const appleEngine: ChatContainerEngine<AppleContainerCommonOptions> & {
           Error.isError(error) ? error : undefined,
         );
       }
-      const winner = await this.find(name);
+      const winner = await this.find(chat);
       if (winner) return { created: false, container: winner };
       // The winner was deleted before it could be found: create it again.
-      return this.createChat(image, name, opts, workdir, labels);
+      return this.createChat(image, chat, opts, workdir);
     }
     const container = new AppleChatContainer(name, instance);
     try {
@@ -844,17 +843,14 @@ export class AppleContainerSandboxEnvironment implements StoppableSandboxEnviron
     });
   }
 
-  #name(chat: SandboxContext): string {
-    return chatSandboxName(this.#options.namespace, chat);
+  #identity(chat: SandboxContext): ChatIdentity {
+    return new ChatIdentity(this.#options.namespace, chat);
   }
 
   async open(chat: SandboxContext): Promise<ChatSandbox> {
     return this.#handle(
       chat,
-      await this.#strategy(chat).openChat(
-        this.#name(chat),
-        chatSandboxLabels(this.#options.namespace, chat),
-      ),
+      await this.#strategy(chat).openChat(this.#identity(chat)),
     );
   }
 
@@ -862,7 +858,7 @@ export class AppleContainerSandboxEnvironment implements StoppableSandboxEnviron
   async resume(chat: SandboxContext): Promise<ChatSandbox> {
     return this.#handle(
       chat,
-      await resumeChatContainer(appleEngine, this.#name(chat)),
+      await resumeChatContainer(appleEngine, this.#identity(chat)),
     );
   }
 
@@ -871,31 +867,23 @@ export class AppleContainerSandboxEnvironment implements StoppableSandboxEnviron
     chat: SandboxContext,
     container: ChatEngineContainer,
   ): Promise<ChatSandbox> {
-    const sandbox = chatContainerSandbox(
+    return chatContainerSandbox(
       container,
       appleEngine.errors,
       chat.chatId,
       async () => {},
+      this.#options.readiness,
     );
-    if (this.#options.readiness) {
-      try {
-        await this.#options.readiness(sandbox);
-      } catch (error) {
-        await sandbox.close();
-        throw error;
-      }
-    }
-    return sandbox;
   }
 
   /** `container stop`: the init passes the SIGTERM on, so it ends at once. */
   stop(chat: SandboxContext): Promise<void> {
-    return endContainer(['stop'], this.#name(chat));
+    return endContainer(['stop'], this.#identity(chat));
   }
 
   /** `container delete --force`; named volumes stay. */
   delete(chat: SandboxContext): Promise<void> {
-    return endContainer(['delete', '--force'], this.#name(chat));
+    return endContainer(['delete', '--force'], this.#identity(chat));
   }
 }
 

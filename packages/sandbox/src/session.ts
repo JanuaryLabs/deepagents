@@ -13,6 +13,7 @@ import type {
   DisposableSandbox,
   SandboxContext,
   SandboxFiles,
+  SandboxReadinessOptions,
   SandboxSession,
 } from './types.ts';
 
@@ -32,23 +33,31 @@ export function commandTimeoutIfSet(
     : commandTimeout;
 }
 
-/** The native name of a chat's sandbox: one per namespace and chat, valid on every backend. */
-export function chatSandboxName(
-  namespace: string,
-  chat: SandboxContext,
-): string {
-  return `sandbox-${hash('sha256', JSON.stringify([namespace, chat.chatId])).slice(0, 32)}`;
-}
+/**
+ * The native name and labels of a chat's sandbox. Running deployments find
+ * their sandboxes by them, so neither may change.
+ */
+export class ChatIdentity {
+  readonly #namespace: string;
+  readonly #chatId: string;
 
-/** The labels every chat sandbox carries, so an operator or a test finds it by chat. */
-export function chatSandboxLabels(
-  namespace: string,
-  chat: SandboxContext,
-): Record<string, string> {
-  return {
-    'deepagents.sandbox.namespace': namespace,
-    'deepagents.sandbox.chat': chat.chatId,
-  };
+  constructor(namespace: string, chat: SandboxContext) {
+    this.#namespace = namespace;
+    this.#chatId = chat.chatId;
+  }
+
+  /** One per namespace and chat, valid on every backend. */
+  get name(): string {
+    return `sandbox-${hash('sha256', JSON.stringify([this.#namespace, this.#chatId])).slice(0, 32)}`;
+  }
+
+  /** What an operator or a test finds the sandbox by. */
+  get labels(): Record<string, string> {
+    return {
+      'deepagents.sandbox.namespace': this.#namespace,
+      'deepagents.sandbox.chat': this.#chatId,
+    };
+  }
 }
 
 /** How {@link guardSession} guards the operations of a session. */
@@ -57,13 +66,16 @@ export interface SessionGuard {
   release: () => Promise<void>;
   /** The message of the Error every operation rejects with once `release` was called. */
   releasedMessage: string;
-  /**
-   * Rejects with `SandboxNotFoundError` when the sandbox is no longer the one
-   * the session reached. Runs before every session operation. A backend whose
-   * own calls already reject so gives none.
-   */
-  assertCurrent?: () => void | Promise<void>;
+  /** How an operation finds out that the sandbox is no longer the one the session reached. */
+  assertCurrent: Presence;
 }
+
+/**
+ * A check to run before each operation, which rejects with
+ * `SandboxNotFoundError` when the sandbox is gone or replaced, or the word of
+ * a backend whose own calls already reject so.
+ */
+export type Presence = 'each call rejects' | (() => void | Promise<void>);
 
 /**
  * Guards every operation of `session`: once `release` was called, each
@@ -71,7 +83,7 @@ export interface SessionGuard {
  * `assertCurrent` first. `release` runs the guard's `release` once however
  * often it is called, and `assertOpen` throws as a released operation does.
  */
-export function guardSession(
+function guardSession(
   session: SandboxSession,
   sessionGuard: SessionGuard,
 ): {
@@ -130,7 +142,9 @@ function guard({ release, releasedMessage, assertCurrent }: SessionGuard) {
     ) =>
     async (...args: Args): Promise<Result> => {
       assertOpen();
-      await assertCurrent?.();
+      await (assertCurrent === 'each call rejects'
+        ? undefined
+        : assertCurrent());
       return operation.apply(target, args);
     };
   return { live, release: releaseOnce, assertOpen };
@@ -145,14 +159,17 @@ export interface ChatSandboxLifecycle extends Omit<
   resume: () => Promise<void>;
   /** The handle's {@link ChatSandbox.defaultWorkingDirectory}. */
   defaultWorkingDirectory: string;
+  /** The caller's hook, which gates the handle: one that fails it is closed. */
+  readiness: SandboxReadinessOptions['readiness'];
 }
 
 /**
- * Makes `session` the handle of chat `chatId`. `close` runs `release` once;
+ * Makes `session` the handle of chat `chatId`, once `readiness` passed on it.
+ * `close`, which a failed readiness also calls, runs `release` once;
  * afterwards every operation, `resume` too, rejects with an Error that names
  * the chat.
  */
-export function chatSandboxHandle(
+export async function chatSandboxHandle(
   chatId: string,
   session: SandboxSession,
   {
@@ -160,14 +177,15 @@ export function chatSandboxHandle(
     release,
     assertCurrent,
     defaultWorkingDirectory,
+    readiness,
   }: ChatSandboxLifecycle,
-): ChatSandbox {
+): Promise<ChatSandbox> {
   const guarded = guardSession(session, {
     release,
     releasedMessage: `The sandbox handle of chat "${chatId}" is closed.`,
     assertCurrent,
   });
-  return Object.assign(guarded.session, {
+  const handle = Object.assign(guarded.session, {
     defaultWorkingDirectory,
     resume: async () => {
       guarded.assertOpen();
@@ -176,6 +194,42 @@ export function chatSandboxHandle(
     close: guarded.release,
     [Symbol.asyncDispose]: guarded.release,
   });
+  return ready(handle, readiness, guarded.release);
+}
+
+/** `sandbox` once `readiness` passed on it; a failed one runs `release`. */
+export async function ready<T extends SandboxSession>(
+  sandbox: T,
+  readiness: SandboxReadinessOptions['readiness'],
+  release: () => Promise<void>,
+): Promise<T> {
+  await using onFailure = new AsyncDisposableStack();
+  onFailure.defer(release);
+  await readiness?.(sandbox);
+  onFailure.move();
+  return sandbox;
+}
+
+/**
+ * Makes `session` a one-off sandbox, once `readiness` passed on it. `dispose`,
+ * which a failed readiness also calls, runs the guard's `release` once.
+ */
+export async function disposableSandbox(
+  session: SandboxSession,
+  {
+    readiness,
+    ...sessionGuard
+  }: SessionGuard & Pick<ChatSandboxLifecycle, 'readiness'>,
+): Promise<DisposableSandbox> {
+  const { session: guarded, release } = guardSession(session, sessionGuard);
+  return ready(
+    Object.assign(guarded, {
+      dispose: release,
+      [Symbol.asyncDispose]: release,
+    }),
+    readiness,
+    release,
+  );
 }
 
 /** The contract types `encoding` as a string; Node accepts only its own names. */

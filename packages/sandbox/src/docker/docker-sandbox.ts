@@ -76,12 +76,7 @@ import {
   type InstallerContext,
   createInstallerContext,
 } from '../installers/installer.ts';
-import {
-  chatSandboxLabels,
-  chatSandboxName,
-  createByteReadable,
-  guardFiles,
-} from '../session.ts';
+import { ChatIdentity, createByteReadable, guardFiles } from '../session.ts';
 import {
   type ChatSandbox,
   type CommandResult,
@@ -463,6 +458,8 @@ class DockerContainer implements EngineContainer {
     this.#execOnly = layout.execOnly;
     this.#autoRemove = autoRemove;
   }
+
+  readonly assertCurrent = 'each call rejects';
 
   /** A removed container is a sandbox that no longer exists, whichever request finds it. */
   #notFound(error: unknown): unknown {
@@ -902,7 +899,7 @@ export class DockerEngine
     );
   }
 
-  async find(name: string): Promise<DockerChatContainer | undefined> {
+  async find({ name }: ChatIdentity): Promise<DockerChatContainer | undefined> {
     const found = await this.docker.containers.find(name).catch(unavailable);
     if (!found) return undefined;
     const info = await found.inspect().catch((error: unknown) => {
@@ -914,10 +911,9 @@ export class DockerEngine
 
   async createChat(
     image: string,
-    name: string,
+    { name, labels }: ChatIdentity,
     opts: DockerCommonOptions,
     workdir: string,
-    labels: Record<string, string>,
   ): Promise<{ created: boolean; container: DockerChatContainer }> {
     return this.#chat(
       name,
@@ -931,10 +927,9 @@ export class DockerEngine
   /** `docker create` of the chat's container, never `docker start`: the archive requests reach its files as created. */
   async createUnstartedChat(
     image: string,
-    name: string,
+    { name, labels }: ChatIdentity,
     opts: DockerCommonOptions,
     workdir: string,
-    labels: Record<string, string>,
   ): Promise<DockerChatContainer> {
     const { container } = await this.#chat(
       name,
@@ -1464,11 +1459,14 @@ export class DockerSandboxEnvironment
     return this.#options.volumes?.(chat) ?? [];
   }
 
+  #identity(chat: SandboxContext): ChatIdentity {
+    return new ChatIdentity(this.#options.namespace, chat);
+  }
+
   open(chat: SandboxContext): Promise<ChatSandbox> {
     return this.#handle(chat, (engine) =>
       this.#strategy(engine, this.#volumes(chat)).openChat(
-        chatSandboxName(this.#options.namespace, chat),
-        chatSandboxLabels(this.#options.namespace, chat),
+        this.#identity(chat),
       ),
     );
   }
@@ -1476,20 +1474,15 @@ export class DockerSandboxEnvironment
   /** `docker start` or `docker unpause` of the chat's container; never `docker create`. */
   resume(chat: SandboxContext): Promise<ChatSandbox> {
     return this.#handle(chat, (engine) =>
-      resumeChatContainer(
-        engine,
-        chatSandboxName(this.#options.namespace, chat),
-      ),
+      resumeChatContainer(engine, this.#identity(chat)),
     );
   }
 
   /** `docker create`, never `docker start`, when the chat has no container. */
   async create(chat: SandboxContext): Promise<void> {
+    const identity = this.#identity(chat);
     await this.#withEngine((engine) =>
-      this.#strategy(engine, this.#volumes(chat)).unstartedChat(
-        chatSandboxName(this.#options.namespace, chat),
-        chatSandboxLabels(this.#options.namespace, chat),
-      ),
+      this.#strategy(engine, this.#volumes(chat)).unstartedChat(identity),
     );
   }
 
@@ -1505,9 +1498,9 @@ export class DockerSandboxEnvironment
     const engine = await this.#acquire();
     let container: ChatEngineContainer;
     try {
-      const name = chatSandboxName(this.#options.namespace, chat);
-      const found = await engine.find(name);
-      if (!found) throw new SandboxNotFoundError(name);
+      const identity = this.#identity(chat);
+      const found = await engine.find(identity);
+      if (!found) throw new SandboxNotFoundError(identity.name);
       container = found;
     } catch (error) {
       await this.#release();
@@ -1516,6 +1509,7 @@ export class DockerSandboxEnvironment
     return guardFiles(containerSession(container, dockerErrors), {
       release: () => this.#release(),
       releasedMessage: `The files handle of chat "${chat.chatId}" is closed.`,
+      assertCurrent: 'each call rejects',
     });
   }
 
@@ -1536,19 +1530,13 @@ export class DockerSandboxEnvironment
       await this.#release();
       throw error;
     }
-    const sandbox = chatContainerSandbox(
+    return chatContainerSandbox(
       container,
       dockerErrors,
       chat.chatId,
       () => this.#release(),
+      this.#options.readiness,
     );
-    if (this.#options.readiness) {
-      await using onFailure = new AsyncDisposableStack();
-      onFailure.defer(() => sandbox.close());
-      await this.#options.readiness(sandbox);
-      onFailure.move();
-    }
-    return sandbox;
   }
 
   /**
@@ -1583,26 +1571,30 @@ export class DockerSandboxEnvironment
 
   /** `docker stop` with the engine's grace, which the init cuts short. */
   async stop(chat: SandboxContext): Promise<void> {
-    await this.#withEngine(async (engine) => {
-      const found = await engine.docker.containers
-        .find(chatSandboxName(this.#options.namespace, chat))
-        .catch(unavailable);
-      await found?.stop().catch((error: unknown) => {
-        if (error instanceof ContainerNotFoundError) return;
-        unavailable(error);
-      });
-    });
+    await this.#withEngine((engine) =>
+      stopChatContainer(engine, this.#identity(chat)),
+    );
   }
 
   /** `docker rm -f` with the container's anonymous volumes; named volumes stay. */
   async delete(chat: SandboxContext): Promise<void> {
     await this.#withEngine(async (engine) => {
-      const found = await engine.find(
-        chatSandboxName(this.#options.namespace, chat),
-      );
+      const found = await engine.find(this.#identity(chat));
       await found?.remove();
     });
   }
+}
+
+/** Stops the container of a chat, and resolves when the chat has none. */
+async function stopChatContainer(
+  engine: DockerEngine,
+  { name }: ChatIdentity,
+): Promise<void> {
+  const found = await engine.docker.containers.find(name).catch(unavailable);
+  await found?.stop().catch((error: unknown) => {
+    if (error instanceof ContainerNotFoundError) return;
+    unavailable(error);
+  });
 }
 
 /**

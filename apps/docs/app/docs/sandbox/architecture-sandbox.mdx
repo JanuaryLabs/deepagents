@@ -64,9 +64,9 @@ create()
   │
   ├─ 5. assertBashAvailable()
   │
-  ├─ 6. createSandboxMethods()  ← command, process, file, and disposal methods
+  ├─ 6. the one-off sandbox  ← command, process, file, and disposal methods
   │
-  └─ 7. readiness(sandbox)      ← optional caller hook, awaited before return
+  └─ 7. readiness(sandbox)   ← optional caller hook, awaited before return
 ```
 
 If setup fails, the base class releases the container, removes managed
@@ -75,7 +75,7 @@ sandbox is disposed. `dispose()` releases the container, and once it is
 called, every operation of the sandbox rejects with an error that names the
 sandbox.
 
-The methods object returned by `createSandboxMethods()` also implements
+The one-off sandbox also implements
 `[Symbol.asyncDispose]`, which delegates to `dispose()`. Because
 `DisposableSandbox extends AsyncDisposable`, callers can bind any backend with
 `await using` and the container is torn down at scope exit.
@@ -109,9 +109,10 @@ set of resource, arch, bind-mount, named-volume, and environment controls.
 
 A `DockerSandboxEnvironment` or `AppleContainerSandboxEnvironment` opens a
 chat's container through the same strategies, with an engine that also
-implements `ChatContainerEngine`. Its `find(name)` returns the container that
-has the chat's name, and `createChat(...)` creates one under that name with the
-chat's labels. Docker's engine also implements `UnstartedChatContainerEngine`,
+implements `ChatContainerEngine`. Each call about a chat takes its
+`ChatIdentity`, which holds the name and the labels of the chat's container.
+`find(chat)` returns the container that has the name, and `createChat(...)`
+creates one under that name with the labels. Docker's engine also implements `UnstartedChatContainerEngine`,
 whose `createUnstartedChat(...)` creates the chat's container without starting
 it, for `create(chat)`, and `TemplateContainerEngine`, for `buildTemplate`. Its
 `acquireBuild(...)` waits until this process holds the build of a template, and
@@ -121,9 +122,9 @@ PID 1 is the engine's init, which reaps what killed commands leave behind. The
 strategy's `openChat` works in this order:
 
 ```
-openChat(name, labels)
+openChat(chat)
   │
-  ├─ 1. engine.find(name)      ← found: container.resume() starts or unpauses it
+  ├─ 1. engine.find(chat)      ← found: container.resume() starts or unpauses it
   │                              and returns it; gone in between: go on to create
   ├─ 2. getImage(), prepareVolumes()
   ├─ 3. engine.createChat(...) ← another caller won the name: resume() theirs
@@ -265,8 +266,11 @@ There are two extension points, one per axis:
 **Add a backend → implement `ContainerEngine`.** Provide the engine
 operations (run, volumes, image build, dispose) and an
 `EngineContainer` for each container (commands, processes, files, installer
-context, stop). Then write a factory that passes the engine to the shared
-strategies. No strategy subclass is necessary. `appleEngine` works this way.
+context, stop). Each container answers `assertCurrent`, which says how an
+operation finds out that its container is gone: a check to run before each
+operation, or `'each call rejects'` when the engine's own calls already reject
+with `SandboxNotFoundError`. Then write a factory that passes the engine to the
+shared strategies. No strategy subclass is necessary. `appleEngine` works this way.
 
 ```typescript
 import {

@@ -2,6 +2,7 @@ import type { Experimental_SandboxFileStat } from '@ai-sdk/provider-utils';
 
 import type { ContainerSandboxError } from './container-sandbox-errors.ts';
 import type { InstallerContext } from './installers/installer.ts';
+import type { ChatIdentity, Presence } from './session.ts';
 import type { CommandResult, SandboxReadinessOptions } from './types.ts';
 
 /** The errors the shared skeleton raises itself; each engine gives its own classes. */
@@ -170,12 +171,11 @@ export interface EngineContainer {
    */
   installerContext(image: string): InstallerContext;
   /**
-   * Rejects with `SandboxNotFoundError` when it is gone, or when another
-   * container now has its name; runs before every operation of its sandbox.
-   * An engine whose calls reach the container itself, not its name, rejects
-   * so on its own and gives none.
+   * How an operation of its sandbox finds out that it is gone, or that another
+   * container now has its name. The calls of an engine that reach the container
+   * itself, not its name, reject on their own.
    */
-  assertCurrent?(): Promise<void>;
+  readonly assertCurrent: Presence;
   /** Stops the container, and resolves when the engine removed it or it is already gone. */
   stop(): Promise<void>;
 }
@@ -245,19 +245,18 @@ export interface ChatEngineContainer extends EngineContainer {
 export interface ChatContainerEngine<
   TOpts extends CommonSandboxOptions = CommonSandboxOptions,
 > extends ContainerEngine<TOpts> {
-  /** The container named `name`, as it is; `undefined` when there is none. */
-  find(name: string): Promise<ChatEngineContainer | undefined>;
+  /** The container of `chat`, as it is; `undefined` when there is none. */
+  find(chat: ChatIdentity): Promise<ChatEngineContainer | undefined>;
   /**
-   * Creates and starts the chat container `name`, kept when it stops and
-   * marked with `labels`. `created: false` gives the container that another
+   * Creates and starts the container of `chat`, kept when it stops and marked
+   * with the chat's labels. `created: false` gives the container that another
    * caller made under the name, which may not run yet.
    */
   createChat(
     image: string,
-    name: string,
+    chat: ChatIdentity,
     opts: TOpts,
     workdir: string,
-    labels: Record<string, string>,
   ): Promise<{ created: boolean; container: ChatEngineContainer }>;
 }
 
@@ -322,9 +321,8 @@ export interface UnstartedChatContainerEngine<
    */
   createUnstartedChat(
     image: string,
-    name: string,
+    chat: ChatIdentity,
     opts: TOpts,
     workdir: string,
-    labels: Record<string, string>,
   ): Promise<ChatEngineContainer>;
 }

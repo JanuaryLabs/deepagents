@@ -13,14 +13,21 @@ says when a `commandTimeout` counts as set, which is any number but 0 and NaN.
 
 The released-sandbox operation guard, `guardSession`, was extracted at its
 third place (#5132 S2 step 7, #5372): the chat handle (`chatSandboxHandle`),
-the container one-off (`ContainerSandboxStrategy.createSandboxMethods`) and
+the container one-off (`ContainerSandboxStrategy`) and
 the Microsandbox one-off (`createMicrosandboxSandbox`). It wraps the eleven
 session operations so that each rejects with a plain `Error` once the sandbox
-was released and otherwise runs the backend's optional `assertCurrent` first,
-and it runs the release once. The message and `assertCurrent` are its
-parameters; the chat handle's `resume` and the one-offs' `dispose` stay with
-each consumer. The Daytona one-off (`createDaytonaSandbox`, #5132 S2 step 8)
-is its fourth consumer.
+was released and otherwise runs the backend's `assertCurrent` first, and it
+runs the release once. The message and `assertCurrent` are its parameters. Each
+backend must answer `assertCurrent`: a check, or `'each call rejects'` when its
+own calls already reject with `SandboxNotFoundError`. The Daytona one-off
+(`createDaytonaSandbox`, #5132 S2 step 8) was its fourth consumer.
+
+Since #11996 the backends share the rest of the shape too. `chatSandboxHandle`
+and `disposableSandbox` take a required `readiness`, and `ready` runs it on the
+finished sandbox and releases that when it fails; each backend had its own copy.
+Every one-off is a `disposableSandbox`, except the virtual one, which has no
+guard and calls `ready` itself. `ChatIdentity` gives a chat's sandbox its name
+and its labels, and an engine finds and creates a chat's container by it.
 
 The buffered stream calls, `streamCalls` (`readFile` wraps the bytes of
 `readBinaryFile` in `ReadableStream.from([bytes])`; `writeFile` reads the
