@@ -21,8 +21,8 @@ import {
   everySessionOperation,
   outcomes,
   sessionOutcomes,
-} from '../src/testing/chat-sandbox-outcomes.fixture.ts';
-import { readFirstChunk } from '../src/testing/read-first-chunk.fixture.ts';
+} from '../testing/chat-sandbox-outcomes.fixture.ts';
+import { readFirstChunk } from '../testing/read-first-chunk.fixture.ts';
 
 type DaytonaClient = Parameters<typeof createDaytonaSandbox>[0];
 
