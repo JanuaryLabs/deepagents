@@ -23,6 +23,11 @@ const { output } = await generateText({
 });
 ```
 
+`maxOutputTokens` does not stop the model. Claude Code sends a higher cap than the one
+it is asked for, so the provider compares the reply with yours and rejects a longer
+one, which is spent by then: with a cap of 50, a reply of 853 tokens was. Ask for a
+short reply in the prompt too.
+
 `createClaudeCode({ env, clock, onLimit })` creates another provider. Both are
 callable `ProviderV4` instances: `claudeCode.languageModel(modelId)` and
 `createProviderRegistry({ claudeCode })` work too. Importing the provider starts
@@ -52,6 +57,11 @@ it is killed.
 After its last request, let the process end by itself: it waits for the end of the
 session and the removal of its temp folder. A `process.exit()` right after the last
 reply leaves that folder, with its socket, in the temp directory.
+
+Claude Code keeps no copy of a request on disk. The session starts with
+`--no-session-persistence`, and after a request with a random marker no file that had
+changed in the home, temp and run-time folders held the marker (Claude Code 2.1.358,
+2026-12-31). A pool behind `ANTHROPIC_BASE_URL` has its own log.
 
 `env` is the environment of the session, and `process.env` by default. Its `PATH`
 finds `claude`. These variables are removed from it:
