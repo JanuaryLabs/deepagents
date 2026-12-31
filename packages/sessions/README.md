@@ -162,7 +162,7 @@ The engine throws these today (`agent-runtime.ts`, `agent-control-plane.ts`, `ag
 | --------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------- |
 | `SessionTitleWarning` | `DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED` | a title call failed, answered an empty title, or its title was not written to the store |
 
-`SessionTitles` emits it with `process.emitWarning` and never throws it: the session stays untitled until its next turn. `detail` names the chat and `cause` is the failure. A `process.on('warning', …)` listener tests `warning instanceof SessionTitleWarning`; a host that can hold two copies of this package compares `code`.
+`SessionTitles` emits it with `process.emitWarning` and never throws it: the session stays untitled until its next turn. `detail` names the chat and `cause` is the failure. A `process.on('warning', …)` listener tests `warning instanceof SessionTitleWarning`, which also knows a warning of another copy of this package.
 
 ## Dependencies
 
