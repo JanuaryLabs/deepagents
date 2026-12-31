@@ -89,9 +89,9 @@
   },
   "devDependencies": {
     "@deepagents/eve-testing": "*",
-    "@testrig/clock": "^0.1.4",
-    "@testrig/containers": "^0.1.4",
-    "@testrig/eventually": "^0.1.4",
+    "@testrig/clock": "^0.1.5",
+    "@testrig/containers": "^0.1.5",
+    "@testrig/eventually": "^0.1.5",
     "@testrig/parameterized": "^0.1.5",
     "@types/pg": "^8.23.1",
     "@zukhruf/fs": "^0.8.903",

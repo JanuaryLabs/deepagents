@@ -39,7 +39,7 @@
   "devDependencies": {
     "@ai-sdk/provider": "^4.0.42",
     "@deepagents/eve-testing": "*",
-    "@testrig/containers": "^0.1.4",
+    "@testrig/containers": "^0.1.5",
     "@types/pg": "^8.23.1",
     "@zukhruf/process": "^0.8.903",
     "ai": "^7.1.8",

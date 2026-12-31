@@ -62,11 +62,11 @@
   "devDependencies": {
     "@napi-rs/keyring": "^2.1.3",
     "@sinonjs/fake-timers": "^15.4.0",
-    "@testrig/clock": "^0.1.4",
-    "@testrig/eventually": "^0.1.4",
-    "@testrig/msw": "^0.1.4",
+    "@testrig/clock": "^0.1.5",
+    "@testrig/eventually": "^0.1.5",
+    "@testrig/msw": "^0.1.5",
     "@testrig/parameterized": "^0.1.5",
-    "@testrig/postgres": "^0.1.4",
+    "@testrig/postgres": "^0.1.5",
     "@types/pg": "^8.23.1",
     "@zukhruf/schema-drift": "^0.8.903",
     "msw": "^3.0.8"
