@@ -1,5 +1,6 @@
 import pMemoize from 'p-memoize';
 
+import { errors } from '../../../error-scope.ts';
 import type { SQLScopeErrorPayload } from '../../agents/exceptions.ts';
 import { buildScopeParseErrorPayload } from '../../sql-scope-error.ts';
 import type { ExecuteFunction } from '../adapter.ts';
@@ -124,7 +125,7 @@ export class DuckDBSqlPolicyAnalyzer implements SqlPolicyAnalyzer {
         result.error_type === 'not implemented' &&
         message === 'Only SELECT statements can be serialized to json!'
       ) {
-        throw new DuckDBSerializationError(message);
+        throw new DuckDBSerializationError();
       }
       throw new Error(
         `DuckDB rejected the SQL during AST analysis: ${message}`,
@@ -275,7 +276,16 @@ function buildOutOfScopePayload(
   };
 }
 
-class DuckDBSerializationError extends Error {}
+class DuckDBSerializationError extends Error {
+  override readonly name = 'DuckDBSerializationError';
+  static {
+    errors.brand(this, 'DuckDBSerializationError');
+  }
+
+  constructor() {
+    super('DuckDB serializes only SELECT statements to JSON.');
+  }
+}
 
 function isReadOnlySerializationError(
   error: unknown,

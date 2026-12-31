@@ -303,9 +303,7 @@ export function deepagentsChannel(
      */
     async receive(input, { from }) {
       if (input.auth === null || input.auth.principalType === 'runtime') {
-        throw new ReceiveRefusedError(
-          'deepagentsChannel starts a chat only for a person, its owner',
-        );
+        throw new ReceiveRefusedError({ reason: 'no-person' });
       }
       const conversation = receivedConversation(
         input.auth.principalId,
@@ -347,10 +345,7 @@ function chatRefused(
   { chatId }: ConversationId,
   cause: unknown,
 ): ReceiveRefusedError {
-  return new ReceiveRefusedError(
-    `The mirror refuses chat ${chatId}: ${Error.isError(cause) ? cause.message : String(cause)}`,
-    { cause },
-  );
+  return new ReceiveRefusedError({ reason: 'mirror', chatId, cause });
 }
 
 /**

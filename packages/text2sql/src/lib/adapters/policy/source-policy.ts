@@ -1,5 +1,4 @@
-import { ErrorScope } from '@zukhruf/errors';
-
+import { errors } from '../../../error-scope.ts';
 import { buildScopeParseErrorPayload } from '../../sql-scope-error.ts';
 import type {
   SqlPolicyAnalyzer,
@@ -34,8 +33,6 @@ export interface Rule<in F> {
   ) => Promise<SqlPolicyViolation | null>;
 }
 
-const errors = new ErrorScope('@deepagents/text2sql');
-
 /**
  * A source could not read the SQL. A policy turns this error, and only this
  * error, into an SQL_SCOPE_PARSE_ERROR; every other error rejects the check.
@@ -49,6 +46,21 @@ export class UnreadableSql extends Error {
   static {
     errors.brand(this, 'UnreadableSql');
   }
+
+  /** `failure` is what the reader of the SQL threw: its words are the message, and it is the `cause`. */
+  constructor(failure: unknown) {
+    super(describe(failure), { cause: failure });
+  }
+}
+
+// A driver can reject with a plain object that has the database's message.
+function describe(failure: unknown): string {
+  return typeof failure === 'object' &&
+    failure !== null &&
+    'message' in failure &&
+    typeof failure.message === 'string'
+    ? failure.message
+    : String(failure);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { errors } from '../../../error-scope.ts';
 import type { Adapter, ColumnStats } from '../adapter.ts';
 import { ColumnStatsGrounding } from '../groundings/column-stats.grounding.ts';
 import type { Column, GroundingContext } from '../groundings/context.ts';
@@ -7,6 +8,10 @@ import { numericValue } from '../groundings/rows.ts';
 
 /** Reading the distinct-value estimates from the statistics histograms failed; the columns get no cached estimate. */
 class DistinctEstimatesWarning extends Error {
+  override readonly name = 'DistinctEstimatesWarning';
+  static {
+    errors.brand(this, 'DistinctEstimatesWarning');
+  }
   readonly code = 'DEEPAGENTS_TEXT2SQL_SQLSERVER_DISTINCT_ESTIMATES_FAILED';
 
   constructor(failure: unknown) {
@@ -14,7 +19,6 @@ class DistinctEstimatesWarning extends Error {
       `Reading the distinct-value estimates of the statistics histograms failed, and column stats go on without them: ${Error.isError(failure) ? failure.message : String(failure)}`,
       { cause: failure },
     );
-    this.name = 'DistinctEstimatesWarning';
   }
 }
 

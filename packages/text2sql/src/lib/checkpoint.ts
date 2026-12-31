@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import pLimit from 'p-limit';
 import z from 'zod';
 
+import { errors } from '../error-scope.ts';
+
 export interface CheckpointOptions {
   /** Path to the checkpoint file */
   path: string;
@@ -60,12 +62,15 @@ type CheckpointFile = z.infer<typeof checkpointFile>;
  * is, so the outputs it stores are not lost; `cause` holds the parse error.
  */
 export class CheckpointUnreadableError extends Error {
+  override readonly name = 'CheckpointUnreadableError';
+  static {
+    errors.brand(this, 'CheckpointUnreadableError');
+  }
   readonly #constructed = true;
   readonly path: string;
 
   constructor(path: string, options: { cause: unknown }) {
     super(`Checkpoint file ${path} cannot be read`, options);
-    this.name = 'CheckpointUnreadableError';
     this.path = path;
   }
 

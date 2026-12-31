@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { errors } from '../../../error-scope.ts';
 import type { Table, TableIndex } from '../adapter.ts';
 import type { GroundingContext } from '../groundings/context.ts';
 import { IndexesGrounding } from '../groundings/indexes.grounding.ts';
@@ -16,6 +17,10 @@ const indexHintRow = z.object({
 
 /** Reading the index hints of a dataset failed; the run goes on without them. */
 class IndexHintsWarning extends Error {
+  override readonly name = 'IndexHintsWarning';
+  static {
+    errors.brand(this, 'IndexHintsWarning');
+  }
   readonly code = 'DEEPAGENTS_TEXT2SQL_BIGQUERY_INDEX_HINTS_FAILED';
   readonly detail: string;
 
@@ -24,7 +29,6 @@ class IndexHintsWarning extends Error {
       `Reading the partitioning and clustering columns of a dataset failed, and indexing goes on without its index hints: ${Error.isError(failure) ? failure.message : String(failure)}`,
       { cause: failure },
     );
-    this.name = 'IndexHintsWarning';
     this.detail = `dataset: ${dataset}`;
   }
 }

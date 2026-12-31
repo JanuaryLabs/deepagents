@@ -133,7 +133,7 @@ export class SqlServerPlan implements FactSource<PlanFacts> {
       if (failure.data.number === permissionDenied) {
         return { kind: 'denied', denial: failure.data.message };
       }
-      throw new UnreadableSql(failure.data.message, { cause: error });
+      throw new UnreadableSql(error);
     }
     // Each row holds a plan as XML in its only column.
     return {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { errors } from '../../../error-scope.ts';
 import type { Table } from '../adapter.ts';
 import type { GroundingContext } from '../groundings/context.ts';
 import { RowCountGrounding } from '../groundings/row-count.grounding.ts';
@@ -8,6 +9,10 @@ import type { BigQuery } from './bigquery.ts';
 
 /** A source of BigQuery row counts failed; the grounding tries the next source, or goes on without row counts. */
 class RowCountSourceWarning extends Error {
+  override readonly name = 'RowCountSourceWarning';
+  static {
+    errors.brand(this, 'RowCountSourceWarning');
+  }
   readonly code = 'DEEPAGENTS_TEXT2SQL_BIGQUERY_ROW_COUNT_SOURCE_FAILED';
   readonly detail: string;
 
@@ -21,7 +26,6 @@ class RowCountSourceWarning extends Error {
       `Reading row counts from ${source} failed, and ${next}: ${Error.isError(failure) ? failure.message : String(failure)}`,
       { cause: failure },
     );
-    this.name = 'RowCountSourceWarning';
     this.detail = `dataset: ${dataset}`;
   }
 }

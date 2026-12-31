@@ -443,7 +443,7 @@ Question: ${options.input}
           ) {
             throw error;
           }
-          throw new UnanswerableSQLError(output.error);
+          throw new UnanswerableSQLError(output);
         }
       }
 

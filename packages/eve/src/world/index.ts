@@ -1,6 +1,8 @@
 import { createWorld } from '@workflow/world-postgres';
 import type pg from 'pg';
 
+import { errors } from '../error-scope.ts';
+
 export interface HostWorldOptions {
   /** The world's own pool, sized for Graphile Worker: max >= queueConcurrency + 2. Never ended here. */
   readonly pool: pg.Pool;
@@ -31,11 +33,14 @@ export type WorldBootRefusal =
   | { readonly reason: 'setting'; readonly name: string };
 
 export class WorldBootError extends Error {
+  override readonly name = 'WorldBootError';
+  static {
+    errors.brand(this, 'WorldBootError');
+  }
   readonly detail: WorldBootRefusal;
 
   constructor(detail: WorldBootRefusal) {
     super(describe(detail));
-    this.name = 'WorldBootError';
     this.detail = detail;
   }
 }

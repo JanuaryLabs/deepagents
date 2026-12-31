@@ -1,17 +1,12 @@
-import { retryUntilReady, waitFor } from '@testrig/eventually';
+import { waitFor } from '@testrig/eventually';
 import { Postgres } from '@testrig/postgres';
 import { StreamHarness } from '@testrig/streams';
 import { Backoff, untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import {
-  PostgresConnectionClosedError,
-  PostgresError,
-} from '@zukhruf/sql/postgres';
 import { type UIMessageChunk, simulateReadableStream } from 'ai';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import type pg from 'pg';
 
 import {
   PollingChangeSource,
@@ -70,38 +65,13 @@ async function withStore<T>(
 ): Promise<T> {
   await using container = await testPostgres.database();
 
-  const schema = testSchema();
-  const store = await openStoreWithRetry(container.pool(), schema);
+  const store = new StreamStore(
+    new PostgresDatabase(new NodePostgresQueryable(container.pool()), {
+      schema: testSchema(),
+    }),
+  );
+  await store.provision();
   return await fn(store);
-}
-
-function openStoreWithRetry(
-  pool: pg.Pool,
-  schema: string,
-): Promise<StreamStore<'postgres'>> {
-  return retryUntilReady(
-    async () => {
-      const store = new StreamStore(
-        new PostgresDatabase(new NodePostgresQueryable(pool), { schema }),
-      );
-      await store.provision();
-      return store;
-    },
-    {
-      retries: 9,
-      minTimeout: 100,
-      maxRetryTime: Number.POSITIVE_INFINITY,
-      shouldRetry: ({ error }) => isTransientPostgresStartupError(error),
-    },
-  );
-}
-
-function isTransientPostgresStartupError(error: unknown): boolean {
-  if (error instanceof PostgresError) return error.sqlState === '57P03';
-  return (
-    error instanceof PostgresConnectionClosedError ||
-    (Error.isError(error) && 'code' in error && error.code === 'ECONNREFUSED')
-  );
 }
 
 describe('PostgreSQL StreamStore Integration', () => {

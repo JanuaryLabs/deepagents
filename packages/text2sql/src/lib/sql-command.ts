@@ -10,24 +10,26 @@ import {
   repairQuotedArg,
 } from '@deepagents/sandbox/virtual';
 
+import { errors } from '../error-scope.ts';
 import { rejectionText } from './adapters/sql-rejection.ts';
 import { Text2Sql, Text2SqlValidationError } from './sql.ts';
 
 class SqlCommandError extends BashException {
-  readonly #subcommand: string;
+  override readonly name = 'SqlCommandError';
+  static {
+    errors.brand(this, 'SqlCommandError');
+  }
   readonly #exitCode: number;
 
-  constructor(subcommand: string, message: string, exitCode = 1) {
-    super(message);
-    this.name = 'SqlCommandError';
-    this.#subcommand = subcommand;
+  constructor(subcommand: string, reason: string, exitCode = 1) {
+    super(`sql ${subcommand}: ${reason}`);
     this.#exitCode = exitCode;
   }
 
   format(): CommandResult {
     return {
       stdout: '',
-      stderr: `sql ${this.#subcommand}: ${this.message}\n`,
+      stderr: `${this.message}\n`,
       exitCode: this.#exitCode,
     };
   }

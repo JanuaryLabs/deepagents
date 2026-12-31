@@ -98,10 +98,7 @@ export class SqlText implements FactSource<TextFacts> {
       }
     }
     return {
-      error: new UnreadableSql(
-        Error.isError(lastError) ? lastError.message : String(lastError),
-        { cause: lastError },
-      ),
+      error: new UnreadableSql(lastError),
     };
   }
 

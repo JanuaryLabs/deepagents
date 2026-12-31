@@ -14,6 +14,7 @@ import * as path from 'node:path';
 import { BashException, type CommandResult } from '@deepagents/sandbox';
 import { asStaticWordText } from '@deepagents/sandbox/virtual';
 
+import { errors } from '../../error-scope.ts';
 import { isValidAdapterName } from '../adapter-name.ts';
 
 type WordPart = WordNode['parts'][number];
@@ -59,9 +60,12 @@ const SQL_PROXY_ENFORCEMENT_MESSAGE = [
 ].join('\n');
 
 export class SqlProxyViolationError extends BashException {
+  override readonly name = 'SqlProxyViolationError';
+  static {
+    errors.brand(this, 'SqlProxyViolationError');
+  }
   constructor() {
     super(SQL_PROXY_ENFORCEMENT_MESSAGE);
-    this.name = 'SqlProxyViolationError';
   }
 
   format(): CommandResult {

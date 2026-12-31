@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import type { Writable } from 'node:stream';
 import z from 'zod';
 
+import { errors } from '../error-scope.ts';
 import { rejectionText } from '../lib/adapters/sql-rejection.ts';
 import { Text2Sql, Text2SqlValidationError } from '../lib/sql.ts';
 
@@ -45,12 +46,13 @@ export function resolveOutputDir(
 }
 
 export class CommandError extends Error {
-  public readonly command: string;
+  override readonly name = 'CommandError';
+  static {
+    errors.brand(this, 'CommandError');
+  }
   public readonly exitCode: number;
-  constructor(command: string, message: string, exitCode = 1) {
-    super(message);
-    this.name = 'CommandError';
-    this.command = command;
+  constructor(command: string, reason: string, exitCode = 1) {
+    super(`sql ${command}: ${reason}`);
     this.exitCode = exitCode;
   }
 }
@@ -59,7 +61,7 @@ export function renderCommandError(
   error: CommandError,
   stderr: Writable,
 ): void {
-  stderr.write(`sql ${error.command}: ${error.message}\n`);
+  stderr.write(`${error.message}\n`);
 }
 
 export function errorMessage(error: unknown): string {

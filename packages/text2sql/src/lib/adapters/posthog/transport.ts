@@ -1,3 +1,4 @@
+import { errors } from '../../../error-scope.ts';
 import type {
   CreatePostHogTransportOptions,
   PostHogPropertyDefinitionType,
@@ -9,6 +10,10 @@ const DEFAULT_TIMEOUT_MS = 45_000;
 const PAGE_SIZE = 100;
 
 export class PostHogApiError extends Error {
+  override readonly name = 'PostHogApiError';
+  static {
+    errors.brand(this, 'PostHogApiError');
+  }
   readonly status: number;
   readonly code?: string;
   readonly detail?: string;
@@ -22,7 +27,6 @@ export class PostHogApiError extends Error {
     retryAfterMs?: number;
   }) {
     super(options.message);
-    this.name = 'PostHogApiError';
     this.status = options.status;
     this.code = options.code;
     this.detail = options.detail;

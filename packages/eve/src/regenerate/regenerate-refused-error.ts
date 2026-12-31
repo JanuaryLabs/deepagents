@@ -1,3 +1,5 @@
+import { errors } from '../error-scope.ts';
+
 export type RegenerateRefusal =
   | { readonly reason: 'no-turn' }
   | { readonly reason: 'in-progress'; readonly turnId: string }
@@ -6,12 +8,15 @@ export type RegenerateRefusal =
 
 /** The conversation has no settled answer to regenerate; nothing was marked or superseded. */
 export class RegenerateRefusedError extends Error {
+  override readonly name = 'RegenerateRefusedError';
+  static {
+    errors.brand(this, 'RegenerateRefusedError');
+  }
   readonly chatId: string;
   readonly detail: RegenerateRefusal;
 
   constructor(chatId: string, detail: RegenerateRefusal) {
     super(describe(chatId, detail));
-    this.name = 'RegenerateRefusedError';
     this.chatId = chatId;
     this.detail = detail;
   }

@@ -574,6 +574,8 @@ export class SessionTitleWarning extends Error {
     readonly code = "DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED";
     // (undocumented)
     readonly detail: string;
+    // (undocumented)
+    readonly name = "SessionTitleWarning";
 }
 
 // @public

@@ -565,7 +565,7 @@ export abstract class Adapter {
     const decoded = this.#decodeShellEscapes(sql);
     const violation = await this.#analyzePolicy(decoded);
     if (violation?.kind === 'read-only') {
-      throw new SQLReadOnlyError(violation.message);
+      throw new SQLReadOnlyError(violation);
     }
     if (violation?.kind === 'scope') {
       throw new SQLScopeError(violation.payload);

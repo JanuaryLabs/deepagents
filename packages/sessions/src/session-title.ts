@@ -10,6 +10,7 @@ import {
 } from '@deepagents/context';
 
 import type { ConversationId } from './conversation-id.ts';
+import { errors } from './error-scope.ts';
 
 /**
  * The title prompt as context's `role()` fragment rendered it through its
@@ -23,6 +24,10 @@ const titleSchema = z.object({ title: z.string() });
 
 /** A session's title call failed or answered an empty title, so it stays untitled until its next turn. */
 export class SessionTitleWarning extends Error {
+  override readonly name = 'SessionTitleWarning';
+  static {
+    errors.brand(this, 'SessionTitleWarning');
+  }
   readonly code = 'DEEPAGENTS_ZUKHRUF_SESSION_TITLE_FAILED';
   readonly detail: string;
 
@@ -31,7 +36,6 @@ export class SessionTitleWarning extends Error {
       `Titling a session failed, so it stays untitled until its next turn: ${Error.isError(failure) ? failure.message : String(failure)}`,
       { cause: failure },
     );
-    this.name = 'SessionTitleWarning';
     this.detail = `chat: ${chatId}`;
   }
 }

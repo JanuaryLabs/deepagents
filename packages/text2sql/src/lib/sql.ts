@@ -1,5 +1,6 @@
 import type { ContextFragment } from '@deepagents/context';
 
+import { errors } from '../error-scope.ts';
 import {
   AdapterIndexer,
   type Text2SqlIndexProgressHandler,
@@ -41,6 +42,10 @@ const text2SqlUnknownAdapterMarker = Symbol.for(
  * it in one line, and `cause` is the database's own error when it refused.
  */
 export class Text2SqlValidationError extends Error {
+  override readonly name = 'Text2SqlValidationError';
+  static {
+    errors.brand(this, 'Text2SqlValidationError');
+  }
   private readonly [text2SqlValidationMarker] = true;
   readonly rejection: SqlRejection;
 
@@ -49,7 +54,6 @@ export class Text2SqlValidationError extends Error {
       rejectionMessage(rejection),
       rejection.kind === 'database' ? { cause: rejection.cause } : undefined,
     );
-    this.name = 'Text2SqlValidationError';
     this.rejection = rejection;
   }
 
@@ -63,6 +67,10 @@ export class Text2SqlValidationError extends Error {
 }
 
 export class Text2SqlUnknownAdapterError extends Error {
+  override readonly name = 'Text2SqlUnknownAdapterError';
+  static {
+    errors.brand(this, 'Text2SqlUnknownAdapterError');
+  }
   private readonly [text2SqlUnknownAdapterMarker] = true;
   readonly adapter: string;
   readonly available: readonly string[];
@@ -70,7 +78,6 @@ export class Text2SqlUnknownAdapterError extends Error {
   constructor(adapter: string, available: readonly string[]) {
     const list = available.join(', ') || '(none configured)';
     super(`Unknown adapter "${adapter}". Available: ${list}`);
-    this.name = 'Text2SqlUnknownAdapterError';
     this.adapter = adapter;
     this.available = available;
   }
@@ -95,6 +102,10 @@ const text2SqlUnknownDatabaseMarker = Symbol.for(
  * so each port (CLI, sandbox command, JSON-RPC, MCP) can render it its own way.
  */
 export class Text2SqlUnknownDatabaseError extends Error {
+  override readonly name = 'Text2SqlUnknownDatabaseError';
+  static {
+    errors.brand(this, 'Text2SqlUnknownDatabaseError');
+  }
   private readonly [text2SqlUnknownDatabaseMarker] = true;
   readonly requested: string | undefined;
   readonly available: readonly string[];
@@ -106,7 +117,6 @@ export class Text2SqlUnknownDatabaseError extends Error {
         ? `unknown database "${requested}". Available: ${list}`
         : `no database specified. Available: ${list}`,
     );
-    this.name = 'Text2SqlUnknownDatabaseError';
     this.requested = requested;
     this.available = available;
   }

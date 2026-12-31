@@ -50,6 +50,7 @@ import {
   createInterAgentCommunication,
 } from '@deepagents/team';
 
+import { errors } from '../error-scope.ts';
 import { declaration } from './declaration.ts';
 import type { Outgoing, OutgoingContent } from './outgoing.ts';
 import {
@@ -183,14 +184,21 @@ export interface AdmittedMessage {
 
 /** The session's leader lost its term: a newer one already wrote this session. */
 class StaleTermError extends Error {
+  override readonly name = 'StaleTermError';
+  static {
+    errors.brand(this, 'StaleTermError');
+  }
   constructor(sessionId: string, epoch: bigint) {
     super(`The term of epoch ${epoch} no longer leads session ${sessionId}`);
-    this.name = 'StaleTermError';
   }
 }
 
 /** Following one session failed; the leader follows it again from its stored line, after a wait when it committed none. */
 class MirrorFollowWarning extends Error {
+  override readonly name = 'MirrorFollowWarning';
+  static {
+    errors.brand(this, 'MirrorFollowWarning');
+  }
   readonly code = 'DEEPAGENTS_EVE_MIRROR_FOLLOW_FAILED';
 
   constructor(sessionId: string, failure: unknown) {
@@ -198,7 +206,6 @@ class MirrorFollowWarning extends Error {
       `Following eve session ${sessionId} failed: ${Error.isError(failure) ? failure.message : String(failure)}`,
       { cause: failure },
     );
-    this.name = 'MirrorFollowWarning';
   }
 }
 

@@ -148,6 +148,8 @@ export class CheckpointUnreadableError extends Error {
     // (undocumented)
     static isInstance(error: unknown): error is CheckpointUnreadableError;
     // (undocumented)
+    readonly name = "CheckpointUnreadableError";
+    // (undocumented)
     readonly path: string;
 }
 
@@ -690,9 +692,13 @@ export type SqlPolicyViolation = {
 
 // @public
 export class SQLReadOnlyError extends Error {
-    constructor(message: string);
+    constructor(violation: Extract<SqlPolicyViolation, {
+        kind: 'read-only';
+    }>);
     // (undocumented)
     static isInstance(error: unknown): error is SQLReadOnlyError;
+    // (undocumented)
+    readonly name = "SQLReadOnlyError";
 }
 
 // @public
@@ -705,6 +711,8 @@ export class SQLScopeError extends Error {
     readonly errorType: SQLScopeErrorType;
     // (undocumented)
     static isInstance(error: unknown): error is SQLScopeError;
+    // (undocumented)
+    readonly name = "SQLScopeError";
     // (undocumented)
     readonly payload: SQLScopeErrorPayload;
 }
@@ -740,6 +748,8 @@ export class SQLValidationError extends Error {
     constructor(rejection: SqlRejection);
     // (undocumented)
     static isInstance(error: unknown): error is SQLValidationError;
+    // (undocumented)
+    readonly name = "SQLValidationError";
     // (undocumented)
     readonly rejection: SqlRejection;
 }
@@ -900,6 +910,8 @@ export class Text2SqlUnknownAdapterError extends Error {
     readonly available: readonly string[];
     // (undocumented)
     static isInstance(error: unknown): error is Text2SqlUnknownAdapterError;
+    // (undocumented)
+    readonly name = "Text2SqlUnknownAdapterError";
 }
 
 // @public
@@ -910,6 +922,8 @@ export class Text2SqlUnknownDatabaseError extends Error {
     // (undocumented)
     static isInstance(error: unknown): error is Text2SqlUnknownDatabaseError;
     // (undocumented)
+    readonly name = "Text2SqlUnknownDatabaseError";
+    // (undocumented)
     readonly requested: string | undefined;
 }
 
@@ -918,6 +932,8 @@ export class Text2SqlValidationError extends Error {
     constructor(rejection: SqlRejection);
     // (undocumented)
     static isInstance(error: unknown): error is Text2SqlValidationError;
+    // (undocumented)
+    readonly name = "Text2SqlValidationError";
     // (undocumented)
     readonly rejection: SqlRejection;
 }
@@ -946,9 +962,13 @@ export function transformSqlCommand(command: string): string;
 
 // @public
 export class UnanswerableSQLError extends Error {
-    constructor(message: string);
+    constructor(answer: {
+        readonly error: string;
+    });
     // (undocumented)
     static isInstance(error: unknown): error is UnanswerableSQLError;
+    // (undocumented)
+    readonly name = "UnanswerableSQLError";
 }
 
 // @public (undocumented)

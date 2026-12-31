@@ -1,11 +1,16 @@
 import { z } from 'zod';
 
+import { errors } from '../../../error-scope.ts';
 import type { Adapter, TableConstraint } from '../adapter.ts';
 import { ConstraintGrounding } from '../groundings/constraint.grounding.ts';
 import { currentDatabaseRow } from './mysql-rows.ts';
 
 /** Reading the CHECK constraints of a table failed; its other constraints are kept. */
 class CheckConstraintsWarning extends Error {
+  override readonly name = 'CheckConstraintsWarning';
+  static {
+    errors.brand(this, 'CheckConstraintsWarning');
+  }
   readonly code = 'DEEPAGENTS_TEXT2SQL_MYSQL_CHECK_CONSTRAINTS_FAILED';
   readonly detail: string;
 
@@ -14,7 +19,6 @@ class CheckConstraintsWarning extends Error {
       `Reading the CHECK constraints of a table failed, and the table keeps its other constraints: ${Error.isError(failure) ? failure.message : String(failure)}`,
       { cause: failure },
     );
-    this.name = 'CheckConstraintsWarning';
     this.detail = `table: ${database}.${table}`;
   }
 }

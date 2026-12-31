@@ -149,6 +149,7 @@ export type TextFacts = Statements & Relations & Calls & Constructs;
 
 // @public
 export class UnreadableSql extends Error {
+    constructor(failure: unknown);
     // (undocumented)
     readonly name = "UnreadableSql";
 }

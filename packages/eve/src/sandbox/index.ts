@@ -17,6 +17,8 @@ import {
   type StoppableSandboxEnvironment,
 } from '@deepagents/sandbox';
 
+import { errors } from '../error-scope.ts';
+
 export interface DeepagentsSandboxOptions {
   /** Where every session's sandbox lives. Its namespace and the session id name the sandbox. */
   readonly environment: StoppableSandboxEnvironment;
@@ -60,6 +62,10 @@ type Templates = { readonly templates: Readonly<Record<string, string>> };
  * sessions start from: it does not implement `SandboxTemplateEnvironment`.
  */
 export class SandboxTemplateUnsupportedError extends Error {
+  override readonly name = 'SandboxTemplateUnsupportedError';
+  static {
+    errors.brand(this, 'SandboxTemplateUnsupportedError');
+  }
   /** The environment's class, such as `AppleContainerSandboxEnvironment`. */
   readonly backend: string;
 
@@ -67,7 +73,6 @@ export class SandboxTemplateUnsupportedError extends Error {
     super(
       `DeepagentsSandbox: ${backend} is no SandboxTemplateEnvironment, so it builds no template and an agent with workspace files, skill files or a sandbox prepare cannot run on it (R6).`,
     );
-    this.name = 'SandboxTemplateUnsupportedError';
     this.backend = backend;
   }
 }

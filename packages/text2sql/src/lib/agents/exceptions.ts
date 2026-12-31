@@ -1,3 +1,5 @@
+import { errors } from '../../error-scope.ts';
+import type { SqlPolicyViolation } from '../adapters/sql-policy.ts';
 import { type SqlRejection, rejectionText } from '../adapters/sql-rejection.ts';
 
 const sqlValidationMarker = Symbol.for(
@@ -27,6 +29,10 @@ export interface SQLScopeErrorPayload {
  * says why, as data; `message` is the text the model reads on its retry.
  */
 export class SQLValidationError extends Error {
+  override readonly name = 'SQLValidationError';
+  static {
+    errors.brand(this, 'SQLValidationError');
+  }
   private readonly [sqlValidationMarker] = true;
   readonly rejection: SqlRejection;
 
@@ -35,7 +41,6 @@ export class SQLValidationError extends Error {
       rejectionText(rejection),
       rejection.kind === 'database' ? { cause: rejection.cause } : undefined,
     );
-    this.name = 'SQLValidationError';
     this.rejection = rejection;
   }
 
@@ -50,13 +55,17 @@ export class SQLValidationError extends Error {
 
 /**
  * Error thrown when the question cannot be answered with the given schema.
+ * `answer` is the model's, and its `error` is the message.
  */
 export class UnanswerableSQLError extends Error {
+  override readonly name = 'UnanswerableSQLError';
+  static {
+    errors.brand(this, 'UnanswerableSQLError');
+  }
   private readonly [unanswerableSqlMarker] = true;
 
-  constructor(message: string) {
-    super(message);
-    this.name = 'UnanswerableSQLError';
+  constructor(answer: { readonly error: string }) {
+    super(answer.error);
   }
 
   static isInstance(error: unknown): error is UnanswerableSQLError {
@@ -73,13 +82,16 @@ export class UnanswerableSQLError extends Error {
  * scope. `payload` says why, as data; `message` is its `error` line.
  */
 export class SQLScopeError extends Error {
+  override readonly name = 'SQLScopeError';
+  static {
+    errors.brand(this, 'SQLScopeError');
+  }
   private readonly [sqlScopeMarker] = true;
   readonly payload: SQLScopeErrorPayload;
   readonly errorType: SQLScopeErrorType;
 
   constructor(payload: SQLScopeErrorPayload) {
     super(payload.error);
-    this.name = 'SQLScopeError';
     this.payload = payload;
     this.errorType = payload.error_type;
   }
@@ -95,11 +107,14 @@ export class SQLScopeError extends Error {
  * Error thrown when a query is not read-only (does not start with SELECT or WITH).
  */
 export class SQLReadOnlyError extends Error {
+  override readonly name = 'SQLReadOnlyError';
+  static {
+    errors.brand(this, 'SQLReadOnlyError');
+  }
   private readonly [sqlReadOnlyMarker] = true;
 
-  constructor(message: string) {
-    super(message);
-    this.name = 'SQLReadOnlyError';
+  constructor(violation: Extract<SqlPolicyViolation, { kind: 'read-only' }>) {
+    super(violation.message);
   }
 
   static isInstance(error: unknown): error is SQLReadOnlyError {

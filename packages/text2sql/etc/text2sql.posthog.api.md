@@ -102,6 +102,8 @@ export class PostHogApiError extends Error {
     // (undocumented)
     readonly detail?: string;
     // (undocumented)
+    readonly name = "PostHogApiError";
+    // (undocumented)
     readonly retryAfterMs?: number;
     // (undocumented)
     readonly status: number;
