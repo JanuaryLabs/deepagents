@@ -1,6 +1,6 @@
+import { waitFor } from '@testrig/eventually';
 import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { waitFor } from '@zukhruf/testing/async';
 import spawn from 'nano-spawn';
 import assert from 'node:assert';
 import { spawn as spawnChild } from 'node:child_process';

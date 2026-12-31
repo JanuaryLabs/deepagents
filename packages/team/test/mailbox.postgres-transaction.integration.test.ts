@@ -1,11 +1,11 @@
+import { waitFor } from '@testrig/eventually';
+import { Postgres } from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
 import {
   PostgresDatabase,
   PostgresDatabaseTransaction,
 } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pool } from 'pg';

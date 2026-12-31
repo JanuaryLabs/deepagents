@@ -1,11 +1,11 @@
 import { describe, it } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
+import { Sqlite } from '@testrig/sqlite';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { open } from '@zukhruf/sqlite-open';
-import { Postgres } from '@zukhruf/testing/postgres';
-import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 

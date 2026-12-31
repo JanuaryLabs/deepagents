@@ -1,5 +1,5 @@
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
+import { waitFor } from '@testrig/eventually';
+import { Postgres } from '@testrig/postgres';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PgBoss } from 'pg-boss';

@@ -1,11 +1,11 @@
+import { TestClock } from '@testrig/clock';
+import { waitFor } from '@testrig/eventually';
 import { describe, it } from '@testrig/parameterized';
+import { Sqlite } from '@testrig/sqlite';
+import { StreamHarness } from '@testrig/streams';
 import { Backoff, Latch, untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
-import { waitFor } from '@zukhruf/testing/async';
-import { TestClock } from '@zukhruf/testing/clock';
-import { Sqlite } from '@zukhruf/testing/sqlite';
-import { StreamHarness } from '@zukhruf/testing/streams';
 import {
   type UIMessageChunk,
   type UIMessageStreamWriter,

@@ -1,8 +1,8 @@
+import { waitFor } from '@testrig/eventually';
+import { SqlServer } from '@testrig/sqlserver';
 import { untilAborted } from '@zukhruf/async';
 import { SqlServerDatabase } from '@zukhruf/database/sqlserver';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
-import { waitFor } from '@zukhruf/testing/async';
-import { SqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 

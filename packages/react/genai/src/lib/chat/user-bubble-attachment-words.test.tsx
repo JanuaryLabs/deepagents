@@ -1,7 +1,7 @@
 import { createClock } from '@sinonjs/fake-timers';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { Msw } from '@zukhruf/testing/msw';
+import { Msw } from '@testrig/msw';
 import { ClockProvider } from '@zukhruf/ui';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';

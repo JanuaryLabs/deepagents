@@ -1,6 +1,6 @@
+import { DockerTestbed } from '@testrig/containers';
 import { describe, it } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { DockerTestbed } from '@zukhruf/testing/docker';
 import spawn from 'nano-spawn';
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';

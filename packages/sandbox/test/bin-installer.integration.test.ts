@@ -1,4 +1,4 @@
-import { type DockerDirectory, DockerTestbed } from '@zukhruf/testing/docker';
+import { type DockerDirectory, DockerTestbed } from '@testrig/containers';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 

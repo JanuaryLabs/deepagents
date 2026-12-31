@@ -1,5 +1,5 @@
+import { Sqlite } from '@testrig/sqlite';
 import { open } from '@zukhruf/sqlite-open';
-import { Sqlite } from '@zukhruf/testing/sqlite';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
 

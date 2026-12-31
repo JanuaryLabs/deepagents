@@ -1,5 +1,5 @@
+import { SqlServer as TestSqlServer } from '@testrig/sqlserver';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
-import { SqlServer as TestSqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { z } from 'zod';

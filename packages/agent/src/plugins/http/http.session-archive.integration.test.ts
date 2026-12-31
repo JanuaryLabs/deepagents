@@ -1,11 +1,11 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
+import { waitFor } from '@testrig/eventually';
 import { describe, test } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';

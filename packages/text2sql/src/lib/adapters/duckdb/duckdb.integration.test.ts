@@ -1,5 +1,5 @@
+import { DuckDB as TestDuckDB } from '@testrig/duckdb';
 import { it } from '@testrig/parameterized';
-import { DuckDB as TestDuckDB } from '@zukhruf/testing/duckdb';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 

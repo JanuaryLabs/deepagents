@@ -1,6 +1,6 @@
+import { ClickHouse as TestClickHouse } from '@testrig/clickhouse';
+import type { ServiceContainer } from '@testrig/containers';
 import { describe, it } from '@testrig/parameterized';
-import { ClickHouse as TestClickHouse } from '@zukhruf/testing/clickhouse';
-import type { ServiceContainer } from '@zukhruf/testing/docker';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 

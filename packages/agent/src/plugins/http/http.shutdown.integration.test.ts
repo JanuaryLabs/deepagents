@@ -1,9 +1,9 @@
 import { serve } from '@hono/node-server';
 import { test } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';

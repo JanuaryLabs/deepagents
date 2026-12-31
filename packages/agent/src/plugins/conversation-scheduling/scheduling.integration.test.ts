@@ -4,14 +4,14 @@ import type {
 } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
 import { createClock } from '@sinonjs/fake-timers';
+import { waitFor } from '@testrig/eventually';
+import { Postgres } from '@testrig/postgres';
 import { Latch, untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import { open } from '@zukhruf/sqlite-open';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
 import { type UIMessage, isToolUIPart, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';

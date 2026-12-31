@@ -1,11 +1,11 @@
-import { notInstalled } from '@zukhruf/testing/preload';
+import { notInstalled } from '@testrig/not-installed';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { describe, it } from 'node:test';
 
 // mssql is an optional peer of @zukhruf/sql. Each test imports one specifier
 // in a child process where `mssql` and its subpaths fail to resolve as on a
-// host that never installed it (`notInstalled` of @zukhruf/testing/preload).
+// host that never installed it (`notInstalled` of @testrig/not-installed).
 function importWithoutMssql(
   specifier: string,
   signal: AbortSignal,

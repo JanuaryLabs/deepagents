@@ -1,5 +1,5 @@
+import { waitFor } from '@testrig/eventually';
 import { test } from '@testrig/parameterized';
-import { waitFor } from '@zukhruf/testing/async';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 

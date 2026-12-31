@@ -1,5 +1,5 @@
+import { StreamHarness } from '@testrig/streams';
 import { open } from '@zukhruf/sqlite-open';
-import { StreamHarness } from '@zukhruf/testing/streams';
 import {
   type UIMessage,
   createUIMessageStream,

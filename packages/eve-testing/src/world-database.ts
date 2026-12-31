@@ -1,5 +1,5 @@
+import { Postgres, type PostgresDatabase } from '@testrig/postgres';
 import { ExitError, NodeCommand } from '@zukhruf/process';
-import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
 
 const postgres = new Postgres({ environment: process.env });
 

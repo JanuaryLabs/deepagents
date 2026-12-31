@@ -1,7 +1,7 @@
+import { SqlServer } from '@testrig/sqlserver';
 import { untilAborted } from '@zukhruf/async';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
-import { SqlServer } from '@zukhruf/testing/sqlserver';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
 

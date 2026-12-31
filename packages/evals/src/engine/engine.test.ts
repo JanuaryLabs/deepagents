@@ -1,5 +1,5 @@
+import { waitFor } from '@testrig/eventually';
 import { open } from '@zukhruf/sqlite-open';
-import { waitFor } from '@zukhruf/testing/async';
 import assert from 'node:assert';
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';

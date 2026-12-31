@@ -1,9 +1,9 @@
 import { PGlite } from '@electric-sql/pglite';
+import { waitFor } from '@testrig/eventually';
 import { suite, test } from '@testrig/parameterized';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { open } from '@zukhruf/sqlite-open';
-import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Hono } from 'hono';
 import assert from 'node:assert/strict';

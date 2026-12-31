@@ -1,5 +1,5 @@
+import { TestClock } from '@testrig/clock';
 import { Command } from '@zukhruf/process';
-import { TestClock } from '@zukhruf/testing/clock';
 import {
   Output,
   UnsupportedFunctionalityError,

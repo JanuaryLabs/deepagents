@@ -1,6 +1,6 @@
 import { type UseChatHelpers, useChat } from '@ai-sdk/react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { StreamHarness, type StreamSource } from '@zukhruf/testing/streams';
+import { StreamHarness, type StreamSource } from '@testrig/streams';
 import type { ChatStatus, ChatTransport, UIMessage, UIMessageChunk } from 'ai';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';

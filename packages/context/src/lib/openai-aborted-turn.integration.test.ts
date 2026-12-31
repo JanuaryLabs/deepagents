@@ -1,7 +1,7 @@
 import { createOpenAI } from '@ai-sdk/openai';
+import { Msw } from '@testrig/msw';
 import { describe, it } from '@testrig/parameterized';
 import { Latch, untilAborted } from '@zukhruf/async';
-import { Msw } from '@zukhruf/testing/msw';
 import { type UIMessage, type UIMessageChunk, isToolUIPart, tool } from 'ai';
 import { HttpResponse, http } from 'msw';
 import assert from 'node:assert/strict';

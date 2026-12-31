@@ -1,5 +1,5 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
-import { waitFor } from '@zukhruf/testing/async';
+import { waitFor } from '@testrig/eventually';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type pg from 'pg';

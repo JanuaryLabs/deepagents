@@ -1,5 +1,5 @@
-import { waitFor } from '@zukhruf/testing/async';
-import { DockerTestbed } from '@zukhruf/testing/docker';
+import { DockerTestbed } from '@testrig/containers';
+import { waitFor } from '@testrig/eventually';
 import { type UIMessage, generateId, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert';

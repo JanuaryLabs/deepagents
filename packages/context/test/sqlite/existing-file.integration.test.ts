@@ -1,6 +1,6 @@
+import { Sqlite } from '@testrig/sqlite';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { open } from '@zukhruf/sqlite-open';
-import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { z } from 'zod';

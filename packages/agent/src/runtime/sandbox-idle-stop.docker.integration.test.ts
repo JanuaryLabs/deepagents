@@ -1,11 +1,11 @@
+import { DockerTestbed } from '@testrig/containers';
+import { waitFor } from '@testrig/eventually';
 import { describe, test } from '@testrig/parameterized';
+import { Postgres, type PostgresDatabase } from '@testrig/postgres';
 import { Latch, untilAborted } from '@zukhruf/async';
 import { PostgresDatabase as ZukhrufPostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { DockerTestbed } from '@zukhruf/testing/docker';
-import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
 import { type UIMessage, type UIMessageChunk, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';

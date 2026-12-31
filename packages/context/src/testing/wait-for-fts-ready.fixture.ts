@@ -1,5 +1,5 @@
+import { waitFor } from '@testrig/eventually';
 import type { SqlServerQueryable } from '@zukhruf/sql/sqlserver';
-import { waitFor } from '@zukhruf/testing/async';
 import assert from 'node:assert';
 
 /**

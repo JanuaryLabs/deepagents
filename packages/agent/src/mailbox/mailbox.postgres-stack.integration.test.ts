@@ -1,6 +1,6 @@
+import { Postgres } from '@testrig/postgres';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

@@ -1,9 +1,9 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { createClock } from '@sinonjs/fake-timers';
+import { waitFor } from '@testrig/eventually';
+import { Msw } from '@testrig/msw';
 import { describe, it } from '@testrig/parameterized';
 import { Latch, untilAborted } from '@zukhruf/async';
-import { waitFor } from '@zukhruf/testing/async';
-import { Msw } from '@zukhruf/testing/msw';
 import { type Telemetry, isStepCount, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { HttpResponse, http } from 'msw';

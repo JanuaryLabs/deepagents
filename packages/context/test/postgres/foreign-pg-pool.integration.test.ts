@@ -1,7 +1,7 @@
+import { Postgres } from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { sep } from 'node:path';

@@ -1,7 +1,7 @@
 import { describe, it } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
 
 import {

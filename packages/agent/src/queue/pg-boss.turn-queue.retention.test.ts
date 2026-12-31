@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { waitFor as pollFor } from '@zukhruf/testing/async';
+import { waitFor as pollFor } from '@testrig/eventually';
 import assert from 'node:assert/strict';
 import { type TestContext, describe, it } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';

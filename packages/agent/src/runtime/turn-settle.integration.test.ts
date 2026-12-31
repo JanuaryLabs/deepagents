@@ -1,9 +1,9 @@
+import { waitFor } from '@testrig/eventually';
 import { suite, test } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
 import { type UIMessage, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';

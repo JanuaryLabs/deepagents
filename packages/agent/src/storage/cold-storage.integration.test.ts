@@ -1,10 +1,10 @@
+import { waitFor } from '@testrig/eventually';
 import { suite, test } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { PgBoss } from 'pg-boss';
 

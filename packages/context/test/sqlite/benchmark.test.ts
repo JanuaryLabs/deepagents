@@ -4,8 +4,8 @@
  * Measures key operations before/after optimization.
  * Run with: node --test --no-warnings  packages/context/test/sqlite/benchmark.test.ts
  */
+import { Sqlite } from '@testrig/sqlite';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
-import { Sqlite } from '@zukhruf/testing/sqlite';
 import { describe, it } from 'node:test';
 
 import {

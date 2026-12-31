@@ -1,7 +1,7 @@
+import { waitFor } from '@testrig/eventually';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
 import {
   type UIMessage,
   type UIMessageChunk,

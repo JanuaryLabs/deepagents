@@ -1,5 +1,5 @@
+import { waitFor } from '@testrig/eventually';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
 import { type UIMessage, isTextUIPart } from 'ai';
 import type { ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';

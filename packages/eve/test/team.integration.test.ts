@@ -1,7 +1,7 @@
+import { DockerTestbed } from '@testrig/containers';
+import { waitFor } from '@testrig/eventually';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { DockerTestbed } from '@zukhruf/testing/docker';
 import type { Client, ClientSession } from 'eve/client';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

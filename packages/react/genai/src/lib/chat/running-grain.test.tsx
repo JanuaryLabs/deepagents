@@ -1,7 +1,7 @@
 import { createClock } from '@sinonjs/fake-timers';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { Msw } from '@zukhruf/testing/msw';
+import { Msw } from '@testrig/msw';
 import { ClockProvider } from '@zukhruf/ui';
 import type { ChatStatus, ChatTransport, UIMessage } from 'ai';
 import { HttpResponse, http } from 'msw';

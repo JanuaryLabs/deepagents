@@ -1,10 +1,10 @@
 import { PGlite } from '@electric-sql/pglite';
+import { waitFor as pollFor } from '@testrig/eventually';
 import { suite, test } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor as pollFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
 import { type UIMessage, isTextUIPart, isToolUIPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';

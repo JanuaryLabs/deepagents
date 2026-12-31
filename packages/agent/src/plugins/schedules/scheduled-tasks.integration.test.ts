@@ -1,16 +1,16 @@
+import { waitFor } from '@testrig/eventually';
 import { test } from '@testrig/parameterized';
+import {
+  Postgres,
+  type PostgresDatabase as TestDatabase,
+  postgresPool,
+} from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
 import type { PostgresQueryable } from '@zukhruf/sql/postgres';
-import { waitFor } from '@zukhruf/testing/async';
-import {
-  Postgres,
-  type PostgresDatabase as TestDatabase,
-  postgresPool,
-} from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

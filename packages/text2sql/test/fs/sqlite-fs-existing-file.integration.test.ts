@@ -1,4 +1,4 @@
-import { Sqlite } from '@zukhruf/testing/sqlite';
+import { Sqlite } from '@testrig/sqlite';
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
 

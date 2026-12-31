@@ -1,11 +1,11 @@
+import { DockerTestbed } from '@testrig/containers';
+import { waitFor } from '@testrig/eventually';
 import { untilAborted } from '@zukhruf/async';
 import {
   type Container,
   ContainerNotFoundError,
   DockerEngineError,
 } from '@zukhruf/docker';
-import { waitFor } from '@zukhruf/testing/async';
-import { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert';
 import { execFileSync, spawn as spawnChild } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

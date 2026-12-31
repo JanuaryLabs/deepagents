@@ -1,5 +1,5 @@
+import type { DockerTestbed } from '@testrig/containers';
 import type { EventMessage } from '@zukhruf/docker';
-import type { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert';
 
 import type { DisposableSandbox } from '@deepagents/sandbox';

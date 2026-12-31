@@ -1,13 +1,13 @@
 /** Live adapter contract tests for SQL policy enforcement. */
 import type { Dataset } from '@google-cloud/bigquery';
+import { BigQuery as TestBigQuery } from '@testrig/bigquery';
+import { type MysqlDatabase, Mysql as TestMysql } from '@testrig/mysql';
 import { describe, it } from '@testrig/parameterized';
+import { Postgres as TestPostgres } from '@testrig/postgres';
+import { Sqlite as TestSqlite } from '@testrig/sqlite';
+import { SqlServer as TestSqlServer } from '@testrig/sqlserver';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
-import { BigQuery as TestBigQuery } from '@zukhruf/testing/bigquery';
-import { type MysqlDatabase, Mysql as TestMysql } from '@zukhruf/testing/mysql';
-import { Postgres as TestPostgres } from '@zukhruf/testing/postgres';
-import { Sqlite as TestSqlite } from '@zukhruf/testing/sqlite';
-import { SqlServer as TestSqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';

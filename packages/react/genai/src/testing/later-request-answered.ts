@@ -1,5 +1,5 @@
 import { act } from '@testing-library/react';
-import type { MswInterception } from '@zukhruf/testing/msw';
+import type { MswInterception } from '@testrig/msw';
 import { HttpResponse, http } from 'msw';
 import { setImmediate } from 'node:timers/promises';
 

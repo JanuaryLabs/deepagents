@@ -1,8 +1,8 @@
 import { createClock } from '@sinonjs/fake-timers';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { Msw, type MswInterception } from '@testrig/msw';
 import { Toaster } from '@zukhruf/shadcn';
-import { Msw, type MswInterception } from '@zukhruf/testing/msw';
 import { ClockProvider } from '@zukhruf/ui';
 import type { ChatStatus } from 'ai';
 import { HttpResponse, http } from 'msw';

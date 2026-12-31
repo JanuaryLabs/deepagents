@@ -4,12 +4,12 @@ import type {
   LanguageModelV4StreamPart,
 } from '@ai-sdk/provider';
 import { PGlite } from '@electric-sql/pglite';
+import { waitFor } from '@testrig/eventually';
 import { describe, it } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { open } from '@zukhruf/sqlite-open';
-import { waitFor } from '@zukhruf/testing/async';
 import {
   type ToolSet,
   type UIMessage,

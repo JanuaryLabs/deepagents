@@ -1,10 +1,10 @@
 import { type MCPClient, createMCPClient } from '@ai-sdk/mcp';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { waitFor } from '@testrig/eventually';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TcpEndpoint } from '@zukhruf/net';
 import { HttpServer } from '@zukhruf/net/http';
 import { open } from '@zukhruf/sqlite-open';
-import { waitFor } from '@zukhruf/testing/async';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';

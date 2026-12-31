@@ -1,5 +1,5 @@
+import { DockerTestbed } from '@testrig/containers';
 import { Command, ExitError } from '@zukhruf/process';
-import { DockerTestbed } from '@zukhruf/testing/docker';
 import { type UIMessage, isTextUIPart } from 'ai';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

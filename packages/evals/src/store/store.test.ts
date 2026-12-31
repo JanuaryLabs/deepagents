@@ -1,8 +1,8 @@
+import { waitFor } from '@testrig/eventually';
+import { Sqlite } from '@testrig/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { open } from '@zukhruf/sqlite-open';
-import { waitFor } from '@zukhruf/testing/async';
-import { Sqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';

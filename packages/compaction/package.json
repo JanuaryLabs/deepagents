@@ -33,7 +33,7 @@
     "ai": "^7.1.8"
   },
   "devDependencies": {
-    "@testrig/parameterized": "^0.1.4",
+    "@testrig/parameterized": "^0.1.5",
     "ai": "^7.1.8"
   }
 }

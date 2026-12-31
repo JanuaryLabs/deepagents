@@ -1,9 +1,9 @@
 import { NoSuchModelError } from '@ai-sdk/provider';
+import { waitFor } from '@testrig/eventually';
+import { Msw } from '@testrig/msw';
 import { test } from '@testrig/parameterized';
 import { Latch, untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { waitFor } from '@zukhruf/testing/async';
-import { Msw } from '@zukhruf/testing/msw';
 import {
   createProviderRegistry,
   defaultSettingsMiddleware,

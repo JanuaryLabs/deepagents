@@ -1,9 +1,9 @@
 import { createClock } from '@sinonjs/fake-timers';
 import { test } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 
 import { AccountStore } from '@deepagents/providers/claude';

@@ -1,7 +1,7 @@
+import { waitFor } from '@testrig/eventually';
+import { Postgres } from '@testrig/postgres';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
 import { MockLanguageModelV4 } from 'ai/test';
 import spawn, { SubprocessError } from 'nano-spawn';
 import assert from 'node:assert/strict';

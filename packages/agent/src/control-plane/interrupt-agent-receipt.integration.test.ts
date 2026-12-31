@@ -1,5 +1,5 @@
+import { waitFor } from '@testrig/eventually';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

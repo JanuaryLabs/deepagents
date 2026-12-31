@@ -1,4 +1,4 @@
-import { Postgres as TestPostgres } from '@zukhruf/testing/postgres';
+import { Postgres as TestPostgres } from '@testrig/postgres';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { z } from 'zod';

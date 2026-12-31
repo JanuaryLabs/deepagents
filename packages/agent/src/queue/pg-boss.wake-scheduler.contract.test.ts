@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
+import { waitFor } from '@testrig/eventually';
+import { Postgres } from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { PgBoss, fromPglite } from 'pg-boss';

@@ -1,5 +1,5 @@
+import { Sqlite as TestSqlite } from '@testrig/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { Sqlite as TestSqlite } from '@zukhruf/testing/sqlite';
 import assert from 'node:assert';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';

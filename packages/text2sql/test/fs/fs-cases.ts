@@ -1,8 +1,8 @@
+import { Postgres } from '@testrig/postgres';
+import { Sqlite } from '@testrig/sqlite';
+import { SqlServer } from '@testrig/sqlserver';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { Postgres } from '@zukhruf/testing/postgres';
-import { Sqlite } from '@zukhruf/testing/sqlite';
-import { SqlServer } from '@zukhruf/testing/sqlserver';
 
 import { PostgresFs, SqliteFs } from '@deepagents/text2sql';
 import { MssqlFs } from '@deepagents/text2sql/sqlserver';

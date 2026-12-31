@@ -1,12 +1,12 @@
 import { createClock } from '@sinonjs/fake-timers';
+import { waitFor } from '@testrig/eventually';
+import { Msw } from '@testrig/msw';
 import { test } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { Msw } from '@zukhruf/testing/msw';
-import { Postgres } from '@zukhruf/testing/postgres';
 import { generateText } from 'ai';
 import { http } from 'msw';
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-import { DockerTestbed } from '@zukhruf/testing/docker';
+import { DockerTestbed } from '@testrig/containers';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 

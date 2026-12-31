@@ -1,3 +1,6 @@
+import { retryUntilReady, waitFor } from '@testrig/eventually';
+import { Postgres } from '@testrig/postgres';
+import { StreamHarness } from '@testrig/streams';
 import { Backoff, untilAborted } from '@zukhruf/async';
 import { PostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
@@ -5,9 +8,6 @@ import {
   PostgresConnectionClosedError,
   PostgresError,
 } from '@zukhruf/sql/postgres';
-import { retryUntilReady, waitFor } from '@zukhruf/testing/async';
-import { Postgres } from '@zukhruf/testing/postgres';
-import { StreamHarness } from '@zukhruf/testing/streams';
 import { type UIMessageChunk, simulateReadableStream } from 'ai';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';

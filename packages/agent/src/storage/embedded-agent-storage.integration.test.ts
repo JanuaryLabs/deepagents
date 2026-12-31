@@ -1,7 +1,7 @@
+import { waitFor } from '@testrig/eventually';
 import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { open } from '@zukhruf/sqlite-open';
-import { waitFor } from '@zukhruf/testing/async';
 import { MockLanguageModelV4 } from 'ai/test';
 import spawn from 'nano-spawn';
 import assert from 'node:assert/strict';

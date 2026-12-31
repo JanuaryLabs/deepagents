@@ -1,8 +1,8 @@
+import { Sqlite } from '@testrig/sqlite';
 import { untilAborted } from '@zukhruf/async';
 import { SqliteDatabase } from '@zukhruf/database/sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { open } from '@zukhruf/sqlite-open';
-import { Sqlite } from '@zukhruf/testing/sqlite';
 import { validateUIMessages } from 'ai';
 import assert from 'node:assert';
 import { execFile } from 'node:child_process';

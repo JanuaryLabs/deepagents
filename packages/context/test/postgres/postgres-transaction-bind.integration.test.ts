@@ -1,4 +1,5 @@
 import { test } from '@testrig/parameterized';
+import { Postgres } from '@testrig/postgres';
 import {
   PostgresDatabase,
   PostgresDatabaseTransaction,
@@ -8,7 +9,6 @@ import {
   PostgresForeignKeyConstraintViolationError,
   PostgresTransactionAlreadyClosedError,
 } from '@zukhruf/sql/postgres';
-import { Postgres } from '@zukhruf/testing/postgres';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';

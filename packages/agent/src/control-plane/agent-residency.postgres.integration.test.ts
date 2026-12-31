@@ -1,8 +1,8 @@
 import { type LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { waitFor } from '@testrig/eventually';
+import { Postgres, type PostgresDatabase } from '@testrig/postgres';
 import { PostgresDatabase as ZukhrufPostgresDatabase } from '@zukhruf/database/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import assert from 'node:assert/strict';

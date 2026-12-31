@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { Msw } from '@zukhruf/testing/msw';
+import { Msw } from '@testrig/msw';
 import {
   type ChatOnDataCallback,
   type ChatOnFinishCallback,

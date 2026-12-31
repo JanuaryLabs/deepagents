@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { waitFor } from '@testrig/eventually';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { waitFor } from '@zukhruf/testing/async';
 import {
   APICallError,
   type UIMessage,

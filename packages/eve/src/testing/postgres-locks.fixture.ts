@@ -1,4 +1,4 @@
-import { waitFor } from '@zukhruf/testing/async';
+import { waitFor } from '@testrig/eventually';
 import assert from 'node:assert/strict';
 import type pg from 'pg';
 

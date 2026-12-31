@@ -1,3 +1,4 @@
+import { waitFor } from '@testrig/eventually';
 import { type TemporaryDirectory, TemporaryFiles } from '@zukhruf/fs';
 import {
   Command,
@@ -5,7 +6,6 @@ import {
   type Process,
   ProcessEndedError,
 } from '@zukhruf/process';
-import { waitFor } from '@zukhruf/testing/async';
 import { cp, readFile, symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';

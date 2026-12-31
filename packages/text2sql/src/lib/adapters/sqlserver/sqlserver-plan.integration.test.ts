@@ -1,7 +1,7 @@
 /** The plan policy of SQL Server on a real server, as a restricted principal. */
 import { describe, it } from '@testrig/parameterized';
+import { SqlServer as TestSqlServer } from '@testrig/sqlserver';
 import { MssqlDataSource } from '@zukhruf/sql/mssql';
-import { SqlServer as TestSqlServer } from '@zukhruf/testing/sqlserver';
 import assert from 'node:assert';
 
 import type {

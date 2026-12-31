@@ -1,10 +1,10 @@
+import { waitFor } from '@testrig/eventually';
+import { Postgres, type PostgresDatabase } from '@testrig/postgres';
 import { untilAborted } from '@zukhruf/async';
 import { PostgresDatabase as ZukhrufPostgresDatabase } from '@zukhruf/database/postgres';
 import { SchemaDriftError } from '@zukhruf/schema-drift';
 import { PostgresDeclaration } from '@zukhruf/schema-drift/postgres';
 import { NodePostgresQueryable } from '@zukhruf/sql/pg';
-import { waitFor } from '@zukhruf/testing/async';
-import { Postgres, type PostgresDatabase } from '@zukhruf/testing/postgres';
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';

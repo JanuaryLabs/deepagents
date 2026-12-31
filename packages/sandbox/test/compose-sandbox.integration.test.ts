@@ -1,5 +1,5 @@
+import { DockerTestbed } from '@testrig/containers';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
