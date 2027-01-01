@@ -17,7 +17,10 @@ export class McpObserverFailedWarning extends Error {
   /** The kind and the name, such as `tool: find_ticket`. */
   readonly detail: string;
 
-  constructor(failure: unknown, { kind, name }: McpOperation) {
+  constructor(
+    failure: unknown,
+    { kind, name }: Pick<McpOperation, 'kind' | 'name'>,
+  ) {
     super(
       `An observer failed, and the call goes on without it: ${stringify(failure)}`,
       { cause: failure },

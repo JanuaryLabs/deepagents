@@ -38,6 +38,11 @@ export class CallerSpanProcessor {
     shutdown(): Promise<void>;
 }
 
+// Warning: (ae-forgotten-export) The symbol "McpObserver" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const recordToolCalls: McpObserver;
+
 // @public
 export function withCaller<T>(facts: CallerFacts, run: () => T): T;
 

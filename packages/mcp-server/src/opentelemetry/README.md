@@ -1,4 +1,4 @@
-# Who called, on the spans of an MCP server
+# Who called and what a tool was given, on the spans of an MCP server
 
 Puts facts about the caller, such as the user, the conversation and the id of the tool call, on the spans of a request. The MCP SDK makes the spans; this subpath only labels them. The keys that a client sends are your settings: the package knows no client by name.
 
@@ -45,6 +45,30 @@ What `withCaller` sets wins over what a client sends for the same attribute. Whe
 ## Recipe
 
 [See who called on every span](./docs/recipes/see-who-called-on-every-span.md): a program that runs with no network, key or container.
+
+## Record the input and the output of each tool call
+
+```ts
+import { McpServerPrimitives } from '@deepagents/mcp-server';
+import { recordToolCalls } from '@deepagents/mcp-server/opentelemetry';
+
+import { findTicket } from './primitives.ts';
+
+export const primitives = new McpServerPrimitives([findTicket], {
+  observe: { clock: globalThis, observers: [recordToolCalls] },
+});
+```
+
+**Inputs and outputs can hold private data, and they go wherever your spans go.** To record nothing, leave the observer out.
+
+Both attributes are objects in the shape of OpenTelemetry's GenAI convention, on the SDK's `tools/call` span:
+
+| Attribute                    | Value                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `gen_ai.tool.call.arguments` | the input, after the tool's schema parsed it; absent for a tool without a schema                                               |
+| `gen_ai.tool.call.result`    | `value`, the `structuredContent`, and `parts`, the `content` blocks; absent when the handler threw or asked the user for input |
+
+A call refused by its schema never reaches the handler, so it records neither.
 
 ## What each client sends in `_meta`
 

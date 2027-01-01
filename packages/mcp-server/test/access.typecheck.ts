@@ -305,6 +305,10 @@ export function verifyObserverStartIsSynchronous(): void {
 
 export function verifyObserverDoesNotChangeTheReport(): void {
   const rewrite = (operation: McpOperation, end: McpOperationEnd) => {
+    if (operation.kind !== 'resource') {
+      // @ts-expect-error The other observers get the same operation.
+      operation.input = undefined;
+    }
     // @ts-expect-error The other observers get the same operation.
     operation.name = 'another_tool';
     // @ts-expect-error The other observers get the same operation.
@@ -317,6 +321,8 @@ export function verifyObserverDoesNotChangeTheReport(): void {
       // @ts-expect-error The other observers get the same end.
       end.outcome = 'error';
     } else {
+      // @ts-expect-error The other observers get the same end.
+      end.result = undefined;
       // @ts-expect-error The other observers get the same end.
       end.durationMs = 0;
       // @ts-expect-error The other observers get the same end.

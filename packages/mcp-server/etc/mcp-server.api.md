@@ -35,18 +35,26 @@ export type McpObserver = (operation: McpOperation) => (end: McpOperationEnd) =>
 
 // @public
 export class McpObserverFailedWarning extends Error {
-    constructor(failure: unknown, input: McpOperation);
+    constructor(failure: unknown, input: Pick<McpOperation, 'kind' | 'name'>);
     // (undocumented)
     readonly code = "DEEPAGENTS_MCP_SERVER_OBSERVER_FAILED";
     readonly detail: string;
 }
 
 // @public
-export type McpOperation = Pick<McpServerPrimitive<never>, 'kind' | 'name'>;
+export type McpOperation = {
+    readonly kind: 'tool' | 'prompt';
+    readonly name: string;
+    readonly input: unknown;
+} | {
+    readonly kind: 'resource';
+    readonly name: string;
+};
 
 // @public
 export type McpOperationEnd = {
     readonly outcome: 'success' | 'tool_error' | 'input_required';
+    readonly result: unknown;
     readonly durationMs: number;
 } | {
     readonly outcome: 'error';

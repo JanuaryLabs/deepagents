@@ -50,13 +50,15 @@ async function refuseStart(started: Promise<unknown>): Promise<never> {
 /** Tells the observers of each run of a handler. */
 export function observed(
   { clock, observers }: Observe,
-  operation: McpOperation,
+  { kind, name }: Pick<McpOperation, 'kind' | 'name'>,
 ): HandlerWrap {
   const warn = (failure: unknown) => {
-    process.emitWarning(new McpObserverFailedWarning(failure, operation));
+    process.emitWarning(new McpObserverFailedWarning(failure, { kind, name }));
   };
   return (handler) =>
     async (...args) => {
+      const operation: McpOperation =
+        kind === 'resource' ? { kind, name } : { kind, name, input: args[0] };
       const ends = observers.flatMap((observer) => {
         try {
           const tell = observer(operation);
@@ -85,7 +87,8 @@ export function observed(
         throw error;
       }
       report({
-        outcome: readOutcome(operation.kind, result),
+        outcome: readOutcome(kind, result),
+        result,
         durationMs: elapsed(),
       });
       return result;

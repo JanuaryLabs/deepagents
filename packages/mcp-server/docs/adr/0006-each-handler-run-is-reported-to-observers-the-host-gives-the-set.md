@@ -1,6 +1,6 @@
 # Each handler run is reported to observers the host gives the set
 
-Status: decided by the main session from the leaders on 2026-12-24 (#10096), after Ezz answered the review's question on the call event with "learn from leaders".
+Status: decided by the main session from the leaders on 2026-12-24 (#10096), after Ezz answered the review's question on the call event with "learn from leaders". Amended on 2027-01-01 by ADR 0009: an observer now also gets the input of a tool or a prompt, and the result.
 
 ## Context
 

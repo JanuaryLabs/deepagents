@@ -2,7 +2,7 @@
 
 > **Design ruled on 2026-12-24 (#10096).** The code lives in this package. The decisions are in [docs/adr](./docs/adr).
 
-Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each handler run. The package is a layer over the official SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk) 2.6.0, and adds four things the SDK lacks: a primitive as a value at module scope, typed request values in the handler, one access rule for all three kinds, and one report for each handler run. The subpath [`@deepagents/mcp-server/opentelemetry`](#see-who-called-on-every-span) also puts who called on the SDK's OpenTelemetry spans.
+Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, and report each handler run. The package is a layer over the official SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk) 2.6.0, and adds four things the SDK lacks: a primitive as a value at module scope, typed request values in the handler, one access rule for all three kinds, and one report for each handler run. The subpath [`@deepagents/mcp-server/opentelemetry`](#see-who-called-on-every-span) also puts who called, and what a tool call was given and returned, on the SDK's OpenTelemetry spans.
 
 The SDK keeps everything it already does: serving over HTTP (`createMcpHandler`), a server for each request, both protocol eras, input and output validation, MCP Apps, OpenTelemetry spans and skills. Your code calls the SDK for these directly.
 
@@ -10,15 +10,15 @@ A behavior stated here as a fact was probed on SDK 2.6.0 with a prototype of thi
 
 ## Scope
 
-| Now (first release)                                                                       | Later                                                                                                                               | Never                                                                                                                                                           |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `McpServerTool`, `McpServerPrompt` (with `argsSchema`), `McpServerResource` (a fixed URI) | `McpServerResourceTemplate`: a URI template passes variables to its handler, so it needs its own handler shape and so its own class | Token verification and OAuth metadata: at a third consumer they go to a zukhruf package (#8603, #8604)                                                          |
-| `access`: a required type guard on every primitive                                        | A `run` hook that lets an observer wrap the handler in its own context (nitro-mcp-toolkit has one)                                  | HTTP hosting: the SDK's `createMcpHandler` owns it                                                                                                              |
-| `McpServerPrimitives` and `registerAll(server, context)`                                  | A `cancelled` outcome                                                                                                               | Result helpers: the SDK writes the JSON text itself when a tool declares `outputSchema`                                                                         |
-| Observers: one report for each handler run                                                | Routing an error the SDK caught to its own request, around `createMcpHandler`                                                       | An error class, an error hook or masking for handler errors ([ADR 0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)) |
-| `McpDuplicatePrimitiveError`, `McpObserverFailedWarning`                                  |                                                                                                                                     | Protocol-level events and spans: the SDK's `openTelemetry` and request middleware own them                                                                      |
-| `./opentelemetry`: facts about the caller on the SDK's spans                              |                                                                                                                                     | Skill files as prompts: the SDK's `ext/skills` owns skills                                                                                                      |
-|                                                                                           |                                                                                                                                     | Ranked audiences (`everyone < staff < admin`): the host writes its own guards                                                                                   |
+| Now (first release)                                                                           | Later                                                                                                                               | Never                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `McpServerTool`, `McpServerPrompt` (with `argsSchema`), `McpServerResource` (a fixed URI)     | `McpServerResourceTemplate`: a URI template passes variables to its handler, so it needs its own handler shape and so its own class | Token verification and OAuth metadata: at a third consumer they go to a zukhruf package (#8603, #8604)                                                          |
+| `access`: a required type guard on every primitive                                            | A `run` hook that lets an observer wrap the handler in its own context (nitro-mcp-toolkit has one)                                  | HTTP hosting: the SDK's `createMcpHandler` owns it                                                                                                              |
+| `McpServerPrimitives` and `registerAll(server, context)`                                      | A `cancelled` outcome                                                                                                               | Result helpers: the SDK writes the JSON text itself when a tool declares `outputSchema`                                                                         |
+| Observers: one report for each handler run                                                    | Routing an error the SDK caught to its own request, around `createMcpHandler`                                                       | An error class, an error hook or masking for handler errors ([ADR 0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)) |
+| `McpDuplicatePrimitiveError`, `McpObserverFailedWarning`                                      |                                                                                                                                     | Protocol-level events and spans: the SDK's `openTelemetry` and request middleware own them                                                                      |
+| `./opentelemetry`: facts about the caller, and the content of a tool call, on the SDK's spans |                                                                                                                                     | Skill files as prompts: the SDK's `ext/skills` owns skills                                                                                                      |
+|                                                                                               |                                                                                                                                     | Ranked audiences (`everyone < staff < admin`): the host writes its own guards                                                                                   |
 
 ## Define a tool, a prompt and a resource
 
@@ -195,7 +195,7 @@ An observer is a function you give the set. The package calls it when a handler 
 | `input_required` | the handler asked the user; the run after the answer is reported as a second one |
 | `error`          | the handler threw; `error` is the thrown value                                   |
 
-`durationMs` is the time of the handler alone, read from the clock you pass: `globalThis` in production, a fake clock in a test. An observer gets the registered name, and for a resource never its URI. It never gets the input, the result or your context.
+`durationMs` is the time of the handler alone, read from the clock you pass: `globalThis` in production, a fake clock in a test. An observer gets the registered name, and for a resource never its URI. For a tool or a prompt it also gets `input`, what the handler is called with after the schema parsed it. Every end but `error` has `result`, the value the handler returned. An observer never gets your context.
 
 The thrown value is there for your log. The SDK itself keeps only its message:
 
@@ -213,7 +213,7 @@ export const logThrown: McpObserver =
   };
 ```
 
-It is the same object that the SDK reads next, so do not change it: a new `message` on it is what the client gets. Nothing an observer returns or throws reaches the client.
+It is the same object that the SDK reads next, so do not change it: a new `message` on it is what the client gets. The same holds for `input` and `result`, which the handler and the SDK use. Nothing an observer returns or throws reaches the client.
 
 Every observer of a run gets the same operation and the same end, so their fields are `readonly`.
 
@@ -281,6 +281,21 @@ import {
 ```
 
 The SDK's spans say which tool ran, not who called it. This subpath puts the user, the conversation and the id of the tool call on them and on the spans below them. It makes no span of its own ([ADR 0008](./docs/adr/0008-the-package-labels-the-sdks-spans-with-facts-about-the-caller-and-makes-none-itself.md)). Its [README](./src/opentelemetry/README.md) has the setup and what each client sends; the [recipe](./src/opentelemetry/docs/recipes/see-who-called-on-every-span.md) is a program to run.
+
+### Record the input and the output of each tool call
+
+```ts
+import { McpServerPrimitives } from '@deepagents/mcp-server';
+import { recordToolCalls } from '@deepagents/mcp-server/opentelemetry';
+
+import { findTicket } from './primitives.ts';
+
+export const primitives = new McpServerPrimitives([findTicket], {
+  observe: { clock: globalThis, observers: [recordToolCalls] },
+});
+```
+
+This observer writes both on the SDK's span of the call. Inputs and outputs can hold private data, and they go wherever your spans go. To record nothing, leave it out ([ADR 0009](./docs/adr/0009-the-content-of-a-tool-call-is-recorded-by-an-observer-the-host-installs.md)).
 
 ## Link a tool to an MCP App view
 
@@ -466,15 +481,19 @@ export class McpServerResource<
   );
 }
 
-/** One run of a handler. */
-export type McpOperation = {
-  readonly kind: 'tool' | 'prompt' | 'resource';
-  readonly name: string;
-};
+/** One run of a handler. `input` is what the handler is called with, after the schema parsed it, and `undefined` without a schema. */
+export type McpOperation =
+  | {
+      readonly kind: 'tool' | 'prompt';
+      readonly name: string;
+      readonly input: unknown;
+    }
+  | { readonly kind: 'resource'; readonly name: string };
 
 export type McpOperationEnd =
   | {
       readonly outcome: 'success' | 'tool_error' | 'input_required';
+      readonly result: unknown;
       readonly durationMs: number;
     }
   | {
@@ -509,7 +528,7 @@ export class McpObserverFailedWarning extends Error {
   readonly code: 'DEEPAGENTS_MCP_SERVER_OBSERVER_FAILED';
   /** The kind and the name, such as `tool: find_ticket`. */
   readonly detail: string;
-  constructor(failure: unknown, operation: McpOperation);
+  constructor(failure: unknown, operation: Pick<McpOperation, 'kind' | 'name'>);
 }
 ```
 
@@ -519,12 +538,12 @@ The SDK does not export its tool and prompt config types, so the package derives
 
 ## What each call does underneath
 
-| Call                                                                                        | Underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `new McpServerTool(config)`, `new McpServerPrompt(config)`, `new McpServerResource(config)` | Keeps the config. No I/O.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `new McpServerPrimitives(primitives, options)`                                              | Checks for duplicates: two primitives of one kind with one name, or two resources with one URI, compared as the SDK compares it (`new URL(uri).href`). A URI that is not a URL throws. A tool and a prompt may share a name. No I/O.                                                                                                                                                                                                                                                                                                                                                                     |
-| `primitives.registerAll(server, context)`                                                   | Runs each rule once. For each kind in the set, declares the capability with `listChanged: false`, unless the server already has it. Calls `registerTool`, `registerPrompt` or `registerResource` for each admitted primitive, with `description(context)` already resolved. For a kind with nobody admitted, registers one placeholder and removes it, because the SDK installs a kind's list handler only on a first registration. With `observe`, each handler it registers is wrapped.                                                                                                                |
-| a handler run, with `observe`                                                               | Calls each observer with the kind and the name, in the order of the list. Reads `clock.performance.now()`, runs the handler, reads the clock again, and calls each returned function with the outcome. Then it returns the handler's result, or throws what the handler threw. What an observer throws, or its end function's promise rejects with, or a `TypeError` for an observer that returned a promise that fulfilled, goes to `process.emitWarning` as an `McpObserverFailedWarning`. `input_required` is read with the SDK's `isInputRequiredResult`. No SDK middleware, no `AsyncLocalStorage`. |
+| Call                                                                                        | Underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new McpServerTool(config)`, `new McpServerPrompt(config)`, `new McpServerResource(config)` | Keeps the config. No I/O.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `new McpServerPrimitives(primitives, options)`                                              | Checks for duplicates: two primitives of one kind with one name, or two resources with one URI, compared as the SDK compares it (`new URL(uri).href`). A URI that is not a URL throws. A tool and a prompt may share a name. No I/O.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `primitives.registerAll(server, context)`                                                   | Runs each rule once. For each kind in the set, declares the capability with `listChanged: false`, unless the server already has it. Calls `registerTool`, `registerPrompt` or `registerResource` for each admitted primitive, with `description(context)` already resolved. For a kind with nobody admitted, registers one placeholder and removes it, because the SDK installs a kind's list handler only on a first registration. With `observe`, each handler it registers is wrapped.                                                                                                                                                                                       |
+| a handler run, with `observe`                                                               | Calls each observer with the kind, the name and, for a tool or a prompt, the input, in the order of the list. Reads `clock.performance.now()`, runs the handler, reads the clock again, and calls each returned function with the outcome and the result or the thrown value. Then it returns the handler's result, or throws what the handler threw. What an observer throws, or its end function's promise rejects with, or a `TypeError` for an observer that returned a promise that fulfilled, goes to `process.emitWarning` as an `McpObserverFailedWarning`. `input_required` is read with the SDK's `isInputRequiredResult`. No SDK middleware, no `AsyncLocalStorage`. |
 
 ## Errors
 
@@ -544,7 +563,7 @@ An error a handler throws is not the package's. Its message reaches the client w
 - **It does not see a call the SDK answers without the handler.** Refused input, an unknown name, a name the caller is not admitted to and a `scopeChallenge` 403 give no report. The SDK's own seams show all but the 403 ([Report each handler run](#report-each-handler-run)).
 - **It does not check what the SDK did with a result.** A result the SDK refuses after the handler returned reads `success`. So does a malformed prompt or resource result, which the SDK sends unchecked. A handler that asks for input from a client without that capability reads `input_required`, and the client gets an error.
 - **It does not see what it did not register.** An item registered on the server without the set gives no report. Register every item through the set.
-- **It does not protect the thrown error from an observer.** An observer gets the object that the SDK reads next, not a copy. One that changes its `message` changes what the client reads.
+- **It does not protect the input, the result or the thrown error from an observer.** An observer gets the objects that the handler and the SDK use, not copies. One that changes the `message` of an error changes what the client reads.
 - **It does not log a failing observer.** It has no logger and writes nothing to the console. It emits an `McpObserverFailedWarning`, which Node prints to stderr unless the process runs with `--no-warnings`.
 - **It does not wait for an observer.** When an end function returns a promise, the client has its answer first. A rejection is still caught and becomes the same warning.
 - **It does not know that a client cancelled.** The report says what the handler did: a handler that rejects when `mcp.mcpReq.signal` aborts reads `error`.
@@ -572,6 +591,7 @@ An error a handler throws is not the package's. Its message reaches the client w
 | [0006](./docs/adr/0006-each-handler-run-is-reported-to-observers-the-host-gives-the-set.md)                                        | [each handler run is reported to observers the host gives the set](./docs/adr/0006-each-handler-run-is-reported-to-observers-the-host-gives-the-set.md)                                                                                 |
 | [0007](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)                                      | [the package adds no error class, hook or masking for handler errors](./docs/adr/0007-the-package-adds-no-error-class-hook-or-masking-for-handler-errors.md)                                                                            |
 | [0008](./docs/adr/0008-the-package-labels-the-sdks-spans-with-facts-about-the-caller-and-makes-none-itself.md)                     | [the package labels the SDK's spans with facts about the caller and makes none itself](./docs/adr/0008-the-package-labels-the-sdks-spans-with-facts-about-the-caller-and-makes-none-itself.md)                                          |
+| [0009](./docs/adr/0009-the-content-of-a-tool-call-is-recorded-by-an-observer-the-host-installs.md)                                 | [the content of a tool call is recorded by an observer the host installs](./docs/adr/0009-the-content-of-a-tool-call-is-recorded-by-an-observer-the-host-installs.md)                                                                   |
 
 ## Open
 

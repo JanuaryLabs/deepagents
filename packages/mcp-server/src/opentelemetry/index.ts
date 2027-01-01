@@ -8,6 +8,8 @@ import {
   trace,
 } from '@opentelemetry/api';
 
+export { recordToolCalls } from './record-tool-calls.ts';
+
 /** The value of each span attribute. */
 export type CallerFacts = Readonly<Record<string, string>>;
 

@@ -1,12 +1,23 @@
-import type { McpServerPrimitive } from './mcp-server-primitive.ts';
+/**
+ * One run of a handler. `input` is what the handler is called with, after the
+ * schema parsed it, and `undefined` without a schema.
+ */
+export type McpOperation =
+  | {
+      readonly kind: 'tool' | 'prompt';
+      readonly name: string;
+      readonly input: unknown;
+    }
+  | { readonly kind: 'resource'; readonly name: string };
 
-/** One run of a handler. */
-export type McpOperation = Pick<McpServerPrimitive<never>, 'kind' | 'name'>;
-
-/** How a handler run ended. It says what the handler did, not what the client got. */
+/**
+ * How a handler run ended. It says what the handler did, not what the client
+ * got. `result` is the value the handler returned.
+ */
 export type McpOperationEnd =
   | {
       readonly outcome: 'success' | 'tool_error' | 'input_required';
+      readonly result: unknown;
       readonly durationMs: number;
     }
   | {
@@ -20,8 +31,8 @@ export type McpOperationEnd =
  * when the handler has settled. The first call is synchronous. The returned
  * function may be asynchronous, and nothing waits for it.
  *
- * `error` is the object that the SDK reads next, so an observer must not
- * change it.
+ * `input`, `result` and `error` are the objects that the handler and the SDK
+ * use, so an observer must not change them.
  */
 export type McpObserver = (
   operation: McpOperation,

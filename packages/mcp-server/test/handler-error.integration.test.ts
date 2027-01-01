@@ -165,6 +165,7 @@ describe('an error a handler throws', () => {
         assert.deepStrictEqual(operation, {
           kind: 'tool',
           name: 'find_ticket',
+          input: undefined,
         });
         assert.equal(end.outcome, 'error');
         assert.equal(end.error, thrown);

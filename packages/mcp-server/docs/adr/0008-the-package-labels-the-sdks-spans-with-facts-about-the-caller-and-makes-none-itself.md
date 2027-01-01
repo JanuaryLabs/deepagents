@@ -1,6 +1,6 @@
 # The package labels the SDK's spans with facts about the caller and makes none itself
 
-Status: ruled by Ezz on 2026-12-30: the code moves here from the origin's server as a subpath with a recipe, with its names as they are.
+Status: ruled by Ezz on 2026-12-30: the code moves here from the origin's server as a subpath with a recipe, with its names as they are. Amended on 2027-01-01 by ADR 0009: the subpath now also writes the content of a tool call on the SDK's span.
 
 ## Context
 

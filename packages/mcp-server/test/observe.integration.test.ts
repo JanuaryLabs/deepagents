@@ -116,8 +116,8 @@ describe('the report of a handler run', () => {
         assert.deepStrictEqual(
           reports.map(({ operation }) => operation),
           [
-            { kind: 'tool', name: 'find_ticket' },
-            { kind: 'prompt', name: 'reply_to_ticket' },
+            { kind: 'tool', name: 'find_ticket', input: undefined },
+            { kind: 'prompt', name: 'reply_to_ticket', input: undefined },
             { kind: 'resource', name: 'opening_hours' },
           ],
         );
@@ -183,8 +183,18 @@ describe('the report of a handler run', () => {
     ]);
     const end = { outcome: 'error', error: thrown, durationMs: 0 };
     assert.deepStrictEqual(reports, [
-      { operation: { kind: 'tool', name: 'find_ticket' }, end },
-      { operation: { kind: 'prompt', name: 'reply_to_ticket' }, end },
+      {
+        operation: { kind: 'tool', name: 'find_ticket', input: undefined },
+        end,
+      },
+      {
+        operation: {
+          kind: 'prompt',
+          name: 'reply_to_ticket',
+          input: undefined,
+        },
+        end,
+      },
       { operation: { kind: 'resource', name: 'opening_hours' }, end },
     ]);
   });
@@ -235,7 +245,7 @@ describe('the report of a handler run', () => {
     );
   });
 
-  it("has the handler's own time on the given clock, and nothing of the input, the result or the context", async (t) => {
+  it("has the handler's own time on the given clock, and nothing of the context", async (t) => {
     await using resources = new AsyncDisposableStack();
     await using handlerClock = new TestClock(t, 0);
     let observersTook = 0;
@@ -288,19 +298,28 @@ describe('the report of a handler run', () => {
 
     assert.deepStrictEqual(calls, [
       {
-        start: [{ kind: 'tool', name: 'find_ticket' }],
-        end: [{ outcome: 'success', durationMs: 250 }],
+        start: [{ kind: 'tool', name: 'find_ticket', input: { id: '7' } }],
+        end: [
+          {
+            outcome: 'success',
+            result: { content: [{ type: 'text', text: 'Ticket 7' }] },
+            durationMs: 250,
+          },
+        ],
       },
       {
-        start: [{ kind: 'tool', name: 'close_ticket' }],
+        start: [{ kind: 'tool', name: 'close_ticket', input: undefined }],
         end: [{ outcome: 'error', error: outage, durationMs: 40 }],
       },
     ]);
   });
 
-  it('names a prompt and a resource as registered, never by the URI', async () => {
+  it('gives the parsed input and the returned result of a tool and a prompt, and names a resource as registered, never by the URI', async () => {
     await using resources = new AsyncDisposableStack();
     const { reports, observer } = recorder();
+    const found = { content: [] };
+    const reply = { messages: [] };
+    const hours = { contents: [] };
     const client = await connect(
       resources,
       new McpServerPrimitives(
@@ -308,19 +327,20 @@ describe('the report of a handler run', () => {
           new McpServerTool({
             name: 'find_ticket',
             access: signedIn,
-            handler: () => ({ content: [] }),
+            inputSchema: z.object({ id: z.coerce.number() }),
+            handler: () => found,
           }),
           new McpServerPrompt({
             name: 'reply_to_ticket',
             access: signedIn,
-            argsSchema: z.object({ id: z.string() }),
-            handler: () => ({ messages: [] }),
+            argsSchema: z.object({ id: z.coerce.number() }),
+            handler: () => reply,
           }),
           new McpServerResource({
             name: 'opening_hours',
             uri: 'support://opening-hours',
             access: signedIn,
-            handler: () => ({ contents: [] }),
+            handler: () => hours,
           }),
         ],
         {
@@ -332,15 +352,25 @@ describe('the report of a handler run', () => {
       ),
     );
 
-    await client.callTool({ name: 'find_ticket' });
+    await client.callTool({ name: 'find_ticket', arguments: { id: '7' } });
     await client.getPrompt({ name: 'reply_to_ticket', arguments: { id: '7' } });
     await client.readResource({ uri: 'support://opening-hours' });
 
+    const input = { id: 7 };
     const end = { outcome: 'success', durationMs: 0 };
     assert.deepStrictEqual(reports, [
-      { operation: { kind: 'tool', name: 'find_ticket' }, end },
-      { operation: { kind: 'prompt', name: 'reply_to_ticket' }, end },
-      { operation: { kind: 'resource', name: 'opening_hours' }, end },
+      {
+        operation: { kind: 'tool', name: 'find_ticket', input },
+        end: { ...end, result: found },
+      },
+      {
+        operation: { kind: 'prompt', name: 'reply_to_ticket', input },
+        end: { ...end, result: reply },
+      },
+      {
+        operation: { kind: 'resource', name: 'opening_hours' },
+        end: { ...end, result: hours },
+      },
     ]);
   });
 
@@ -444,7 +474,13 @@ describe('the report of a handler run', () => {
 
     assert.deepStrictEqual(answer.content, [{ type: 'text', text: 'handled' }]);
     assert.equal(writtenBeforeTheAnswer, 0);
-    assert.deepStrictEqual(ends, [{ outcome: 'success', durationMs: 0 }]);
+    assert.deepStrictEqual(ends, [
+      {
+        outcome: 'success',
+        result: { content: [{ type: 'text', text: 'handled' }] },
+        durationMs: 0,
+      },
+    ]);
     assert.deepStrictEqual(warnings, []);
   });
 
