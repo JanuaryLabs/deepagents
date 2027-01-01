@@ -82,8 +82,9 @@ An undocumented key can change or go without notice.
 
 ## Limits
 
-- Only a string of 1 to 256 characters is stored. Codex's `x-codex-turn-metadata` is an object, so it is out of reach.
+- Of the facts about the caller, only a string of 1 to 256 characters is stored. Codex's `x-codex-turn-metadata` is an object, so it is out of reach.
 - The MCP SDK reads `_meta` only with `openTelemetry: true`, from 2.5.0.
 - What a client sends is on the span of the MCP request and the spans below it. A span that was already open, such as the one of the HTTP request, gets only what `withCaller` sets.
+- The input and the output of a tool call have no size limit here. Your exporter or your backend can have one.
 - Every key is optional: a fact that the client does not send is absent from the spans.
 - A client chooses the values it sends. Do not decide access by them.

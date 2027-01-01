@@ -1,7 +1,7 @@
 {
   "name": "@deepagents/mcp-server",
   "version": "7.16.0",
-  "description": "Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, report each handler run, and see who called on every OpenTelemetry span.",
+  "description": "Define the tools, prompts and resources of an MCP server as values, decide who is offered each one, report each handler run, and put who called and what each tool was given and returned on the OpenTelemetry spans.",
   "license": "MIT",
   "repository": {
     "type": "git",
